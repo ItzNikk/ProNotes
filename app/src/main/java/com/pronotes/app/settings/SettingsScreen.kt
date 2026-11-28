@@ -16,6 +16,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -174,6 +175,7 @@ import com.pronotes.app.ui.SurfaceRole
 import com.pronotes.app.ui.appCardShape
 import com.pronotes.app.ui.appPillShape
 import com.pronotes.app.ui.iconFor
+import com.pronotes.app.ui.tactilePressScale
 import kotlinx.coroutines.launch
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
@@ -242,6 +244,7 @@ private val SettingsSearchIndex = listOf(
     SettingSearchEntry("Notebook tabs & study timer", "Multi-tab editing and Pomodoro timer", Category.TOOLBAR, "tabs pomodoro"),
     SettingSearchEntry("Theme & color schemes", "Light, dark, system, accent themes", Category.LOOK, "dark mode accent palette"),
     SettingSearchEntry("Live blur & corner roundness", "Glass blur effects, scroll blur, corner radius", Category.LOOK, "glass slider gradient"),
+    SettingSearchEntry("Scroll card stacking", "Stack cards smoothly at top and bottom as you scroll", Category.LOOK, "ios stack cards scroll deck"),
     SettingSearchEntry("Typography & motion", "App font, spring animations, reduced motion", Category.LOOK, "font animation speed"),
     SettingSearchEntry("App display language", "Switch interface language and RTL", Category.LANGUAGE, "locale translation"),
     SettingSearchEntry("Handwriting recognition packs", "Download offline language models", Category.LANGUAGE, "ocr convert text"),
@@ -593,6 +596,8 @@ private fun CategoryList(
     val scheme = MaterialTheme.colorScheme
     val strings = com.pronotes.app.data.LocalAppStrings.current
     val reduceMotion = com.pronotes.app.ui.LocalReduceMotion.current
+    val scrollStacking = com.pronotes.app.ui.LocalScrollStacking.current
+    val stackingActive = scrollStacking && !reduceMotion
     val density = LocalDensity.current
     val scrollState = rememberScrollState()
     val scope = rememberCoroutineScope()
@@ -608,7 +613,7 @@ private fun CategoryList(
 
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val cardGap = 12.dp
-    val stackHeadroom = 24.dp
+    val stackHeadroom = if (stackingActive) 24.dp else 8.dp
     val bottomStackInset = navBottom + 104.dp
     val cardGapPx = with(density) { cardGap.toPx() }
     val stackHeadroomPx = with(density) { stackHeadroom.toPx() }
@@ -628,12 +633,16 @@ private fun CategoryList(
     }
 
     // Exact bottom padding so scrolling all the way down brings the final card right onto the top stack
-    val bottomSpacerDp = with(density) {
-        if (viewportHeightPx > 0) {
-            (viewportHeightPx.toDp() - topContentPadding - stackHeadroom - 104.dp).coerceAtLeast(240.dp)
-        } else {
-            340.dp
+    val bottomSpacerDp = if (stackingActive) {
+        with(density) {
+            if (viewportHeightPx > 0) {
+                (viewportHeightPx.toDp() - topContentPadding - stackHeadroom - 104.dp).coerceAtLeast(240.dp)
+            } else {
+                340.dp
+            }
         }
+    } else {
+        navBottom + 112.dp
     }
 
     Box(
@@ -661,6 +670,10 @@ private fun CategoryList(
                             val cardH = placeable.height.toFloat().coerceAtLeast(1f)
                             itemHeights[index] = cardH
                             layout(placeable.width, placeable.height) {
+                                if (!stackingActive) {
+                                    placeable.place(0, 0)
+                                    return@layout
+                                }
                                 // Placement-only dynamic zIndex (0 recompositions/re-measures):
                                 // unstacked middle cards sit in front (100f), while both top-stacked
                                 // and bottom-stacked cards layer cleanly back-to-front by depth.
@@ -683,7 +696,7 @@ private fun CategoryList(
                             }
                         }
                         .graphicsLayer {
-                            if (reduceMotion) return@graphicsLayer
+                            if (!stackingActive) return@graphicsLayer
                             val cardH = itemHeights[index].takeIf { it > 0f } ?: fallbackCardHeightPx
                             val step = (cardH + cardGapPx).coerceAtLeast(1f)
                             val baseOffset = baseOffsetOf(index)
@@ -737,6 +750,10 @@ private fun CategoryList(
                         wide = wide,
                         strings = strings,
                         onClick = {
+                            if (!stackingActive) {
+                                onPick(cat)
+                                return@IosNotificationCategoryCard
+                            }
                             val cardH = itemHeights[index].takeIf { it > 0f } ?: fallbackCardHeightPx
                             val step = (cardH + cardGapPx).coerceAtLeast(1f)
                             val baseOffset = baseOffsetOf(index)
@@ -815,10 +832,13 @@ private fun IosNotificationCategoryCard(
         )
     }
 
+    val interactionSource = remember { MutableInteractionSource() }
     Surface(
         onClick = onClick,
+        interactionSource = interactionSource,
         modifier = Modifier
             .fillMaxWidth()
+            .tactilePressScale(interactionSource, pressedScale = 0.975f)
             .semantics { this.selected = active },
         shape = RoundedCornerShape(26.dp),
         color = cardBg,
@@ -1312,6 +1332,9 @@ private fun Detail(
                         }
                         Toggle("Top progressive scroll blur", "Apply a soft progressive top blur when scrolling down lists and pages", s.topScrollBlur) { enabled ->
                             up { it.copy(topScrollBlur = enabled) }
+                        }
+                        Toggle("Scroll card stacking", "Stack Settings and Document cards smoothly at the top and bottom as you scroll", s.scrollStacking) { enabled ->
+                            up { it.copy(scrollStacking = enabled) }
                         }
                         Segmented(ThemeMode.entries.map { it.label }, s.themeMode.ordinal) { i -> up { it.copy(themeMode = ThemeMode.entries[i]) } }
                         Toggle(

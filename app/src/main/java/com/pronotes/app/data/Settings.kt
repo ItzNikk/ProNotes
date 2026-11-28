@@ -373,6 +373,7 @@ data class AppSettings(
     val motionStyle: MotionStyle = MotionStyle.SPRING,
     val liveBlur: Boolean = true,
     val topScrollBlur: Boolean = true,
+    val scrollStacking: Boolean = true,
     val classicAppearance: Boolean = false,
     val reduceEffects: Boolean = false,
     val showHoverTooltips: Boolean = true,
@@ -666,6 +667,7 @@ class SettingsStore private constructor(context: Context, file: String = "settin
             motionStyle = motionStyleOf("motionStyle", d.motionStyle),
             liveBlur = b("liveBlur", true),
             topScrollBlur = b("topScrollBlur", d.topScrollBlur),
+            scrollStacking = b("scrollStacking", d.scrollStacking),
             classicAppearance = b("classicAppearance", d.classicAppearance),
             reduceEffects = b("reduceEffects", d.reduceEffects),
             showHoverTooltips = b("showHoverTooltips", d.showHoverTooltips),
@@ -817,6 +819,7 @@ class SettingsStore private constructor(context: Context, file: String = "settin
         putS("motionStyle", prev.motionStyle.name, s.motionStyle.name)
         putB("liveBlur", prev.liveBlur, s.liveBlur)
         putB("topScrollBlur", prev.topScrollBlur, s.topScrollBlur)
+        putB("scrollStacking", prev.scrollStacking, s.scrollStacking)
         putB("classicAppearance", prev.classicAppearance, s.classicAppearance)
         putB("reduceEffects", prev.reduceEffects, s.reduceEffects)
         putB("showHoverTooltips", prev.showHoverTooltips, s.showHoverTooltips)

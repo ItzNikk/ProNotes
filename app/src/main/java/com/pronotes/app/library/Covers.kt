@@ -88,10 +88,11 @@ fun CoverArt(
     val context = LocalContext.current
     val perfMode = LocalPerformanceMode.current
     val density = LocalDensity.current
-    val outerMod = if (drawShadow) {
-        modifier.shadow(6.dp, NotebookShape).clip(NotebookShape).background(Color.White)
+    val reduceEffects = com.pronotes.app.ui.LocalReduceEffects.current
+    val outerMod = if (drawShadow && !reduceEffects) {
+        modifier.shadow(4.dp, NotebookShape).clip(NotebookShape).background(Color(0xFFF6F5F1))
     } else {
-        modifier.clip(NotebookShape).background(Color.White)
+        modifier.clip(NotebookShape).background(Color(0xFFF6F5F1))
     }
     Box(outerMod) {
         when {
@@ -99,10 +100,13 @@ fun CoverArt(
                 val file = remember(spec, noteDir) {
                     if (spec == "thumb") noteDir?.let { File(it, "thumb.png") } else noteDir?.let { File(it, spec.removePrefix("image:")) }
                 }
-                if (file != null && file.exists()) {
-                    val request = remember(context, file.path, cacheKey) {
+                if (file != null) {
+                    val decodeW = perfMode.thumbWidthPx.coerceIn(220, 420)
+                    val decodeH = (decodeW * 4) / 3
+                    val request = remember(context, file.path, cacheKey, decodeW) {
                         ImageRequest.Builder(context)
                             .data(file)
+                            .size(decodeW, decodeH)
                             .memoryCacheKey(file.path + cacheKey)
                             .diskCacheKey(file.path + cacheKey)
                             .crossfade(false)

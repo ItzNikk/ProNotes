@@ -305,13 +305,19 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         runCatching { sysClipboard?.addPrimaryClipChangedListener(systemClipListener) }
         refreshSystemClipboardState()
         viewModelScope.launch {
+            val savedStartPage = store.pref("page_$noteId", "0").toIntOrNull()?.coerceAtLeast(0) ?: 0
+            val pdfFile = repo.pdfFile(noteId)
+            val preopenedPdf = if (pdfFile.exists()) PdfPages(pdfFile) else null
             val loadedPages = withContext(Dispatchers.IO) { repo.loadPages(noteId) }
-            startPage = store.pref("page_$noteId", "0").toIntOrNull()?.coerceIn(0, (loadedPages.size - 1).coerceAtLeast(0)) ?: 0
+            startPage = savedStartPage.coerceIn(0, (loadedPages.size - 1).coerceAtLeast(0))
             pageIndex = startPage
             pages.clear(); pages.addAll(loadedPages)
-            if (repo.pdfFile(noteId).exists()) pdf = PdfPages(repo.pdfFile(noteId))
+            pdf = preopenedPdf
             loaded = true
             onPagesChanged?.invoke()
+
+            // Immediately rasterize the active PDF page (zero delay!) and prefetch neighbors in parallel.
+            prefetchPdf(startPage, immediateCenter = true)
 
             // Secondary metadata, caches & handwriting ML Kit model load in the background without delaying the canvas.
             launch(Dispatchers.IO) { loadStudy() }
@@ -321,7 +327,6 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
                     HandwritingRecognizer.ensureModelReady(settingsFlow.value.toolDefaults.handwritingLanguage)
                 }
             }
-            prefetchPdf(startPage)
         }
     }
 
@@ -349,7 +354,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
     private var prefetchJob: Job? = null
 
     /** Draws the pages around the current one ahead of time so they never flash white while you swipe. */
-    private fun prefetchPdf(center: Int) {
+    private fun prefetchPdf(center: Int, immediateCenter: Boolean = false) {
         val src = pdf ?: return
         val maxSpan = store.settings.value.performanceMode.pdfPrefetchPages
         val offsets = when {
@@ -359,13 +364,15 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         }
         prefetchJob?.cancel()
         prefetchJob = viewModelScope.launch {
-            kotlinx.coroutines.delay(45)
             for (d in offsets) {
                 val page = pages.getOrNull(center + d) ?: continue
                 if (page.pdfPage < 0 || src.cached(page.pdfPage) != null) continue
-                // Do not compete with a page that is on screen right now.
-                while (pendingPdf.isNotEmpty()) kotlinx.coroutines.delay(25)
-                val w = 1080
+                if (d != 0) {
+                    if (!immediateCenter) kotlinx.coroutines.delay(20)
+                    // Do not compete with a page that is actively rendering on screen right now.
+                    while (pendingPdf.isNotEmpty()) kotlinx.coroutines.delay(18)
+                }
+                val w = if (d == 0) 960 else 900
                 val h = (w * page.height / page.width).toInt().coerceAtLeast(1)
                 withContext(Dispatchers.IO) { src.render(page.pdfPage, w, h) }
                 onRedraw?.invoke()
@@ -2387,14 +2394,13 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         pdfWant[key] = want
         if ((have == null || have.width < want * 0.85f) && pendingPdf.add(key)) {
             viewModelScope.launch {
-                // First sight of a page: draw a quick softer version so it appears fast.
-                // Sharpening waits until zoom and scroll settle, so pinching never floods the renderer.
-                if (have != null) kotlinx.coroutines.delay(180)
+                // First sight of a page: render immediately at crisp display width (~920px) so it appears fast.
+                // High-res sharpening waits briefly until zoom/scroll settles so pinching stays silky.
+                if (have != null) kotlinx.coroutines.delay(110)
                 val seen = pdfSeen[key] ?: 0L
                 if (android.os.SystemClock.uptimeMillis() - seen < 700) {
-                    val w = if (have == null) minOf(pdfWant[key] ?: want, 760) else (pdfWant[key] ?: want)
+                    val w = if (have == null) minOf(pdfWant[key] ?: want, 920) else (pdfWant[key] ?: want)
                     withContext(Dispatchers.IO) {
-                        // Skip pages that were scrolled away while waiting in line.
                         if (android.os.SystemClock.uptimeMillis() - (pdfSeen[key] ?: 0L) < 700) src.render(key, w, (w * aspect).toInt())
                     }
                 }

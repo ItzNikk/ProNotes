@@ -7,8 +7,6 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.BoundsTransform
-import androidx.compose.animation.animateBounds
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -21,6 +19,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -44,10 +43,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -58,6 +61,7 @@ import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.materials.HazeMaterials
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -120,6 +124,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -140,8 +145,13 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -179,6 +189,7 @@ import com.pronotes.app.ui.AppSurface
 import com.pronotes.app.ui.AppToggle
 import com.pronotes.app.ui.ColorEditorDialog
 import com.pronotes.app.ui.LocalReduceMotion
+import com.pronotes.app.ui.LocalScrollStacking
 import com.pronotes.app.ui.GlowingWorkspace
 import com.pronotes.app.ui.ProButtonPalette
 import com.pronotes.app.ui.ProIcon
@@ -188,6 +199,7 @@ import com.pronotes.app.ui.Swatch
 import com.pronotes.app.ui.appCardShape
 import com.pronotes.app.ui.appContentBottomPadding
 import com.pronotes.app.ui.appPillShape
+import com.pronotes.app.ui.tactilePressScale
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.delay
@@ -551,7 +563,17 @@ fun LibraryScreen(
             SortBy.CREATED -> l.sortedByDescending { it.created }
             SortBy.NAME -> l.sortedBy { it.title.lowercase() }
         }
-        fun folderEntry(f: Folder) = Entry.F(f, lib.notebooks.count { it.folderId == f.id && it.deletedAt == null } + lib.folders.count { it.parentId == f.id })
+        val notesByFolder = HashMap<String, Int>()
+        lib.notebooks.forEach { n ->
+            if (n.deletedAt == null) {
+                n.folderId?.let { fid -> notesByFolder[fid] = (notesByFolder[fid] ?: 0) + 1 }
+            }
+        }
+        val subfoldersByParent = HashMap<String, Int>()
+        lib.folders.forEach { f ->
+            f.parentId?.let { pid -> subfoldersByParent[pid] = (subfoldersByParent[pid] ?: 0) + 1 }
+        }
+        fun folderEntry(f: Folder) = Entry.F(f, (notesByFolder[f.id] ?: 0) + (subfoldersByParent[f.id] ?: 0))
         when {
             section == Section.TRASH -> live.sortedByDescending { it.deletedAt }.map { Entry.N(it) }
             section == Section.FAVORITES -> sortNotes(live).map { Entry.N(it) }
@@ -569,14 +591,20 @@ fun LibraryScreen(
     val title = if (section == Section.DOCUMENTS && currentFolder != null) currentFolder.name else section.localizedLabel(appStrings)
 
     val drag = remember { DragController() }
-    val trashCount = lib.notebooks.count { it.deletedAt != null }
+    val trashCount = remember(lib.notebooks) { lib.notebooks.count { it.deletedAt != null } }
+    val listScrollState = rememberLazyListState()
+    val gridScrollState = rememberLazyGridState()
+    val isScrolling by remember(listView, listScrollState, gridScrollState) {
+        derivedStateOf {
+            if (listView) listScrollState.isScrollInProgress else gridScrollState.isScrollInProgress
+        }
+    }
     val anyModalOpen = showGuide || compactSidebar || newNotebook || pasteImportOpen || cloudStorageOpen ||
         folderEdit != null || newFolder || renaming != null || moving != null || deleting != null ||
         coverFor != null || forever != null || collabOpen || emptyTrash || pendingImport != null ||
         pdfImportProgress != null
     LibraryWorkspace(drag) {
-        val workspaceLayout = this
-        GlowingWorkspace(paused = anyModalOpen) {
+        GlowingWorkspace(paused = anyModalOpen || isScrolling) {
             val wide = maxWidth >= 840.dp
             val sidebar = wide && wideSidebar
             val closeSidebar = {
@@ -638,122 +666,199 @@ fun LibraryScreen(
                     )
                 }
 
-                val boundsMotion = if (reduceMotion) Modifier else Modifier.animateBounds(
-                    lookaheadScope = workspaceLayout,
-                    boundsTransform = BoundsTransform { _, _ -> tween(190) },
-                )
                 val libraryHazeState = remember { HazeState() }
                 val barScheme = MaterialTheme.colorScheme
-                val barLiveBlur = com.pronotes.app.ui.LocalLiveBlur.current && !com.pronotes.app.ui.LocalReduceEffects.current
-                Box(Modifier.weight(1f).fillMaxHeight().then(boundsMotion)) {
-                  Column(Modifier.fillMaxSize().hazeSource(libraryHazeState)) {
-                    Spacer(Modifier.statusBarsPadding().height(54.dp))
+                val density = LocalDensity.current
+                val scrollStacking = LocalScrollStacking.current && !reduceMotion
+                val topHeaderInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 62.dp
+                val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                val listBottomPad = appContentBottomPadding(if (listView && scrollStacking) 128.dp else 82.dp)
 
-                    // Page header & crisp actions row
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(start = 24.dp, end = 20.dp, top = 14.dp, bottom = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (folderId != null && section == Section.DOCUMENTS) {
-                            var upHot by remember { mutableStateOf(false) }
-                            Box(
-                                Modifier
-                                    .clip(CircleShape)
-                                    .libraryDropTarget(onHover = { upHot = it }) { payload -> dropInto(payload, currentFolder?.parentId) }
-                                    .background(if (upHot) ProButtonPalette.ElectricBlue.copy(alpha = 0.22f) else Color.Transparent),
-                            ) {
-                                IconButton(onClick = { folderId = currentFolder?.parentId }) {
-                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "Up")
+                val actions = remember(selectionMode, selectedDocuments, repo) {
+                    TileActions(
+                        onOpenFolder = { f -> section = Section.DOCUMENTS; query = ""; searching = false; folderId = f.id },
+                        onOpenNote = { if (selectionMode) toggleDocument(it.id) else onOpen(it.id) },
+                        selectionMode = selectionMode,
+                        selectedIds = selectedDocuments,
+                        onToggleSelect = { toggleDocument(it) },
+                        onRename = { renaming = it },
+                        onMove = { moving = it },
+                        onDelete = { deleting = it },
+                        onEditFolder = { folderEdit = it },
+                        onCover = { coverFor = it },
+                        onFavorite = { scope.launch { repo.toggleFavorite(it.id) } },
+                        onDuplicate = { scope.launch { repo.duplicateNotebook(it.id) } },
+                        onExportPdf = { note ->
+                            exportPdfTarget = note
+                            val safe = note.title.replace(Regex("[^a-zA-Z0-9._ -]"), "_").trim().ifBlank { "Notebook" }
+                            exportPdfLauncher.launch("$safe.pdf")
+                        },
+                        onSharePdf = { note -> shareNoteAsPdf(note) },
+                        onRestore = { scope.launch { repo.restoreNotebook(it.id) } },
+                        onDeleteForever = { forever = it },
+                        onDrop = { payload, target -> dropInto(payload, target) },
+                    )
+                }
+
+                val guideLabel = stringResource(R.string.library_guide_title)
+                val createItems = remember(appStrings, folderId, newBookPrefs, guideLabel) {
+                    listOf(
+                        AppMenuItem(appStrings.notebook, iconVector = Icons.Rounded.AutoStories) { newNotebook = true },
+                        AppMenuItem(appStrings.infiniteWhiteboard, iconVector = Icons.Rounded.Gesture) {
+                            scope.launch {
+                                val k = PagePreset.UNITS_PER_MM
+                                val p = PagePreset.WHITEBOARD
+                                val id = repo.createNotebook(
+                                    "Whiteboard", folderId, 0xFF3D6CF4.toInt(), PaperStyle.DOTTED,
+                                    width = p.wMm * k, height = p.hMm * k, isWhiteboard = true,
+                                )
+                                onOpen(id)
+                            }
+                        },
+                        AppMenuItem(appStrings.conceptMapCanvas, iconVector = Icons.Rounded.Hub) {
+                            scope.launch {
+                                val k = PagePreset.UNITS_PER_MM
+                                val p = PagePreset.WHITEBOARD
+                                val id = repo.createNotebook(
+                                    "Concept Map", folderId, 0xFF9B51E0.toInt(), PaperStyle.DOTTED,
+                                    width = p.wMm * k, height = p.hMm * k, isWhiteboard = true,
+                                )
+                                val pages = repo.loadPages(id).toMutableList()
+                                if (pages.isNotEmpty()) {
+                                    val first = pages[0]
+                                    val root = MindNodeItem(
+                                        ItemIds.next(),
+                                        first.width / 2f - 130f,
+                                        first.height / 2f - 44f,
+                                        260f,
+                                        88f,
+                                        "Central Topic",
+                                        null,
+                                        0xFF3D6CF4.toInt(),
+                                        "pill",
+                                    )
+                                    pages[0] = first.copy(items = listOf(root))
+                                    repo.savePages(id, pages)
                                 }
+                                SettingsStore.get(context).setPref("startTool_$id", Tool.MINDMAP.name)
+                                onOpen(id)
                             }
-                        }
-                        val perfMode = com.pronotes.app.ui.LocalPerformanceMode.current
-                        val motionStyle = com.pronotes.app.ui.LocalMotionStyle.current
-                        AnimatedContent(
-                            targetState = title,
-                            transitionSpec = { com.pronotes.app.ui.ProMotion.contentSwap(reduceMotion, perfMode, motionStyle, 0.03f) },
-                            label = "title",
-                            modifier = Modifier.weight(1f),
-                        ) { t ->
-                            com.pronotes.app.ui.GradientTitle(t, MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold))
-                        }
+                        },
+                        AppMenuItem(appStrings.quickNote, iconVector = Icons.Rounded.Bolt) {
+                            scope.launch {
+                                val k = PagePreset.UNITS_PER_MM
+                                val defaultPreset = newBookPrefs.defaultPreset
+                                val defaultLandscape = newBookPrefs.defaultLandscape
+                                val defaultPaper = newBookPrefs.defaultPaper
+                                var w = defaultPreset.wMm * k
+                                var h = defaultPreset.hMm * k
+                                if (!defaultPreset.isWhiteboard && defaultLandscape != (w > h)) {
+                                    val t = w; w = h; h = t
+                                }
+                                onOpen(
+                                    repo.createNotebook(
+                                        appStrings.quickNote, folderId, CoverColors.random(), defaultPaper,
+                                        width = w, height = h, isWhiteboard = defaultPreset.isWhiteboard,
+                                    ),
+                                )
+                            }
+                        },
+                        AppMenuItem("Notebook templates", iconVector = Icons.Rounded.DashboardCustomize) { destination = "Templates" },
+                        AppMenuItem("Online books", iconVector = Icons.Rounded.LocalLibrary) { destination = "Books" },
+                        AppMenuItem("Community marketplace", iconVector = Icons.Rounded.Storefront) { destination = "Marketplace" },
+                        AppMenuItem("PDF Station", iconVector = Icons.Rounded.PictureAsPdf) { destination = "PDF Station" },
+                        AppMenuItem(guideLabel, iconVector = Icons.Rounded.Explore) { showGuide = true },
+                        AppMenuItem(appStrings.folder, iconVector = Icons.Rounded.CreateNewFolder) { newFolder = true },
+                        AppMenuItem(
+                            if (newBookPrefs.storageFolderLabel.isBlank()) "Choose Storage Folder…"
+                            else "Storage: ${newBookPrefs.storageFolderLabel}",
+                            iconVector = Icons.Rounded.FolderSpecial,
+                        ) { pickStorageFolder.launch(null) },
+                        AppMenuItem(
+                            "Cloud Storage (Drive · OneDrive · iCloud)",
+                            iconVector = Icons.Rounded.Cloud,
+                        ) { cloudStorageOpen = true },
+                        AppMenuItem(appStrings.importFiles, iconVector = Icons.Rounded.UploadFile) {
+                            importFilesLauncher.launch(arrayOf("*/*"))
+                        },
+                        AppMenuItem("Paste notes from another app…", iconVector = Icons.Rounded.ContentPasteGo) { pasteImportOpen = true },
+                    )
+                }
+                val sortItems = remember(appStrings, sort) {
+                    SortBy.entries.map { s ->
+                        AppMenuItem(label = s.localizedLabel(appStrings), selected = sort == s) { sort = s }
+                    }
+                }
 
-                        if (section == Section.TRASH) {
-                            AppPill(
-                                selected = true,
-                                tint = ProButtonPalette.CoralRose,
-                                onClick = { if (entries.isNotEmpty()) emptyTrash = true },
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                            ) {
-                                Text(appStrings.emptyTrash, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                            }
-                        } else {
-                            if (section == Section.DOCUMENTS) {
-                                AppPill(
-                                    selected = false,
-                                    tint = ProButtonPalette.Violet,
-                                    onClick = { newFolder = true },
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                // Scrollable header block (glides smoothly beneath the floating nav pills & soft top blur — zero fixed bar)
+                val libraryScrollHeader: @Composable () -> Unit = {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp, bottom = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (folderId != null && section == Section.DOCUMENTS) {
+                                var upHot by remember { mutableStateOf(false) }
+                                Box(
+                                    Modifier
+                                        .clip(CircleShape)
+                                        .libraryDropTarget(onHover = { upHot = it }) { payload -> dropInto(payload, currentFolder?.parentId) }
+                                        .background(if (upHot) ProButtonPalette.ElectricBlue.copy(alpha = 0.22f) else Color.Transparent),
                                 ) {
-                                    Icon(Icons.Rounded.CreateNewFolder, appStrings.folder, Modifier.size(17.dp))
-                                    if (wide) {
-                                        Spacer(Modifier.width(5.dp))
-                                        Text(
-                                            if (folderId != null) appStrings.subfolder else appStrings.folder,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                        )
+                                    IconButton(onClick = { folderId = currentFolder?.parentId }) {
+                                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Up")
                                     }
                                 }
-                                Spacer(Modifier.width(6.dp))
                             }
-                            val guideLabel = stringResource(R.string.library_guide_title)
-                            val createItems = remember(appStrings, folderId, newBookPrefs, guideLabel) {
-                                listOf(
-                                    AppMenuItem(appStrings.notebook, iconVector = Icons.Rounded.AutoStories) { newNotebook = true },
-                                    AppMenuItem(appStrings.infiniteWhiteboard, iconVector = Icons.Rounded.Gesture) {
-                                        scope.launch {
-                                            val k = PagePreset.UNITS_PER_MM
-                                            val p = PagePreset.WHITEBOARD
-                                            val id = repo.createNotebook(
-                                                "Whiteboard", folderId, 0xFF3D6CF4.toInt(), PaperStyle.DOTTED,
-                                                width = p.wMm * k, height = p.hMm * k, isWhiteboard = true,
+                            val perfMode = com.pronotes.app.ui.LocalPerformanceMode.current
+                            val motionStyle = com.pronotes.app.ui.LocalMotionStyle.current
+                            AnimatedContent(
+                                targetState = title,
+                                transitionSpec = { com.pronotes.app.ui.ProMotion.contentSwap(reduceMotion, perfMode, motionStyle, 0.03f) },
+                                label = "title",
+                                modifier = Modifier.weight(1f),
+                            ) { t ->
+                                com.pronotes.app.ui.GradientTitle(t, MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold))
+                            }
+
+                            if (section == Section.TRASH) {
+                                AppPill(
+                                    selected = true,
+                                    tint = ProButtonPalette.CoralRose,
+                                    onClick = { if (entries.isNotEmpty()) emptyTrash = true },
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                ) {
+                                    Text(appStrings.emptyTrash, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                                }
+                            } else {
+                                if (section == Section.DOCUMENTS) {
+                                    AppPill(
+                                        selected = false,
+                                        tint = ProButtonPalette.Violet,
+                                        onClick = { newFolder = true },
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                    ) {
+                                        Icon(Icons.Rounded.CreateNewFolder, appStrings.folder, Modifier.size(17.dp))
+                                        if (wide) {
+                                            Spacer(Modifier.width(5.dp))
+                                            Text(
+                                                if (folderId != null) appStrings.subfolder else appStrings.folder,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.SemiBold,
                                             )
-                                            onOpen(id)
                                         }
-                                    },
-                                    AppMenuItem(appStrings.conceptMapCanvas, iconVector = Icons.Rounded.Hub) {
-                                        scope.launch {
-                                            val k = PagePreset.UNITS_PER_MM
-                                            val p = PagePreset.WHITEBOARD
-                                            val id = repo.createNotebook(
-                                                "Concept Map", folderId, 0xFF9B51E0.toInt(), PaperStyle.DOTTED,
-                                                width = p.wMm * k, height = p.hMm * k, isWhiteboard = true,
-                                            )
-                                            val pages = repo.loadPages(id).toMutableList()
-                                            if (pages.isNotEmpty()) {
-                                                val first = pages[0]
-                                                val root = MindNodeItem(
-                                                    ItemIds.next(),
-                                                    first.width / 2f - 130f,
-                                                    first.height / 2f - 44f,
-                                                    260f,
-                                                    88f,
-                                                    "Central Topic",
-                                                    null,
-                                                    0xFF3D6CF4.toInt(),
-                                                    "pill",
-                                                )
-                                                pages[0] = first.copy(items = listOf(root))
-                                                repo.savePages(id, pages)
-                                            }
-                                            SettingsStore.get(context).setPref("startTool_$id", Tool.MINDMAP.name)
-                                            onOpen(id)
-                                        }
-                                    },
-                                    AppMenuItem(appStrings.quickNote, iconVector = Icons.Rounded.Bolt) {
+                                    }
+                                    Spacer(Modifier.width(6.dp))
+                                }
+                                LibraryCreateMenu(
+                                    label = appStrings.newAction,
+                                    items = createItems,
+                                    onLongPress = {
                                         scope.launch {
                                             val k = PagePreset.UNITS_PER_MM
                                             val defaultPreset = newBookPrefs.defaultPreset
@@ -764,360 +869,399 @@ fun LibraryScreen(
                                             if (!defaultPreset.isWhiteboard && defaultLandscape != (w > h)) {
                                                 val t = w; w = h; h = t
                                             }
-                                            onOpen(
-                                                repo.createNotebook(
-                                                    appStrings.quickNote, folderId, CoverColors.random(), defaultPaper,
-                                                    width = w, height = h, isWhiteboard = defaultPreset.isWhiteboard,
-                                                ),
+                                            val startColor = CoverColors.getOrElse(6) { CoverColors.first() }
+                                            val coverSpec = if (newBookPrefs.thumbCovers) "thumb" else "solid:$startColor"
+                                            val includeCoverPage = newBookPrefs.defaultCoverPage && coverSpec != "thumb" && !defaultPreset.isWhiteboard
+                                            val defaultTitle = if (defaultPreset.isWhiteboard) "Whiteboard" else appStrings.untitledNotebook
+                                            val id = repo.createNotebook(
+                                                defaultTitle,
+                                                folderId,
+                                                startColor,
+                                                defaultPaper,
+                                                coverSpec,
+                                                width = w,
+                                                height = h,
+                                                paperColor = null,
+                                                coverPage = includeCoverPage,
+                                                isWhiteboard = defaultPreset.isWhiteboard,
                                             )
+                                            onOpen(id)
                                         }
                                     },
-                                    AppMenuItem("Notebook templates", iconVector = Icons.Rounded.DashboardCustomize) { destination = "Templates" },
-                                    AppMenuItem("Online books", iconVector = Icons.Rounded.LocalLibrary) { destination = "Books" },
-                                    AppMenuItem("Community marketplace", iconVector = Icons.Rounded.Storefront) { destination = "Marketplace" },
-                                    AppMenuItem("PDF Station", iconVector = Icons.Rounded.PictureAsPdf) { destination = "PDF Station" },
-                                    AppMenuItem(guideLabel, iconVector = Icons.Rounded.Explore) { showGuide = true },
-                                    AppMenuItem(appStrings.folder, iconVector = Icons.Rounded.CreateNewFolder) { newFolder = true },
-                                    AppMenuItem(
-                                        if (newBookPrefs.storageFolderLabel.isBlank()) "Choose Storage Folder…"
-                                        else "Storage: ${newBookPrefs.storageFolderLabel}",
-                                        iconVector = Icons.Rounded.FolderSpecial,
-                                    ) { pickStorageFolder.launch(null) },
-                                    AppMenuItem(
-                                        "Cloud Storage (Drive · OneDrive · iCloud)",
-                                        iconVector = Icons.Rounded.Cloud,
-                                    ) { cloudStorageOpen = true },
-                                    AppMenuItem(appStrings.importFiles, iconVector = Icons.Rounded.UploadFile) {
-                                        importFilesLauncher.launch(arrayOf("*/*"))
-                                    },
-                                    AppMenuItem("Paste notes from another app…", iconVector = Icons.Rounded.ContentPasteGo) { pasteImportOpen = true },
                                 )
                             }
-                            LibraryCreateMenu(
-                                label = appStrings.newAction,
-                                items = createItems,
-                                onLongPress = {
-                                    scope.launch {
-                                        val k = PagePreset.UNITS_PER_MM
-                                        val defaultPreset = newBookPrefs.defaultPreset
-                                        val defaultLandscape = newBookPrefs.defaultLandscape
-                                        val defaultPaper = newBookPrefs.defaultPaper
-                                        var w = defaultPreset.wMm * k
-                                        var h = defaultPreset.hMm * k
-                                        if (!defaultPreset.isWhiteboard && defaultLandscape != (w > h)) {
-                                            val t = w; w = h; h = t
-                                        }
-                                        val startColor = CoverColors.getOrElse(6) { CoverColors.first() }
-                                        val coverSpec = if (newBookPrefs.thumbCovers) "thumb" else "solid:$startColor"
-                                        val includeCoverPage = newBookPrefs.defaultCoverPage && coverSpec != "thumb" && !defaultPreset.isWhiteboard
-                                        val defaultTitle = if (defaultPreset.isWhiteboard) "Whiteboard" else appStrings.untitledNotebook
-                                        val id = repo.createNotebook(
-                                            defaultTitle,
-                                            folderId,
-                                            startColor,
-                                            defaultPaper,
-                                            coverSpec,
-                                            width = w,
-                                            height = h,
-                                            paperColor = null,
-                                            coverPage = includeCoverPage,
-                                            isWhiteboard = defaultPreset.isWhiteboard,
-                                        )
-                                        onOpen(id)
-                                    }
-                                },
-                            )
-                        }
 
-                        Spacer(Modifier.width(8.dp))
-                        val sortItems = remember(appStrings, sort) {
-                            SortBy.entries.map { s ->
-                                AppMenuItem(label = s.localizedLabel(appStrings), selected = sort == s) { sort = s }
-                            }
-                        }
-                        AppMenuButton(
-                            contentPadding = PaddingValues(0.dp),
-                            items = sortItems,
-                            contentDescription = "Sort notebooks",
-                            role = SurfaceRole.Control,
-                            shape = appPillShape(),
-                        ) {
-                            Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text(sort.localizedLabel(appStrings), style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                                Spacer(Modifier.width(2.dp))
-                                Icon(Icons.Filled.KeyboardArrowDown, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-
-                        Spacer(Modifier.width(6.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            AppPill(
-                                selected = !listView,
-                                tint = ProButtonPalette.Emerald,
-                                onClick = { listView = false },
-                                contentPadding = PaddingValues(8.dp),
+                            Spacer(Modifier.width(8.dp))
+                            AppMenuButton(
+                                contentPadding = PaddingValues(0.dp),
+                                items = sortItems,
+                                contentDescription = "Sort notebooks",
+                                role = SurfaceRole.Control,
+                                shape = appPillShape(),
                             ) {
-                                Icon(Icons.Rounded.GridView, "Grid", Modifier.size(18.dp))
+                                Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(sort.localizedLabel(appStrings), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                    Spacer(Modifier.width(2.dp))
+                                    Icon(Icons.Filled.KeyboardArrowDown, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                             }
-                            AppPill(
-                                selected = listView,
-                                tint = ProButtonPalette.SkyCyan,
-                                onClick = { listView = true },
-                                contentPadding = PaddingValues(8.dp),
+
+                            Spacer(Modifier.width(6.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                AppPill(
+                                    selected = !listView,
+                                    tint = ProButtonPalette.Emerald,
+                                    onClick = { listView = false },
+                                    contentPadding = PaddingValues(8.dp),
+                                ) {
+                                    Icon(Icons.Rounded.GridView, "Grid", Modifier.size(18.dp))
+                                }
+                                AppPill(
+                                    selected = listView,
+                                    tint = ProButtonPalette.SkyCyan,
+                                    onClick = { listView = true },
+                                    contentPadding = PaddingValues(8.dp),
+                                ) {
+                                    Icon(Icons.AutoMirrored.Outlined.ViewList, "List", Modifier.size(18.dp))
+                                }
+                            }
+                        }
+
+                        // Nested Folder Breadcrumb Trail (Documents > Folder > Subfolder)
+                        if (section == Section.DOCUMENTS && folderId != null) {
+                            val trail = remember(lib.folders, folderId) {
+                                val list = ArrayList<Folder>()
+                                var cur = folderId
+                                var guard = 0
+                                while (cur != null && guard < 16) {
+                                    val f = lib.folders.firstOrNull { it.id == cur } ?: break
+                                    list.add(0, f)
+                                    cur = f.parentId
+                                    guard++
+                                }
+                                list
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                Icon(Icons.AutoMirrored.Outlined.ViewList, "List", Modifier.size(18.dp))
-                            }
-                        }
-                    }
-
-                    HorizontalDivider(
-                        modifier = Modifier.padding(horizontal = 24.dp),
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-                    )
-
-                    // Nested Folder Breadcrumb Trail (Documents > Folder > Subfolder)
-                    if (section == Section.DOCUMENTS && folderId != null) {
-                        val trail = remember(lib.folders, folderId) {
-                            val list = ArrayList<Folder>()
-                            var cur = folderId
-                            var guard = 0
-                            while (cur != null && guard < 16) {
-                                val f = lib.folders.firstOrNull { it.id == cur } ?: break
-                                list.add(0, f)
-                                cur = f.parentId
-                                guard++
-                            }
-                            list
-                        }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState())
-                                .padding(horizontal = 24.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            AppChip(
-                                selected = false,
-                                onClick = { folderId = null },
-                                label = "Documents",
-                                tint = ProButtonPalette.ElectricBlue,
-                            )
-                            trail.forEachIndexed { idx, f ->
-                                Text("›", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 AppChip(
-                                    selected = idx == trail.lastIndex,
-                                    onClick = { folderId = f.id },
-                                    label = "${f.emoji.ifBlank { "📁" }} ${f.name}",
-                                    tint = Color(f.color),
+                                    selected = false,
+                                    onClick = { folderId = null },
+                                    label = "Documents",
+                                    tint = ProButtonPalette.ElectricBlue,
+                                )
+                                trail.forEachIndexed { idx, f ->
+                                    Text("›", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    AppChip(
+                                        selected = idx == trail.lastIndex,
+                                        onClick = { folderId = f.id },
+                                        label = "${f.emoji.ifBlank { "📁" }} ${f.name}",
+                                        tint = Color(f.color),
+                                    )
+                                }
+                            }
+                        }
+
+                        // Compact single utility strip: Storage Folder + Select & batch actions
+                        if (section != Section.TRASH) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                AppChip(
+                                    selected = newBookPrefs.storageFolderLabel.isNotBlank(),
+                                    onClick = { pickStorageFolder.launch(null) },
+                                    label = if (newBookPrefs.storageFolderLabel.isBlank()) "Save Folder…" else "💾 ${newBookPrefs.storageFolderLabel}",
+                                    tint = Color(0xFF7C3AED),
+                                )
+                                AppChip(
+                                    selected = selectionMode,
+                                    onClick = { if (!batchBusy) { selectionMode = !selectionMode; selectedDocuments = emptySet() } },
+                                    label = if (selectionMode) "Done (${selectedDocuments.size})" else "Select",
+                                    tint = ProButtonPalette.ElectricBlue,
+                                )
+                                if (selectionMode) {
+                                    TextButton(enabled = !batchBusy, onClick = { selectedDocuments = entries.filterIsInstance<Entry.N>().map { it.note.id }.toSet() }) { Text("Select all") }
+                                    TextButton(enabled = !batchBusy, onClick = { selectedDocuments = emptySet() }) { Text("Clear") }
+                                    TextButton(enabled = selectedDocuments.isNotEmpty() && !batchBusy, onClick = {
+                                        val firstNote = lib.notebooks.firstOrNull { it.id in selectedDocuments }
+                                        if (firstNote != null) {
+                                            exportPdfTarget = firstNote
+                                            val safe = firstNote.title.replace(Regex("[^a-zA-Z0-9._ -]"), "_").trim().ifBlank { "Notebook" }
+                                            exportPdfLauncher.launch("$safe.pdf")
+                                        }
+                                    }) { Text("Export PDF") }
+                                    TextButton(enabled = selectedDocuments.isNotEmpty() && !batchBusy, onClick = {
+                                        val ids = selectedDocuments
+                                        batchBusy = true
+                                        scope.launch {
+                                            try {
+                                                lib.notebooks.filter { it.id in ids && !it.favorite }.forEach { repo.toggleFavorite(it.id) }
+                                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                                throw cancelled
+                                            } catch (_: Exception) {
+                                                android.widget.Toast.makeText(context, "Could not update every favorite. Please try again.", android.widget.Toast.LENGTH_LONG).show()
+                                            } finally { batchBusy = false }
+                                        }
+                                    }) { Text("Favorite") }
+                                    TextButton(enabled = selectedDocuments.isNotEmpty() && !batchBusy, onClick = { bulkMoveOpen = true }) { Text("Move") }
+                                    TextButton(enabled = selectedDocuments.isNotEmpty() && !batchBusy, onClick = { confirmBulkTrash = selectedDocuments.toSet() }) { Text("Trash") }
+                                }
+                            }
+                        }
+
+                        AnimatedVisibility(searching) {
+                            AppCard(
+                                hero = false,
+                                shape = appCardShape(),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                OutlinedTextField(
+                                    query,
+                                    { query = it },
+                                    placeholder = {
+                                        com.pronotes.app.ui.AnimatedGradientSearchPlaceholder(appStrings.searchPrompt)
+                                    },
+                                    singleLine = true,
+                                    leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                                    trailingIcon = { IconButton(onClick = { query = ""; searching = false; searchFocusManager.clearFocus(); searchKeyboard?.hide() }) { Icon(Icons.Filled.Close, "Cancel search") } },
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.fillMaxWidth(),
                                 )
                             }
                         }
                     }
+                }
 
-                    if (section != Section.TRASH) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState())
-                                .padding(horizontal = 24.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            AppChip(
-                                selected = newBookPrefs.storageFolderLabel.isNotBlank(),
-                                onClick = { pickStorageFolder.launch(null) },
-                                label = if (newBookPrefs.storageFolderLabel.isBlank()) "Save Folder…" else "💾 ${newBookPrefs.storageFolderLabel}",
-                                tint = Color(0xFF7C3AED),
-                            )
+                // Pure full-bleed right pane (no LookaheadScope/animateBounds overhead during 120Hz scroll)
+                Box(Modifier.weight(1f).fillMaxHeight()) {
+                  val dropFolderId = folderId
+                  PdfDropZone(
+                      enabled = section == Section.DOCUMENTS && !showGuide && !compactSidebar,
+                      busy = pdfImportProgress != null,
+                      modifier = Modifier.fillMaxSize().hazeSource(libraryHazeState),
+                      onImport = { uris ->
+                          val destinationFolder = dropFolderId
+                          var failures = 0
+                          try {
+                              for (uri in uris) {
+                                  try {
+                                      repo.importPdf(uri, destinationFolder) { title, page, total ->
+                                          pdfImportProgress = Triple(title, page, total)
+                                      }
+                                  } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                      throw cancelled
+                                  } catch (_: Exception) {
+                                      failures++
+                                  }
+                              }
+                              if (failures > 0) android.widget.Toast.makeText(
+                                  context, "Could not import $failures PDF file(s). Check that they are readable and unlocked.",
+                                  android.widget.Toast.LENGTH_LONG,
+                              ).show()
+                          } finally {
+                              pdfImportProgress = null
+                          }
+                      },
+                  ) {
+                      if (entries.isEmpty()) {
+                          Column(
+                              modifier = Modifier
+                                  .fillMaxSize()
+                                  .verticalScroll(rememberScrollState())
+                                  .padding(start = 20.dp, end = 20.dp, top = topHeaderInset, bottom = listBottomPad),
+                          ) {
+                              libraryScrollHeader()
+                              Box(
+                                  modifier = Modifier.fillMaxWidth().heightIn(min = 340.dp),
+                                  contentAlignment = Alignment.Center,
+                              ) {
+                                  if (query.isNotBlank()) {
+                                      Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                          Text("No matches", style = MaterialTheme.typography.titleLarge)
+                                          TextButton(onClick = { query = "" }) { Text("Clear filters") }
+                                      }
+                                  } else {
+                                      EmptyState(section, inFolder = currentFolder != null, onNew = { newNotebook = true })
+                                  }
+                              }
+                          }
+                      } else {
+                          val gridPerfMode = com.pronotes.app.ui.LocalPerformanceMode.current
+                          val gridMotionStyle = com.pronotes.app.ui.LocalMotionStyle.current
+                          AnimatedContent(
+                              targetState = Triple(section, folderId, listView),
+                              transitionSpec = {
+                                  com.pronotes.app.ui.ProMotion.contentSwap(reduceMotion, gridPerfMode, gridMotionStyle, 0.04f)
+                              },
+                              label = "grid",
+                          ) { (_, _, asList) ->
+                              if (asList) {
+                                  val rowGapPx = with(density) { 10.dp.toPx() }
+                                  val topStackAnchorOffsetPx = with(density) { 12.dp.toPx() }
+                                  val bottomStackInsetPx = with(density) { (navBottom + 96.dp).toPx() }
+                                  val peekStepPx = with(density) { 8.5.dp.toPx() }
+                                  LazyColumn(
+                                      state = listScrollState,
+                                      modifier = Modifier.fillMaxSize(),
+                                      contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = topHeaderInset, bottom = listBottomPad),
+                                      verticalArrangement = Arrangement.spacedBy(10.dp),
+                                  ) {
+                                      item(key = "lib-header", contentType = "header") {
+                                          libraryScrollHeader()
+                                      }
+                                      items(
+                                          entries,
+                                          key = { keyOf(it) },
+                                          contentType = { if (it is Entry.F) "folder_row" else "note_row" },
+                                      ) { e ->
+                                          val itemKey = remember(e) { keyOf(e) }
+                                          val animMod = if (reduceMotion) Modifier else Modifier.animateItem()
+                                          Box(
+                                              modifier = animMod
+                                                  .fillMaxWidth()
+                                                  .layout { measurable, constraints ->
+                                                      val placeable = measurable.measure(constraints)
+                                                      layout(placeable.width, placeable.height) {
+                                                          var dynamicZ = 100f
+                                                          if (scrollStacking) {
+                                                              val info = listScrollState.layoutInfo
+                                                              val itemInfo = info.visibleItemsInfo.firstOrNull { it.key == itemKey }
+                                                              if (itemInfo != null) {
+                                                                  val itemY = itemInfo.offset.toFloat()
+                                                                  val itemH = itemInfo.size.toFloat().coerceAtLeast(1f)
+                                                                  val topOverflow = (topStackAnchorOffsetPx - itemY).coerceAtLeast(0f)
+                                                                  val bottomAnchorOffset = (info.viewportEndOffset.toFloat() - bottomStackInsetPx - itemH)
+                                                                      .coerceAtLeast(topStackAnchorOffsetPx + itemH + rowGapPx)
+                                                                  val bottomOverflow = (itemY - bottomAnchorOffset).coerceAtLeast(0f)
+                                                                  dynamicZ = when {
+                                                                      topOverflow > 0f -> 100f - topOverflow * 0.01f
+                                                                      bottomOverflow > 0f -> 100f - bottomOverflow * 0.01f
+                                                                      else -> 100f
+                                                                  }
+                                                              }
+                                                          }
+                                                          placeable.place(0, 0, zIndex = dynamicZ)
+                                                      }
+                                                  }
+                                                  .graphicsLayer {
+                                                      if (!scrollStacking) return@graphicsLayer
+                                                      val info = listScrollState.layoutInfo
+                                                      val itemInfo = info.visibleItemsInfo.firstOrNull { it.key == itemKey } ?: return@graphicsLayer
+                                                      val itemY = itemInfo.offset.toFloat()
+                                                      val itemH = itemInfo.size.toFloat().coerceAtLeast(1f)
+                                                      val step = (itemH + rowGapPx).coerceAtLeast(1f)
+                                                      val bottomAnchorOffset = (info.viewportEndOffset.toFloat() - bottomStackInsetPx - itemH)
+                                                          .coerceAtLeast(topStackAnchorOffsetPx + itemH + rowGapPx)
 
-                        }
-                    }
-
-                    AnimatedVisibility(searching) {
-                        AppCard(
-                            hero = false,
-                            shape = appCardShape(),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
-                        ) {
-                            OutlinedTextField(
-                                query,
-                                { query = it },
-                                placeholder = {
-                                    com.pronotes.app.ui.AnimatedGradientSearchPlaceholder(appStrings.searchPrompt)
-                                },
-                                singleLine = true,
-                                leadingIcon = { Icon(Icons.Rounded.Search, null) },
-                                trailingIcon = { IconButton(onClick = { query = ""; searching = false; searchFocusManager.clearFocus(); searchKeyboard?.hide() }) { Icon(Icons.Filled.Close, "Cancel search") } },
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-                    }
-
-                    val actions = remember(selectionMode, selectedDocuments, repo) {
-                        TileActions(
-                            onOpenFolder = { f -> section = Section.DOCUMENTS; query = ""; searching = false; folderId = f.id },
-                            onOpenNote = { if (selectionMode) toggleDocument(it.id) else onOpen(it.id) },
-                            selectionMode = selectionMode,
-                            selectedIds = selectedDocuments,
-                            onToggleSelect = { toggleDocument(it) },
-                            onRename = { renaming = it },
-                            onMove = { moving = it },
-                            onDelete = { deleting = it },
-                            onEditFolder = { folderEdit = it },
-                            onCover = { coverFor = it },
-                            onFavorite = { scope.launch { repo.toggleFavorite(it.id) } },
-                            onDuplicate = { scope.launch { repo.duplicateNotebook(it.id) } },
-                            onExportPdf = { note ->
-                                exportPdfTarget = note
-                                val safe = note.title.replace(Regex("[^a-zA-Z0-9._ -]"), "_").trim().ifBlank { "Notebook" }
-                                exportPdfLauncher.launch("$safe.pdf")
-                            },
-                            onSharePdf = { note -> shareNoteAsPdf(note) },
-                            onRestore = { scope.launch { repo.restoreNotebook(it.id) } },
-                            onDeleteForever = { forever = it },
-                            onDrop = { payload, target -> dropInto(payload, target) },
-                        )
-                    }
-
-                    if (section != Section.TRASH) {
-                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                            TextButton(enabled = !batchBusy, onClick = { selectionMode = !selectionMode; selectedDocuments = emptySet() }) {
-                                Text(if (selectionMode) "Done (${selectedDocuments.size})" else "Select")
-                            }
-                            if (selectionMode) {
-                                TextButton(enabled = !batchBusy, onClick = { selectedDocuments = entries.filterIsInstance<Entry.N>().map { it.note.id }.toSet() }) { Text("Select all") }
-                                TextButton(enabled = !batchBusy, onClick = { selectedDocuments = emptySet() }) { Text("Clear") }
-                                TextButton(enabled = selectedDocuments.isNotEmpty() && !batchBusy, onClick = {
-                                    val firstNote = lib.notebooks.firstOrNull { it.id in selectedDocuments }
-                                    if (firstNote != null) {
-                                        exportPdfTarget = firstNote
-                                        val safe = firstNote.title.replace(Regex("[^a-zA-Z0-9._ -]"), "_").trim().ifBlank { "Notebook" }
-                                        exportPdfLauncher.launch("$safe.pdf")
-                                    }
-                                }) { Text("Export PDF") }
-                                TextButton(enabled = selectedDocuments.isNotEmpty() && !batchBusy, onClick = {
-                                    val ids = selectedDocuments
-                                    batchBusy = true
-                                    scope.launch {
-                                        try {
-                                            lib.notebooks.filter { it.id in ids && !it.favorite }.forEach { repo.toggleFavorite(it.id) }
-                                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                                            throw cancelled
-                                        } catch (_: Exception) {
-                                            android.widget.Toast.makeText(context, "Could not update every favorite. Please try again.", android.widget.Toast.LENGTH_LONG).show()
-                                        } finally { batchBusy = false }
-                                    }
-                                }) { Text("Favorite") }
-                                TextButton(enabled = selectedDocuments.isNotEmpty() && !batchBusy, onClick = { bulkMoveOpen = true }) { Text("Move") }
-                                TextButton(enabled = selectedDocuments.isNotEmpty() && !batchBusy, onClick = { confirmBulkTrash = selectedDocuments.toSet() }) { Text("Trash") }
-                            }
-                        }
-                    }
-                    val listBottomPad = appContentBottomPadding(82.dp)
-                    val listScrollState = rememberLazyListState()
-                    val gridScrollState = rememberLazyGridState()
-                    val libraryScrolled by remember(listView, listScrollState, gridScrollState) {
-                        derivedStateOf {
-                            if (listView) {
-                                listScrollState.firstVisibleItemIndex > 0 || listScrollState.firstVisibleItemScrollOffset > 8
-                            } else {
-                                gridScrollState.firstVisibleItemIndex > 0 || gridScrollState.firstVisibleItemScrollOffset > 8
-                            }
-                        }
-                    }
-
-                    val dropFolderId = folderId
-                    PdfDropZone(
-                        enabled = section == Section.DOCUMENTS && !showGuide && !compactSidebar,
-                        busy = pdfImportProgress != null,
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
-                        onImport = { uris ->
-                            val destinationFolder = dropFolderId
-                            var failures = 0
-                            try {
-                                for (uri in uris) {
-                                    try {
-                                        repo.importPdf(uri, destinationFolder) { title, page, total ->
-                                            pdfImportProgress = Triple(title, page, total)
-                                        }
-                                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                                        throw cancelled
-                                    } catch (_: Exception) {
-                                        failures++
-                                    }
-                                }
-                                if (failures > 0) android.widget.Toast.makeText(
-                                    context, "Could not import $failures PDF file(s). Check that they are readable and unlocked.",
-                                    android.widget.Toast.LENGTH_LONG,
-                                ).show()
-                            } finally {
-                                pdfImportProgress = null
-                            }
-                        },
-                    ) {
-                        if (entries.isEmpty()) {
-                            if (query.isNotBlank()) {
-                                Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text("No matches", style = MaterialTheme.typography.titleLarge)
-                                    TextButton(onClick = { query = "" }) { Text("Clear filters") }
-                                }
-                            } else {
-                                EmptyState(section, inFolder = currentFolder != null, onNew = { newNotebook = true })
-                            }
-                        } else {
-                            val gridPerfMode = com.pronotes.app.ui.LocalPerformanceMode.current
-                            val gridMotionStyle = com.pronotes.app.ui.LocalMotionStyle.current
-                            AnimatedContent(
-                                targetState = Triple(section, folderId, listView),
-                                transitionSpec = {
-                                    com.pronotes.app.ui.ProMotion.contentSwap(reduceMotion, gridPerfMode, gridMotionStyle, 0.05f)
-                                },
-                                label = "grid",
-                            ) { (_, _, asList) ->
-                                if (asList) {
-                                    LazyColumn(
-                                        state = listScrollState,
-                                        modifier = Modifier.fillMaxSize(),
-                                        contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 12.dp, bottom = listBottomPad),
-                                    ) {
-                                        items(
-                                            entries,
-                                            key = { keyOf(it) },
-                                            contentType = { if (it is Entry.F) "folder_row" else "note_row" },
-                                        ) { e ->
-                                            ListRow(e, repo, actions)
-                                        }
-                                    }
-                                } else {
-                                    LazyVerticalGrid(
-                                        state = gridScrollState,
-                                        columns = GridCells.Adaptive(154.dp),
-                                        modifier = Modifier.fillMaxSize(),
-                                        contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 14.dp, bottom = listBottomPad),
-                                        horizontalArrangement = Arrangement.spacedBy(24.dp),
-                                        verticalArrangement = Arrangement.spacedBy(24.dp),
-                                    ) {
-                                        items(
-                                            entries,
-                                            key = { keyOf(it) },
-                                            contentType = { if (it is Entry.F) "folder_tile" else "note_tile" },
-                                        ) { e ->
-                                            when (e) {
-                                                is Entry.F -> FolderTile(e, actions)
-                                                is Entry.N -> NotebookTile(e.note, repo, actions)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+                                                      if (itemY < topStackAnchorOffsetPx) {
+                                                          val passed = topStackAnchorOffsetPx - itemY
+                                                          val depth = passed / step
+                                                          val clampedDepth = depth.coerceIn(0f, 2.2f)
+                                                          val peekLift = (clampedDepth - 0.10f * clampedDepth * clampedDepth) * peekStepPx
+                                                          translationY = passed - peekLift
+                                                          val s = (1f - clampedDepth * 0.048f).coerceAtLeast(0.84f)
+                                                          scaleX = s
+                                                          scaleY = s
+                                                          transformOrigin = TransformOrigin(0.5f, 0f)
+                                                          alpha = when {
+                                                              depth <= 1.25f -> 1f - depth * 0.16f
+                                                              depth < 1.85f -> (1f - 1.25f * 0.16f) * (1f - (depth - 1.25f) / 0.60f)
+                                                              else -> 0f
+                                                          }
+                                                      } else if (itemY > bottomAnchorOffset) {
+                                                          val passed = itemY - bottomAnchorOffset
+                                                          val depth = passed / step
+                                                          val clampedDepth = depth.coerceIn(0f, 2.2f)
+                                                          val peekDrop = (clampedDepth - 0.10f * clampedDepth * clampedDepth) * peekStepPx
+                                                          translationY = -passed + peekDrop
+                                                          val s = (1f - clampedDepth * 0.048f).coerceAtLeast(0.84f)
+                                                          scaleX = s
+                                                          scaleY = s
+                                                          transformOrigin = TransformOrigin(0.5f, 1f)
+                                                          alpha = when {
+                                                              depth <= 1.25f -> 1f - depth * 0.16f
+                                                              depth < 1.85f -> (1f - 1.25f * 0.16f) * (1f - (depth - 1.25f) / 0.60f)
+                                                              else -> 0f
+                                                          }
+                                                      }
+                                                  },
+                                          ) {
+                                              ListRow(e, repo, actions)
+                                          }
+                                      }
+                                  }
+                              } else {
+                                  val gridTopEdgePx = with(density) { 8.dp.toPx() }
+                                  val gridBottomInsetPx = with(density) { (navBottom + 44.dp).toPx() }
+                                  LazyVerticalGrid(
+                                      state = gridScrollState,
+                                      columns = GridCells.Adaptive(154.dp),
+                                      modifier = Modifier.fillMaxSize(),
+                                      contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = topHeaderInset, bottom = listBottomPad),
+                                      horizontalArrangement = Arrangement.spacedBy(20.dp),
+                                      verticalArrangement = Arrangement.spacedBy(22.dp),
+                                  ) {
+                                      item(
+                                          key = "lib-header",
+                                          span = { GridItemSpan(maxLineSpan) },
+                                          contentType = "header",
+                                      ) {
+                                          libraryScrollHeader()
+                                      }
+                                      items(
+                                          entries,
+                                          key = { keyOf(it) },
+                                          contentType = { if (it is Entry.F) "folder_tile" else "note_tile" },
+                                      ) { e ->
+                                          val itemKey = remember(e) { keyOf(e) }
+                                          val animMod = if (reduceMotion) Modifier else Modifier.animateItem()
+                                          Box(
+                                              modifier = animMod.graphicsLayer {
+                                                  if (!scrollStacking) return@graphicsLayer
+                                                  val info = gridScrollState.layoutInfo
+                                                  val itemInfo = info.visibleItemsInfo.firstOrNull { it.key == itemKey } ?: return@graphicsLayer
+                                                  val itemY = itemInfo.offset.y.toFloat()
+                                                  val itemH = itemInfo.size.height.toFloat().coerceAtLeast(1f)
+                                                  val bottomEdge = info.viewportEndOffset.toFloat() - gridBottomInsetPx
+                                                  if (itemY < gridTopEdgePx) {
+                                                      val p = ((gridTopEdgePx - itemY) / itemH).coerceIn(0f, 1f)
+                                                      val s = 1f - p * 0.055f
+                                                      scaleX = s
+                                                      scaleY = s
+                                                      alpha = 1f - p * 0.35f
+                                                      transformOrigin = TransformOrigin(0.5f, 0f)
+                                                  } else if (itemY + itemH > bottomEdge) {
+                                                      val p = (((itemY + itemH) - bottomEdge) / itemH).coerceIn(0f, 1f)
+                                                      val s = 1f - p * 0.055f
+                                                      scaleX = s
+                                                      scaleY = s
+                                                      alpha = 1f - p * 0.35f
+                                                      transformOrigin = TransformOrigin(0.5f, 1f)
+                                                  }
+                                              },
+                                          ) {
+                                              when (e) {
+                                                  is Entry.F -> FolderTile(e, actions)
+                                                  is Entry.N -> NotebookTile(e.note, repo, actions)
+                                              }
+                                          }
+                                      }
+                                  }
+                              }
+                          }
+                      }
                   }
 
-                  // Feather-soft edge blur extending cleanly behind status bar (zero top strip or seam)
+                  // Feather-soft edge blur extending cleanly behind status bar (matching SettingsScreen)
                   com.pronotes.app.ui.SoftEdgeBackdrop(
                       top = true,
                       hazeState = libraryHazeState,
@@ -1126,124 +1270,132 @@ fun LibraryScreen(
                       modifier = Modifier.align(Alignment.TopCenter),
                   )
 
-                  Column(
-                      modifier = Modifier
+                  // Floating translucent navigation bar over soft top blur
+                  Row(
+                      Modifier
                           .align(Alignment.TopCenter)
-                          .fillMaxWidth(),
+                          .fillMaxWidth()
+                          .statusBarsPadding()
+                          .padding(horizontal = 12.dp, vertical = 8.dp),
+                      verticalAlignment = Alignment.CenterVertically,
                   ) {
+                      if (!sidebar) {
+                          AppSurface(
+                              role = SurfaceRole.Control,
+                              containerColor = barScheme.surfaceContainerHigh.copy(alpha = 0.72f),
+                              contentColor = barScheme.onSurface,
+                              borderColor = barScheme.outlineVariant.copy(alpha = 0.30f),
+                              shape = appPillShape(),
+                              contentPadding = PaddingValues(9.dp),
+                              onClick = { if (wide) wideSidebar = true else compactSidebar = true },
+                          ) {
+                              ProIconView(ProIcon.SIDEBAR, barScheme.onSurface, Modifier.size(18.dp))
+                          }
+                          Spacer(Modifier.width(6.dp))
+                      }
+
+                      val tabs by store.tabs.collectAsStateWithLifecycle()
+                      val open = remember(tabs, lib.notebooks) {
+                          tabs.mapNotNull { id -> lib.notebooks.firstOrNull { it.id == id && it.deletedAt == null } }
+                      }
                       Row(
-                          Modifier
-                              .fillMaxWidth()
-                              .statusBarsPadding()
-                              .padding(horizontal = 10.dp, vertical = 6.dp),
+                          Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                          horizontalArrangement = Arrangement.spacedBy(6.dp),
                           verticalAlignment = Alignment.CenterVertically,
                       ) {
-                          if (!sidebar) {
+                          Section.entries.forEach { dest ->
+                              val isSel = section == dest
+                              AppSurface(
+                                  role = SurfaceRole.Control,
+                                  containerColor = if (isSel) barScheme.primary.copy(alpha = 0.16f) else barScheme.surfaceContainerHigh.copy(alpha = 0.56f),
+                                  contentColor = if (isSel) barScheme.primary else barScheme.onSurfaceVariant,
+                                  borderColor = if (isSel) barScheme.primary.copy(alpha = 0.36f) else barScheme.outlineVariant.copy(alpha = 0.22f),
+                                  shape = appPillShape(),
+                                  contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp),
+                                  onClick = { section = dest; folderId = null },
+                              ) {
+                                  Text(
+                                      dest.localizedLabel(appStrings),
+                                      style = MaterialTheme.typography.labelMedium,
+                                      color = if (isSel) barScheme.primary else barScheme.onSurfaceVariant,
+                                      fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                                      maxLines = 1,
+                                  )
+                              }
+                          }
+                          open.forEach { n ->
                               AppSurface(
                                   role = SurfaceRole.Control,
                                   containerColor = barScheme.surfaceContainerHigh.copy(alpha = 0.72f),
                                   contentColor = barScheme.onSurface,
-                                  borderColor = barScheme.outlineVariant.copy(alpha = 0.32f),
-                                  shape = appPillShape(),
-                                  contentPadding = PaddingValues(8.dp),
-                                  onClick = { if (wide) wideSidebar = true else compactSidebar = true },
+                                  borderColor = barScheme.outlineVariant.copy(alpha = 0.30f),
+                                  shape = RoundedCornerShape(12.dp),
+                                  contentPadding = PaddingValues(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                                  onClick = { onOpen(n.id) },
+                                  modifier = Modifier.widthIn(max = 200.dp),
                               ) {
-                                  ProIconView(ProIcon.SIDEBAR, barScheme.onSurface, Modifier.size(18.dp))
-                              }
-                              Spacer(Modifier.width(6.dp))
-                          }
-
-                          val tabs by store.tabs.collectAsStateWithLifecycle()
-                          val open = tabs.mapNotNull { id -> lib.notebooks.firstOrNull { it.id == id && it.deletedAt == null } }
-                          Row(
-                              Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-                              horizontalArrangement = Arrangement.spacedBy(6.dp),
-                              verticalAlignment = Alignment.CenterVertically,
-                          ) {
-                              Section.entries.forEach { destination ->
-                                  TextButton(onClick = { section = destination; folderId = null }) {
+                                  Row(verticalAlignment = Alignment.CenterVertically) {
                                       Text(
-                                          destination.localizedLabel(appStrings),
-                                          color = if (section == destination) barScheme.primary else barScheme.onSurfaceVariant,
-                                          fontWeight = if (section == destination) FontWeight.Bold else FontWeight.Medium,
+                                          n.title,
+                                          style = MaterialTheme.typography.labelSmall,
+                                          color = barScheme.onSurface,
                                           maxLines = 1,
+                                          overflow = TextOverflow.Ellipsis,
+                                          modifier = Modifier.weight(1f, fill = false),
                                       )
-                                  }
-                              }
-                              open.forEach { n ->
-                                  AppSurface(
-                                      role = SurfaceRole.Control,
-                                      containerColor = barScheme.surfaceContainerHigh.copy(alpha = 0.72f),
-                                      contentColor = barScheme.onSurface,
-                                      borderColor = barScheme.outlineVariant.copy(alpha = 0.30f),
-                                      shape = RoundedCornerShape(10.dp),
-                                      contentPadding = PaddingValues(start = 12.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
-                                      onClick = { onOpen(n.id) },
-                                      modifier = Modifier.widthIn(max = 200.dp),
-                                  ) {
-                                      Row(verticalAlignment = Alignment.CenterVertically) {
-                                          Text(
-                                              n.title,
-                                              style = MaterialTheme.typography.labelSmall,
-                                              color = barScheme.onSurface,
-                                              maxLines = 1,
-                                              overflow = TextOverflow.Ellipsis,
-                                              modifier = Modifier.weight(1f, fill = false),
-                                          )
-                                          Spacer(Modifier.width(6.dp))
-                                          Box(
-                                              Modifier.size(20.dp).clip(CircleShape).clickable { store.closeTab(n.id) },
-                                              contentAlignment = Alignment.Center,
-                                          ) {
-                                              ProIconView(ProIcon.CLOSE, barScheme.onSurfaceVariant, Modifier.size(11.dp))
-                                          }
+                                      Spacer(Modifier.width(6.dp))
+                                      Box(
+                                          Modifier.size(20.dp).clip(CircleShape).clickable { store.closeTab(n.id) },
+                                          contentAlignment = Alignment.Center,
+                                      ) {
+                                          ProIconView(ProIcon.CLOSE, barScheme.onSurfaceVariant, Modifier.size(11.dp))
                                       }
                                   }
                               }
                           }
+                      }
 
-                          Spacer(Modifier.width(4.dp))
-                          UpdatePill()
+                      Spacer(Modifier.width(4.dp))
+                      UpdatePill()
 
-                          Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                              AppPill(
-                                  tint = ProButtonPalette.VibrantOrange,
-                                  onClick = onOpenBookReader,
-                                  contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp),
-                              ) {
-                                  Icon(Icons.AutoMirrored.Outlined.MenuBook, appStrings.readerMode, Modifier.size(17.dp))
-                                  if (wide) {
-                                      Spacer(Modifier.width(5.dp))
-                                      Text(appStrings.readerMode, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
-                                  }
+                      Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                          AppPill(
+                              tint = ProButtonPalette.VibrantOrange,
+                              onClick = onOpenBookReader,
+                              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp),
+                          ) {
+                              Icon(Icons.AutoMirrored.Outlined.MenuBook, appStrings.readerMode, Modifier.size(17.dp))
+                              if (wide) {
+                                  Spacer(Modifier.width(5.dp))
+                                  Text(appStrings.readerMode, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
                               }
-                              AppPill(
-                                  tint = ProButtonPalette.SkyCyan,
-                                  onClick = { collabOpen = true },
-                                  contentPadding = PaddingValues(8.dp),
-                              ) {
-                                  Icon(Icons.Rounded.Groups, "Live Study Room", Modifier.size(19.dp))
-                              }
-                              AppPill(
-                                  selected = searching,
-                                  tint = ProButtonPalette.VibrantOrange,
-                                  onClick = { searching = !searching; if (!searching) query = "" },
-                                  contentPadding = PaddingValues(8.dp),
-                              ) {
-                                  ProIconView(ProIcon.SEARCH, if (searching) Color.White else ProButtonPalette.VibrantOrange, Modifier.size(18.dp))
-                              }
-                              AppPill(
-                                  tint = ProButtonPalette.MintTeal,
-                                  onClick = onSettings,
-                                  contentPadding = PaddingValues(8.dp),
-                              ) {
-                                  ProIconView(ProIcon.SETTINGS, ProButtonPalette.MintTeal, Modifier.size(18.dp))
-                              }
+                          }
+                          AppPill(
+                              tint = ProButtonPalette.SkyCyan,
+                              onClick = { collabOpen = true },
+                              contentPadding = PaddingValues(8.dp),
+                          ) {
+                              Icon(Icons.Rounded.Groups, "Live Study Room", Modifier.size(19.dp))
+                          }
+                          AppPill(
+                              selected = searching,
+                              tint = ProButtonPalette.VibrantOrange,
+                              onClick = { searching = !searching; if (!searching) query = "" },
+                              contentPadding = PaddingValues(8.dp),
+                          ) {
+                              ProIconView(ProIcon.SEARCH, if (searching) Color.White else ProButtonPalette.VibrantOrange, Modifier.size(18.dp))
+                          }
+                          AppPill(
+                              tint = ProButtonPalette.MintTeal,
+                              onClick = onSettings,
+                              contentPadding = PaddingValues(8.dp),
+                          ) {
+                              ProIconView(ProIcon.SETTINGS, ProButtonPalette.MintTeal, Modifier.size(18.dp))
                           }
                       }
                   }
 
-                  // Feather-soft bottom edge blur
+                  // Feather-soft bottom edge blur (matching SettingsScreen)
                   com.pronotes.app.ui.SoftEdgeBackdrop(
                       top = false,
                       hazeState = libraryHazeState,
@@ -1890,6 +2042,7 @@ private fun FolderTile(e: Entry.F, a: TileActions) {
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(0.75f)
+                .tactilePressScale(src, pressedScale = 0.962f)
                 .libraryDragSource("folder:${e.folder.id}", e.folder.name)
                 .libraryDropTarget(onHover = { dropHover = it }) { payload -> a.onDrop(payload, e.folder.id) }
                 .then(
@@ -1915,6 +2068,7 @@ private fun NotebookTile(note: NotebookMeta, repo: Repository, a: TileActions) {
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(0.75f)
+                .tactilePressScale(src, pressedScale = 0.962f)
                 .then(if (note.deletedAt == null) Modifier.libraryDragSource(if (note.id in a.selectedIds) "notes:"+a.selectedIds.sorted().joinToString(",") else "note:"+note.id, if (note.id in a.selectedIds) "${a.selectedIds.size} documents" else note.title) else Modifier)
                 .combinedClickable(
                     interactionSource = src,
@@ -1923,14 +2077,24 @@ private fun NotebookTile(note: NotebookMeta, repo: Repository, a: TileActions) {
                     onLongClick = if (note.deletedAt != null) ({ trashPrompt = true }) else null,
                 ),
         ) {
-            CoverArt(note.coverSpec, note.title, repo.noteDir(note.id), note.modified, Modifier.fillMaxSize())
-            if (note.id in a.selectedIds) Box(Modifier.matchParentSize().background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)).border(2.dp, MaterialTheme.colorScheme.primary, appCardShape()))
+            CoverArt(note.coverSpec, note.title, repo.noteDirPath(note.id), note.modified, Modifier.fillMaxSize())
+            if (note.id in a.selectedIds) Box(Modifier.matchParentSize().background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)).border(2.dp, MaterialTheme.colorScheme.primary, appCardShape()))
             if (a.selectionMode && note.deletedAt == null) Checkbox(
                 checked = note.id in a.selectedIds, onCheckedChange = { a.onToggleSelect(note.id) },
                 modifier = Modifier.align(Alignment.TopStart).padding(4.dp).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.95f), CircleShape),
             )
             if (note.favorite) {
-                Icon(Icons.Filled.Star, null, tint = Color(0xFFF2C94C), modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).size(20.dp))
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(7.dp)
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.34f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Filled.Star, null, tint = Color(0xFFF6C945), modifier = Modifier.size(16.dp))
+                }
             }
         }
         val formattedDate = remember(note.modified) { libraryDateFormat.get()!!.format(Date(note.modified)) }
@@ -1984,57 +2148,113 @@ private fun ListRow(e: Entry, repo: Repository, a: TileActions) {
     var trashPrompt by remember { mutableStateOf(false) }
     var dropHover by remember { mutableStateOf(false) }
     val items = remember(e, a) { if (e is Entry.N) noteMenuItems(e.note, a) else folderMenuItems(e as Entry.F, a) }
-    AppCard(
-        hero = false,
-        shape = appCardShape(),
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
+    val scheme = MaterialTheme.colorScheme
+    val dark = scheme.surface.luminance() < 0.4f
+    val reduceEffects = com.pronotes.app.ui.LocalReduceEffects.current
+    val selected = dropHover || (e is Entry.N && e.note.id in a.selectedIds)
+    val accent = when (e) {
+        is Entry.F -> Color(e.folder.color)
+        is Entry.N -> Color(e.note.coverColor)
+    }
+    // High-opacity frosted deck surface matching Settings iOS stack cards so overlapping cards stay crisp
+    val cardBg = if (selected) {
+        lerp(scheme.surfaceContainerHigh, scheme.primary, if (dark) 0.22f else 0.14f).copy(alpha = 0.98f)
+    } else if (dark) {
+        lerp(scheme.surfaceContainerHigh, accent, 0.05f).copy(alpha = 0.97f)
+    } else {
+        lerp(scheme.surfaceContainerLowest, scheme.surfaceContainerHigh, 0.42f).copy(alpha = 0.98f)
+    }
+    val borderBrush = if (selected) {
+        Brush.verticalGradient(listOf(scheme.primary.copy(alpha = 0.85f), scheme.primary.copy(alpha = 0.45f)))
+    } else if (dark) {
+        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.06f)))
+    } else {
+        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.96f), Color.Black.copy(alpha = 0.08f)))
+    }
+    val cardShape = RoundedCornerShape(24.dp)
+    val interactionSource = remember { MutableInteractionSource() }
+
+    Surface(
+        onClick = {
+            if (e is Entry.F) a.onOpenFolder(e.folder)
+            else (e as Entry.N).note.let { n -> if (n.deletedAt == null) a.onOpenNote(n) else trashPrompt = true }
+        },
+        interactionSource = interactionSource,
+        shape = cardShape,
+        color = cardBg,
+        border = BorderStroke(if (selected) 1.5.dp else 1.dp, borderBrush),
+        shadowElevation = if (reduceEffects) 0.dp else if (dark) 7.dp else 5.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .tactilePressScale(interactionSource, pressedScale = 0.978f)
             .then(when (e) {
-                is Entry.F -> Modifier.libraryDragSource("folder:"+e.folder.id, e.folder.name)
+                is Entry.F -> Modifier.libraryDragSource("folder:" + e.folder.id, e.folder.name)
                     .libraryDropTarget(onHover = { dropHover = it }) { payload -> a.onDrop(payload, e.folder.id) }
                 is Entry.N -> if (e.note.deletedAt == null) Modifier.libraryDragSource(
-                    if (e.note.id in a.selectedIds) "notes:"+a.selectedIds.sorted().joinToString(",") else "note:"+e.note.id,
-                    if (e.note.id in a.selectedIds) a.selectedIds.size.toString()+" documents" else e.note.title,
+                    if (e.note.id in a.selectedIds) "notes:" + a.selectedIds.sorted().joinToString(",") else "note:" + e.note.id,
+                    if (e.note.id in a.selectedIds) "${a.selectedIds.size} documents" else e.note.title,
                 ) else Modifier
-            })
-            .then(if (dropHover || (e is Entry.N && e.note.id in a.selectedIds)) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, appCardShape()) else Modifier),
+            }),
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            if (a.selectionMode && e is Entry.N && e.note.deletedAt == null) Checkbox(
-                checked = e.note.id in a.selectedIds,
-                onCheckedChange = { a.onToggleSelect(e.note.id) },
-            )
-            Row(
-                Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable {
-                        if (e is Entry.F) a.onOpenFolder(e.folder)
-                        else (e as Entry.N).note.let { n -> if (n.deletedAt == null) a.onOpenNote(n) else trashPrompt = true }
-                    }
-                    .padding(vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(Modifier.size(width = 44.dp, height = 56.dp)) {
-                    when (e) {
-                        is Entry.F -> FolderArt(e.folder.color, e.folder.emoji, Modifier.fillMaxSize())
-                        is Entry.N -> CoverArt(e.note.coverSpec, e.note.title, repo.noteDir(e.note.id), e.note.modified, Modifier.fillMaxSize(), showTitle = false)
-                    }
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (a.selectionMode && e is Entry.N && e.note.deletedAt == null) {
+                Checkbox(
+                    checked = e.note.id in a.selectedIds,
+                    onCheckedChange = { a.onToggleSelect(e.note.id) },
+                )
+            }
+            Box(Modifier.size(width = 44.dp, height = 56.dp)) {
+                when (e) {
+                    is Entry.F -> FolderArt(e.folder.color, e.folder.emoji, Modifier.fillMaxSize())
+                    is Entry.N -> CoverArt(e.note.coverSpec, e.note.title, repo.noteDirPath(e.note.id), e.note.modified, Modifier.fillMaxSize(), showTitle = false)
                 }
-                Spacer(Modifier.width(16.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(if (e is Entry.F) e.folder.name else (e as Entry.N).note.title, style = MaterialTheme.typography.titleMedium, maxLines = 1)
-                    val subLabel = remember(e) {
-                        if (e is Entry.F) "${e.count} items"
-                        else (e as Entry.N).note.let { "${it.pageCount} pages · " + libraryDateFormat.get()!!.format(Date(it.modified)) }
-                    }
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        subLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        if (e is Entry.F) e.folder.name else (e as Entry.N).note.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
-
+                    if (e is Entry.N && e.note.favorite) {
+                        Icon(Icons.Filled.Star, null, tint = Color(0xFFF6C945), modifier = Modifier.size(16.dp))
+                    }
+                    if (e is Entry.N && e.note.fromPdf) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(ProButtonPalette.CoralRose.copy(alpha = if (dark) 0.22f else 0.14f))
+                                .padding(horizontal = 6.dp, vertical = 1.dp),
+                        ) {
+                            Text(
+                                "PDF",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = ProButtonPalette.CoralRose,
+                            )
+                        }
+                    }
                 }
+                val subLabel = remember(e) {
+                    if (e is Entry.F) "${e.count} items"
+                    else (e as Entry.N).note.let { "${it.pageCount} pages · " + libraryDateFormat.get()!!.format(Date(it.modified)) }
+                }
+                Text(
+                    subLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             AppMenuButton(
                 contentPadding = PaddingValues(0.dp),
@@ -2043,8 +2263,8 @@ private fun ListRow(e: Entry, repo: Repository, a: TileActions) {
                 role = SurfaceRole.Control,
                 shape = appPillShape(),
             ) {
-                Box(Modifier.size(36.dp), Alignment.Center) {
-                    Icon(Icons.Filled.KeyboardArrowDown, "Options", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Box(Modifier.size(34.dp), Alignment.Center) {
+                    Icon(Icons.Filled.KeyboardArrowDown, "Options", Modifier.size(19.dp), tint = scheme.onSurfaceVariant)
                 }
             }
         }

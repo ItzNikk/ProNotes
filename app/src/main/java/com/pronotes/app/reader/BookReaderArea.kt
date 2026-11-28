@@ -48,11 +48,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import com.pronotes.app.ui.tactilePressScale
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -360,19 +364,21 @@ fun BookReaderHubScreen(
                     MaterialTheme.colorScheme.background else warmDeskBg,
             )),
     ) {
-        Column(
-            Modifier.fillMaxSize().hazeSource(readerHazeState),
-        ) {
-            Spacer(Modifier.statusBarsPadding().height(68.dp))
-
-            androidx.compose.material3.TextButton(onClick = { catalog = true }, modifier = Modifier.padding(horizontal = 16.dp)) { Text("Find free online books") }
-            // Search & Filter controls
+        val topReaderInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 74.dp
+        val bottomPad = appContentBottomPadding(24.dp)
+        val hubHeader: @Composable () -> Unit = {
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
+                    .padding(bottom = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                androidx.compose.material3.TextButton(
+                    onClick = { catalog = true },
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                ) {
+                    Text("Find free online books")
+                }
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
@@ -395,55 +401,61 @@ fun BookReaderHubScreen(
                     AppChip(selected = filterTab == 2, onClick = { filterTab = 2 }, label = "Notebooks (${noteBooks.size})")
                 }
             }
+        }
 
-            Spacer(Modifier.height(12.dp))
-
-            val bottomPad = appContentBottomPadding(24.dp)
+        Box(Modifier.fillMaxSize().hazeSource(readerHazeState)) {
             if (displayed.isEmpty()) {
-                Box(
+                Column(
                     Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .padding(bottom = bottomPad, start = 24.dp, end = 24.dp),
-                    contentAlignment = Alignment.Center,
+                        .fillMaxSize()
+                        .padding(start = 16.dp, end = 16.dp, top = topReaderInset, bottom = bottomPad),
                 ) {
-                    AppCard(
-                        hero = true,
-                        shape = appCardShape(),
-                        contentPadding = PaddingValues(28.dp),
-                        modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth(),
+                    hubHeader()
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Column(
-                            Modifier.fillMaxWidth(),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        AppCard(
+                            hero = true,
+                            shape = appCardShape(),
+                            contentPadding = PaddingValues(28.dp),
+                            modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth(),
                         ) {
-                            Icon(
-                                Icons.AutoMirrored.Outlined.MenuBook,
-                                contentDescription = null,
-                                tint = ProButtonPalette.ElectricBlue,
-                                modifier = Modifier.size(44.dp),
-                            )
-                            Text(
-                                "Your reading shelf is ready",
-                                style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Serif),
-                                fontWeight = FontWeight.Bold,
-                                textAlign = TextAlign.Center,
-                            )
-                            Text(
-                                "Import any PDF book, EPUB, Word document, PowerPoint deck, or study sheet to read it with realistic 3D curved paper-flip animations, page-turn sound effects, and warm paper themes.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center,
-                            )
-                            Button(
-                                onClick = { importBookLauncher.launch(arrayOf("*/*")) },
-                                shape = CircleShape,
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF24483F), contentColor = Color.White),
+                            Column(
+                                Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                Icon(Icons.Outlined.UploadFile, null, Modifier.size(18.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text("Import Book (PDF, EPUB, Word, PPT)")
+                                Icon(
+                                    Icons.AutoMirrored.Outlined.MenuBook,
+                                    contentDescription = null,
+                                    tint = ProButtonPalette.ElectricBlue,
+                                    modifier = Modifier.size(44.dp),
+                                )
+                                Text(
+                                    "Your reading shelf is ready",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Serif),
+                                    fontWeight = FontWeight.Bold,
+                                    textAlign = TextAlign.Center,
+                                )
+                                Text(
+                                    "Import any PDF book, EPUB, Word document, PowerPoint deck, or study sheet to read it with realistic 3D curved paper-flip animations, page-turn sound effects, and warm paper themes.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center,
+                                )
+                                Button(
+                                    onClick = { importBookLauncher.launch(arrayOf("*/*")) },
+                                    shape = CircleShape,
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF24483F), contentColor = Color.White),
+                                ) {
+                                    Icon(Icons.Outlined.UploadFile, null, Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Import Book (PDF, EPUB, Word, PPT)")
+                                }
                             }
                         }
                     }
@@ -451,11 +463,14 @@ fun BookReaderHubScreen(
             } else {
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(minSize = 160.dp),
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = bottomPad),
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topReaderInset, bottom = bottomPad),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     verticalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
+                    item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }, key = "hub-header") {
+                        hubHeader()
+                    }
                     if (continueBook != null && query.isBlank()) {
                         item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }, key = "continue") {
                             ContinueReadingCard(
@@ -579,7 +594,7 @@ private fun ContinueReadingCard(
             CoverArt(
                 spec = book.coverSpec,
                 title = book.title,
-                noteDir = repo.noteDir(book.id),
+                noteDir = repo.noteDirPath(book.id),
                 cacheKey = book.modified,
                 showTitle = false,
                 modifier = Modifier
@@ -636,11 +651,13 @@ private fun BookShelfTile(
     val frac = ((savedPage + 1).toFloat() / total.toFloat()).coerceIn(0f, 1f)
     val pct = (frac * 100f).roundToInt().coerceIn(0, 100)
 
+    val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     Column(
         Modifier
             .fillMaxWidth()
+            .tactilePressScale(src, pressedScale = 0.965f)
             .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
+            .clickable(interactionSource = src, indication = androidx.compose.foundation.LocalIndication.current, onClick = onClick)
             .padding(4.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -652,7 +669,7 @@ private fun BookShelfTile(
             CoverArt(
                 spec = book.coverSpec,
                 title = book.title,
-                noteDir = repo.noteDir(book.id),
+                noteDir = repo.noteDirPath(book.id),
                 cacheKey = book.modified,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -747,7 +764,7 @@ fun BookReaderScreen(
         PdfPages(repo.pdfFile(bookId))
     }
     val pageRenderer = remember(bookId) {
-        PageRenderer(repo.noteDir(bookId))
+        PageRenderer(repo.noteDirPath(bookId))
     }
     val bitmapCache = remember(bookId) {
         val maxBytes = (Runtime.getRuntime().maxMemory() / 10L).coerceIn(24L * 1024 * 1024, 96L * 1024 * 1024).toInt()
@@ -766,11 +783,13 @@ fun BookReaderScreen(
     }
 
     LaunchedEffect(bookId) {
-        repo.markOpened(bookId)
         val loadedPages = repo.loadPages(bookId)
         pages = loadedPages
         currentPage = store.readerPage(bookId).coerceIn(0, (loadedPages.size - 1).coerceAtLeast(0))
         loaded = true
+        launch(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { repo.markOpened(bookId) }
+        }
     }
 
     LaunchedEffect(currentPage, loaded) {
