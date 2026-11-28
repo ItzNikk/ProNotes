@@ -2,8 +2,10 @@ package com.pronotes.app.library
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,22 +14,28 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.pronotes.app.data.PaperStyle
 import com.pronotes.app.data.Repository
 import com.pronotes.app.ui.AppDialog
+import com.pronotes.app.ui.LocalReduceEffects
+import com.pronotes.app.ui.LocalScrollStacking
+import com.pronotes.app.ui.tactilePressScale
+import com.pronotes.app.ui.verticalLazyStackCard
 import kotlinx.coroutines.launch
 
 private data class CatalogTemplate(
@@ -59,6 +67,13 @@ fun NotebookTemplatesDialog(
     val repo = Repository.get(context)
     val scope = rememberCoroutineScope()
     val items = if (booksOnly) BuiltInCatalog.filter { it.isBook } else BuiltInCatalog
+    val listState = rememberLazyListState()
+    val stackingEnabled = LocalScrollStacking.current && !LocalReduceEffects.current
+    val density = LocalDensity.current
+    val topAnchorPx = with(density) { 4.dp.toPx() }
+    val bottomInsetPx = with(density) { 8.dp.toPx() }
+    val itemGapPx = with(density) { 10.dp.toPx() }
+    val peekStepPx = with(density) { 8.dp.toPx() }
 
     AppDialog(
         onDismissRequest = onDismiss,
@@ -70,18 +85,34 @@ fun NotebookTemplatesDialog(
         },
         text = {
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 380.dp),
+                contentPadding = PaddingValues(vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 items(items, key = { it.title }) { tpl ->
+                    val interactionSource = remember { MutableInteractionSource() }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
+                            .verticalLazyStackCard(
+                                listState = listState,
+                                itemKey = tpl.title,
+                                enabled = stackingEnabled,
+                                topAnchorPx = topAnchorPx,
+                                bottomInsetPx = bottomInsetPx,
+                                itemGapPx = itemGapPx,
+                                peekStepPx = peekStepPx,
+                            )
+                            .tactilePressScale(interactionSource, pressedScale = 0.97f)
+                            .clip(RoundedCornerShape(14.dp))
                             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                            .clickable {
+                            .clickable(
+                                interactionSource = interactionSource,
+                                indication = androidx.compose.foundation.LocalIndication.current,
+                            ) {
                                 scope.launch {
                                     val id = repo.createNotebook(
                                         title = tpl.title,

@@ -56,14 +56,24 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import com.pronotes.app.ui.LocalReduceEffects
+import com.pronotes.app.ui.LocalScrollStacking
+import com.pronotes.app.ui.gridEdgeDepthCard
+import com.pronotes.app.ui.horizontalLazyStackCard
 import com.pronotes.app.ui.tactilePressScale
+import com.pronotes.app.ui.verticalLazyStackCard
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.unit.sp
 import dev.chrisbanes.haze.HazeProgressive
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeEffect
@@ -461,7 +471,22 @@ fun BookReaderHubScreen(
                     }
                 }
             } else {
+                val shelfGridState = rememberLazyGridState()
+                val recentDeckState = rememberLazyListState()
+                val stackingEnabled = LocalScrollStacking.current && !LocalReduceEffects.current
+                val density = LocalDensity.current
+                val topEdgePx = with(density) { topReaderInset.toPx() }
+                val bottomEdgePx = with(density) { bottomPad.toPx() }
+                val recentStartAnchorPx = with(density) { 4.dp.toPx() }
+                val recentEndInsetPx = with(density) { 12.dp.toPx() }
+                val recentGapPx = with(density) { 12.dp.toPx() }
+                val recentPeekPx = with(density) { 10.dp.toPx() }
+                val recentBooks = remember(allActive) {
+                    allActive.sortedByDescending { it.modified }.take(10)
+                }
+
                 LazyVerticalGrid(
+                    state = shelfGridState,
                     columns = GridCells.Adaptive(minSize = 160.dp),
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topReaderInset, bottom = bottomPad),
@@ -481,6 +506,93 @@ fun BookReaderHubScreen(
                             )
                         }
                     }
+                    if (recentBooks.size >= 2 && query.isBlank()) {
+                        item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }, key = "recent-deck") {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    "RECENTLY OPENED",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    letterSpacing = 0.8.sp,
+                                    color = readerScheme.onSurfaceVariant,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                LazyRow(
+                                    state = recentDeckState,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    contentPadding = PaddingValues(end = 12.dp),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    items(recentBooks, key = { "recent-${it.id}" }) { recent ->
+                                        val savedPage = store.readerPage(recent.id).coerceIn(0, (recent.pageCount - 1).coerceAtLeast(0))
+                                        val total = recent.pageCount.coerceAtLeast(1)
+                                        val frac = ((savedPage + 1).toFloat() / total.toFloat()).coerceIn(0f, 1f)
+                                        val cardSrc = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                                        Row(
+                                            modifier = Modifier
+                                                .width(220.dp)
+                                                .horizontalLazyStackCard(
+                                                    listState = recentDeckState,
+                                                    itemKey = "recent-${recent.id}",
+                                                    enabled = stackingEnabled,
+                                                    startAnchorPx = recentStartAnchorPx,
+                                                    endInsetPx = recentEndInsetPx,
+                                                    itemGapPx = recentGapPx,
+                                                    peekStepPx = recentPeekPx,
+                                                )
+                                                .tactilePressScale(cardSrc, pressedScale = 0.965f)
+                                                .clip(RoundedCornerShape(16.dp))
+                                                .background(readerScheme.surfaceContainerHigh)
+                                                .border(0.8.dp, readerScheme.outlineVariant.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+                                                .clickable(
+                                                    interactionSource = cardSrc,
+                                                    indication = androidx.compose.foundation.LocalIndication.current,
+                                                    onClick = { onOpenBook(recent.id) },
+                                                )
+                                                .padding(10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        ) {
+                                            CoverArt(
+                                                spec = recent.coverSpec,
+                                                title = recent.title,
+                                                noteDir = repo.noteDirPath(recent.id),
+                                                cacheKey = recent.modified,
+                                                modifier = Modifier
+                                                    .width(46.dp)
+                                                    .height(64.dp)
+                                                    .clip(RoundedCornerShape(8.dp)),
+                                            )
+                                            Column(
+                                                modifier = Modifier.weight(1f),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                            ) {
+                                                Text(
+                                                    recent.title,
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                Text(
+                                                    "Page ${savedPage + 1} / $total",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = readerScheme.onSurfaceVariant,
+                                                )
+                                                LinearProgressIndicator(
+                                                    progress = { frac },
+                                                    modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
+                                                    color = Color(0xFF24483F),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     items(displayed, key = { it.id }) { book ->
                         val savedPage = store.readerPage(book.id).coerceIn(0, (book.pageCount - 1).coerceAtLeast(0))
                         BookShelfTile(
@@ -488,6 +600,13 @@ fun BookReaderHubScreen(
                             savedPage = savedPage,
                             repo = repo,
                             onClick = { onOpenBook(book.id) },
+                            modifier = Modifier.gridEdgeDepthCard(
+                                gridState = shelfGridState,
+                                itemKey = book.id,
+                                enabled = stackingEnabled,
+                                topEdgePx = topEdgePx,
+                                bottomInsetPx = bottomEdgePx,
+                            ),
                         )
                     }
                 }
@@ -646,6 +765,7 @@ private fun BookShelfTile(
     savedPage: Int,
     repo: Repository,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val total = book.pageCount.coerceAtLeast(1)
     val frac = ((savedPage + 1).toFloat() / total.toFloat()).coerceIn(0f, 1f)
@@ -653,7 +773,7 @@ private fun BookShelfTile(
 
     val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     Column(
-        Modifier
+        modifier
             .fillMaxWidth()
             .tactilePressScale(src, pressedScale = 0.965f)
             .clip(RoundedCornerShape(14.dp))
@@ -1542,19 +1662,37 @@ fun BookReaderScreen(
                         modifier = Modifier.padding(vertical = 24.dp),
                     )
                 } else {
+                    val bookmarkListState = rememberLazyListState()
+                    val stackingOn = LocalScrollStacking.current && !LocalReduceEffects.current
+                    val density = LocalDensity.current
+                    val bmTopPx = with(density) { 4.dp.toPx() }
+                    val bmBottomPx = with(density) { 20.dp.toPx() }
+                    val bmGapPx = with(density) { 8.dp.toPx() }
+                    val bmPeekPx = with(density) { 7.dp.toPx() }
                     LazyColumn(
+                        state = bookmarkListState,
                         verticalArrangement = Arrangement.spacedBy(8.dp),
-                        contentPadding = PaddingValues(bottom = 20.dp),
+                        contentPadding = PaddingValues(top = 4.dp, bottom = 20.dp),
                         modifier = Modifier.weight(1f, fill = false),
                     ) {
-                        items(bookmarkedIndices) { idx ->
+                        items(bookmarkedIndices, key = { it }) { idx ->
                             AppCard(
                                 onClick = {
                                     currentPage = idx
                                     showContentsSheet = false
                                 },
                                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .verticalLazyStackCard(
+                                        listState = bookmarkListState,
+                                        itemKey = idx,
+                                        enabled = stackingOn,
+                                        topAnchorPx = bmTopPx,
+                                        bottomInsetPx = bmBottomPx,
+                                        itemGapPx = bmGapPx,
+                                        peekStepPx = bmPeekPx,
+                                    ),
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(Icons.Outlined.Bookmark, null, tint = theme.accent, modifier = Modifier.size(18.dp))
@@ -1642,19 +1780,38 @@ fun BookReaderScreen(
                 if (indexing) {
                     LinearProgressIndicator(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape))
                 }
+                val searchListState = rememberLazyListState()
+                val searchStackOn = LocalScrollStacking.current && !LocalReduceEffects.current
+                val density = LocalDensity.current
+                val sTopPx = with(density) { 4.dp.toPx() }
+                val sBottomPx = with(density) { 20.dp.toPx() }
+                val sGapPx = with(density) { 8.dp.toPx() }
+                val sPeekPx = with(density) { 7.dp.toPx() }
                 LazyColumn(
+                    state = searchListState,
                     verticalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(bottom = 20.dp),
+                    contentPadding = PaddingValues(top = 4.dp, bottom = 20.dp),
                     modifier = Modifier.weight(1f, fill = false),
                 ) {
-                    items(searchHits) { hit ->
+                    itemsIndexed(searchHits, key = { idx, hit -> "${hit.page}-$idx" }) { idx, hit ->
+                        val hitKey = "${hit.page}-$idx"
                         AppCard(
                             onClick = {
                                 currentPage = hit.page.coerceIn(0, (pages.size - 1).coerceAtLeast(0))
                                 showSearchSheet = false
                             },
                             contentPadding = PaddingValues(12.dp),
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .verticalLazyStackCard(
+                                    listState = searchListState,
+                                    itemKey = hitKey,
+                                    enabled = searchStackOn,
+                                    topAnchorPx = sTopPx,
+                                    bottomInsetPx = sBottomPx,
+                                    itemGapPx = sGapPx,
+                                    peekStepPx = sPeekPx,
+                                ),
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(

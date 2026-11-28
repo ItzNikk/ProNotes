@@ -27,10 +27,19 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.platform.LocalDensity
+import com.pronotes.app.ui.LocalReduceEffects
+import com.pronotes.app.ui.LocalScrollStacking
+import com.pronotes.app.ui.horizontalLazyStackCard
+import com.pronotes.app.ui.tactilePressScale
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.CleaningServices
@@ -1875,7 +1884,18 @@ fun HandwritingFontGallery(
             },
         )
 
-        // 1-tap popular Google Handwriting fonts quick-install row
+        val fontStackingOn = LocalScrollStacking.current && !LocalReduceEffects.current
+        val fontDensity = LocalDensity.current
+        val quickRowState = rememberLazyListState()
+        val customRowState = rememberLazyListState()
+        val builtInRowState = rememberLazyListState()
+        val hStartPx = with(fontDensity) { 2.dp.toPx() }
+        val hEndPx = with(fontDensity) { 8.dp.toPx() }
+        val hPillGapPx = with(fontDensity) { 6.dp.toPx() }
+        val hCardGapPx = with(fontDensity) { 10.dp.toPx() }
+        val hPeekPx = with(fontDensity) { 8.dp.toPx() }
+
+        // 1-tap popular Google Handwriting fonts quick-install horizontal stacked deck
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Text(
                 "ONE-TAP GOOGLE HANDWRITING FONTS",
@@ -1884,13 +1904,16 @@ fun HandwritingFontGallery(
                 letterSpacing = 0.7.sp,
                 color = fgColor.copy(alpha = 0.62f),
             )
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            LazyRow(
+                state = quickRowState,
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
+                contentPadding = PaddingValues(end = 8.dp),
             ) {
-                QuickHandwritingFontImports.forEach { (fontName, fontUrl) ->
+                items(QuickHandwritingFontImports, key = { it.first }) { (fontName, fontUrl) ->
                     val alreadyInstalled = fonts.any { it.displayName.contains(fontName, ignoreCase = true) }
                     val busy = importingQuickName == fontName
+                    val pillSrc = remember { MutableInteractionSource() }
                     Surface(
                         onClick = {
                             if (importingQuickName != null) return@Surface
@@ -1914,12 +1937,24 @@ fun HandwritingFontGallery(
                                 }
                             }
                         },
+                        interactionSource = pillSrc,
                         shape = CircleShape,
                         color = if (alreadyInstalled) ProButtonPalette.Emerald.copy(alpha = 0.14f) else ProButtonPalette.Violet.copy(alpha = 0.12f),
                         border = BorderStroke(
                             0.9.dp,
                             if (alreadyInstalled) ProButtonPalette.Emerald.copy(alpha = 0.45f) else ProButtonPalette.Violet.copy(alpha = 0.35f),
                         ),
+                        modifier = Modifier
+                            .horizontalLazyStackCard(
+                                listState = quickRowState,
+                                itemKey = fontName,
+                                enabled = fontStackingOn,
+                                startAnchorPx = hStartPx,
+                                endInsetPx = hEndPx,
+                                itemGapPx = hPillGapPx,
+                                peekStepPx = hPeekPx * 0.7f,
+                            )
+                            .tactilePressScale(pillSrc, pressedScale = 0.95f),
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -1942,7 +1977,7 @@ fun HandwritingFontGallery(
             }
         }
 
-        // Custom imported fonts list (2-column typeface specimen cards)
+        // Custom imported fonts horizontal stacked specimen deck
         if (filteredCustom.isNotEmpty()) {
             Text(
                 "YOUR IMPORTED FONTS (${filteredCustom.size})",
@@ -1951,71 +1986,81 @@ fun HandwritingFontGallery(
                 letterSpacing = 0.7.sp,
                 color = fgColor.copy(alpha = 0.65f),
             )
-            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                filteredCustom.chunked(2).forEach { pair ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+            LazyRow(
+                state = customRowState,
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(end = 10.dp),
+            ) {
+                items(filteredCustom, key = { it.path }) { entry ->
+                    val selected = selectedCustomPath == entry.path
+                    val cfFamily = remember(entry.path) {
+                        CustomFontRegistry.loadTypeface(entry.path)?.let { FontFamily(it) } ?: FontFamily.SansSerif
+                    }
+                    val cardSrc = remember { MutableInteractionSource() }
+                    Surface(
+                        onClick = { onSelectCustomPath(entry.path) },
+                        interactionSource = cardSrc,
+                        shape = RoundedCornerShape(15.dp),
+                        color = if (selected) ProButtonPalette.Violet.copy(alpha = 0.16f) else fgColor.copy(alpha = 0.05f),
+                        border = BorderStroke(
+                            if (selected) 1.6.dp else 0.8.dp,
+                            if (selected) ProButtonPalette.Violet else fgColor.copy(alpha = 0.12f),
+                        ),
+                        modifier = Modifier
+                            .width(142.dp)
+                            .horizontalLazyStackCard(
+                                listState = customRowState,
+                                itemKey = entry.path,
+                                enabled = fontStackingOn,
+                                startAnchorPx = hStartPx,
+                                endInsetPx = hEndPx,
+                                itemGapPx = hCardGapPx,
+                                peekStepPx = hPeekPx,
+                            )
+                            .tactilePressScale(cardSrc, pressedScale = 0.96f),
                     ) {
-                        pair.forEach { entry ->
-                            val selected = selectedCustomPath == entry.path
-                            val cfFamily = remember(entry.path) {
-                                CustomFontRegistry.loadTypeface(entry.path)?.let { FontFamily(it) } ?: FontFamily.SansSerif
-                            }
-                            Surface(
-                                onClick = { onSelectCustomPath(entry.path) },
-                                shape = RoundedCornerShape(15.dp),
-                                color = if (selected) ProButtonPalette.Violet.copy(alpha = 0.16f) else fgColor.copy(alpha = 0.05f),
-                                border = BorderStroke(
-                                    if (selected) 1.6.dp else 0.8.dp,
-                                    if (selected) ProButtonPalette.Violet else fgColor.copy(alpha = 0.12f),
-                                ),
-                                modifier = Modifier.weight(1f),
+                        Column(
+                            modifier = Modifier.padding(start = 11.dp, end = 8.dp, top = 8.dp, bottom = 9.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Column(
-                                    modifier = Modifier.padding(start = 11.dp, end = 8.dp, top = 8.dp, bottom = 9.dp),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                Text(
+                                    "Aa",
+                                    style = MaterialTheme.typography.titleLarge.copy(
+                                        fontFamily = cfFamily,
+                                        fontSize = 22.sp,
+                                    ),
+                                    color = if (selected) ProButtonPalette.Violet else fgColor,
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .background(fgColor.copy(alpha = 0.06f))
+                                        .clickable {
+                                            CustomFontRegistry.deleteFont(entry.path)
+                                            if (selectedCustomPath == entry.path) onSelectCustomPath("")
+                                            fonts = CustomFontRegistry.listFonts(context)
+                                        },
+                                    contentAlignment = Alignment.Center,
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        modifier = Modifier.fillMaxWidth(),
-                                    ) {
-                                        Text(
-                                            "Aa",
-                                            style = MaterialTheme.typography.titleLarge.copy(
-                                                fontFamily = cfFamily,
-                                                fontSize = 22.sp,
-                                            ),
-                                            color = if (selected) ProButtonPalette.Violet else fgColor,
-                                        )
-                                        Box(
-                                            modifier = Modifier
-                                                .size(22.dp)
-                                                .clip(CircleShape)
-                                                .background(fgColor.copy(alpha = 0.06f))
-                                                .clickable {
-                                                    CustomFontRegistry.deleteFont(entry.path)
-                                                    if (selectedCustomPath == entry.path) onSelectCustomPath("")
-                                                    fonts = CustomFontRegistry.listFonts(context)
-                                                },
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Icon(Icons.Filled.Close, contentDescription = "Remove font", tint = fgColor.copy(alpha = 0.6f), modifier = Modifier.size(12.dp))
-                                        }
-                                    }
-                                    Text(
-                                        entry.displayName,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-                                        color = if (selected) ProButtonPalette.Violet else fgColor,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
+                                    Icon(Icons.Filled.Close, contentDescription = "Remove font", tint = fgColor.copy(alpha = 0.6f), modifier = Modifier.size(12.dp))
                                 }
                             }
+                            Text(
+                                entry.displayName,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                                color = if (selected) ProButtonPalette.Violet else fgColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
-                        if (pair.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
             }
@@ -2038,7 +2083,7 @@ fun HandwritingFontGallery(
             }
         }
 
-        // 2-column built-in specimen cards with large "Aa" glyph rendered in each font's real typeface
+        // Horizontal stacked specimen deck with large "Aa" glyph rendered in each font's real typeface
         if (filteredBuiltIn.isEmpty()) {
             Text(
                 "No fonts match \"$searchQuery\"",
@@ -2047,70 +2092,80 @@ fun HandwritingFontGallery(
                 modifier = Modifier.padding(vertical = 8.dp),
             )
         } else {
-            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                filteredBuiltIn.chunked(2).forEach { pair ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+            LazyRow(
+                state = builtInRowState,
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(end = 10.dp),
+            ) {
+                items(filteredBuiltIn, key = { it.name }) { font ->
+                    val selected = selectedCustomPath.isBlank() && selectedFont == font
+                    val family = remember(font) { FontFamily(font.typeface) }
+                    val cardSrc = remember { MutableInteractionSource() }
+                    Surface(
+                        onClick = { onSelectFont(font) },
+                        interactionSource = cardSrc,
+                        shape = RoundedCornerShape(16.dp),
+                        color = if (selected) ProButtonPalette.ElectricBlue.copy(alpha = 0.15f) else fgColor.copy(alpha = 0.05f),
+                        border = BorderStroke(
+                            if (selected) 1.6.dp else 0.8.dp,
+                            if (selected) ProButtonPalette.ElectricBlue else fgColor.copy(alpha = 0.12f),
+                        ),
+                        modifier = Modifier
+                            .width(146.dp)
+                            .horizontalLazyStackCard(
+                                listState = builtInRowState,
+                                itemKey = font.name,
+                                enabled = fontStackingOn,
+                                startAnchorPx = hStartPx,
+                                endInsetPx = hEndPx,
+                                itemGapPx = hCardGapPx,
+                                peekStepPx = hPeekPx,
+                            )
+                            .tactilePressScale(cardSrc, pressedScale = 0.96f),
                     ) {
-                        pair.forEach { font ->
-                            val selected = selectedCustomPath.isBlank() && selectedFont == font
-                            val family = remember(font) { FontFamily(font.typeface) }
-                            Surface(
-                                onClick = { onSelectFont(font) },
-                                shape = RoundedCornerShape(15.dp),
-                                color = if (selected) ProButtonPalette.ElectricBlue.copy(alpha = 0.15f) else fgColor.copy(alpha = 0.05f),
-                                border = BorderStroke(
-                                    if (selected) 1.6.dp else 0.8.dp,
-                                    if (selected) ProButtonPalette.ElectricBlue else fgColor.copy(alpha = 0.12f),
-                                ),
-                                modifier = Modifier.weight(1f),
+                        Column(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Column(
-                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 9.dp),
-                                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        modifier = Modifier.fillMaxWidth(),
-                                    ) {
-                                        Text(
-                                            "Aa",
-                                            style = MaterialTheme.typography.titleLarge.copy(
-                                                fontFamily = family,
-                                                fontSize = 22.sp,
-                                            ),
-                                            color = if (selected) ProButtonPalette.ElectricBlue else fgColor,
-                                        )
-                                        if (selected) {
-                                            Icon(
-                                                Icons.Outlined.CheckCircle,
-                                                contentDescription = null,
-                                                tint = ProButtonPalette.ElectricBlue,
-                                                modifier = Modifier.size(16.dp),
-                                            )
-                                        }
-                                    }
-                                    Text(
-                                        font.label,
-                                        style = MaterialTheme.typography.labelMedium.copy(fontFamily = family),
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-                                        color = if (selected) ProButtonPalette.ElectricBlue else fgColor,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        font.galleryCategory().label,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontSize = 10.sp,
-                                        color = fgColor.copy(alpha = 0.54f),
-                                        maxLines = 1,
+                                Text(
+                                    "Aa",
+                                    style = MaterialTheme.typography.titleLarge.copy(
+                                        fontFamily = family,
+                                        fontSize = 24.sp,
+                                    ),
+                                    color = if (selected) ProButtonPalette.ElectricBlue else fgColor,
+                                )
+                                if (selected) {
+                                    Icon(
+                                        Icons.Outlined.CheckCircle,
+                                        contentDescription = null,
+                                        tint = ProButtonPalette.ElectricBlue,
+                                        modifier = Modifier.size(16.dp),
                                     )
                                 }
                             }
+                            Text(
+                                font.label,
+                                style = MaterialTheme.typography.labelMedium.copy(fontFamily = family),
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                                color = if (selected) ProButtonPalette.ElectricBlue else fgColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                font.galleryCategory().label,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 10.sp,
+                                color = fgColor.copy(alpha = 0.54f),
+                                maxLines = 1,
+                            )
                         }
-                        if (pair.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
             }

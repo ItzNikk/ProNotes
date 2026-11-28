@@ -1,6 +1,7 @@
 package com.pronotes.app.library
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -13,6 +14,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -22,6 +24,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -42,6 +45,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items as lazyItems
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -82,7 +89,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalDensity
+import com.pronotes.app.ui.LocalScrollStacking
+import com.pronotes.app.ui.horizontalLazyStackCard
+import com.pronotes.app.ui.tactilePressScale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -752,35 +766,63 @@ internal fun NewNotebookDialog(
         { key: String -> collapsedSections[key] == true }
     }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        com.pronotes.app.ui.ForceHighRefreshDialogWindow()
-        val enterAnim = remember { androidx.compose.animation.core.Animatable(if (reduceMotion) 1f else 0f) }
-        LaunchedEffect(reduceMotion) {
-            if (reduceMotion) enterAnim.snapTo(1f)
-            else enterAnim.animateTo(1f, com.pronotes.app.ui.ProMotion.sheetSpring(false, perfMode, motionStyle))
+    // Background pre-warm visible paper & cover thumbnails on Dispatchers.Default so frame 1 is 0ms lag
+    LaunchedEffect(previewPaperColor, effectiveLandscape) {
+        withContext(Dispatchers.Default) {
+            CreatorPaperSections.take(2).forEach { (_, list) ->
+                list.forEach { style -> getOrRenderPaperThumb(style, previewPaperColor, effectiveLandscape) }
+            }
+            CreatorSolidCoverSpecs.take(10).forEach { (spec, _) -> getOrRenderCoverThumb(spec) }
         }
+    }
+
+    BackHandler(onBack = onDismiss)
+
+    val enterAnim = remember { androidx.compose.animation.core.Animatable(if (reduceMotion) 1f else 0f) }
+    LaunchedEffect(reduceMotion) {
+        if (reduceMotion) enterAnim.snapTo(1f)
+        else enterAnim.animateTo(1f, spring(dampingRatio = 0.88f, stiffness = 560f))
+    }
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center,
+    ) {
+        // GPU-only dimmed backdrop scrim (instant in-window overlay, zero OS Dialog window stall!)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = enterAnim.value.coerceIn(0f, 1f) }
+                .background(Color.Black.copy(alpha = if (dark) 0.56f else 0.36f))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss,
+                ),
+        )
         Surface(
-            shape = RoundedCornerShape(22.dp),
+            shape = RoundedCornerShape(24.dp),
             color = galleryBg,
             tonalElevation = 0.dp,
-            shadowElevation = 0.dp,
+            shadowElevation = if (com.pronotes.app.ui.LocalReduceEffects.current) 0.dp else 18.dp,
             modifier = Modifier
                 .padding(horizontal = 16.dp, vertical = 20.dp)
                 .fillMaxWidth()
                 .widthIn(max = 920.dp)
                 .heightIn(min = 420.dp, max = 690.dp)
                 .graphicsLayer {
-                    val p = enterAnim.value.coerceIn(0f, 1.03f)
+                    val p = enterAnim.value.coerceIn(0f, 1.02f)
                     alpha = p.coerceIn(0f, 1f)
-                    val sc = 0.95f + 0.05f * p
+                    val sc = 0.94f + 0.06f * p
                     scaleX = sc
                     scaleY = sc
-                    translationY = (1f - p) * 18f
+                    translationY = (1f - p) * 24f
                 }
-                .border(1.dp, dividerColor, RoundedCornerShape(22.dp)),
+                .border(1.dp, dividerColor, RoundedCornerShape(24.dp))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {},
+                ),
         ) {
             Column(Modifier.fillMaxSize()) {
                 Box(
@@ -1373,8 +1415,15 @@ private fun CreatorBrowserPane(
 
         val tileW = if (effectiveLandscape) 86.dp else 66.dp
         val tileH = if (effectiveLandscape) 60.dp else 88.dp
+        val cardW = if (effectiveLandscape) 122.dp else 104.dp
+        val scrollStacking = LocalScrollStacking.current && !reduceMotion
+        val density = LocalDensity.current
+        val hGapPx = with(density) { 10.dp.toPx() }
+        val hStartAnchorPx = with(density) { 10.dp.toPx() }
+        val hEndInsetPx = with(density) { 18.dp.toPx() }
+        val hPeekStepPx = with(density) { 7.5.dp.toPx() }
 
-        // Single-grid host avoids mounting two LazyVerticalGrids simultaneously when switching Paper/Cover
+        // Snappy vertical section list with horizontally stacked card decks per category!
         Box(
             modifier = Modifier
                 .weight(1f)
@@ -1382,10 +1431,8 @@ private fun CreatorBrowserPane(
         ) {
             when (activePane) {
                 NotebookCreatorPane.PAPER -> {
-                    LazyVerticalGrid(
-                        columns = GridCells.Adaptive(minSize = 102.dp),
-                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    LazyColumn(
+                        contentPadding = PaddingValues(top = 6.dp, bottom = 18.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
@@ -1399,47 +1446,68 @@ private fun CreatorBrowserPane(
                                 "Creative & Music" -> strings.sectionCreativeMusic
                                 else -> sectionTitle
                             }
-                            item(
-                                key = "p_hdr_$sectionTitle",
-                                span = { GridItemSpan(maxLineSpan) },
-                                contentType = "section_header",
-                            ) {
-                                CollapsibleSectionHeader(
-                                    title = localizedSecTitle,
-                                    collapsed = isCollapsed,
-                                    fg = primaryText,
-                                    onClick = { onToggleSection("p:$sectionTitle") },
-                                )
-                            }
-                            if (!isCollapsed) {
-                                items(
-                                    items = templates,
-                                    key = { "paper_${it.name}" },
-                                    contentType = { "paper_tile" },
-                                ) { style ->
-                                    val sel = style == paper
-                                    CreatorTemplateTile(
-                                        label = style.label,
-                                        selected = sel,
-                                        accentBlue = accentBlue,
-                                        mutedText = mutedText,
-                                        onClick = { onSelectPaper(style) },
-                                    ) {
-                                        FastPaperThumb(
-                                            style = style,
-                                            tint = previewPaperColor,
-                                            landscape = effectiveLandscape,
-                                            modifier = Modifier
-                                                .size(width = tileW, height = tileH)
-                                                .clip(RoundedCornerShape(4.dp))
-                                                .border(0.6.dp, Color.Black.copy(alpha = 0.14f), RoundedCornerShape(4.dp)),
+                            item(key = "p_sec_$sectionTitle", contentType = "paper_section") {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Box(Modifier.padding(horizontal = 18.dp)) {
+                                        CollapsibleSectionHeader(
+                                            title = localizedSecTitle,
+                                            collapsed = isCollapsed,
+                                            fg = primaryText,
+                                            onClick = { onToggleSection("p:$sectionTitle") },
                                         )
+                                    }
+                                    if (!isCollapsed) {
+                                        val rowState = rememberLazyListState()
+                                        LazyRow(
+                                            state = rowState,
+                                            contentPadding = PaddingValues(horizontal = 18.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) {
+                                            lazyItems(
+                                                items = templates,
+                                                key = { "paper_${it.name}" },
+                                                contentType = { "paper_tile" },
+                                            ) { style ->
+                                                val sel = style == paper
+                                                val itemKey = "paper_${style.name}"
+                                                Box(
+                                                    modifier = Modifier
+                                                        .width(cardW)
+                                                        .horizontalLazyStackCard(
+                                                            listState = rowState,
+                                                            itemKey = itemKey,
+                                                            enabled = scrollStacking,
+                                                            startAnchorPx = hStartAnchorPx,
+                                                            endInsetPx = hEndInsetPx,
+                                                            itemGapPx = hGapPx,
+                                                            peekStepPx = hPeekStepPx,
+                                                        ),
+                                                ) {
+                                                    CreatorTemplateTile(
+                                                        label = style.label,
+                                                        selected = sel,
+                                                        accentBlue = accentBlue,
+                                                        mutedText = mutedText,
+                                                        cardBg = if (dark) Color(0xFF2B2E33) else MaterialTheme.colorScheme.surfaceContainerLow,
+                                                        onClick = { onSelectPaper(style) },
+                                                    ) {
+                                                        FastPaperThumb(
+                                                            style = style,
+                                                            tint = previewPaperColor,
+                                                            landscape = effectiveLandscape,
+                                                            modifier = Modifier
+                                                                .size(width = tileW, height = tileH)
+                                                                .clip(RoundedCornerShape(4.dp))
+                                                                .border(0.6.dp, Color.Black.copy(alpha = 0.14f), RoundedCornerShape(4.dp)),
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
-                        }
-                        item(span = { GridItemSpan(maxLineSpan) }, contentType = "spacer") {
-                            Spacer(Modifier.height(10.dp))
                         }
                     }
                 }
@@ -1449,22 +1517,17 @@ private fun CreatorBrowserPane(
                     val simpleCollapsed = isSectionCollapsed("c:Simple")
                     val texCollapsed = isSectionCollapsed("c:Textured")
 
-                    LazyVerticalGrid(
-                        columns = GridCells.Adaptive(minSize = 102.dp),
-                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    LazyColumn(
+                        contentPadding = PaddingValues(top = 6.dp, bottom = 18.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         if (cover != "thumb" && !preset.isWhiteboard) {
-                            item(
-                                key = "c_cover_page_banner",
-                                span = { GridItemSpan(maxLineSpan) },
-                                contentType = "banner",
-                            ) {
+                            item(key = "c_cover_page_banner", contentType = "banner") {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .padding(horizontal = 18.dp)
                                         .clip(RoundedCornerShape(12.dp))
                                         .background(pillBg.copy(alpha = 0.72f))
                                         .border(1.dp, pillBorder, RoundedCornerShape(12.dp))
@@ -1481,139 +1544,201 @@ private fun CreatorBrowserPane(
                         }
 
                         // Special covers
-                        item(key = "c_hdr_quick", span = { GridItemSpan(maxLineSpan) }, contentType = "section_header") {
-                            CollapsibleSectionHeader(
-                                title = "Special",
-                                collapsed = quickCollapsed,
-                                fg = primaryText,
-                                onClick = { onToggleSection("c:Quick") },
-                            )
-                        }
-                        if (!quickCollapsed) {
-                            item(key = "c_no_cover", contentType = "special_tile") {
-                                CreatorTemplateTile(
-                                    label = "No Cover",
-                                    selected = cover == "thumb",
-                                    accentBlue = accentBlue,
-                                    mutedText = mutedText,
-                                    onClick = { onSelectCover("thumb") },
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(width = tileW, height = tileH)
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(pillBg)
-                                            .border(1.dp, pillBorder, RoundedCornerShape(6.dp)),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Icon(Icons.Outlined.Description, null, tint = mutedText, modifier = Modifier.size(24.dp))
-                                    }
+                        item(key = "c_sec_quick", contentType = "cover_section") {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Box(Modifier.padding(horizontal = 18.dp)) {
+                                    CollapsibleSectionHeader(
+                                        title = "Special",
+                                        collapsed = quickCollapsed,
+                                        fg = primaryText,
+                                        onClick = { onToggleSection("c:Quick") },
+                                    )
                                 }
-                            }
-                            item(key = "c_photo_cover", contentType = "special_tile") {
-                                CreatorTemplateTile(
-                                    label = "Photo Cover",
-                                    selected = cover == "photo",
-                                    accentBlue = accentBlue,
-                                    mutedText = mutedText,
-                                    onClick = onPickPhoto,
-                                ) {
-                                    if (photo != null) {
-                                        AsyncImage(
-                                            model = photo,
-                                            contentDescription = "Photo cover",
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier
-                                                .size(width = tileW, height = tileH)
-                                                .clip(NotebookShape),
-                                        )
-                                    } else {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(width = tileW, height = tileH)
-                                                .clip(RoundedCornerShape(6.dp))
-                                                .background(pillBg)
-                                                .border(1.dp, pillBorder, RoundedCornerShape(6.dp)),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Icon(Icons.Outlined.Image, null, tint = accentBlue, modifier = Modifier.size(24.dp))
+                                if (!quickCollapsed) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        Box(Modifier.width(cardW)) {
+                                            CreatorTemplateTile(
+                                                label = "No Cover",
+                                                selected = cover == "thumb",
+                                                accentBlue = accentBlue,
+                                                mutedText = mutedText,
+                                                cardBg = if (dark) Color(0xFF2B2E33) else MaterialTheme.colorScheme.surfaceContainerLow,
+                                                onClick = { onSelectCover("thumb") },
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(width = tileW, height = tileH)
+                                                        .clip(RoundedCornerShape(6.dp))
+                                                        .background(pillBg)
+                                                        .border(1.dp, pillBorder, RoundedCornerShape(6.dp)),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Icon(Icons.Outlined.Description, null, tint = mutedText, modifier = Modifier.size(24.dp))
+                                                }
+                                            }
+                                        }
+                                        Box(Modifier.width(cardW)) {
+                                            CreatorTemplateTile(
+                                                label = "Photo Cover",
+                                                selected = cover == "photo",
+                                                accentBlue = accentBlue,
+                                                mutedText = mutedText,
+                                                cardBg = if (dark) Color(0xFF2B2E33) else MaterialTheme.colorScheme.surfaceContainerLow,
+                                                onClick = onPickPhoto,
+                                            ) {
+                                                if (photo != null) {
+                                                    AsyncImage(
+                                                        model = photo,
+                                                        contentDescription = "Photo cover",
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier
+                                                            .size(width = tileW, height = tileH)
+                                                            .clip(NotebookShape),
+                                                    )
+                                                } else {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(width = tileW, height = tileH)
+                                                            .clip(RoundedCornerShape(6.dp))
+                                                            .background(pillBg)
+                                                            .border(1.dp, pillBorder, RoundedCornerShape(6.dp)),
+                                                        contentAlignment = Alignment.Center,
+                                                    ) {
+                                                        Icon(Icons.Outlined.Image, null, tint = accentBlue, modifier = Modifier.size(24.dp))
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
 
-                        // Simple Matte Covers
-                        item(key = "c_hdr_simple", span = { GridItemSpan(maxLineSpan) }, contentType = "section_header") {
-                            CollapsibleSectionHeader(
-                                title = "Simple",
-                                collapsed = simpleCollapsed,
-                                fg = primaryText,
-                                onClick = { onToggleSection("c:Simple") },
-                            )
-                        }
-                        if (!simpleCollapsed) {
-                            items(
-                                items = CreatorSolidCoverSpecs,
-                                key = { it.first },
-                                contentType = { "cover_tile" },
-                            ) { (spec, label) ->
-                                CreatorTemplateTile(
-                                    label = label,
-                                    selected = cover == spec,
-                                    accentBlue = accentBlue,
-                                    mutedText = mutedText,
-                                    onClick = { onSelectCover(spec) },
-                                ) {
-                                    CoverMiniThumbnail(
-                                        spec = spec,
-                                        photo = null,
-                                        landscape = effectiveLandscape,
-                                        dark = dark,
-                                        widthDp = tileW.value,
-                                        heightDp = tileH.value,
-                                        drawShadow = false,
+                        // Simple Matte Covers (horizontally stacked carousel)
+                        item(key = "c_sec_simple", contentType = "cover_section") {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Box(Modifier.padding(horizontal = 18.dp)) {
+                                    CollapsibleSectionHeader(
+                                        title = "Simple",
+                                        collapsed = simpleCollapsed,
+                                        fg = primaryText,
+                                        onClick = { onToggleSection("c:Simple") },
                                     )
+                                }
+                                if (!simpleCollapsed) {
+                                    val rowState = rememberLazyListState()
+                                    LazyRow(
+                                        state = rowState,
+                                        contentPadding = PaddingValues(horizontal = 18.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        lazyItems(
+                                            items = CreatorSolidCoverSpecs,
+                                            key = { it.first },
+                                            contentType = { "cover_tile" },
+                                        ) { (spec, label) ->
+                                            Box(
+                                                modifier = Modifier
+                                                    .width(cardW)
+                                                    .horizontalLazyStackCard(
+                                                        listState = rowState,
+                                                        itemKey = spec,
+                                                        enabled = scrollStacking,
+                                                        startAnchorPx = hStartAnchorPx,
+                                                        endInsetPx = hEndInsetPx,
+                                                        itemGapPx = hGapPx,
+                                                        peekStepPx = hPeekStepPx,
+                                                    ),
+                                            ) {
+                                                CreatorTemplateTile(
+                                                    label = label,
+                                                    selected = cover == spec,
+                                                    accentBlue = accentBlue,
+                                                    mutedText = mutedText,
+                                                    cardBg = if (dark) Color(0xFF2B2E33) else MaterialTheme.colorScheme.surfaceContainerLow,
+                                                    onClick = { onSelectCover(spec) },
+                                                ) {
+                                                    CoverMiniThumbnail(
+                                                        spec = spec,
+                                                        photo = null,
+                                                        landscape = effectiveLandscape,
+                                                        dark = dark,
+                                                        widthDp = tileW.value,
+                                                        heightDp = tileH.value,
+                                                        drawShadow = false,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
 
-                        // Textured & Studio Covers
-                        item(key = "c_hdr_tex", span = { GridItemSpan(maxLineSpan) }, contentType = "section_header") {
-                            CollapsibleSectionHeader(
-                                title = "Textured & Studio",
-                                collapsed = texCollapsed,
-                                fg = primaryText,
-                                onClick = { onToggleSection("c:Textured") },
-                            )
-                        }
-                        if (!texCollapsed) {
-                            items(
-                                items = CreatorPatternCoverSpecs,
-                                key = { it.first },
-                                contentType = { "cover_tile" },
-                            ) { (spec, label) ->
-                                CreatorTemplateTile(
-                                    label = label,
-                                    selected = cover == spec,
-                                    accentBlue = accentBlue,
-                                    mutedText = mutedText,
-                                    onClick = { onSelectCover(spec) },
-                                ) {
-                                    CoverMiniThumbnail(
-                                        spec = spec,
-                                        photo = null,
-                                        landscape = effectiveLandscape,
-                                        dark = dark,
-                                        widthDp = tileW.value,
-                                        heightDp = tileH.value,
-                                        drawShadow = false,
+                        // Textured & Studio Covers (horizontally stacked carousel)
+                        item(key = "c_sec_tex", contentType = "cover_section") {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Box(Modifier.padding(horizontal = 18.dp)) {
+                                    CollapsibleSectionHeader(
+                                        title = "Textured & Studio",
+                                        collapsed = texCollapsed,
+                                        fg = primaryText,
+                                        onClick = { onToggleSection("c:Textured") },
                                     )
                                 }
+                                if (!texCollapsed) {
+                                    val rowState = rememberLazyListState()
+                                    LazyRow(
+                                        state = rowState,
+                                        contentPadding = PaddingValues(horizontal = 18.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        lazyItems(
+                                            items = CreatorPatternCoverSpecs,
+                                            key = { it.first },
+                                            contentType = { "cover_tile" },
+                                        ) { (spec, label) ->
+                                            Box(
+                                                modifier = Modifier
+                                                    .width(cardW)
+                                                    .horizontalLazyStackCard(
+                                                        listState = rowState,
+                                                        itemKey = spec,
+                                                        enabled = scrollStacking,
+                                                        startAnchorPx = hStartAnchorPx,
+                                                        endInsetPx = hEndInsetPx,
+                                                        itemGapPx = hGapPx,
+                                                        peekStepPx = hPeekStepPx,
+                                                    ),
+                                            ) {
+                                                CreatorTemplateTile(
+                                                    label = label,
+                                                    selected = cover == spec,
+                                                    accentBlue = accentBlue,
+                                                    mutedText = mutedText,
+                                                    cardBg = if (dark) Color(0xFF2B2E33) else MaterialTheme.colorScheme.surfaceContainerLow,
+                                                    onClick = { onSelectCover(spec) },
+                                                ) {
+                                                    CoverMiniThumbnail(
+                                                        spec = spec,
+                                                        photo = null,
+                                                        landscape = effectiveLandscape,
+                                                        dark = dark,
+                                                        widthDp = tileW.value,
+                                                        heightDp = tileH.value,
+                                                        drawShadow = false,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
-                        }
-                        item(span = { GridItemSpan(maxLineSpan) }, contentType = "spacer") {
-                            Spacer(Modifier.height(10.dp))
                         }
                     }
                 }
@@ -1651,6 +1776,7 @@ private fun InspectorPreviewCard(
         animationSpec = if (reduceMotion) snap() else tween(150),
         label = "inspBg",
     )
+    val interactionSource = remember { MutableInteractionSource() }
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             text = heading,
@@ -1661,10 +1787,15 @@ private fun InspectorPreviewCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
+                .tactilePressScale(interactionSource, pressedScale = 0.965f)
+                .clip(RoundedCornerShape(14.dp))
                 .background(cardBg)
-                .border(width = if (selected) 1.8.dp else 1.dp, color = borderColor, shape = RoundedCornerShape(12.dp))
-                .clickable(onClick = onClick)
+                .border(width = if (selected) 1.8.dp else 1.dp, color = borderColor, shape = RoundedCornerShape(14.dp))
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = androidx.compose.foundation.LocalIndication.current,
+                    onClick = onClick,
+                )
                 .padding(horizontal = 12.dp, vertical = if (compact) 10.dp else 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 14.dp),
@@ -1726,11 +1857,19 @@ private fun CoverMiniThumbnail(
     }
 }
 
-private val creatorThumbCache = android.util.LruCache<String, androidx.compose.ui.graphics.ImageBitmap>(96)
+private val creatorThumbCache = android.util.LruCache<String, androidx.compose.ui.graphics.ImageBitmap>(128)
+private val creatorThumbLock = Any()
+
+private fun getCachedThumb(key: String): androidx.compose.ui.graphics.ImageBitmap? =
+    synchronized(creatorThumbLock) { creatorThumbCache.get(key) }
+
+private fun putCachedThumb(key: String, img: androidx.compose.ui.graphics.ImageBitmap) {
+    synchronized(creatorThumbLock) { creatorThumbCache.put(key, img) }
+}
 
 private fun getOrRenderCoverThumb(spec: String): androidx.compose.ui.graphics.ImageBitmap {
     val key = "cov:$spec"
-    creatorThumbCache.get(key)?.let { return it }
+    getCachedThumb(key)?.let { return it }
     val w = 132
     val h = 176
     val bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
@@ -1841,7 +1980,7 @@ private fun getOrRenderCoverThumb(spec: String): androidx.compose.ui.graphics.Im
     canvas.drawRect(0f, 0f, wf * 0.11f, hf, p)
 
     val img = bmp.asImageBitmap()
-    creatorThumbCache.put(key, img)
+    putCachedThumb(key, img)
     return img
 }
 
@@ -1850,13 +1989,27 @@ private fun FastCoverThumb(
     spec: String,
     modifier: Modifier = Modifier,
 ) {
-    val img = remember(spec) { getOrRenderCoverThumb(spec) }
-    androidx.compose.foundation.Image(
-        bitmap = img,
-        contentDescription = null,
-        contentScale = ContentScale.FillBounds,
-        modifier = modifier,
-    )
+    val key = "cov:$spec"
+    val cached = remember(key) { getCachedThumb(key) }
+    val img by produceState(initialValue = cached, key1 = spec) {
+        if (value == null) {
+            value = withContext(Dispatchers.Default) { getOrRenderCoverThumb(spec) }
+        }
+    }
+    val bmp = img
+    if (bmp != null) {
+        androidx.compose.foundation.Image(
+            bitmap = bmp,
+            contentDescription = null,
+            contentScale = ContentScale.FillBounds,
+            modifier = modifier,
+        )
+    } else {
+        val baseArgb = remember(spec) {
+            (spec.substringAfterLast(':').toLongOrNull() ?: 0xFF3D6CF4).toInt()
+        }
+        Box(modifier = modifier.background(Color(baseArgb)))
+    }
 }
 
 @Composable
@@ -1962,39 +2115,45 @@ private fun CreatorTemplateTile(
     accentBlue: Color,
     mutedText: Color,
     onClick: () -> Unit,
+    cardBg: Color = Color.Transparent,
     thumbnail: @Composable () -> Unit,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick),
+            .tactilePressScale(interactionSource, pressedScale = 0.96f)
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (selected) accentBlue.copy(alpha = 0.14f) else cardBg)
+            .border(
+                width = if (selected) 1.8.dp else 0.8.dp,
+                color = if (selected) accentBlue else Color.White.copy(alpha = 0.08f),
+                shape = RoundedCornerShape(14.dp),
+            )
+            .clickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.foundation.LocalIndication.current,
+                onClick = onClick,
+            )
+            .padding(horizontal = 6.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(114.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(if (selected) accentBlue.copy(alpha = 0.10f) else Color.Transparent)
-                .border(
-                    width = if (selected) 2.dp else 0.dp,
-                    color = if (selected) accentBlue else Color.Transparent,
-                    shape = RoundedCornerShape(10.dp),
-                )
-                .padding(8.dp),
+                .height(94.dp),
             contentAlignment = Alignment.Center,
         ) {
             thumbnail()
         }
         Text(
             text = label,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             color = if (selected) accentBlue else mutedText,
             textAlign = TextAlign.Center,
-            maxLines = 2,
+            maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 2.dp),
         )
@@ -2007,7 +2166,7 @@ private fun getOrRenderPaperThumb(
     landscape: Boolean,
 ): androidx.compose.ui.graphics.ImageBitmap {
     val key = "pap:${style.name}:$tint:${if (landscape) 1 else 0}"
-    creatorThumbCache.get(key)?.let { return it }
+    getCachedThumb(key)?.let { return it }
     val wPx = if (landscape) 172 else 132
     val hPx = if (landscape) 120 else 176
     val bmp = android.graphics.Bitmap.createBitmap(wPx, hPx, android.graphics.Bitmap.Config.ARGB_8888)
@@ -2214,13 +2373,13 @@ private fun getOrRenderPaperThumb(
     }
 
     val img = bmp.asImageBitmap()
-    creatorThumbCache.put(key, img)
+    putCachedThumb(key, img)
     return img
 }
 
 /**
- * Cached single-quad GPU thumbnail for paper templates inside the Notebook Creator.
- * Rasterizes each tiny preview once into LruCache so scrolling renders 1 textured quad per tile at locked 120fps.
+ * Async-cached single-quad GPU thumbnail for paper templates inside the Notebook Creator.
+ * Never blocks the UI thread on cache miss — renders on Dispatchers.Default so frame 1 is locked 120fps.
  */
 @Composable
 private fun FastPaperThumb(
@@ -2229,13 +2388,24 @@ private fun FastPaperThumb(
     landscape: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val img = remember(style, tint, landscape) { getOrRenderPaperThumb(style, tint, landscape) }
-    androidx.compose.foundation.Image(
-        bitmap = img,
-        contentDescription = null,
-        contentScale = ContentScale.FillBounds,
-        modifier = modifier,
-    )
+    val key = "pap:${style.name}:$tint:${if (landscape) 1 else 0}"
+    val cached = remember(key) { getCachedThumb(key) }
+    val img by produceState(initialValue = cached, key1 = style, key2 = tint, key3 = landscape) {
+        if (value == null) {
+            value = withContext(Dispatchers.Default) { getOrRenderPaperThumb(style, tint, landscape) }
+        }
+    }
+    val bmp = img
+    if (bmp != null) {
+        androidx.compose.foundation.Image(
+            bitmap = bmp,
+            contentDescription = null,
+            contentScale = ContentScale.FillBounds,
+            modifier = modifier,
+        )
+    } else {
+        Box(modifier = modifier.background(Color(tint)))
+    }
 }
 
 

@@ -10,9 +10,11 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -26,6 +28,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -131,6 +136,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -199,7 +205,9 @@ import com.pronotes.app.ui.Swatch
 import com.pronotes.app.ui.appCardShape
 import com.pronotes.app.ui.appContentBottomPadding
 import com.pronotes.app.ui.appPillShape
+import com.pronotes.app.ui.gridEdgeDepthCard
 import com.pronotes.app.ui.tactilePressScale
+import com.pronotes.app.ui.verticalLazyStackCard
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.delay
@@ -381,7 +389,7 @@ fun LibraryScreen(
     var searching by remember { mutableStateOf(false) }
     var sort by rememberSaveable { mutableStateOf(SortBy.MODIFIED) }
     var listView by rememberSaveable { mutableStateOf(false) }
-    var wideSidebar by rememberSaveable { mutableStateOf(true) }
+    var wideSidebar by rememberSaveable { mutableStateOf(false) }
     var compactSidebar by rememberSaveable { mutableStateOf(false) }
     var destination by rememberSaveable { mutableStateOf("") }
     if (destination == "Templates") NotebookTemplatesDialog(false, folderId, { destination = "" }, onOpen)
@@ -599,16 +607,30 @@ fun LibraryScreen(
             if (listView) listScrollState.isScrollInProgress else gridScrollState.isScrollInProgress
         }
     }
-    val anyModalOpen = showGuide || compactSidebar || newNotebook || pasteImportOpen || cloudStorageOpen ||
+    val sidebarOpenState = wideSidebar || compactSidebar
+    val sidebarProgress by animateFloatAsState(
+        targetValue = if (sidebarOpenState) 1f else 0f,
+        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.88f, stiffness = 540f),
+        label = "sidebarSlide",
+    )
+    var sidebarDragOffsetPx by remember { mutableFloatStateOf(0f) }
+    val sidebarAnimating = sidebarProgress > 0.001f && sidebarProgress < 0.999f
+    BackHandler(enabled = sidebarOpenState) {
+        wideSidebar = false
+        compactSidebar = false
+    }
+    val anyModalOpen = showGuide || sidebarOpenState || newNotebook || pasteImportOpen || cloudStorageOpen ||
         folderEdit != null || newFolder || renaming != null || moving != null || deleting != null ||
         coverFor != null || forever != null || collabOpen || emptyTrash || pendingImport != null ||
         pdfImportProgress != null
     LibraryWorkspace(drag) {
-        GlowingWorkspace(paused = anyModalOpen || isScrolling) {
+        GlowingWorkspace(paused = anyModalOpen || isScrolling || sidebarAnimating) {
             val wide = maxWidth >= 840.dp
-            val sidebar = wide && wideSidebar
+            val sidebar = wideSidebar || compactSidebar
             val closeSidebar = {
-                if (wide) wideSidebar = false else compactSidebar = false
+                wideSidebar = false
+                compactSidebar = false
+                sidebarDragOffsetPx = 0f
             }
             val sidebarContent: @Composable () -> Unit = {
                 Sidebar(
@@ -617,13 +639,13 @@ fun LibraryScreen(
                     onSelect = {
                         section = it
                         folderId = null
-                        if (!wide) compactSidebar = false
+                        closeSidebar()
                     },
                     onCollapse = closeSidebar,
-                    onSettings = { compactSidebar = false; onSettings() },
-                    onSupport = { compactSidebar = false; onSupport() },
-                    onOpenCollab = { compactSidebar = false; collabOpen = true },
-                    onOpenBookReader = { compactSidebar = false; onOpenBookReader() },
+                    onSettings = { closeSidebar(); onSettings() },
+                    onSupport = { closeSidebar(); onSupport() },
+                    onOpenCollab = { closeSidebar(); collabOpen = true },
+                    onOpenBookReader = { closeSidebar(); onOpenBookReader() },
                     onDropTo = { s, payload ->
                         when (s) {
                             Section.DOCUMENTS -> dropInto(payload, null)
@@ -650,21 +672,7 @@ fun LibraryScreen(
                     },
                 )
             }
-            LaunchedEffect(wide) {
-                if (wide) compactSidebar = false
-            }
-            if (!wide && compactSidebar) {
-                Dialog(onDismissRequest = closeSidebar) { sidebarContent() }
-            }
-            Row(Modifier.fillMaxSize()) {
-                if (wide) {
-                    AnimatedVisibility(
-                        visible = sidebar,
-                        enter = fadeIn(if (reduceMotion) snap() else tween(150)),
-                        exit = fadeOut(if (reduceMotion) snap() else tween(120)),
-                        content = { sidebarContent() },
-                    )
-                }
+            Box(Modifier.fillMaxSize()) {
 
                 val libraryHazeState = remember { HazeState() }
                 val barScheme = MaterialTheme.colorScheme
@@ -1041,8 +1049,8 @@ fun LibraryScreen(
                     }
                 }
 
-                // Pure full-bleed right pane (no LookaheadScope/animateBounds overhead during 120Hz scroll)
-                Box(Modifier.weight(1f).fillMaxHeight()) {
+                // Pure full-bleed document surface (never resized or re-measured during sidebar drawer slide!)
+                Box(Modifier.fillMaxSize()) {
                   val dropFolderId = folderId
                   PdfDropZone(
                       enabled = section == Section.DOCUMENTS && !showGuide && !compactSidebar,
@@ -1128,72 +1136,15 @@ fun LibraryScreen(
                                           Box(
                                               modifier = animMod
                                                   .fillMaxWidth()
-                                                  .layout { measurable, constraints ->
-                                                      val placeable = measurable.measure(constraints)
-                                                      layout(placeable.width, placeable.height) {
-                                                          var dynamicZ = 100f
-                                                          if (scrollStacking) {
-                                                              val info = listScrollState.layoutInfo
-                                                              val itemInfo = info.visibleItemsInfo.firstOrNull { it.key == itemKey }
-                                                              if (itemInfo != null) {
-                                                                  val itemY = itemInfo.offset.toFloat()
-                                                                  val itemH = itemInfo.size.toFloat().coerceAtLeast(1f)
-                                                                  val topOverflow = (topStackAnchorOffsetPx - itemY).coerceAtLeast(0f)
-                                                                  val bottomAnchorOffset = (info.viewportEndOffset.toFloat() - bottomStackInsetPx - itemH)
-                                                                      .coerceAtLeast(topStackAnchorOffsetPx + itemH + rowGapPx)
-                                                                  val bottomOverflow = (itemY - bottomAnchorOffset).coerceAtLeast(0f)
-                                                                  dynamicZ = when {
-                                                                      topOverflow > 0f -> 100f - topOverflow * 0.01f
-                                                                      bottomOverflow > 0f -> 100f - bottomOverflow * 0.01f
-                                                                      else -> 100f
-                                                                  }
-                                                              }
-                                                          }
-                                                          placeable.place(0, 0, zIndex = dynamicZ)
-                                                      }
-                                                  }
-                                                  .graphicsLayer {
-                                                      if (!scrollStacking) return@graphicsLayer
-                                                      val info = listScrollState.layoutInfo
-                                                      val itemInfo = info.visibleItemsInfo.firstOrNull { it.key == itemKey } ?: return@graphicsLayer
-                                                      val itemY = itemInfo.offset.toFloat()
-                                                      val itemH = itemInfo.size.toFloat().coerceAtLeast(1f)
-                                                      val step = (itemH + rowGapPx).coerceAtLeast(1f)
-                                                      val bottomAnchorOffset = (info.viewportEndOffset.toFloat() - bottomStackInsetPx - itemH)
-                                                          .coerceAtLeast(topStackAnchorOffsetPx + itemH + rowGapPx)
-
-                                                      if (itemY < topStackAnchorOffsetPx) {
-                                                          val passed = topStackAnchorOffsetPx - itemY
-                                                          val depth = passed / step
-                                                          val clampedDepth = depth.coerceIn(0f, 2.2f)
-                                                          val peekLift = (clampedDepth - 0.10f * clampedDepth * clampedDepth) * peekStepPx
-                                                          translationY = passed - peekLift
-                                                          val s = (1f - clampedDepth * 0.048f).coerceAtLeast(0.84f)
-                                                          scaleX = s
-                                                          scaleY = s
-                                                          transformOrigin = TransformOrigin(0.5f, 0f)
-                                                          alpha = when {
-                                                              depth <= 1.25f -> 1f - depth * 0.16f
-                                                              depth < 1.85f -> (1f - 1.25f * 0.16f) * (1f - (depth - 1.25f) / 0.60f)
-                                                              else -> 0f
-                                                          }
-                                                      } else if (itemY > bottomAnchorOffset) {
-                                                          val passed = itemY - bottomAnchorOffset
-                                                          val depth = passed / step
-                                                          val clampedDepth = depth.coerceIn(0f, 2.2f)
-                                                          val peekDrop = (clampedDepth - 0.10f * clampedDepth * clampedDepth) * peekStepPx
-                                                          translationY = -passed + peekDrop
-                                                          val s = (1f - clampedDepth * 0.048f).coerceAtLeast(0.84f)
-                                                          scaleX = s
-                                                          scaleY = s
-                                                          transformOrigin = TransformOrigin(0.5f, 1f)
-                                                          alpha = when {
-                                                              depth <= 1.25f -> 1f - depth * 0.16f
-                                                              depth < 1.85f -> (1f - 1.25f * 0.16f) * (1f - (depth - 1.25f) / 0.60f)
-                                                              else -> 0f
-                                                          }
-                                                      }
-                                                  },
+                                                  .verticalLazyStackCard(
+                                                      listState = listScrollState,
+                                                      itemKey = itemKey,
+                                                      enabled = scrollStacking,
+                                                      topAnchorPx = topStackAnchorOffsetPx,
+                                                      bottomInsetPx = bottomStackInsetPx,
+                                                      itemGapPx = rowGapPx,
+                                                      peekStepPx = peekStepPx,
+                                                  ),
                                           ) {
                                               ListRow(e, repo, actions)
                                           }
@@ -1225,29 +1176,13 @@ fun LibraryScreen(
                                           val itemKey = remember(e) { keyOf(e) }
                                           val animMod = if (reduceMotion) Modifier else Modifier.animateItem()
                                           Box(
-                                              modifier = animMod.graphicsLayer {
-                                                  if (!scrollStacking) return@graphicsLayer
-                                                  val info = gridScrollState.layoutInfo
-                                                  val itemInfo = info.visibleItemsInfo.firstOrNull { it.key == itemKey } ?: return@graphicsLayer
-                                                  val itemY = itemInfo.offset.y.toFloat()
-                                                  val itemH = itemInfo.size.height.toFloat().coerceAtLeast(1f)
-                                                  val bottomEdge = info.viewportEndOffset.toFloat() - gridBottomInsetPx
-                                                  if (itemY < gridTopEdgePx) {
-                                                      val p = ((gridTopEdgePx - itemY) / itemH).coerceIn(0f, 1f)
-                                                      val s = 1f - p * 0.055f
-                                                      scaleX = s
-                                                      scaleY = s
-                                                      alpha = 1f - p * 0.35f
-                                                      transformOrigin = TransformOrigin(0.5f, 0f)
-                                                  } else if (itemY + itemH > bottomEdge) {
-                                                      val p = (((itemY + itemH) - bottomEdge) / itemH).coerceIn(0f, 1f)
-                                                      val s = 1f - p * 0.055f
-                                                      scaleX = s
-                                                      scaleY = s
-                                                      alpha = 1f - p * 0.35f
-                                                      transformOrigin = TransformOrigin(0.5f, 1f)
-                                                  }
-                                              },
+                                              modifier = animMod.gridEdgeDepthCard(
+                                                  gridState = gridScrollState,
+                                                  itemKey = itemKey,
+                                                  enabled = scrollStacking,
+                                                  topEdgePx = gridTopEdgePx,
+                                                  bottomInsetPx = gridBottomInsetPx,
+                                              ),
                                           ) {
                                               when (e) {
                                                   is Entry.F -> FolderTile(e, actions)
@@ -1279,20 +1214,18 @@ fun LibraryScreen(
                           .padding(horizontal = 12.dp, vertical = 8.dp),
                       verticalAlignment = Alignment.CenterVertically,
                   ) {
-                      if (!sidebar) {
-                          AppSurface(
-                              role = SurfaceRole.Control,
-                              containerColor = barScheme.surfaceContainerHigh.copy(alpha = 0.72f),
-                              contentColor = barScheme.onSurface,
-                              borderColor = barScheme.outlineVariant.copy(alpha = 0.30f),
-                              shape = appPillShape(),
-                              contentPadding = PaddingValues(9.dp),
-                              onClick = { if (wide) wideSidebar = true else compactSidebar = true },
-                          ) {
-                              ProIconView(ProIcon.SIDEBAR, barScheme.onSurface, Modifier.size(18.dp))
-                          }
-                          Spacer(Modifier.width(6.dp))
+                      AppSurface(
+                          role = SurfaceRole.Control,
+                          containerColor = barScheme.surfaceContainerHigh.copy(alpha = 0.72f),
+                          contentColor = barScheme.onSurface,
+                          borderColor = barScheme.outlineVariant.copy(alpha = 0.30f),
+                          shape = appPillShape(),
+                          contentPadding = PaddingValues(9.dp),
+                          onClick = { if (wide) wideSidebar = !wideSidebar else compactSidebar = !compactSidebar },
+                      ) {
+                          ProIconView(ProIcon.SIDEBAR, barScheme.onSurface, Modifier.size(18.dp))
                       }
+                      Spacer(Modifier.width(6.dp))
 
                       val tabs by store.tabs.collectAsStateWithLifecycle()
                       val open = remember(tabs, lib.notebooks) {
@@ -1435,6 +1368,58 @@ fun LibraryScreen(
                       }
                   }
                 }
+
+                // 120Hz GPU-accelerated in-window sliding sidebar drawer (zero relayout, zero Dialog window jank)
+                if (sidebarProgress > 0.001f) {
+                    val drawerWidthPx = with(density) { 264.dp.toPx() }
+                    val scrimMaxAlpha = if (wide) 0.24f else 0.42f
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                val dragRatio = (1f + sidebarDragOffsetPx / drawerWidthPx).coerceIn(0f, 1f)
+                                alpha = (sidebarProgress * dragRatio).coerceIn(0f, 1f)
+                            }
+                            .background(Color.Black.copy(alpha = scrimMaxAlpha))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = closeSidebar,
+                            ),
+                    )
+                    val dragState = rememberDraggableState { delta ->
+                        sidebarDragOffsetPx = (sidebarDragOffsetPx + delta).coerceIn(-drawerWidthPx, 0f)
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp),
+                        color = barScheme.surface,
+                        border = BorderStroke(
+                            1.dp,
+                            barScheme.outlineVariant.copy(alpha = if (barScheme.surface.luminance() < 0.4f) 0.36f else 0.28f),
+                        ),
+                        shadowElevation = if (com.pronotes.app.ui.LocalReduceEffects.current) 0.dp else 18.dp,
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                            .fillMaxHeight()
+                            .width(264.dp)
+                            .graphicsLayer {
+                                translationX = (sidebarProgress - 1f) * drawerWidthPx + sidebarDragOffsetPx
+                            }
+                            .draggable(
+                                state = dragState,
+                                orientation = Orientation.Horizontal,
+                                onDragStopped = { velocity ->
+                                    if (velocity < -600f || sidebarDragOffsetPx < -drawerWidthPx * 0.28f) {
+                                        closeSidebar()
+                                    } else {
+                                        sidebarDragOffsetPx = 0f
+                                    }
+                                },
+                            ),
+                    ) {
+                        sidebarContent()
+                    }
+                }
             }
 
             drag.payload?.let { p ->
@@ -1469,31 +1454,34 @@ fun LibraryScreen(
                     modifier = Modifier.align(Alignment.Center),
                 )
             }
-        }
-    }
 
-    if (newNotebook) NewNotebookDialog(newBookPrefs, onDismiss = { newNotebook = false }) { b ->
-        newNotebook = false
-        b.languageTag?.takeIf { it.isNotBlank() && it != newBookPrefs.handwritingLanguage }?.let { lang ->
-            store.update { it.copy(toolDefaults = it.toolDefaults.copy(handwritingLanguage = lang)) }
-        }
-        scope.launch {
-            val usePhotoPage = b.photo != null && b.coverPage
-            val id = repo.createNotebook(
-                b.name, folderId, b.coverColor, b.paper, b.cover,
-                width = b.width, height = b.height, paperColor = b.paperColor, coverPage = b.coverPage,
-                isWhiteboard = b.isWhiteboard,
-            )
-            if (b.photo != null) {
-                runCatching { repo.saveCoverImage(id, b.photo) }
-                    .onSuccess { spec ->
-                        if (!usePhotoPage || !repo.setCoverPage(id, spec)) repo.setCover(id, spec)
+            // In-window Notebook Creator overlay (instant 120Hz GPU opening, zero Dialog window stall)
+            if (newNotebook) {
+                NewNotebookDialog(newBookPrefs, onDismiss = { newNotebook = false }) { b ->
+                    newNotebook = false
+                    b.languageTag?.takeIf { it.isNotBlank() && it != newBookPrefs.handwritingLanguage }?.let { lang ->
+                        store.update { it.copy(toolDefaults = it.toolDefaults.copy(handwritingLanguage = lang)) }
                     }
-                    .onFailure {
-                        android.widget.Toast.makeText(context, "Could not read cover photo. Using default cover.", android.widget.Toast.LENGTH_SHORT).show()
+                    scope.launch {
+                        val usePhotoPage = b.photo != null && b.coverPage
+                        val id = repo.createNotebook(
+                            b.name, folderId, b.coverColor, b.paper, b.cover,
+                            width = b.width, height = b.height, paperColor = b.paperColor, coverPage = b.coverPage,
+                            isWhiteboard = b.isWhiteboard,
+                        )
+                        if (b.photo != null) {
+                            runCatching { repo.saveCoverImage(id, b.photo) }
+                                .onSuccess { spec ->
+                                    if (!usePhotoPage || !repo.setCoverPage(id, spec)) repo.setCover(id, spec)
+                                }
+                                .onFailure {
+                                    android.widget.Toast.makeText(context, "Could not read cover photo. Using default cover.", android.widget.Toast.LENGTH_SHORT).show()
+                                }
+                        }
+                        onOpen(id)
                     }
+                }
             }
-            onOpen(id)
         }
     }
 
@@ -1761,12 +1749,11 @@ private fun Sidebar(
 
     Box(
         Modifier
-            .fillMaxHeight()
-            .width(244.dp)
+            .fillMaxSize()
             .background(sidebarBg),
     ) {
         Column(
-            Modifier.fillMaxHeight().statusBarsPadding().verticalScroll(rememberScrollState())
+            Modifier.fillMaxHeight().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState())
                 .padding(horizontal = 14.dp, vertical = 12.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1782,9 +1769,11 @@ private fun Sidebar(
                     Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(Color.White),
                 )
                 Spacer(Modifier.width(10.dp))
-                com.pronotes.app.ui.GradientTitle(
+                Text(
                     "Pro Notes",
-                    MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
+                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
                 )
             }
 

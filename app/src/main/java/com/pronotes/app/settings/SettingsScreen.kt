@@ -29,9 +29,11 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.defaultMinSize
+import com.pronotes.app.ui.verticalLazyStackCard
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.WindowInsets
@@ -463,17 +465,36 @@ fun SettingsScreen(onBack: () -> Unit, onSupport: () -> Unit = {}) {
                                 )
                             }
                         } else {
+                            val searchListState = rememberLazyListState()
+                            val searchStackOn = com.pronotes.app.ui.LocalScrollStacking.current && !com.pronotes.app.ui.LocalReduceEffects.current
+                            val sDensity = LocalDensity.current
+                            val sTopPx = with(sDensity) { 6.dp.toPx() }
+                            val sBottomPx = with(sDensity) { 8.dp.toPx() }
+                            val sGapPx = with(sDensity) { 4.dp.toPx() }
+                            val sPeekPx = with(sDensity) { 6.dp.toPx() }
+                            val cappedMatches = searchMatches.take(16)
                             LazyColumn(
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                                state = searchListState,
+                                modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp).padding(vertical = 6.dp),
                                 contentPadding = PaddingValues(horizontal = 6.dp),
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                items(searchMatches.take(6).size) { idx ->
-                                    val hit = searchMatches[idx]
+                                items(cappedMatches.size, key = { idx -> "${cappedMatches[idx].category.name}-${cappedMatches[idx].title}" }) { idx ->
+                                    val hit = cappedMatches[idx]
+                                    val hitKey = "${hit.category.name}-${hit.title}"
                                     val accent = Color(hit.category.tint)
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
+                                            .verticalLazyStackCard(
+                                                listState = searchListState,
+                                                itemKey = hitKey,
+                                                enabled = searchStackOn,
+                                                topAnchorPx = sTopPx,
+                                                bottomInsetPx = sBottomPx,
+                                                itemGapPx = sGapPx,
+                                                peekStepPx = sPeekPx,
+                                            )
                                             .clip(RoundedCornerShape(14.dp))
                                             .clickable {
                                                 selected = hit.category
