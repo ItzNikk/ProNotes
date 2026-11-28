@@ -662,7 +662,6 @@ fun EditorScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .shadow(2.dp)
                         .background(if (settings.showTabs) tabStripBg else topBarBg)
                         .statusBarsPadding(),
                 ) {
@@ -820,12 +819,9 @@ fun EditorScreen(
                         .fillMaxHeight()
                         .onSizeChanged { areaSize = it },
                 ) {
-                    val overlayModalOpen = activePopoverTool != null || quickInsert != null
                     if (vm.loaded) {
                         AndroidView(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .appBackdropBlur(enabled = overlayModalOpen, radiusDp = 8.dp),
+                            modifier = Modifier.fillMaxSize(),
                             factory = { ctx ->
                                 NoteCanvasView(ctx, object : CanvasHost {
                                     override fun brush(tool: Tool) = vm.brushFor(tool)
@@ -952,14 +948,6 @@ fun EditorScreen(
                         canvas = canvas,
                         reduceMotion = reduceMotion,
                         reduceEffects = reduceEffects,
-                    )
-
-                    com.pronotes.app.ui.TopScrollCloudyBackdrop(
-                        scrolled = !focus,
-                        aurora = true,
-                        enabled = settings.topScrollBlur,
-                        height = 52.dp,
-                        modifier = Modifier.align(Alignment.TopCenter),
                     )
 
                     // State<Float> is read ONLY inside graphicsLayer blocks below — zero recompositions on pen down/up!

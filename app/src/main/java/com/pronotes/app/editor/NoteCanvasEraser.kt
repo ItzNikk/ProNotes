@@ -184,11 +184,30 @@ internal fun eraseWordsFromWriteBox(
     }
 }
 
+internal data class FadingErasedWord(
+    val text: String,
+    val x: Float,
+    val baselineY: Float,
+    val size: Float,
+    val color: Int,
+    val style: TextStyleSpec,
+    val rot: Float,
+    val pivotX: Float,
+    val pivotY: Float,
+    val bounds: RectF,
+)
+
+internal data class ScribbleTextEraseResult(
+    val items: List<PageItem>,
+    val visuals: List<Pair<RectF, Int>>,
+    val fadingWords: List<FadingErasedWord>,
+)
+
 /**
  * Scribble-to-erase support for individual words inside [TextItem]s and converted [WriteBoxItem]s:
- * returns updated page items and the world-space rects + colors of erased words, or null if no word matched.
+ * returns updated page items, world-space rects, and fading word snapshots, or null if no word matched.
  */
-internal fun NoteCanvasView.scribbleEraseTextWords(page: Int, pts: List<Pt>): Pair<List<PageItem>, List<Pair<RectF, Int>>>? {
+internal fun NoteCanvasView.scribbleEraseTextWords(page: Int, pts: List<Pt>): ScribbleTextEraseResult? {
     if (pts.size < 6) return null
     if (settings.eraseHighlighterOnly) return null
     val sheet = pages.getOrNull(page) ?: return null
@@ -202,6 +221,7 @@ internal fun NoteCanvasView.scribbleEraseTextWords(page: Int, pts: List<Pt>): Pa
 
     val step = max(1, pts.size / 96)
     val erasedVisuals = ArrayList<Pair<RectF, Int>>()
+    val fadingWords = ArrayList<FadingErasedWord>()
     var anyChanged = false
     val nextItems = ArrayList<PageItem>(sheet.items.size)
 
@@ -209,6 +229,7 @@ internal fun NoteCanvasView.scribbleEraseTextWords(page: Int, pts: List<Pt>): Pa
         val rawBox = item.raw
         applyTextStyle(eraserTextPaint, item.size, item.style)
         val lh = item.size * 1.3f
+        val baselineOffset = -eraserTextPaint.ascent()
         val lines = item.text.split('\n')
         val outLines = ArrayList<String>(lines.size)
         var itemChanged = false
@@ -263,6 +284,20 @@ internal fun NoteCanvasView.scribbleEraseTextWords(page: Int, pts: List<Pt>): Pa
                     itemChanged = true
                     anyChanged = true
                     erasedVisuals += wordRect to item.color
+                    val cleanWord = stripInlineBoldMarkers(m.value)
+                    val isWordBold = item.style.bold || (m.value.startsWith("**") && m.value.endsWith("**"))
+                    fadingWords += FadingErasedWord(
+                        text = cleanWord,
+                        x = wLeft,
+                        baselineY = lineTop + baselineOffset,
+                        size = item.size,
+                        color = item.color,
+                        style = item.style.copy(bold = isWordBold),
+                        rot = item.rot,
+                        pivotX = rawBox.centerX(),
+                        pivotY = rawBox.centerY(),
+                        bounds = RectF(wordRect),
+                    )
                 } else {
                     if (firstKeptIndex < 0) firstKeptIndex = tokIdx
                     keptWords += m.value
@@ -315,7 +350,7 @@ internal fun NoteCanvasView.scribbleEraseTextWords(page: Int, pts: List<Pt>): Pa
         }
     }
 
-    return if (anyChanged) nextItems to erasedVisuals else null
+    return if (anyChanged) ScribbleTextEraseResult(nextItems, erasedVisuals, fadingWords) else null
 }
 
 /**

@@ -281,6 +281,85 @@ internal class NoteCanvasDocLayer(
     private var morph: List<Pt>? = null
     private var morphT = 0f
 
+    private class FadingEraseGroup(
+        val pageIndex: Int,
+        val items: List<PageItem>,
+        val words: List<FadingErasedWord>,
+        val bounds: RectF,
+        val startMs: Long,
+        val durationMs: Long = 260L,
+    )
+
+    private val fadingErases = ArrayList<FadingEraseGroup>()
+    private val fadeWordPaint = TextPaint(Paint.ANTI_ALIAS_FLAG)
+
+    /** Smoothly fades out scribble-erased ink strokes and text words in place over ~260ms. */
+    fun fadeOutErased(
+        pageIndex: Int,
+        items: List<PageItem>,
+        words: List<FadingErasedWord>,
+    ) {
+        if (items.isEmpty() && words.isEmpty()) return
+        val union = RectF()
+        var first = true
+        items.forEach { item ->
+            if (first) { union.set(item.bounds); first = false } else union.union(item.bounds)
+        }
+        words.forEach { w ->
+            if (first) { union.set(w.bounds); first = false } else union.union(w.bounds)
+        }
+        union.inset(-24f, -24f)
+        fadingErases += FadingEraseGroup(
+            pageIndex = pageIndex,
+            items = items,
+            words = words,
+            bounds = union,
+            startMs = SystemClock.uptimeMillis(),
+        )
+        postInvalidateOnAnimation()
+    }
+
+    private fun drawFadingErasedForPage(canvas: Canvas, pageIndex: Int, r: PageRenderer, pageMatrix: Matrix, nowMs: Long): Boolean {
+        if (fadingErases.isEmpty()) return false
+        var anyActive = false
+        val iter = fadingErases.iterator()
+        while (iter.hasNext()) {
+            val g = iter.next()
+            val elapsed = nowMs - g.startMs
+            if (elapsed >= g.durationMs) {
+                iter.remove()
+                continue
+            }
+            anyActive = true
+            if (g.pageIndex != pageIndex) continue
+            val t = (elapsed.toFloat() / g.durationMs.toFloat()).coerceIn(0f, 1f)
+            val easeAlpha = ((1f - t) * (1f - t)).coerceIn(0f, 1f)
+            val alphaInt = (easeAlpha * 255f).toInt().coerceIn(0, 255)
+            if (alphaInt <= 1) continue
+            if (g.items.isNotEmpty()) {
+                val saveCount = canvas.saveLayerAlpha(g.bounds, alphaInt)
+                r.drawItems(canvas, g.items, pageMatrix)
+                canvas.restoreToCount(saveCount)
+            }
+            if (g.words.isNotEmpty()) {
+                for (w in g.words) {
+                    applyTextStyle(fadeWordPaint, w.size, w.style)
+                    fadeWordPaint.color = w.color
+                    fadeWordPaint.alpha = ((Color.alpha(w.color) * easeAlpha)).toInt().coerceIn(0, 255)
+                    if (w.rot != 0f) {
+                        canvas.save()
+                        canvas.rotate(w.rot, w.pivotX, w.pivotY)
+                        canvas.drawText(w.text, w.x, w.baselineY, fadeWordPaint)
+                        canvas.restore()
+                    } else {
+                        canvas.drawText(w.text, w.x, w.baselineY, fadeWordPaint)
+                    }
+                }
+            }
+        }
+        return anyActive
+    }
+
     private class EraseParticle {
         var active: Boolean = false
         var startX: Float = 0f
@@ -592,6 +671,11 @@ internal class NoteCanvasDocLayer(
                 i != owner.selectionPage -> r.drawPageItemsCached(canvas, p, p.items, m)
                 sourceItems != null -> r.drawPageItemsCached(canvas, p, remainingItems, m)
                 else -> r.drawItems(canvas, p.items, m, transform = owner.liveMatrix, transformIds = owner.selection)
+            }
+            if (fadingErases.isNotEmpty()) {
+                if (drawFadingErasedForPage(canvas, i, r, m, SystemClock.uptimeMillis())) {
+                    postInvalidateOnAnimation()
+                }
             }
             tapePreview?.takeIf { i == owner.activePage }?.let { canvas.drawRoundRect(it, 6f, 6f, tapePreviewPaint) }
             tapeFree?.takeIf { i == owner.activePage && it.size > 1 }?.let { pts ->

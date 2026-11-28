@@ -479,34 +479,13 @@ fun BookReaderHubScreen(
             }
         }
 
-        // Ultra-soft progressive Haze top backdrop (zero hard bar or horizontal line)
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .height(90.dp)
-                .then(
-                    if (readerLiveBlur) {
-                        Modifier.hazeEffect(
-                            state = readerHazeState,
-                            style = HazeMaterials.ultraThin(readerScheme.surface),
-                        ) {
-                            progressive = HazeProgressive.verticalGradient(
-                                startIntensity = 0.85f,
-                                endIntensity = 0f,
-                            )
-                        }
-                    } else Modifier,
-                )
-                .background(
-                    Brush.verticalGradient(
-                        0f to readerScheme.surface.copy(alpha = if (readerLiveBlur) 0.44f else 0.86f),
-                        0.48f to readerScheme.surface.copy(alpha = if (readerLiveBlur) 0.24f else 0.56f),
-                        0.84f to readerScheme.surface.copy(alpha = if (readerLiveBlur) 0.08f else 0.20f),
-                        1f to Color.Transparent,
-                    ),
-                ),
+        // Feather-soft edge blur extending cleanly behind status bar (zero top strip)
+        com.pronotes.app.ui.SoftEdgeBackdrop(
+            top = true,
+            hazeState = readerHazeState,
+            surfaceColor = readerScheme.surface,
+            extraHeight = 72.dp,
+            modifier = Modifier.align(Alignment.TopCenter),
         )
 
         Row(
@@ -559,33 +538,13 @@ fun BookReaderHubScreen(
             }
         }
 
-        // Ultra-soft progressive Haze blur along the bottom edge
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .height(88.dp)
-                .then(
-                    if (readerLiveBlur) {
-                        Modifier.hazeEffect(
-                            state = readerHazeState,
-                            style = HazeMaterials.ultraThin(readerScheme.surface),
-                        ) {
-                            progressive = HazeProgressive.verticalGradient(
-                                startIntensity = 0f,
-                                endIntensity = 0.85f,
-                            )
-                        }
-                    } else Modifier,
-                )
-                .background(
-                    Brush.verticalGradient(
-                        0f to Color.Transparent,
-                        0.38f to readerScheme.surface.copy(alpha = if (readerLiveBlur) 0.08f else 0.24f),
-                        0.74f to readerScheme.surface.copy(alpha = if (readerLiveBlur) 0.22f else 0.52f),
-                        1f to readerScheme.surface.copy(alpha = if (readerLiveBlur) 0.40f else 0.78f),
-                    ),
-                ),
+        // Feather-soft bottom edge blur
+        com.pronotes.app.ui.SoftEdgeBackdrop(
+            top = false,
+            hazeState = readerHazeState,
+            surfaceColor = readerScheme.surface,
+            extraHeight = 68.dp,
+            modifier = Modifier.align(Alignment.BottomCenter),
         )
 
         pdfImportProgress?.let { (title, page, total) ->

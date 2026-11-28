@@ -31,6 +31,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -38,11 +44,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import dev.chrisbanes.haze.HazeProgressive
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.materials.HazeMaterials
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.material.icons.Icons
@@ -107,10 +110,13 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pronotes.app.BuildConfigInfo
 import com.pronotes.app.R
@@ -282,21 +288,24 @@ fun SettingsScreen(onBack: () -> Unit, onSupport: () -> Unit = {}) {
         }
 
         val settingsHazeState = remember { HazeState() }
-        val liveBlur = com.pronotes.app.ui.LocalLiveBlur.current && !com.pronotes.app.ui.LocalReduceEffects.current
+        val topHeaderInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 72.dp
 
         Box(Modifier.fillMaxSize()) {
-            // Scrollable Settings body — sits behind subtle frosted top bar & bottom blur + gradient search pill
+            // Edge-to-edge scrollable Settings body — glides seamlessly beneath the floating header & soft top blur
             Box(
                 Modifier
                     .fillMaxSize()
-                    .hazeSource(settingsHazeState)
-                    .statusBarsPadding()
-                    .padding(top = 66.dp),
+                    .hazeSource(settingsHazeState),
             ) {
                 if (wide) {
                     Row(Modifier.fillMaxSize().padding(end = 16.dp)) {
                         scrollState.SaveableStateProvider("categories") {
-                            CategoryList(current, Modifier.width(308.dp).fillMaxHeight()) { selected = it }
+                            CategoryList(
+                                selected = current,
+                                topContentPadding = topHeaderInset,
+                                wide = true,
+                                modifier = Modifier.width(336.dp).fillMaxHeight(),
+                            ) { selected = it }
                         }
                         Box(Modifier.weight(1f)) {
                             val category = current ?: Category.STYLUS
@@ -307,13 +316,20 @@ fun SettingsScreen(onBack: () -> Unit, onSupport: () -> Unit = {}) {
                                 },
                                 label = "Settings category",
                             ) { target ->
-                                scrollState.SaveableStateProvider(target.name) { Detail(target, s, store, onSupport) }
+                                scrollState.SaveableStateProvider(target.name) {
+                                    Detail(target, s, store, onSupport, topContentPadding = topHeaderInset)
+                                }
                             }
                         }
                     }
                 } else if (current == null) {
                     scrollState.SaveableStateProvider("categories") {
-                        CategoryList(null, Modifier.fillMaxSize()) { selected = it }
+                        CategoryList(
+                            selected = null,
+                            topContentPadding = topHeaderInset,
+                            wide = false,
+                            modifier = Modifier.fillMaxSize(),
+                        ) { selected = it }
                     }
                 } else {
                     Box(Modifier.fillMaxSize().graphicsLayer {
@@ -321,39 +337,20 @@ fun SettingsScreen(onBack: () -> Unit, onSupport: () -> Unit = {}) {
                         scaleX = scale
                         scaleY = scale
                     }) {
-                        scrollState.SaveableStateProvider(current.name) { Detail(current, s, store, onSupport) }
+                        scrollState.SaveableStateProvider(current.name) {
+                            Detail(current, s, store, onSupport, topContentPadding = topHeaderInset)
+                        }
                     }
                 }
             }
 
-            // Soft progressive frosted Haze backdrop along the top edge (feathered seamlessly into content)
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .height(88.dp)
-                    .then(
-                        if (liveBlur) {
-                            Modifier.hazeEffect(
-                                state = settingsHazeState,
-                                style = HazeMaterials.ultraThin(scheme.surface),
-                            ) {
-                                progressive = HazeProgressive.verticalGradient(
-                                    startIntensity = 0.85f,
-                                    endIntensity = 0f,
-                                )
-                            }
-                        } else Modifier,
-                    )
-                    .background(
-                        Brush.verticalGradient(
-                            0f to scheme.surface.copy(alpha = if (liveBlur) 0.44f else 0.86f),
-                            0.50f to scheme.surface.copy(alpha = if (liveBlur) 0.24f else 0.54f),
-                            0.85f to scheme.surface.copy(alpha = if (liveBlur) 0.08f else 0.18f),
-                            1f to Color.Transparent,
-                        ),
-                    ),
+            // Feather-soft edge blur extending cleanly from the very top behind status bar (zero top strip)
+            com.pronotes.app.ui.SoftEdgeBackdrop(
+                top = true,
+                hazeState = settingsHazeState,
+                surfaceColor = scheme.surface,
+                extraHeight = 68.dp,
+                modifier = Modifier.align(Alignment.TopCenter),
             )
 
             Row(
@@ -385,33 +382,13 @@ fun SettingsScreen(onBack: () -> Unit, onSupport: () -> Unit = {}) {
                 )
             }
 
-            // Soft progressive Haze blur along the bottom edge
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .height(92.dp)
-                    .then(
-                        if (liveBlur) {
-                            Modifier.hazeEffect(
-                                state = settingsHazeState,
-                                style = HazeMaterials.ultraThin(scheme.surface),
-                            ) {
-                                progressive = HazeProgressive.verticalGradient(
-                                    startIntensity = 0f,
-                                    endIntensity = 0.85f,
-                                )
-                            }
-                        } else Modifier,
-                    )
-                    .background(
-                        Brush.verticalGradient(
-                            0f to Color.Transparent,
-                            0.36f to scheme.surface.copy(alpha = if (liveBlur) 0.08f else 0.22f),
-                            0.72f to scheme.surface.copy(alpha = if (liveBlur) 0.22f else 0.50f),
-                            1f to scheme.surface.copy(alpha = if (liveBlur) 0.40f else 0.78f),
-                        ),
-                    ),
+            // Feather-soft bottom edge blur
+            com.pronotes.app.ui.SoftEdgeBackdrop(
+                top = false,
+                hazeState = settingsHazeState,
+                surfaceColor = scheme.surface,
+                extraHeight = 76.dp,
+                modifier = Modifier.align(Alignment.BottomCenter),
             )
 
             // Bigger bottom-left gradient pill search bar (color gradient belongs on the search bar itself, not the icon button)
@@ -597,57 +574,444 @@ fun SettingsScreen(onBack: () -> Unit, onSupport: () -> Unit = {}) {
     }
 }
 
+private data class SettingsStackGroup(
+    val id: String,
+    val title: String,
+    val categories: List<Category>,
+)
+
+private val SettingsStacks = listOf(
+    SettingsStackGroup(
+        id = "writing",
+        title = "Writing & Canvas",
+        categories = listOf(Category.STYLUS, Category.GESTURES, Category.PAGES),
+    ),
+    SettingsStackGroup(
+        id = "workspace",
+        title = "Workspace & Style",
+        categories = listOf(Category.LOOK, Category.TOOLBAR, Category.LANGUAGE),
+    ),
+    SettingsStackGroup(
+        id = "files",
+        title = "Library & App",
+        categories = listOf(Category.LIBRARY, Category.ABOUT),
+    ),
+)
+
 @Composable
-private fun CategoryList(selected: Category?, modifier: Modifier, onPick: (Category) -> Unit) {
+private fun CategoryList(
+    selected: Category?,
+    topContentPadding: androidx.compose.ui.unit.Dp,
+    wide: Boolean,
+    modifier: Modifier,
+    onPick: (Category) -> Unit,
+) {
     val scheme = MaterialTheme.colorScheme
     val strings = com.pronotes.app.data.LocalAppStrings.current
+    val reduceMotion = com.pronotes.app.ui.LocalReduceMotion.current
+    val listState = rememberLazyListState()
+    val dark = scheme.surface.luminance() < 0.4f
+
+    // Track which iOS notification stacks are currently fanned open
+    var expandedStacks by rememberSaveable {
+        mutableStateOf(
+            if (wide) setOf("writing", "workspace", "files")
+            else setOf("writing"),
+        )
+    }
+
     LazyColumn(
-        modifier,
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 104.dp),
-        verticalArrangement = Arrangement.spacedBy(9.dp),
+        state = listState,
+        modifier = modifier,
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topContentPadding, bottom = 112.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        items(Category.entries.size, key = { Category.entries[it].name }) { i ->
-            val c = Category.entries[i]
-            val active = c == selected
-            val accent = Color(c.tint)
-            Surface(
-                onClick = { onPick(c) },
-                modifier = Modifier.fillMaxWidth().semantics { this.selected = active },
-                shape = RoundedCornerShape(22.dp),
-                color = if (active) androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.surface, accent, 0.17f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-                border = BorderStroke(1.dp, if (active) accent.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.07f)),
+        // Subtle iOS Lock-Screen stack switcher bar
+        item(key = "stack-controls") {
+            val allExpanded = expandedStacks.size == SettingsStacks.size
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                ListItem(
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    headlineContent = { Text(c.localizedLabel(strings), fontWeight = FontWeight.SemiBold) },
-                    supportingContent = { Text(c.localizedSub(strings), style = MaterialTheme.typography.bodySmall) },
-                    leadingContent = {
-                        Box(Modifier.size(44.dp).background(accent.copy(alpha = 0.15f), RoundedCornerShape(15.dp)), contentAlignment = Alignment.Center) {
-                            if (c == Category.LANGUAGE) Icon(Icons.Outlined.Language, null, Modifier.size(23.dp), tint = accent)
-                            else com.pronotes.app.ui.WorkspaceIcon(c.icon, accent, Modifier.size(23.dp))
-                        }
-                    },
-                    trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(18.dp), tint = if (active) accent else scheme.onSurfaceVariant) },
+                Text(
+                    "SETTINGS STACKS",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.9.sp,
+                    color = scheme.onSurfaceVariant.copy(alpha = 0.78f),
                 )
+                Surface(
+                    onClick = {
+                        expandedStacks = if (allExpanded) emptySet() else SettingsStacks.map { it.id }.toSet()
+                    },
+                    shape = CircleShape,
+                    color = scheme.surfaceContainerHigh.copy(alpha = if (dark) 0.72f else 0.85f),
+                    border = BorderStroke(0.8.dp, scheme.outlineVariant.copy(alpha = 0.35f)),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            if (allExpanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp),
+                            tint = scheme.onSurfaceVariant,
+                        )
+                        Text(
+                            if (allExpanded) "Stack all" else "Expand all",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = scheme.onSurface,
+                        )
+                    }
+                }
+            }
+        }
+
+        items(SettingsStacks.size, key = { SettingsStacks[it].id }) { idx ->
+            val group = SettingsStacks[idx]
+            val isExpanded = group.id in expandedStacks
+            val groupHasActive = selected != null && selected in group.categories
+            val itemKey = group.id
+
+            // Smooth GPU-only scroll compression near bottom edge (iOS Lock Screen stack depth feel)
+            val scrollDepthModifier = Modifier.graphicsLayer {
+                if (reduceMotion) return@graphicsLayer
+                val info = listState.layoutInfo
+                val itemInfo = info.visibleItemsInfo.firstOrNull { it.key == itemKey } ?: return@graphicsLayer
+                val viewportEnd = info.viewportEndOffset.toFloat().coerceAtLeast(1f)
+                val itemBottom = (itemInfo.offset + itemInfo.size).toFloat()
+                val overflow = (itemBottom - (viewportEnd - 48f)) / 180f
+                val compress = overflow.coerceIn(0f, 1f)
+                if (compress > 0.005f) {
+                    val s = 1f - compress * 0.055f
+                    scaleX = s
+                    scaleY = s
+                    alpha = 1f - compress * 0.22f
+                    translationY = -compress * 10f
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(scrollDepthModifier)
+                    .animateContentSize(
+                        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.82f, stiffness = 430f),
+                    ),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (isExpanded) {
+                    // Expanded iOS Notification Stack header + "Show less" frosted pill
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 6.dp, end = 2.dp, bottom = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            group.title,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = scheme.onSurface,
+                        )
+                        Surface(
+                            onClick = { expandedStacks = expandedStacks - group.id },
+                            shape = CircleShape,
+                            color = scheme.surfaceContainerHigh.copy(alpha = if (dark) 0.74f else 0.86f),
+                            border = BorderStroke(0.8.dp, scheme.outlineVariant.copy(alpha = 0.34f)),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                Icon(
+                                    Icons.Filled.KeyboardArrowUp,
+                                    contentDescription = "Collapse stack",
+                                    modifier = Modifier.size(14.dp),
+                                    tint = scheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    "Show less",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = scheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+
+                    // Fanned-out iOS notification cards for every category in this stack
+                    group.categories.forEach { cat ->
+                        IosNotificationCategoryCard(
+                            category = cat,
+                            active = cat == selected,
+                            dark = dark,
+                            strings = strings,
+                            onClick = { onPick(cat) },
+                        )
+                    }
+                } else {
+                    // Collapsed iOS Notification Stack: front card + 1..2 layered peeking cards tucked cleanly underneath
+                    val lead = group.categories.first()
+                    val extraCount = group.categories.size - 1
+                    val backCardColor2 = if (dark) scheme.surfaceContainerHigh.copy(alpha = 0.48f) else scheme.surfaceContainerHighest.copy(alpha = 0.70f)
+                    val backCardColor1 = if (dark) scheme.surfaceContainerHigh.copy(alpha = 0.68f) else scheme.surfaceContainerHigh.copy(alpha = 0.86f)
+                    val backBorder = if (dark) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.07f)
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = if (extraCount >= 2) 18.dp else 10.dp),
+                        contentAlignment = Alignment.TopCenter,
+                    ) {
+                        // Deepest peeking card (3rd layer)
+                        if (extraCount >= 2) {
+                            val thirdAccent = Color(group.categories[2].tint)
+                            Surface(
+                                shape = RoundedCornerShape(24.dp),
+                                color = backCardColor2,
+                                border = BorderStroke(0.8.dp, if (groupHasActive) thirdAccent.copy(alpha = 0.24f) else backBorder),
+                                shadowElevation = 1.dp,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(78.dp)
+                                    .graphicsLayer {
+                                        scaleX = 0.88f
+                                        translationY = 18.dp.toPx()
+                                    },
+                            ) {}
+                        }
+
+                        // Middle peeking card (2nd layer)
+                        if (extraCount >= 1) {
+                            val secondAccent = Color(group.categories[1].tint)
+                            Surface(
+                                shape = RoundedCornerShape(24.dp),
+                                color = backCardColor1,
+                                border = BorderStroke(0.9.dp, if (groupHasActive) secondAccent.copy(alpha = 0.30f) else backBorder),
+                                shadowElevation = 3.dp,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(78.dp)
+                                    .graphicsLayer {
+                                        scaleX = 0.94f
+                                        translationY = 9.dp.toPx()
+                                    },
+                            ) {}
+                        }
+
+                        // Front stacked notification card
+                        val leadAccent = Color(lead.tint)
+                        val frontBg = if (groupHasActive) {
+                            androidx.compose.ui.graphics.lerp(scheme.surfaceContainerHigh, leadAccent, 0.14f).copy(alpha = 0.94f)
+                        } else {
+                            scheme.surfaceContainerHigh.copy(alpha = if (dark) 0.90f else 0.95f)
+                        }
+                        val frontBorder = if (groupHasActive) {
+                            leadAccent.copy(alpha = 0.52f)
+                        } else if (dark) {
+                            Color.White.copy(alpha = 0.14f)
+                        } else {
+                            Color.Black.copy(alpha = 0.08f)
+                        }
+                        val stackedPreview = remember(group, strings) {
+                            group.categories.joinToString(" · ") { it.localizedLabel(strings) }
+                        }
+
+                        Surface(
+                            onClick = { expandedStacks = expandedStacks + group.id },
+                            shape = RoundedCornerShape(24.dp),
+                            color = frontBg,
+                            border = BorderStroke(1.dp, frontBorder),
+                            shadowElevation = if (dark) 8.dp else 5.dp,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            ) {
+                                // iOS-style rounded-square luminous app icon badge
+                                Box(
+                                    modifier = Modifier
+                                        .size(46.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(
+                                            Brush.verticalGradient(
+                                                listOf(
+                                                    leadAccent.copy(alpha = 0.95f),
+                                                    leadAccent.copy(alpha = 0.72f),
+                                                ),
+                                            ),
+                                        ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (lead == Category.LANGUAGE) {
+                                        Icon(Icons.Outlined.Language, null, Modifier.size(24.dp), tint = Color.White)
+                                    } else {
+                                        com.pronotes.app.ui.WorkspaceIcon(lead.icon, Color.White, Modifier.size(24.dp))
+                                    }
+                                }
+
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text(
+                                            group.title,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = scheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = leadAccent.copy(alpha = if (dark) 0.22f else 0.14f),
+                                        ) {
+                                            Text(
+                                                "+$extraCount more",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (dark) leadAccent.copy(alpha = 0.98f) else leadAccent,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        stackedPreview,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = scheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
 }
+
+@Composable
+private fun IosNotificationCategoryCard(
+    category: Category,
+    active: Boolean,
+    dark: Boolean,
+    strings: com.pronotes.app.data.AppStrings,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val accent = Color(category.tint)
+    val cardBg = if (active) {
+        androidx.compose.ui.graphics.lerp(scheme.surfaceContainerHigh, accent, 0.18f).copy(alpha = 0.94f)
+    } else {
+        scheme.surfaceContainerHigh.copy(alpha = if (dark) 0.86f else 0.94f)
+    }
+    val cardBorder = if (active) {
+        accent.copy(alpha = 0.60f)
+    } else if (dark) {
+        Color.White.copy(alpha = 0.11f)
+    } else {
+        Color.Black.copy(alpha = 0.07f)
+    }
+
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().semantics { this.selected = active },
+        shape = RoundedCornerShape(24.dp),
+        color = cardBg,
+        border = BorderStroke(if (active) 1.2.dp else 0.9.dp, cardBorder),
+        shadowElevation = if (active) 6.dp else 2.dp,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 15.dp, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(13.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(13.dp))
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                accent.copy(alpha = if (active) 1f else 0.92f),
+                                accent.copy(alpha = if (active) 0.82f else 0.70f),
+                            ),
+                        ),
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (category == Category.LANGUAGE) {
+                    Icon(Icons.Outlined.Language, null, Modifier.size(22.dp), tint = Color.White)
+                } else {
+                    com.pronotes.app.ui.WorkspaceIcon(category.icon, Color.White, Modifier.size(22.dp))
+                }
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    category.localizedLabel(strings),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    category.localizedSub(strings),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Icon(
+                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = if (active) accent else scheme.onSurfaceVariant.copy(alpha = 0.72f),
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Detail(c: Category, s: AppSettings, store: SettingsStore, onSupport: () -> Unit) {
+private fun Detail(
+    c: Category,
+    s: AppSettings,
+    store: SettingsStore,
+    onSupport: () -> Unit,
+    topContentPadding: androidx.compose.ui.unit.Dp = 0.dp,
+) {
     val context = LocalContext.current
     fun up(block: (AppSettings) -> AppSettings) = store.update(block)
     val detailListState = rememberLazyListState()
-    val scrolled by remember(detailListState) {
-        derivedStateOf { detailListState.firstVisibleItemIndex > 0 || detailListState.firstVisibleItemScrollOffset > 10 }
-    }
     Box(Modifier.fillMaxSize()) {
     LazyColumn(
         state = detailListState,
         modifier = Modifier.fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally,
-        contentPadding = PaddingValues(bottom = 108.dp),
+        contentPadding = PaddingValues(top = topContentPadding, bottom = 108.dp),
     ) {
         item(key = "category-heading") {
             val strings = com.pronotes.app.data.LocalAppStrings.current

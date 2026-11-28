@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -388,48 +389,16 @@ private fun LassoFontPickerDialog(
     onConvertToText: (Long) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val context = LocalContext.current
     val hasStylableText = vm.selectionHasStylableText()
     val (activeFont, activeCustomPath) = vm.selectionActiveFont()
-    var customFonts by remember { mutableStateOf(CustomFontRegistry.listFonts(context)) }
-    var showLinkImport by remember { mutableStateOf(false) }
-    var activeCategory by remember { mutableStateOf(FontGalleryCategory.ALL) }
-    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        if (uri != null) {
-            val imported = CustomFontRegistry.importFont(context, uri)
-            if (imported != null) {
-                customFonts = CustomFontRegistry.listFonts(context)
-                if (hasStylableText) {
-                    keep { vm.setSelectionFont(TextFont.SANS, imported.path, onConvertToText) }
-                } else {
-                    vm.setSelectionFont(TextFont.SANS, imported.path, onConvertToText)
-                    onDismiss()
-                }
-            } else {
-                vm.say("Could not import font file")
-            }
-        }
-    }
-
-    val activeCustom = remember(activeCustomPath, customFonts) {
-        if (activeCustomPath.isBlank()) null else customFonts.firstOrNull { it.path == activeCustomPath }
-    }
-    val previewFamily = remember(activeFont, activeCustomPath) {
-        val tf = if (activeCustomPath.isNotBlank()) CustomFontRegistry.loadTypeface(activeCustomPath) else null
-        FontFamily(tf ?: activeFont.typeface)
-    }
-    val filteredFonts = remember(activeCategory) {
-        if (activeCategory == FontGalleryCategory.ALL) TextFont.entries
-        else TextFont.entries.filter { it.galleryCategory() == activeCategory }
-    }
 
     AppDialog(
         onDismissRequest = onDismiss,
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("Handwriting & Font Studio", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text("Font Studio", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Text(
-                    text = if (hasStylableText) "Update typeface, weight, and scale on selected notes"
+                    text = if (hasStylableText) "Style selected text with live preview, search, or custom fonts"
                     else "Choose a typeface to convert selected handwriting cleanly",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -440,33 +409,10 @@ private fun LassoFontPickerDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(max = 520.dp)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                // Live Specimen Card
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = ProButtonPalette.ElectricBlue.copy(alpha = 0.08f),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, ProButtonPalette.ElectricBlue.copy(alpha = 0.30f)),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            activeCustom?.displayName ?: activeFont.label,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = ProButtonPalette.ElectricBlue,
-                        )
-                        Text(
-                            "The quick brown fox jumps · 123",
-                            style = MaterialTheme.typography.titleMedium.copy(fontFamily = previewFamily),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-
                 if (hasStylableText) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -507,170 +453,28 @@ private fun LassoFontPickerDialog(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
                 }
 
-                // Custom imported fonts section
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        "Custom Fonts",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f),
-                    )
-                    AppPill(
-                        onClick = { showLinkImport = true },
-                        tint = ProButtonPalette.Violet,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                    ) {
-                        Text("From link", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                    }
-                    AppPill(
-                        onClick = { importLauncher.launch(arrayOf("font/ttf", "font/otf", "application/x-font-ttf", "application/octet-stream", "*/*")) },
-                        tint = ProButtonPalette.Emerald,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                    ) {
-                        Icon(Icons.Outlined.UploadFile, contentDescription = null, Modifier.size(15.dp))
-                        Spacer(Modifier.width(5.dp))
-                        Text("File", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-                if (showLinkImport) {
-                    ImportFontFromLinkDialog(
-                        onDismiss = { showLinkImport = false },
-                        onImported = { imported ->
-                            showLinkImport = false
-                            customFonts = CustomFontRegistry.listFonts(context)
-                            if (hasStylableText) {
-                                keep { vm.setSelectionFont(TextFont.SANS, imported.path, onConvertToText) }
-                            } else {
-                                vm.setSelectionFont(TextFont.SANS, imported.path, onConvertToText)
-                                onDismiss()
-                            }
-                        },
-                    )
-                }
-                if (customFonts.isNotEmpty()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        customFonts.chunked(2).forEach { pair ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                pair.forEach { cf ->
-                                    val selected = activeCustomPath == cf.path
-                                    val cfFamily = remember(cf.path) {
-                                        CustomFontRegistry.loadTypeface(cf.path)?.let { FontFamily(it) } ?: FontFamily.SansSerif
-                                    }
-                                    Surface(
-                                        onClick = {
-                                            if (hasStylableText) {
-                                                keep { vm.setSelectionFont(TextFont.SANS, cf.path, onConvertToText) }
-                                            } else {
-                                                vm.setSelectionFont(TextFont.SANS, cf.path, onConvertToText)
-                                                onDismiss()
-                                            }
-                                        },
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = if (selected) ProButtonPalette.Violet.copy(alpha = 0.16f)
-                                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                                        border = androidx.compose.foundation.BorderStroke(
-                                            if (selected) 1.5.dp else 0.8.dp,
-                                            if (selected) ProButtonPalette.Violet else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-                                        ),
-                                        modifier = Modifier.weight(1f),
-                                    ) {
-                                        Column(Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
-                                            Text(
-                                                text = cf.displayName,
-                                                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = cfFamily),
-                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                                color = if (selected) ProButtonPalette.Violet else MaterialTheme.colorScheme.onSurface,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                            Text(
-                                                text = "Aa Bb 123",
-                                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = cfFamily),
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                            )
-                                        }
-                                    }
-                                }
-                                if (pair.size == 1) Spacer(Modifier.weight(1f))
-                            }
+                HandwritingFontGallery(
+                    title = "Typeface",
+                    selectedFont = activeFont,
+                    selectedCustomPath = activeCustomPath,
+                    fgColor = MaterialTheme.colorScheme.onSurface,
+                    onSelectFont = { font ->
+                        if (hasStylableText) {
+                            keep { vm.setSelectionFont(font, "", onConvertToText) }
+                        } else {
+                            vm.setSelectionFont(font, "", onConvertToText)
+                            onDismiss()
                         }
-                    }
-                }
-
-                // Category tabs
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    FontGalleryCategory.entries.forEach { cat ->
-                        com.pronotes.app.ui.AppChip(
-                            selected = activeCategory == cat,
-                            onClick = { activeCategory = cat },
-                            label = cat.label,
-                            tint = ProButtonPalette.ElectricBlue,
-                        )
-                    }
-                }
-
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    filteredFonts.chunked(2).forEach { pair ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            pair.forEach { font ->
-                                val selected = activeCustomPath.isBlank() && activeFont == font
-                                val family = remember(font) { FontFamily(font.typeface) }
-                                Surface(
-                                    onClick = {
-                                        if (hasStylableText) {
-                                            keep { vm.setSelectionFont(font, "", onConvertToText) }
-                                        } else {
-                                            vm.setSelectionFont(font, "", onConvertToText)
-                                            onDismiss()
-                                        }
-                                    },
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = if (selected) ProButtonPalette.ElectricBlue.copy(alpha = 0.16f)
-                                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.52f),
-                                    border = androidx.compose.foundation.BorderStroke(
-                                        if (selected) 1.5.dp else 0.8.dp,
-                                        if (selected) ProButtonPalette.ElectricBlue else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-                                    ),
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Column(Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
-                                        Text(
-                                            text = font.label,
-                                            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = family),
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (selected) ProButtonPalette.ElectricBlue else MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        Text(
-                                            text = "Aa Bb 123",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = family),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                        )
-                                    }
-                                }
-                            }
-                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    },
+                    onSelectCustomPath = { path ->
+                        if (hasStylableText) {
+                            keep { vm.setSelectionFont(TextFont.SANS, path, onConvertToText) }
+                        } else {
+                            vm.setSelectionFont(TextFont.SANS, path, onConvertToText)
+                            onDismiss()
                         }
-                    }
-                }
+                    },
+                )
             }
         },
         confirmButton = {

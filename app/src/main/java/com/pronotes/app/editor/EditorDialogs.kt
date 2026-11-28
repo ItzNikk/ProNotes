@@ -1280,11 +1280,16 @@ internal fun InlinePageTextEditor(
                         style = style.copy(align = nextAlign)
                     }
 
-                    // Font family cycle
-                    InlineFmtChip(style.font.label, false, barFg) {
-                        val entries = TextFont.entries
-                        val nextIdx = (entries.indexOf(style.font) + 1) % entries.size
-                        style = style.copy(font = entries[nextIdx])
+                    // Visual Font Studio picker (built-in + custom imported fonts)
+                    var showFontStudio by remember { mutableStateOf(false) }
+                    val fontChipLabel = remember(style.font, style.customFontPath) {
+                        if (style.customFontPath.isNotBlank()) {
+                            java.io.File(style.customFontPath).nameWithoutExtension.replace('_', ' ').take(14)
+                        } else style.font.label
+                    }
+                    InlineFmtChip(fontChipLabel, showFontStudio || style.customFontPath.isNotBlank(), barFg) {
+                        hideSoftKeyboard()
+                        showFontStudio = true
                     }
 
                     // Size stepper
@@ -1314,6 +1319,20 @@ internal fun InlinePageTextEditor(
                             .background(Color(textColor))
                             .border(1.4.dp, barFg.copy(alpha = 0.35f), CircleShape),
                     )
+
+                    if (showFontStudio) {
+                        EditorFontStudioDialog(
+                            selectedFont = style.font,
+                            selectedCustomPath = style.customFontPath,
+                            onSelectFont = { picked ->
+                                style = style.copy(font = picked, customFontPath = "")
+                            },
+                            onSelectCustomPath = { path ->
+                                style = style.copy(customFontPath = path)
+                            },
+                            onDismiss = { showFontStudio = false },
+                        )
+                    }
                 }
 
                 // Convert typed text into Personal Handwriting Ink strokes

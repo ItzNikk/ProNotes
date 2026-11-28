@@ -252,34 +252,13 @@ fun SupportScreen(onBack: () -> Unit) {
             Spacer(Modifier.height(32.dp))
         }
 
-        // Soft progressive top Haze backdrop + floating back control
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .height(84.dp)
-                .then(
-                    if (supportLiveBlur) {
-                        Modifier.hazeEffect(
-                            state = supportHazeState,
-                            style = HazeMaterials.ultraThin(supportScheme.background),
-                        ) {
-                            progressive = HazeProgressive.verticalGradient(
-                                startIntensity = 0.85f,
-                                endIntensity = 0f,
-                            )
-                        }
-                    } else Modifier,
-                )
-                .background(
-                    Brush.verticalGradient(
-                        0f to supportScheme.background.copy(alpha = if (supportLiveBlur) 0.44f else 0.86f),
-                        0.50f to supportScheme.background.copy(alpha = if (supportLiveBlur) 0.24f else 0.56f),
-                        0.85f to supportScheme.background.copy(alpha = if (supportLiveBlur) 0.08f else 0.20f),
-                        1f to Color.Transparent,
-                    ),
-                ),
+        // Feather-soft top edge blur extending cleanly behind status bar
+        com.pronotes.app.ui.SoftEdgeBackdrop(
+            top = true,
+            hazeState = supportHazeState,
+            surfaceColor = supportScheme.background,
+            extraHeight = 68.dp,
+            modifier = Modifier.align(Alignment.TopCenter),
         )
         Row(
             Modifier
@@ -305,33 +284,13 @@ fun SupportScreen(onBack: () -> Unit) {
             Spacer(Modifier.weight(1f))
         }
 
-        // Soft progressive bottom Haze backdrop
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .height(78.dp)
-                .then(
-                    if (supportLiveBlur) {
-                        Modifier.hazeEffect(
-                            state = supportHazeState,
-                            style = HazeMaterials.ultraThin(supportScheme.background),
-                        ) {
-                            progressive = HazeProgressive.verticalGradient(
-                                startIntensity = 0f,
-                                endIntensity = 0.85f,
-                            )
-                        }
-                    } else Modifier,
-                )
-                .background(
-                    Brush.verticalGradient(
-                        0f to Color.Transparent,
-                        0.40f to supportScheme.background.copy(alpha = if (supportLiveBlur) 0.08f else 0.24f),
-                        0.76f to supportScheme.background.copy(alpha = if (supportLiveBlur) 0.22f else 0.52f),
-                        1f to supportScheme.background.copy(alpha = if (supportLiveBlur) 0.40f else 0.78f),
-                    ),
-                ),
+        // Feather-soft bottom edge blur
+        com.pronotes.app.ui.SoftEdgeBackdrop(
+            top = false,
+            hazeState = supportHazeState,
+            surfaceColor = supportScheme.background,
+            extraHeight = 62.dp,
+            modifier = Modifier.align(Alignment.BottomCenter),
         )
         thanks?.let { paid -> ThankYou(paid) { thanks = null } }
     }

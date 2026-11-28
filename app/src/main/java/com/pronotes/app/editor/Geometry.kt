@@ -822,37 +822,37 @@ private data class ScribbleThresholds(
 
 private fun scribbleThresholds(config: GestureConfig): ScribbleThresholds = when (config.scribbleSensitivity) {
     ScribbleSensitivity.GENTLE -> ScribbleThresholds(
+        minPts = 15,
+        minLen = config.scribbleMinLengthPx.coerceIn(68f, 92f),
+        maxNetRatio = config.scribbleMaxNetDispRatio.coerceAtMost(0.36f).coerceAtLeast(0.28f),
+        minRev = 5,
+        minAxisRatio = 2.45f,
+        minSharp = 5,
+        minZigRatio = 2.55f,
+        minLoopTurns = 2.25f,
+        minLoopRatio = 3.00f,
+    )
+    ScribbleSensitivity.BALANCED -> ScribbleThresholds(
         minPts = 12,
-        minLen = config.scribbleMinLengthPx.coerceIn(50f, 76f),
-        maxNetRatio = config.scribbleMaxNetDispRatio.coerceAtLeast(0.44f),
+        minLen = config.scribbleMinLengthPx.coerceIn(52f, 72f),
+        maxNetRatio = config.scribbleMaxNetDispRatio.coerceAtMost(0.42f).coerceAtLeast(0.34f),
         minRev = 4,
         minAxisRatio = 2.15f,
         minSharp = 4,
         minZigRatio = 2.25f,
-        minLoopTurns = 2.10f,
-        minLoopRatio = 2.75f,
+        minLoopTurns = 1.95f,
+        minLoopRatio = 2.60f,
     )
-    ScribbleSensitivity.BALANCED -> ScribbleThresholds(
+    ScribbleSensitivity.INSTANT -> ScribbleThresholds(
         minPts = 9,
-        minLen = config.scribbleMinLengthPx.coerceAtMost(54f).coerceAtLeast(38f),
-        maxNetRatio = config.scribbleMaxNetDispRatio.coerceAtLeast(0.50f),
+        minLen = config.scribbleMinLengthPx.coerceIn(40f, 56f),
+        maxNetRatio = config.scribbleMaxNetDispRatio.coerceAtMost(0.48f).coerceAtLeast(0.38f),
         minRev = 3,
         minAxisRatio = 1.85f,
         minSharp = 3,
         minZigRatio = 1.95f,
-        minLoopTurns = 1.80f,
-        minLoopRatio = 2.35f,
-    )
-    ScribbleSensitivity.INSTANT -> ScribbleThresholds(
-        minPts = 7,
-        minLen = config.scribbleMinLengthPx.coerceAtMost(42f).coerceAtLeast(28f),
-        maxNetRatio = config.scribbleMaxNetDispRatio.coerceAtLeast(0.56f),
-        minRev = 2,
-        minAxisRatio = 1.55f,
-        minSharp = 2,
-        minZigRatio = 1.65f,
-        minLoopTurns = 1.55f,
-        minLoopRatio = 2.05f,
+        minLoopTurns = 1.65f,
+        minLoopRatio = 2.25f,
     )
 }
 
@@ -863,30 +863,30 @@ private fun scribbleThresholds(config: GestureConfig): ScribbleThresholds = when
  */
 internal fun isDeliberateScribble(points: List<Pt>, pageToDp: Float, durationMs: Long, config: GestureConfig): Boolean {
     val t = scribbleThresholds(config)
-    if (durationMs !in 85L..5200L || points.size < t.minPts) return false
+    if (durationMs !in 110L..4800L || points.size < t.minPts) return false
     val path = points.map { (x, y) -> x * pageToDp to y * pageToDp }
     val width = path.maxOf { it.first } - path.minOf { it.first }
     val height = path.maxOf { it.second } - path.minOf { it.second }
     val span = maxOf(width, height)
-    if (span !in 14f..860f) return false
+    if (span !in 18f..860f) return false
     val length = pathLength(path)
     // A deliberate scrub covers multiple back-and-forth passes across its own bounding span
     if (length < maxOf(t.minLen, span * t.minAxisRatio)) return false
     val speedDpPerSec = length * 1000f / durationMs.coerceAtLeast(1L)
-    if (speedDpPerSec < 36f) return false
+    if (speedDpPerSec < 48f) return false
     // A true scribble stays localized over the target instead of progressing forward like a written word
     val netDisp = dist(path.first(), path.last())
     if (netDisp / length > t.maxNetRatio) return false
 
     val minLoopCrossings = when (config.scribbleSensitivity) {
-        ScribbleSensitivity.GENTLE -> 3
-        ScribbleSensitivity.BALANCED -> 2
-        ScribbleSensitivity.INSTANT -> 1
+        ScribbleSensitivity.GENTLE -> 4
+        ScribbleSensitivity.BALANCED -> 3
+        ScribbleSensitivity.INSTANT -> 2
     }
     return axisScribble(path, t.minRev, t.minAxisRatio) ||
         zigZagScribble(path, t.minSharp, t.minZigRatio) ||
         (loopScrubScribble(path, t.minLoopTurns, t.minLoopRatio) &&
-            selfCrossingScribble(path, minCrossings = minLoopCrossings, minDensityRatio = t.minAxisRatio * 0.90f))
+            selfCrossingScribble(path, minCrossings = minLoopCrossings, minDensityRatio = t.minAxisRatio * 0.92f))
 }
 
 /** Detects dense scratch-outs that cross over their own path repeatedly within a compact region. */

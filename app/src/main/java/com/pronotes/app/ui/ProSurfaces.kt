@@ -20,8 +20,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import dev.chrisbanes.haze.HazeProgressive
 import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.hazeEffect
-import dev.chrisbanes.haze.materials.HazeMaterials
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.fadeIn
@@ -65,6 +65,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
@@ -738,14 +739,85 @@ fun AnimatedGradientSearchPlaceholder(
 }
 
 /**
- * Soft progressive top scroll blur powered by Haze (hardware-accelerated RenderEffect progressive mask)
- * with a gentle, restrained cosine-falloff soft glow beneath the top bar.
+ * Ultra-soft, high-performance edge blur + feathered gradient fade that extends seamlessly from the
+ * screen edge (behind system bars, with zero seam or hard top strip).
+ */
+@Composable
+fun SoftEdgeBackdrop(
+    top: Boolean,
+    hazeState: HazeState?,
+    surfaceColor: Color,
+    modifier: Modifier = Modifier,
+    extraHeight: Dp = 74.dp,
+) {
+    val classic = LocalClassicAppearance.current
+    val reduceEffects = LocalReduceEffects.current
+    val liveBlur = LocalLiveBlur.current && !classic && !reduceEffects && hazeState != null
+    val insetPadding = if (top) {
+        WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    } else {
+        WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    }
+    val totalHeight = insetPadding + extraHeight
+    val softHazeStyle = remember {
+        HazeStyle(
+            backgroundColor = Color.Transparent,
+            tints = emptyList(),
+            blurRadius = 8.dp,
+            noiseFactor = 0f,
+        )
+    }
+    val peakAlpha = if (liveBlur) 0.24f else 0.56f
+    val gradient = remember(surfaceColor, top, peakAlpha) {
+        if (top) {
+            Brush.verticalGradient(
+                0.00f to surfaceColor.copy(alpha = peakAlpha),
+                0.28f to surfaceColor.copy(alpha = peakAlpha * 0.68f),
+                0.56f to surfaceColor.copy(alpha = peakAlpha * 0.30f),
+                0.82f to surfaceColor.copy(alpha = peakAlpha * 0.08f),
+                1.00f to Color.Transparent,
+            )
+        } else {
+            Brush.verticalGradient(
+                0.00f to Color.Transparent,
+                0.22f to surfaceColor.copy(alpha = peakAlpha * 0.08f),
+                0.50f to surfaceColor.copy(alpha = peakAlpha * 0.30f),
+                0.78f to surfaceColor.copy(alpha = peakAlpha * 0.68f),
+                1.00f to surfaceColor.copy(alpha = peakAlpha),
+            )
+        }
+    }
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(totalHeight)
+            .then(
+                if (liveBlur && hazeState != null) {
+                    Modifier.hazeEffect(
+                        state = hazeState,
+                        style = softHazeStyle,
+                    ) {
+                        progressive = HazeProgressive.verticalGradient(
+                            startIntensity = if (top) 0.55f else 0f,
+                            endIntensity = if (top) 0f else 0.55f,
+                            preferPerformance = true,
+                        )
+                    }
+                } else Modifier,
+            )
+            .background(gradient),
+    )
+}
+
+/**
+ * Soft progressive top scroll blur powered by Haze (single-pass alpha-masked blur)
+ * with a whisper-light feathered edge fade.
  */
 @Composable
 fun TopScrollCloudyBackdrop(
     scrolled: Boolean,
     enabled: Boolean,
-    height: Dp = 76.dp,
+    height: Dp = 64.dp,
     modifier: Modifier = Modifier,
     hazeState: HazeState? = null,
     aurora: Boolean = false,
@@ -753,21 +825,22 @@ fun TopScrollCloudyBackdrop(
     val classic = LocalClassicAppearance.current
     val reduceEffects = LocalReduceEffects.current
     val liveBlur = LocalLiveBlur.current
-    val active = enabled && scrolled && !classic && !reduceEffects && liveBlur
-    val blurAlpha by animateFloatAsState(
-        targetValue = if (active) 1f else 0f,
-        animationSpec = tween(240),
-        label = "hazeTopAlpha",
-    )
+    val active = enabled && scrolled && !classic && !reduceEffects && liveBlur && hazeState != null
     val scrimAlpha by animateFloatAsState(
-        targetValue = if (scrolled) (if (active && hazeState != null) 0.16f else 0.72f) else 0f,
-        animationSpec = tween(240),
+        targetValue = if (scrolled) (if (active) 0.14f else 0.34f) else 0f,
+        animationSpec = tween(220),
         label = "topScrimAlpha",
     )
-    if (scrimAlpha <= 0.01f && blurAlpha <= 0.01f) return
+    if (scrimAlpha <= 0.01f) return
     val surface = MaterialTheme.colorScheme.surface
-    val subtleAccent = MaterialTheme.colorScheme.primary
-    val subtleGlow = aurora && enabled && scrolled && !classic && !reduceEffects
+    val softHazeStyle = remember {
+        HazeStyle(
+            backgroundColor = Color.Transparent,
+            tints = emptyList(),
+            blurRadius = 8.dp,
+            noiseFactor = 0f,
+        )
+    }
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -776,11 +849,12 @@ fun TopScrollCloudyBackdrop(
                 if (active && hazeState != null) {
                     Modifier.hazeEffect(
                         state = hazeState,
-                        style = HazeMaterials.ultraThin(surface),
+                        style = softHazeStyle,
                     ) {
                         progressive = HazeProgressive.verticalGradient(
-                            startIntensity = 0.85f,
+                            startIntensity = 0.52f,
                             endIntensity = 0f,
+                            preferPerformance = true,
                         )
                     }
                 } else Modifier,
@@ -788,21 +862,10 @@ fun TopScrollCloudyBackdrop(
             .background(
                 Brush.verticalGradient(
                     0.0f to surface.copy(alpha = scrimAlpha),
-                    0.35f to surface.copy(alpha = scrimAlpha * 0.55f),
-                    0.70f to surface.copy(alpha = scrimAlpha * 0.20f),
+                    0.38f to surface.copy(alpha = scrimAlpha * 0.48f),
+                    0.74f to surface.copy(alpha = scrimAlpha * 0.14f),
                     1.0f to Color.Transparent,
                 ),
-            )
-            .then(
-                if (subtleGlow) {
-                    Modifier.background(
-                        Brush.verticalGradient(
-                            0.0f to subtleAccent.copy(alpha = 0.09f),
-                            0.45f to subtleAccent.copy(alpha = 0.035f),
-                            1.0f to Color.Transparent,
-                        ),
-                    )
-                } else Modifier,
             ),
     )
 }

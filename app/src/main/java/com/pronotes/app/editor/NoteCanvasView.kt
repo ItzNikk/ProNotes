@@ -2690,18 +2690,19 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                 return
             }
         }
-        // Scribble-to-erase: uses surgical hit-testing for ink strokes AND individual words in converted text together.
-        // Items disappear cleanly with zero puff/scatter animation.
-        if (!isTap && (strokeTool == Tool.PEN || strokeTool == Tool.CRAYON || strokeTool == Tool.HIGHLIGHTER) && settings.scribbleToErase &&
+        // Scribble-to-erase: only active for Pen & Crayon (never Highlighter) with smooth fade-out animation.
+        if (!isTap && (strokeTool == Tool.PEN || strokeTool == Tool.CRAYON) && settings.scribbleToErase &&
             isDeliberateScribble(points, scale / density, e.eventTime - e.downTime, gestureConfig)) {
             val hit = scribbleHitIds(activePage, points)
             val wordErase = scribbleEraseTextWords(activePage, points)
             if (hit.isNotEmpty() || wordErase != null) {
                 cancelActiveWetStroke(e)
-                var updatedItems = wordErase?.first ?: p.items
+                val erasedInkItems = if (hit.isNotEmpty()) p.items.filter { it.id in hit } else emptyList()
+                var updatedItems = wordErase?.items ?: p.items
                 if (hit.isNotEmpty()) {
                     updatedItems = updatedItems.filterNot { it.id in hit }
                 }
+                layer.fadeOutErased(activePage, erasedInkItems, wordErase?.fadingWords.orEmpty())
                 host.beginEdit(activePage)
                 updatePage(activePage, updatedItems)
                 syncFeel(); feel.cue(PaperFeel.Cue.TAP)
@@ -2883,8 +2884,8 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         if (strokeId == null || tool != strokeTool) return
         pages.getOrNull(activePage) ?: return
         if (points.size < 5 || pathLength(points) < 24f) return
-        // A scribble that ends with a pause is still a scribble (erase), never a shape.
-        if ((strokeTool == Tool.PEN || strokeTool == Tool.CRAYON || strokeTool == Tool.HIGHLIGHTER) && settings.scribbleToErase &&
+        // A scribble that ends with a pause is still a scribble (erase), never a shape (Highlighter excluded).
+        if ((strokeTool == Tool.PEN || strokeTool == Tool.CRAYON) && settings.scribbleToErase &&
             isDeliberateScribble(points, scale / density, SystemClock.uptimeMillis() - downTime, gestureConfig) &&
             (scribbleHitIds(activePage, points).isNotEmpty() || scribbleEraseTextWords(activePage, points) != null)) return
 

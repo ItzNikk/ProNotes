@@ -1117,34 +1117,13 @@ fun LibraryScreen(
                     }
                   }
 
-                  // Soft progressive Haze header backdrop (feathered edge, zero hard divider or solid bar)
-                  Box(
-                      modifier = Modifier
-                          .align(Alignment.TopCenter)
-                          .fillMaxWidth()
-                          .statusBarsPadding()
-                          .height(82.dp)
-                          .then(
-                              if (barLiveBlur) {
-                                  Modifier.hazeEffect(
-                                      state = libraryHazeState,
-                                      style = HazeMaterials.ultraThin(barScheme.surface),
-                                  ) {
-                                      progressive = HazeProgressive.verticalGradient(
-                                          startIntensity = 0.85f,
-                                          endIntensity = 0f,
-                                      )
-                                  }
-                              } else Modifier,
-                          )
-                          .background(
-                              Brush.verticalGradient(
-                                  0f to barScheme.surface.copy(alpha = if (barLiveBlur) 0.44f else 0.84f),
-                                  0.48f to barScheme.surface.copy(alpha = if (barLiveBlur) 0.24f else 0.56f),
-                                  0.82f to barScheme.surface.copy(alpha = if (barLiveBlur) 0.08f else 0.22f),
-                                  1f to Color.Transparent,
-                              ),
-                          ),
+                  // Feather-soft edge blur extending cleanly behind status bar (zero top strip or seam)
+                  com.pronotes.app.ui.SoftEdgeBackdrop(
+                      top = true,
+                      hazeState = libraryHazeState,
+                      surfaceColor = barScheme.surface,
+                      extraHeight = 68.dp,
+                      modifier = Modifier.align(Alignment.TopCenter),
                   )
 
                   Column(
@@ -1264,33 +1243,13 @@ fun LibraryScreen(
                       }
                   }
 
-                  // Ultra-soft progressive Haze blur along the bottom edge so scrolling notebooks glide smoothly beneath
-                  Box(
-                      modifier = Modifier
-                          .align(Alignment.BottomCenter)
-                          .fillMaxWidth()
-                          .height(88.dp)
-                          .then(
-                              if (barLiveBlur) {
-                                  Modifier.hazeEffect(
-                                      state = libraryHazeState,
-                                      style = HazeMaterials.ultraThin(barScheme.surface),
-                                  ) {
-                                      progressive = HazeProgressive.verticalGradient(
-                                          startIntensity = 0f,
-                                          endIntensity = 0.85f,
-                                      )
-                                  }
-                              } else Modifier,
-                          )
-                          .background(
-                              Brush.verticalGradient(
-                                  0f to Color.Transparent,
-                                  0.38f to barScheme.surface.copy(alpha = if (barLiveBlur) 0.08f else 0.24f),
-                                  0.74f to barScheme.surface.copy(alpha = if (barLiveBlur) 0.22f else 0.52f),
-                                  1f to barScheme.surface.copy(alpha = if (barLiveBlur) 0.40f else 0.78f),
-                              ),
-                          ),
+                  // Feather-soft bottom edge blur
+                  com.pronotes.app.ui.SoftEdgeBackdrop(
+                      top = false,
+                      hazeState = libraryHazeState,
+                      surfaceColor = barScheme.surface,
+                      extraHeight = 68.dp,
+                      modifier = Modifier.align(Alignment.BottomCenter),
                   )
 
                   if (supportCard) {
