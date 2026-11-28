@@ -35,6 +35,7 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -101,6 +102,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
@@ -110,8 +114,12 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -574,30 +582,6 @@ fun SettingsScreen(onBack: () -> Unit, onSupport: () -> Unit = {}) {
     }
 }
 
-private data class SettingsStackGroup(
-    val id: String,
-    val title: String,
-    val categories: List<Category>,
-)
-
-private val SettingsStacks = listOf(
-    SettingsStackGroup(
-        id = "writing",
-        title = "Writing & Canvas",
-        categories = listOf(Category.STYLUS, Category.GESTURES, Category.PAGES),
-    ),
-    SettingsStackGroup(
-        id = "workspace",
-        title = "Workspace & Style",
-        categories = listOf(Category.LOOK, Category.TOOLBAR, Category.LANGUAGE),
-    ),
-    SettingsStackGroup(
-        id = "files",
-        title = "Library & App",
-        categories = listOf(Category.LIBRARY, Category.ABOUT),
-    ),
-)
-
 @Composable
 private fun CategoryList(
     selected: Category?,
@@ -609,300 +593,176 @@ private fun CategoryList(
     val scheme = MaterialTheme.colorScheme
     val strings = com.pronotes.app.data.LocalAppStrings.current
     val reduceMotion = com.pronotes.app.ui.LocalReduceMotion.current
-    val listState = rememberLazyListState()
+    val density = LocalDensity.current
+    val scrollState = rememberScrollState()
+    val scope = rememberCoroutineScope()
     val dark = scheme.surface.luminance() < 0.4f
 
-    // Track which iOS notification stacks are currently fanned open
-    var expandedStacks by rememberSaveable {
-        mutableStateOf(
-            if (wide) setOf("writing", "workspace", "files")
-            else setOf("writing"),
-        )
+    val categories = remember { Category.entries }
+    val optionCounts = remember {
+        categories.associateWith { cat -> SettingsSearchIndex.count { it.category == cat } }
+    }
+    // Measured card heights (written in measure, read only inside placement/GPU graphicsLayer for 120Hz scrolling)
+    val itemHeights = remember { FloatArray(categories.size) }
+    var viewportHeightPx by remember { mutableIntStateOf(0) }
+
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val cardGap = 12.dp
+    val stackHeadroom = 24.dp
+    val bottomStackInset = navBottom + 104.dp
+    val cardGapPx = with(density) { cardGap.toPx() }
+    val stackHeadroomPx = with(density) { stackHeadroom.toPx() }
+    val topContentPaddingPx = with(density) { topContentPadding.toPx() }
+    val anchorTopPx = topContentPaddingPx + stackHeadroomPx
+    val bottomStackInsetPx = with(density) { bottomStackInset.toPx() }
+    val peekStepPx = with(density) { 9.5.dp.toPx() }
+    val fallbackCardHeightPx = with(density) { 94.dp.toPx() }
+
+    fun baseOffsetOf(idx: Int): Float {
+        var sum = 0f
+        for (k in 0 until idx) {
+            val h = itemHeights[k].takeIf { it > 0f } ?: fallbackCardHeightPx
+            sum += h + cardGapPx
+        }
+        return sum
     }
 
-    LazyColumn(
-        state = listState,
-        modifier = modifier,
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topContentPadding, bottom = 112.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
-    ) {
-        // Subtle iOS Lock-Screen stack switcher bar
-        item(key = "stack-controls") {
-            val allExpanded = expandedStacks.size == SettingsStacks.size
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    "SETTINGS STACKS",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.9.sp,
-                    color = scheme.onSurfaceVariant.copy(alpha = 0.78f),
-                )
-                Surface(
-                    onClick = {
-                        expandedStacks = if (allExpanded) emptySet() else SettingsStacks.map { it.id }.toSet()
-                    },
-                    shape = CircleShape,
-                    color = scheme.surfaceContainerHigh.copy(alpha = if (dark) 0.72f else 0.85f),
-                    border = BorderStroke(0.8.dp, scheme.outlineVariant.copy(alpha = 0.35f)),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Icon(
-                            if (allExpanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
-                            contentDescription = null,
-                            modifier = Modifier.size(15.dp),
-                            tint = scheme.onSurfaceVariant,
-                        )
-                        Text(
-                            if (allExpanded) "Stack all" else "Expand all",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = scheme.onSurface,
-                        )
-                    }
-                }
-            }
+    // Exact bottom padding so scrolling all the way down brings the final card right onto the top stack
+    val bottomSpacerDp = with(density) {
+        if (viewportHeightPx > 0) {
+            (viewportHeightPx.toDp() - topContentPadding - stackHeadroom - 104.dp).coerceAtLeast(240.dp)
+        } else {
+            340.dp
         }
+    }
 
-        items(SettingsStacks.size, key = { SettingsStacks[it].id }) { idx ->
-            val group = SettingsStacks[idx]
-            val isExpanded = group.id in expandedStacks
-            val groupHasActive = selected != null && selected in group.categories
-            val itemKey = group.id
-
-            // Smooth GPU-only scroll compression near bottom edge (iOS Lock Screen stack depth feel)
-            val scrollDepthModifier = Modifier.graphicsLayer {
-                if (reduceMotion) return@graphicsLayer
-                val info = listState.layoutInfo
-                val itemInfo = info.visibleItemsInfo.firstOrNull { it.key == itemKey } ?: return@graphicsLayer
-                val viewportEnd = info.viewportEndOffset.toFloat().coerceAtLeast(1f)
-                val itemBottom = (itemInfo.offset + itemInfo.size).toFloat()
-                val overflow = (itemBottom - (viewportEnd - 48f)) / 180f
-                val compress = overflow.coerceIn(0f, 1f)
-                if (compress > 0.005f) {
-                    val s = 1f - compress * 0.055f
-                    scaleX = s
-                    scaleY = s
-                    alpha = 1f - compress * 0.22f
-                    translationY = -compress * 10f
-                }
-            }
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .then(scrollDepthModifier)
-                    .animateContentSize(
-                        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.82f, stiffness = 430f),
-                    ),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (isExpanded) {
-                    // Expanded iOS Notification Stack header + "Show less" frosted pill
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 6.dp, end = 2.dp, bottom = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            group.title,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = scheme.onSurface,
-                        )
-                        Surface(
-                            onClick = { expandedStacks = expandedStacks - group.id },
-                            shape = CircleShape,
-                            color = scheme.surfaceContainerHigh.copy(alpha = if (dark) 0.74f else 0.86f),
-                            border = BorderStroke(0.8.dp, scheme.outlineVariant.copy(alpha = 0.34f)),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                            ) {
-                                Icon(
-                                    Icons.Filled.KeyboardArrowUp,
-                                    contentDescription = "Collapse stack",
-                                    modifier = Modifier.size(14.dp),
-                                    tint = scheme.onSurfaceVariant,
-                                )
-                                Text(
-                                    "Show less",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = scheme.onSurfaceVariant,
-                                )
+    Box(
+        modifier = modifier.onSizeChanged { viewportHeightPx = it.height },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(scrollState)
+                .padding(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = topContentPadding + stackHeadroom,
+                    bottom = bottomSpacerDp,
+                ),
+            verticalArrangement = Arrangement.spacedBy(cardGap),
+        ) {
+            categories.forEachIndexed { index, cat ->
+                val active = cat == selected
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .layout { measurable, constraints ->
+                            val placeable = measurable.measure(constraints)
+                            val cardH = placeable.height.toFloat().coerceAtLeast(1f)
+                            itemHeights[index] = cardH
+                            layout(placeable.width, placeable.height) {
+                                // Placement-only dynamic zIndex (0 recompositions/re-measures):
+                                // unstacked middle cards sit in front (100f), while both top-stacked
+                                // and bottom-stacked cards layer cleanly back-to-front by depth.
+                                val baseOffset = baseOffsetOf(index)
+                                val naturalY = baseOffset - scrollState.value.toFloat()
+                                val topOverflow = (-naturalY).coerceAtLeast(0f)
+                                val bottomAnchorY = (viewportHeightPx - bottomStackInsetPx - cardH)
+                                    .coerceAtLeast(anchorTopPx + cardH + cardGapPx)
+                                val bottomOverflow = if (viewportHeightPx > 0) {
+                                    ((anchorTopPx + naturalY) - bottomAnchorY).coerceAtLeast(0f)
+                                } else {
+                                    0f
+                                }
+                                val dynamicZ = when {
+                                    topOverflow > 0f -> 100f - topOverflow * 0.01f
+                                    bottomOverflow > 0f -> 100f - bottomOverflow * 0.01f
+                                    else -> 100f
+                                }
+                                placeable.place(0, 0, zIndex = dynamicZ)
                             }
                         }
-                    }
+                        .graphicsLayer {
+                            if (reduceMotion) return@graphicsLayer
+                            val cardH = itemHeights[index].takeIf { it > 0f } ?: fallbackCardHeightPx
+                            val step = (cardH + cardGapPx).coerceAtLeast(1f)
+                            val baseOffset = baseOffsetOf(index)
+                            val scrollY = scrollState.value.toFloat()
+                            val naturalY = baseOffset - scrollY
 
-                    // Fanned-out iOS notification cards for every category in this stack
-                    group.categories.forEach { cat ->
-                        IosNotificationCategoryCard(
-                            category = cat,
-                            active = cat == selected,
-                            dark = dark,
-                            strings = strings,
-                            onClick = { onPick(cat) },
-                        )
-                    }
-                } else {
-                    // Collapsed iOS Notification Stack: front card + 1..2 layered peeking cards tucked cleanly underneath
-                    val lead = group.categories.first()
-                    val extraCount = group.categories.size - 1
-                    val backCardColor2 = if (dark) scheme.surfaceContainerHigh.copy(alpha = 0.48f) else scheme.surfaceContainerHighest.copy(alpha = 0.70f)
-                    val backCardColor1 = if (dark) scheme.surfaceContainerHigh.copy(alpha = 0.68f) else scheme.surfaceContainerHigh.copy(alpha = 0.86f)
-                    val backBorder = if (dark) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.07f)
+                            val bottomAnchorY = (viewportHeightPx - bottomStackInsetPx - cardH)
+                                .coerceAtLeast(anchorTopPx + cardH + cardGapPx)
+                            val screenTopY = anchorTopPx + naturalY
 
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = if (extraCount >= 2) 18.dp else 10.dp),
-                        contentAlignment = Alignment.TopCenter,
-                    ) {
-                        // Deepest peeking card (3rd layer)
-                        if (extraCount >= 2) {
-                            val thirdAccent = Color(group.categories[2].tint)
-                            Surface(
-                                shape = RoundedCornerShape(24.dp),
-                                color = backCardColor2,
-                                border = BorderStroke(0.8.dp, if (groupHasActive) thirdAccent.copy(alpha = 0.24f) else backBorder),
-                                shadowElevation = 1.dp,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(78.dp)
-                                    .graphicsLayer {
-                                        scaleX = 0.88f
-                                        translationY = 18.dp.toPx()
-                                    },
-                            ) {}
-                        }
-
-                        // Middle peeking card (2nd layer)
-                        if (extraCount >= 1) {
-                            val secondAccent = Color(group.categories[1].tint)
-                            Surface(
-                                shape = RoundedCornerShape(24.dp),
-                                color = backCardColor1,
-                                border = BorderStroke(0.9.dp, if (groupHasActive) secondAccent.copy(alpha = 0.30f) else backBorder),
-                                shadowElevation = 3.dp,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(78.dp)
-                                    .graphicsLayer {
-                                        scaleX = 0.94f
-                                        translationY = 9.dp.toPx()
-                                    },
-                            ) {}
-                        }
-
-                        // Front stacked notification card
-                        val leadAccent = Color(lead.tint)
-                        val frontBg = if (groupHasActive) {
-                            androidx.compose.ui.graphics.lerp(scheme.surfaceContainerHigh, leadAccent, 0.14f).copy(alpha = 0.94f)
-                        } else {
-                            scheme.surfaceContainerHigh.copy(alpha = if (dark) 0.90f else 0.95f)
-                        }
-                        val frontBorder = if (groupHasActive) {
-                            leadAccent.copy(alpha = 0.52f)
-                        } else if (dark) {
-                            Color.White.copy(alpha = 0.14f)
-                        } else {
-                            Color.Black.copy(alpha = 0.08f)
-                        }
-                        val stackedPreview = remember(group, strings) {
-                            group.categories.joinToString(" · ") { it.localizedLabel(strings) }
-                        }
-
-                        Surface(
-                            onClick = { expandedStacks = expandedStacks + group.id },
-                            shape = RoundedCornerShape(24.dp),
-                            color = frontBg,
-                            border = BorderStroke(1.dp, frontBorder),
-                            shadowElevation = if (dark) 8.dp else 5.dp,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                            ) {
-                                // iOS-style rounded-square luminous app icon badge
-                                Box(
-                                    modifier = Modifier
-                                        .size(46.dp)
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(
-                                            Brush.verticalGradient(
-                                                listOf(
-                                                    leadAccent.copy(alpha = 0.95f),
-                                                    leadAccent.copy(alpha = 0.72f),
-                                                ),
-                                            ),
-                                        ),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    if (lead == Category.LANGUAGE) {
-                                        Icon(Icons.Outlined.Language, null, Modifier.size(24.dp), tint = Color.White)
-                                    } else {
-                                        com.pronotes.app.ui.WorkspaceIcon(lead.icon, Color.White, Modifier.size(24.dp))
-                                    }
+                            if (naturalY < 0f) {
+                                // Top stack (scrolling down): pin card behind incoming cards with upward peeking edges
+                                val passed = -naturalY
+                                val depth = passed / step
+                                val clampedDepth = depth.coerceIn(0f, 3.5f)
+                                val peekLift = (clampedDepth - 0.085f * clampedDepth * clampedDepth) * peekStepPx
+                                translationY = passed - peekLift
+                                val scale = (1f - clampedDepth * 0.048f).coerceAtLeast(0.82f)
+                                scaleX = scale
+                                scaleY = scale
+                                transformOrigin = TransformOrigin(0.5f, 0f)
+                                alpha = when {
+                                    depth <= 2.25f -> 1f - depth * 0.145f
+                                    depth < 3.35f -> (1f - 2.25f * 0.145f) * (1f - (depth - 2.25f) / 1.1f)
+                                    else -> 0f
                                 }
-
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                    ) {
-                                        Text(
-                                            group.title,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = scheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = leadAccent.copy(alpha = if (dark) 0.22f else 0.14f),
-                                        ) {
-                                            Text(
-                                                "+$extraCount more",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                color = if (dark) leadAccent.copy(alpha = 0.98f) else leadAccent,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                            )
-                                        }
-                                    }
-                                    Text(
-                                        stackedPreview,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = scheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
+                            } else if (viewportHeightPx > 0 && screenTopY > bottomAnchorY) {
+                                // Bottom stack (scrolling up / iOS Lock Screen deck): pin card behind upper cards with downward peeking edges
+                                val passed = screenTopY - bottomAnchorY
+                                val depth = passed / step
+                                val clampedDepth = depth.coerceIn(0f, 3.5f)
+                                val peekDrop = (clampedDepth - 0.085f * clampedDepth * clampedDepth) * peekStepPx
+                                translationY = -passed + peekDrop
+                                val scale = (1f - clampedDepth * 0.048f).coerceAtLeast(0.82f)
+                                scaleX = scale
+                                scaleY = scale
+                                transformOrigin = TransformOrigin(0.5f, 1f)
+                                alpha = when {
+                                    depth <= 2.25f -> 1f - depth * 0.145f
+                                    depth < 3.35f -> (1f - 2.25f * 0.145f) * (1f - (depth - 2.25f) / 1.1f)
+                                    else -> 0f
                                 }
                             }
-                        }
-                    }
+                        },
+                ) {
+                    IosNotificationCategoryCard(
+                        category = cat,
+                        optionCount = optionCounts[cat] ?: 0,
+                        active = active,
+                        dark = dark,
+                        wide = wide,
+                        strings = strings,
+                        onClick = {
+                            val cardH = itemHeights[index].takeIf { it > 0f } ?: fallbackCardHeightPx
+                            val step = (cardH + cardGapPx).coerceAtLeast(1f)
+                            val baseOffset = baseOffsetOf(index)
+                            val naturalY = baseOffset - scrollState.value.toFloat()
+                            val topDepth = (-naturalY).coerceAtLeast(0f) / step
+                            val bottomAnchorY = (viewportHeightPx - bottomStackInsetPx - cardH)
+                                .coerceAtLeast(anchorTopPx + cardH + cardGapPx)
+                            val bottomDepth = if (viewportHeightPx > 0) {
+                                ((anchorTopPx + naturalY) - bottomAnchorY).coerceAtLeast(0f) / step
+                            } else {
+                                0f
+                            }
+                            when {
+                                topDepth > 1.25f -> {
+                                    // Tapping a deeply top-stacked card smoothly unstacks it to the front
+                                    scope.launch { scrollState.animateScrollTo(baseOffset.toInt()) }
+                                }
+                                bottomDepth > 1.25f -> {
+                                    // Tapping a deeply bottom-stacked card smoothly pulls it up into clear view
+                                    val target = (baseOffset - (bottomAnchorY - anchorTopPx)).coerceAtLeast(0f)
+                                    scope.launch { scrollState.animateScrollTo(target.toInt()) }
+                                }
+                                else -> onPick(cat)
+                            }
+                        },
+                    )
                 }
             }
         }
@@ -912,70 +772,123 @@ private fun CategoryList(
 @Composable
 private fun IosNotificationCategoryCard(
     category: Category,
+    optionCount: Int,
     active: Boolean,
     dark: Boolean,
+    wide: Boolean,
     strings: com.pronotes.app.data.AppStrings,
     onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val accent = Color(category.tint)
+    // High-opacity frosted deck surface so overlapping stacked cards stay crisp without text bleed-through
     val cardBg = if (active) {
-        androidx.compose.ui.graphics.lerp(scheme.surfaceContainerHigh, accent, 0.18f).copy(alpha = 0.94f)
-    } else {
-        scheme.surfaceContainerHigh.copy(alpha = if (dark) 0.86f else 0.94f)
-    }
-    val cardBorder = if (active) {
-        accent.copy(alpha = 0.60f)
+        androidx.compose.ui.graphics.lerp(scheme.surfaceContainerHigh, accent, if (dark) 0.22f else 0.14f)
+            .copy(alpha = 0.98f)
     } else if (dark) {
-        Color.White.copy(alpha = 0.11f)
+        androidx.compose.ui.graphics.lerp(scheme.surfaceContainerHigh, accent, 0.05f).copy(alpha = 0.96f)
     } else {
-        Color.Black.copy(alpha = 0.07f)
+        androidx.compose.ui.graphics.lerp(scheme.surfaceContainerLowest, scheme.surfaceContainerHigh, 0.42f)
+            .copy(alpha = 0.98f)
+    }
+    // Specular top-edge hairline makes each peeking stacked card ridge immediately legible like iOS Lock Screen stacks
+    val borderBrush = if (active) {
+        Brush.verticalGradient(
+            listOf(
+                accent.copy(alpha = 0.78f),
+                accent.copy(alpha = 0.38f),
+            ),
+        )
+    } else if (dark) {
+        Brush.verticalGradient(
+            listOf(
+                Color.White.copy(alpha = 0.22f),
+                Color.White.copy(alpha = 0.06f),
+            ),
+        )
+    } else {
+        Brush.verticalGradient(
+            listOf(
+                Color.White.copy(alpha = 0.95f),
+                Color.Black.copy(alpha = 0.09f),
+            ),
+        )
     }
 
     Surface(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth().semantics { this.selected = active },
-        shape = RoundedCornerShape(24.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { this.selected = active },
+        shape = RoundedCornerShape(26.dp),
         color = cardBg,
-        border = BorderStroke(if (active) 1.2.dp else 0.9.dp, cardBorder),
-        shadowElevation = if (active) 6.dp else 2.dp,
+        border = BorderStroke(if (active) 1.25.dp else 1.dp, borderBrush),
+        shadowElevation = if (active) 10.dp else if (dark) 8.dp else 6.dp,
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 15.dp, vertical = 13.dp),
+                .padding(horizontal = 16.dp, vertical = if (wide) 15.dp else 17.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(13.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            // Luminous iOS rounded-square app icon badge
             Box(
                 modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(13.dp))
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(15.dp))
                     .background(
                         Brush.verticalGradient(
                             listOf(
-                                accent.copy(alpha = if (active) 1f else 0.92f),
-                                accent.copy(alpha = if (active) 0.82f else 0.70f),
+                                accent.copy(alpha = if (active) 1f else 0.95f),
+                                accent.copy(alpha = if (active) 0.84f else 0.72f),
                             ),
                         ),
+                    )
+                    .border(
+                        width = 0.8.dp,
+                        color = Color.White.copy(alpha = 0.28f),
+                        shape = RoundedCornerShape(15.dp),
                     ),
                 contentAlignment = Alignment.Center,
             ) {
                 if (category == Category.LANGUAGE) {
-                    Icon(Icons.Outlined.Language, null, Modifier.size(22.dp), tint = Color.White)
+                    Icon(Icons.Outlined.Language, null, Modifier.size(24.dp), tint = Color.White)
                 } else {
-                    com.pronotes.app.ui.WorkspaceIcon(category.icon, Color.White, Modifier.size(22.dp))
+                    com.pronotes.app.ui.WorkspaceIcon(category.icon, Color.White, Modifier.size(24.dp))
                 }
             }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    category.localizedLabel(strings),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = scheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        category.localizedLabel(strings),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (optionCount > 0) {
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(accent.copy(alpha = if (dark) 0.20f else 0.12f))
+                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                        ) {
+                            Text(
+                                text = "$optionCount",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (dark) accent.copy(alpha = 0.98f) else accent,
+                            )
+                        }
+                    }
+                }
                 Text(
                     category.localizedSub(strings),
                     style = MaterialTheme.typography.bodySmall,
@@ -987,7 +900,7 @@ private fun IosNotificationCategoryCard(
             Icon(
                 Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = null,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(19.dp),
                 tint = if (active) accent else scheme.onSurfaceVariant.copy(alpha = 0.72f),
             )
         }
