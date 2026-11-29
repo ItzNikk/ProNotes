@@ -1,38 +1,64 @@
 package com.pronotes.app.data
 
-import android.accounts.AccountManager
-import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.horizontalScroll
+import android.util.Base64
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CloudUpload
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Restore
+import androidx.compose.material.icons.outlined.Security
+import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pronotes.app.BuildConfig
+import com.pronotes.app.ui.AppCard
+import com.pronotes.app.ui.AppDialog
+import com.pronotes.app.ui.AppPill
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -47,11 +73,14 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.security.MessageDigest
+import java.security.SecureRandom
 import java.util.UUID
 
 data class CloudUser(
@@ -59,6 +88,13 @@ data class CloudUser(
     val email: String = "",
     val displayName: String = "",
     val photoUrl: String = "",
+)
+
+data class DriveBackupFile(
+    val id: String,
+    val name: String,
+    val modifiedTime: String,
+    val sizeBytes: Long,
 )
 
 data class CollabRoomInfo(
@@ -114,20 +150,20 @@ data class SavedStudyRoom(
 )
 
 /**
- * 100% Free, Zero-Secret Cloud Sync & Live Collab Engine.
- *
- * - Default mode uses a 100% free, zero-key public relay (ntfy.sh JSON pub/sub streams + local vault)
- *   keyed by a SHA-256 hash of the user's Google account email & sync key, costing $0 forever and
- *   requiring zero hardcoded API keys or billing accounts.
- * - Optional custom Firebase mode activates automatically only if the user supplies their own
- *   CLOUD_PROJECT_ID and CLOUD_API_KEY via BuildConfig / CI environment variables.
+ * Real Google OAuth 2.0 (Authorization Code + PKCE) + Google Drive API v3 Backup & Sync,
+ * with Android Keystore AES-256-GCM encrypted token persistence and Live Study Room collab.
  */
 object CloudSync {
     private val PROJECT_ID: String get() = BuildConfig.CLOUD_PROJECT_ID.trim()
     private val DB_ID: String get() = BuildConfig.CLOUD_DB_ID.trim().ifBlank { "(default)" }
     private val API_KEY: String get() = BuildConfig.CLOUD_API_KEY.trim()
-    private val GOOGLE_CLIENT_ID: String get() = BuildConfig.GOOGLE_CLIENT_ID.trim()
+    private val BUILD_GOOGLE_CLIENT_ID: String get() = BuildConfig.GOOGLE_CLIENT_ID.trim()
+
     private const val REDIRECT_URI = "com.pronotes.app://auth"
+    private const val OAUTH_SCOPE =
+        "openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/drive.file"
+    private const val DRIVE_FOLDER_NAME = "ProNotes Backups"
+    private const val DRIVE_SYNC_SNAPSHOT_NAME = "ProNotes_Sync_Latest.zip"
     private const val FREE_RELAY_BASE = "https://ntfy.sh"
 
     private val isCustomFirebaseConfigured: Boolean
@@ -137,6 +173,7 @@ object CloudSync {
         get() = "https://firestore.googleapis.com/v1/projects/$PROJECT_ID/databases/$DB_ID/documents"
 
     private val json = Json { ignoreUnknownKeys = true }
+    @Volatile private var cachedAppContext: Context? = null
 
     private val _user = MutableStateFlow<CloudUser?>(null)
     val user: StateFlow<CloudUser?> = _user
@@ -150,15 +187,22 @@ object CloudSync {
     private val _signInDialogOpen = MutableStateFlow(false)
     val signInDialogOpen: StateFlow<Boolean> = _signInDialogOpen
 
-    private fun prefs(context: Context) = context.applicationContext.getSharedPreferences("cloud_auth", Context.MODE_PRIVATE)
+    private val _driveBackups = MutableStateFlow<List<DriveBackupFile>>(emptyList())
+    val driveBackups: StateFlow<List<DriveBackupFile>> = _driveBackups
+
+    private fun prefs(context: Context) =
+        context.applicationContext.getSharedPreferences("cloud_auth", Context.MODE_PRIVATE)
 
     fun init(context: Context) {
-        val p = prefs(context)
+        val app = context.applicationContext
+        cachedAppContext = app
+        val p = prefs(app)
         val uid = p.getString("uid", "").orEmpty()
         val email = p.getString("email", "").orEmpty()
         val name = p.getString("displayName", "").orEmpty()
-        val token = p.getString("idToken", "").orEmpty()
-        if (uid.isNotBlank() && token.isNotBlank()) {
+        val accessTok = SecureVault.getDecryptedPref(app, p, "accessToken")
+        val idTok = SecureVault.getDecryptedPref(app, p, "idToken")
+        if (uid.isNotBlank() && (accessTok.isNotBlank() || idTok.isNotBlank())) {
             _user.value = CloudUser(uid, email, name, p.getString("photoUrl", "").orEmpty())
         }
     }
@@ -175,19 +219,38 @@ object CloudSync {
         _signInDialogOpen.value = false
     }
 
+    fun savedCustomClientId(context: Context): String =
+        SecureVault.getDecryptedPref(context.applicationContext, prefs(context), "custom_google_client_id")
+
+    fun saveCustomClientId(context: Context, clientId: String) {
+        SecureVault.putEncryptedPref(context.applicationContext, prefs(context), "custom_google_client_id", clientId.trim())
+    }
+
+    fun effectiveGoogleClientId(context: Context): String =
+        BUILD_GOOGLE_CLIENT_ID.ifBlank { savedCustomClientId(context) }
+
     private fun sha256Hex(input: String): String {
         val bytes = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
         return bytes.joinToString("") { "%02x".format(it) }
     }
 
-    /** Generates a clean 6-digit shareable Live Study Room code (e.g. "482-910"). */
+    private fun generatePkceVerifier(): String {
+        val bytes = ByteArray(48)
+        SecureRandom().nextBytes(bytes)
+        return Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+    }
+
+    private fun pkceChallenge(verifier: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray(Charsets.US_ASCII))
+        return Base64.encodeToString(digest, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+    }
+
     fun generateRoomCode(): String {
         val partA = (100..999).random()
         val partB = (100..999).random()
         return "$partA-$partB"
     }
 
-    /** Ensures a participant identity exists for code-based Live Study Rooms even before full Google Sign-In. */
     fun ensureRoomParticipant(context: Context, preferredName: String = ""): CloudUser {
         _user.value?.let { existing ->
             if (preferredName.isNotBlank() && existing.displayName != preferredName) {
@@ -214,310 +277,500 @@ object CloudSync {
     }
 
     /**
-     * Launches Google's official OAuth2 / AccountChooser authority page in the system browser
-     * so the user can authenticate and grant authority just like standard Google apps, while also
-     * opening the in-app authority completion sheet so zero hardcoded client secrets are required.
+     * Builds the real Google OAuth 2.0 Authorization Code + PKCE (`S256`) browser/Custom-Tab intent.
+     * Redirects back to `com.pronotes.app://auth` upon consent.
      */
-    fun buildGoogleAuthIntent(): Intent {
-        _signInDialogOpen.value = true
-        val nonce = UUID.randomUUID().toString()
-        val url = if (GOOGLE_CLIENT_ID.isNotBlank()) {
-            "https://accounts.google.com/o/oauth2/v2/auth" +
-                "?client_id=${URLEncoder.encode(GOOGLE_CLIENT_ID, "UTF-8")}" +
-                "&redirect_uri=${URLEncoder.encode(REDIRECT_URI, "UTF-8")}" +
-                "&response_type=id_token" +
-                "&scope=${URLEncoder.encode("openid email profile", "UTF-8")}" +
-                "&nonce=$nonce" +
-                "&prompt=consent%20select_account"
-        } else {
-            "https://accounts.google.com/AccountChooser?continue=" +
-                URLEncoder.encode("https://myaccount.google.com/permissions", "UTF-8")
+    fun buildGoogleAuthIntent(context: Context): Intent? {
+        val app = context.applicationContext
+        cachedAppContext = app
+        val clientId = effectiveGoogleClientId(app)
+        if (clientId.isBlank()) {
+            _status.value = "Enter your Google OAuth Client ID first to open Google Sign-In."
+            _signInDialogOpen.value = true
+            return null
         }
-        return Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val verifier = generatePkceVerifier()
+        val challenge = pkceChallenge(verifier)
+        val state = generatePkceVerifier().take(24)
+        val p = prefs(app)
+        SecureVault.putEncryptedPref(app, p, "pkce_verifier", verifier)
+        SecureVault.putEncryptedPref(app, p, "oauth_state", state)
+
+        val authUri = Uri.Builder()
+            .scheme("https")
+            .authority("accounts.google.com")
+            .path("/o/oauth2/v2/auth")
+            .appendQueryParameter("client_id", clientId)
+            .appendQueryParameter("redirect_uri", REDIRECT_URI)
+            .appendQueryParameter("response_type", "code")
+            .appendQueryParameter("scope", OAUTH_SCOPE)
+            .appendQueryParameter("code_challenge", challenge)
+            .appendQueryParameter("code_challenge_method", "S256")
+            .appendQueryParameter("state", state)
+            .appendQueryParameter("access_type", "offline")
+            .appendQueryParameter("include_granted_scopes", "true")
+            .appendQueryParameter("prompt", "consent select_account")
+            .build()
+
+        return Intent(Intent.ACTION_VIEW, authUri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 
-    /** Signs in using Google Account email + optional sync key (100% free, deterministic cross-device UID). */
-    suspend fun signInWithFreeGoogleAccount(
-        context: Context,
-        emailInput: String,
-        displayNameInput: String,
-        syncKeyInput: String = "",
-    ): Result<CloudUser> = withContext(Dispatchers.IO) {
+    /** Backwards-compatible zero-arg helper delegating to [buildGoogleAuthIntent]. */
+    fun buildGoogleAuthIntent(): Intent? {
+        val ctx = cachedAppContext ?: return null
+        return buildGoogleAuthIntent(ctx)
+    }
+
+    /** Launches real Google OAuth in the system browser if Client ID exists, otherwise opens the setup sheet. */
+    fun launchGoogleSignIn(context: Context): Boolean {
+        val intent = buildGoogleAuthIntent(context)
+        if (intent == null) {
+            _signInDialogOpen.value = true
+            return false
+        }
+        return runCatching {
+            context.startActivity(intent)
+            true
+        }.getOrElse {
+            _status.value = "Could not open browser for Google Sign-In."
+            _signInDialogOpen.value = true
+            false
+        }
+    }
+
+    /**
+     * Handles `com.pronotes.app://auth?code=...&state=...` redirect from Google OAuth,
+     * verifies CSRF `state`, exchanges the authorization code via PKCE (`oauth2.googleapis.com/token`),
+     * fetches the authenticated user profile from `userinfo`, and persists encrypted tokens.
+     */
+    suspend fun handleAuthUri(context: Context, uri: Uri): Result<CloudUser> = withContext(Dispatchers.IO) {
         runCatching {
-            val cleanEmail = emailInput.trim().lowercase()
-            require(cleanEmail.contains("@") && cleanEmail.length >= 5) { "Please enter a valid Google email address." }
-            val cleanName = displayNameInput.trim().ifBlank { cleanEmail.substringBefore('@') }
-            val keyPart = syncKeyInput.trim().lowercase()
-            val deterministicUid = "u_" + sha256Hex("pronotes_v10:$cleanEmail:$keyPart").take(22)
-            val freeToken = "free_v10_$deterministicUid"
-
-            prefs(context).edit()
-                .putString("idToken", freeToken)
-                .putString("refreshToken", freeToken)
-                .putLong("expiresAt", Long.MAX_VALUE / 2)
-                .putString("uid", deterministicUid)
-                .putString("email", cleanEmail)
-                .putString("displayName", cleanName)
-                .putString("photoUrl", "")
-                .apply()
-
-            SettingsStore.get(context).update {
-                it.copy(googleUid = deterministicUid, googleEmail = cleanEmail, googleName = cleanName)
+            val app = context.applicationContext
+            cachedAppContext = app
+            val error = uri.getQueryParameter("error")
+            if (!error.isNullOrBlank()) {
+                val desc = uri.getQueryParameter("error_description") ?: error
+                error("Google sign-in denied: $desc")
             }
-            val u = CloudUser(deterministicUid, cleanEmail, cleanName, "")
-            _user.value = u
-            _signInDialogOpen.value = false
-            _status.value = "Signed in as $cleanEmail (Free Cloud)"
-            u
+
+            val code = uri.getQueryParameter("code")
+            if (!code.isNullOrBlank()) {
+                val p = prefs(app)
+                val expectedState = SecureVault.getDecryptedPref(app, p, "oauth_state")
+                val incomingState = uri.getQueryParameter("state").orEmpty()
+                if (expectedState.isNotBlank() && incomingState != expectedState) {
+                    error("OAuth state mismatch — please try signing in again.")
+                }
+                val verifier = SecureVault.getDecryptedPref(app, p, "pkce_verifier")
+                require(verifier.isNotBlank()) { "Missing PKCE verifier — restart sign-in." }
+                val clientId = effectiveGoogleClientId(app)
+                require(clientId.isNotBlank()) { "Missing Google OAuth Client ID." }
+
+                val form = buildString {
+                    append("client_id=").append(URLEncoder.encode(clientId, "UTF-8"))
+                    append("&code=").append(URLEncoder.encode(code, "UTF-8"))
+                    append("&code_verifier=").append(URLEncoder.encode(verifier, "UTF-8"))
+                    append("&redirect_uri=").append(URLEncoder.encode(REDIRECT_URI, "UTF-8"))
+                    append("&grant_type=authorization_code")
+                }
+                val tokenResp = httpFormPost("https://oauth2.googleapis.com/token", form)
+                val accessToken = tokenResp["access_token"]?.jsonPrimitive?.content.orEmpty()
+                val refreshToken = tokenResp["refresh_token"]?.jsonPrimitive?.content.orEmpty()
+                val idToken = tokenResp["id_token"]?.jsonPrimitive?.content.orEmpty()
+                val expiresIn = tokenResp["expires_in"]?.jsonPrimitive?.content?.toLongOrNull() ?: 3500L
+                require(accessToken.isNotBlank()) { "OAuth token exchange did not return an access token." }
+
+                val userInfo = httpJson(
+                    url = "https://www.googleapis.com/oauth2/v3/userinfo",
+                    method = "GET",
+                    body = null,
+                    bearer = accessToken,
+                )
+                val uid = userInfo["sub"]?.jsonPrimitive?.content.orEmpty().ifBlank {
+                    "g_" + sha256Hex(userInfo["email"]?.jsonPrimitive?.content ?: UUID.randomUUID().toString()).take(20)
+                }
+                val email = userInfo["email"]?.jsonPrimitive?.content.orEmpty()
+                val name = userInfo["name"]?.jsonPrimitive?.content.orEmpty().ifBlank { email.substringBefore('@') }
+                val photo = userInfo["picture"]?.jsonPrimitive?.content.orEmpty()
+
+                SecureVault.putEncryptedPref(app, p, "accessToken", accessToken)
+                if (refreshToken.isNotBlank()) {
+                    SecureVault.putEncryptedPref(app, p, "refreshToken", refreshToken)
+                }
+                if (idToken.isNotBlank()) {
+                    SecureVault.putEncryptedPref(app, p, "idToken", idToken)
+                }
+                SecureVault.putEncryptedPref(app, p, "pkce_verifier", "")
+                SecureVault.putEncryptedPref(app, p, "oauth_state", "")
+                p.edit()
+                    .putLong("expiresAt", System.currentTimeMillis() + (expiresIn - 60L).coerceAtLeast(60L) * 1000L)
+                    .putString("uid", uid)
+                    .putString("email", email)
+                    .putString("displayName", name)
+                    .putString("photoUrl", photo)
+                    .apply()
+
+                SettingsStore.get(app).update {
+                    it.copy(googleUid = uid, googleEmail = email, googleName = name)
+                }
+
+                if (isCustomFirebaseConfigured && idToken.isNotBlank()) {
+                    runCatching { signInFirebaseWithIdToken(app, idToken) }
+                }
+
+                val u = CloudUser(uid, email, name, photo)
+                _user.value = u
+                _status.value = "Signed in as $email (Google Drive connected)"
+                _signInDialogOpen.value = false
+                runCatching { listDriveBackups(app) }
+                return@runCatching u
+            }
+
+            // Fallback: implicit id_token fragment if Firebase-only redirect was used
+            val frag = uri.fragment.orEmpty()
+            val params = frag.split('&').mapNotNull { kv ->
+                val i = kv.indexOf('=')
+                if (i <= 0) null else kv.substring(0, i) to Uri.decode(kv.substring(i + 1))
+            }.toMap()
+            val idToken = params["id_token"] ?: uri.getQueryParameter("id_token")
+            if (!idToken.isNullOrBlank()) {
+                return@runCatching signInWithGoogleIdToken(app, idToken).getOrThrow()
+            }
+            error("Google sign-in returned neither authorization code nor token.")
         }.onFailure {
             _status.value = "Sign-in failed: ${it.message}"
         }
     }
 
-    /** Handles com.pronotes.app://auth#id_token=... redirect from browser. */
-    suspend fun handleAuthUri(context: Context, uri: Uri): Result<CloudUser> {
-        val frag = uri.fragment.orEmpty()
-        val params = frag.split('&').mapNotNull { kv ->
-            val i = kv.indexOf('=')
-            if (i <= 0) null else kv.substring(0, i) to Uri.decode(kv.substring(i + 1))
-        }.toMap()
-        val idToken = params["id_token"] ?: uri.getQueryParameter("id_token")
-        return if (!idToken.isNullOrBlank()) {
-            signInWithGoogleIdToken(context, idToken)
-        } else {
-            val err = params["error"] ?: uri.getQueryParameter("error") ?: "Google sign-in was cancelled"
-            Result.failure(IllegalStateException(err))
-        }
-    }
-
-    /** Exchanges a Google OAuth id_token (or decodes JWT claims in Free Cloud mode) for user session. */
     suspend fun signInWithGoogleIdToken(context: Context, googleIdToken: String): Result<CloudUser> = withContext(Dispatchers.IO) {
         runCatching {
-            if (!isCustomFirebaseConfigured) {
-                // Decode unverified JWT payload if user pasted an id_token in Free Cloud mode
-                val parts = googleIdToken.trim().split('.')
-                if (parts.size >= 2) {
-                    val decoded = String(android.util.Base64.decode(parts[1], android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP))
-                    val obj = json.parseToJsonElement(decoded).jsonObject
-                    val email = obj["email"]?.jsonPrimitive?.content ?: "user@gmail.com"
-                    val name = obj["name"]?.jsonPrimitive?.content ?: email.substringBefore('@')
-                    return@withContext signInWithFreeGoogleAccount(context, email, name)
-                }
-                return@withContext signInWithFreeGoogleAccount(context, googleIdToken, "")
-            }
-
-            val payload = buildJsonObject {
-                put("postBody", "id_token=$googleIdToken&providerId=google.com")
-                put("requestUri", "https://$PROJECT_ID.firebaseapp.com/__/auth/handler")
-                put("returnIdpCredential", true)
-                put("returnSecureToken", true)
-            }.toString()
-            val res = httpJson("https://identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key=$API_KEY", "POST", payload)
-            val idToken = res["idToken"]?.jsonPrimitive?.content ?: error("Missing idToken")
-            val refresh = res["refreshToken"]?.jsonPrimitive?.content.orEmpty()
-            val uid = res["localId"]?.jsonPrimitive?.content ?: error("Missing uid")
-            val email = res["email"]?.jsonPrimitive?.content.orEmpty()
-            val name = res["displayName"]?.jsonPrimitive?.content.orEmpty().ifBlank { email.substringBefore('@') }
-            val photo = res["photoUrl"]?.jsonPrimitive?.content.orEmpty()
-
-            prefs(context).edit()
-                .putString("idToken", idToken)
-                .putString("refreshToken", refresh)
-                .putLong("expiresAt", System.currentTimeMillis() + 3300_000L)
-                .putString("uid", uid)
-                .putString("email", email)
-                .putString("displayName", name)
-                .putString("photoUrl", photo)
-                .apply()
-
-            SettingsStore.get(context).update {
-                it.copy(googleUid = uid, googleEmail = email, googleName = name)
-            }
-            val u = CloudUser(uid, email, name, photo)
-            _user.value = u
-            upsertUserProfile(context, u)
-            _status.value = "Signed in as ${u.email}"
-            u
+            require(isCustomFirebaseConfigured) { "Use official Google Sign-In OAuth to connect your account." }
+            signInFirebaseWithIdToken(context, googleIdToken)
         }.onFailure {
             _status.value = "Sign-in failed: ${it.message}"
         }
+    }
+
+    private suspend fun signInFirebaseWithIdToken(context: Context, googleIdToken: String): CloudUser {
+        val app = context.applicationContext
+        val payload = buildJsonObject {
+            put("postBody", "id_token=$googleIdToken&providerId=google.com")
+            put("requestUri", "https://$PROJECT_ID.firebaseapp.com/__/auth/handler")
+            put("returnIdpCredential", true)
+            put("returnSecureToken", true)
+        }.toString()
+        val res = httpJson("https://identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key=$API_KEY", "POST", payload)
+        val idToken = res["idToken"]?.jsonPrimitive?.content ?: error("Missing idToken")
+        val refresh = res["refreshToken"]?.jsonPrimitive?.content.orEmpty()
+        val uid = res["localId"]?.jsonPrimitive?.content ?: error("Missing uid")
+        val email = res["email"]?.jsonPrimitive?.content.orEmpty()
+        val name = res["displayName"]?.jsonPrimitive?.content.orEmpty().ifBlank { email.substringBefore('@') }
+        val photo = res["photoUrl"]?.jsonPrimitive?.content.orEmpty()
+
+        val p = prefs(app)
+        SecureVault.putEncryptedPref(app, p, "idToken", idToken)
+        if (refresh.isNotBlank()) SecureVault.putEncryptedPref(app, p, "firebaseRefreshToken", refresh)
+        p.edit()
+            .putLong("firebaseExpiresAt", System.currentTimeMillis() + 3300_000L)
+            .putString("uid", uid)
+            .putString("email", email)
+            .putString("displayName", name)
+            .putString("photoUrl", photo)
+            .apply()
+
+        SettingsStore.get(app).update { it.copy(googleUid = uid, googleEmail = email, googleName = name) }
+        val u = CloudUser(uid, email, name, photo)
+        _user.value = u
+        _status.value = "Signed in as ${u.email}"
+        return u
     }
 
     fun signOut(context: Context) {
-        prefs(context).edit().clear().apply()
+        val app = context.applicationContext
+        val p = prefs(app)
+        val clientIdSaved = savedCustomClientId(app)
+        p.edit().clear().apply()
+        if (clientIdSaved.isNotBlank()) saveCustomClientId(app, clientIdSaved)
         _user.value = null
+        _driveBackups.value = emptyList()
         _status.value = "Signed out"
-        SettingsStore.get(context).update {
+        SettingsStore.get(app).update {
             it.copy(googleUid = "", googleEmail = "", googleName = "")
         }
     }
 
-    private suspend fun validToken(context: Context): String? = withContext(Dispatchers.IO) {
-        val p = prefs(context)
-        val cur = p.getString("idToken", "").orEmpty()
-        if (!isCustomFirebaseConfigured) {
-            return@withContext cur.ifBlank { null }
-        }
+    /** Returns a valid Google OAuth 2.0 access token, refreshing automatically via encrypted refresh_token when needed. */
+    private suspend fun validGoogleAccessToken(context: Context): String? = withContext(Dispatchers.IO) {
+        val app = context.applicationContext
+        val p = prefs(app)
+        val cur = SecureVault.getDecryptedPref(app, p, "accessToken")
         val exp = p.getLong("expiresAt", 0L)
         if (cur.isNotBlank() && System.currentTimeMillis() < exp) return@withContext cur
-        val ref = p.getString("refreshToken", "").orEmpty()
+
+        val refresh = SecureVault.getDecryptedPref(app, p, "refreshToken")
+        val clientId = effectiveGoogleClientId(app)
+        if (refresh.isBlank() || clientId.isBlank()) return@withContext null
+
+        runCatching {
+            val form = buildString {
+                append("client_id=").append(URLEncoder.encode(clientId, "UTF-8"))
+                append("&refresh_token=").append(URLEncoder.encode(refresh, "UTF-8"))
+                append("&grant_type=refresh_token")
+            }
+            val obj = httpFormPost("https://oauth2.googleapis.com/token", form)
+            val newAccess = obj["access_token"]?.jsonPrimitive?.content ?: return@runCatching null
+            val expiresIn = obj["expires_in"]?.jsonPrimitive?.content?.toLongOrNull() ?: 3500L
+            SecureVault.putEncryptedPref(app, p, "accessToken", newAccess)
+            p.edit().putLong("expiresAt", System.currentTimeMillis() + (expiresIn - 60L).coerceAtLeast(60L) * 1000L).apply()
+            newAccess
+        }.getOrNull()
+    }
+
+    private suspend fun validFirebaseToken(context: Context): String? = withContext(Dispatchers.IO) {
+        val app = context.applicationContext
+        val p = prefs(app)
+        val cur = SecureVault.getDecryptedPref(app, p, "idToken")
+        if (!isCustomFirebaseConfigured) return@withContext null
+        val exp = p.getLong("firebaseExpiresAt", 0L)
+        if (cur.isNotBlank() && System.currentTimeMillis() < exp) return@withContext cur
+        val ref = SecureVault.getDecryptedPref(app, p, "firebaseRefreshToken")
         if (ref.isBlank()) return@withContext null
         runCatching {
-            val conn = (URL("https://securetoken.googleapis.com/v1/token?key=$API_KEY").openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                doOutput = true
-                connectTimeout = 15_000
-                readTimeout = 20_000
-                setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
-            }
-            conn.outputStream.use { it.write("grant_type=refresh_token&refresh_token=${URLEncoder.encode(ref, "UTF-8")}".toByteArray()) }
-            val raw = conn.inputStream.bufferedReader().use { it.readText() }
-            conn.disconnect()
-            val obj = json.parseToJsonElement(raw).jsonObject
+            val form = "grant_type=refresh_token&refresh_token=${URLEncoder.encode(ref, "UTF-8")}"
+            val obj = httpFormPost("https://securetoken.googleapis.com/v1/token?key=$API_KEY", form)
             val newTok = obj["id_token"]?.jsonPrimitive?.content ?: return@runCatching null
             val newRef = obj["refresh_token"]?.jsonPrimitive?.content ?: ref
-            p.edit().putString("idToken", newTok).putString("refreshToken", newRef).putLong("expiresAt", System.currentTimeMillis() + 3300_000L).apply()
+            SecureVault.putEncryptedPref(app, p, "idToken", newTok)
+            SecureVault.putEncryptedPref(app, p, "firebaseRefreshToken", newRef)
+            p.edit().putLong("firebaseExpiresAt", System.currentTimeMillis() + 3300_000L).apply()
             newTok
         }.getOrNull()
     }
 
-    private suspend fun upsertUserProfile(context: Context, user: CloudUser) {
-        if (!isCustomFirebaseConfigured) return
-        val tok = validToken(context) ?: return
-        val now = System.currentTimeMillis()
-        val fields = buildJsonObject {
-            put("uid", fsStr(user.uid))
-            put("email", fsStr(user.email))
-            put("displayName", fsStr(user.displayName))
-            put("photoURL", fsStr(user.photoUrl))
-            put("updatedAt", fsInt(now))
-        }
-        val body = buildJsonObject { put("fields", fields) }.toString()
-        runCatching { httpJson("$fsBase/users/${user.uid}", "PATCH", body, tok) }
+    // ---------------------------------------------------------------- Google Drive API v3 Backup & Sync
+
+    private fun ensureDriveBackupFolder(token: String): String {
+        val query = "name = '$DRIVE_FOLDER_NAME' and mimeType = 'application/vnd.google-apps.folder' and trashed = false"
+        val listUrl = "https://www.googleapis.com/drive/v3/files?q=${URLEncoder.encode(query, "UTF-8")}&fields=files(id,name)&spaces=drive"
+        val existing = httpJson(listUrl, "GET", null, token)
+        val firstId = existing["files"]?.jsonArray?.firstOrNull()?.jsonObject?.get("id")?.jsonPrimitive?.content
+        if (!firstId.isNullOrBlank()) return firstId
+
+        val createBody = buildJsonObject {
+            put("name", DRIVE_FOLDER_NAME)
+            put("mimeType", "application/vnd.google-apps.folder")
+        }.toString()
+        val created = httpJson("https://www.googleapis.com/drive/v3/files?fields=id", "POST", createBody, token)
+        return created["id"]?.jsonPrimitive?.content ?: error("Could not create '$DRIVE_FOLDER_NAME' folder on Google Drive")
     }
 
-    /** Full bidirectional sync of settings, folders, and notebooks for the signed-in user. */
-    suspend fun syncAll(context: Context): Result<String> = withContext(Dispatchers.IO) {
-        val u = _user.value ?: return@withContext Result.failure(IllegalStateException("Not signed in"))
+    suspend fun listDriveBackups(context: Context): Result<List<DriveBackupFile>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val tok = validGoogleAccessToken(context)
+                ?: error("Sign in with Google to access Google Drive backups.")
+            val folderId = ensureDriveBackupFolder(tok)
+            val q = "'$folderId' in parents and trashed = false"
+            val url = "https://www.googleapis.com/drive/v3/files" +
+                "?q=${URLEncoder.encode(q, "UTF-8")}" +
+                "&orderBy=modifiedTime%20desc" +
+                "&pageSize=25" +
+                "&fields=files(id,name,modifiedTime,size)"
+            val res = httpJson(url, "GET", null, tok)
+            val items = res["files"]?.jsonArray.orEmpty().mapNotNull { el ->
+                val o = el.jsonObject
+                val id = o["id"]?.jsonPrimitive?.content ?: return@mapNotNull null
+                DriveBackupFile(
+                    id = id,
+                    name = o["name"]?.jsonPrimitive?.content ?: "Backup",
+                    modifiedTime = o["modifiedTime"]?.jsonPrimitive?.content.orEmpty(),
+                    sizeBytes = o["size"]?.jsonPrimitive?.content?.toLongOrNull() ?: 0L,
+                )
+            }
+            _driveBackups.value = items
+            items
+        }
+    }
+
+    suspend fun uploadDriveBackup(
+        context: Context,
+        passphrase: String? = null,
+        fixedFileName: String? = null,
+    ): Result<DriveBackupFile> = withContext(Dispatchers.IO) {
         _syncing.value = true
         try {
-            if (!isCustomFirebaseConfigured) {
-                return@withContext syncAllFreeRelay(context, u)
-            }
-            val tok = validToken(context) ?: return@withContext Result.failure(IllegalStateException("Session expired — please sign in again"))
-            val repo = Repository.get(context)
-            val store = SettingsStore.get(context)
-            val s = store.settings.value
-            val now = System.currentTimeMillis()
+            runCatching {
+                val tok = validGoogleAccessToken(context)
+                    ?: error("Sign in with Google first to back up to Google Drive.")
+                val folderId = ensureDriveBackupFolder(tok)
+                val repo = Repository.get(context)
+                val baos = ByteArrayOutputStream()
+                repo.backupEncrypted(baos, passphrase)
+                val payloadBytes = baos.toByteArray()
+                val encrypted = !passphrase.isNullOrBlank()
+                val stamp = java.text.SimpleDateFormat("yyyy-MM-dd_HH-mm", java.util.Locale.US).format(java.util.Date())
+                val fileName = fixedFileName ?: if (encrypted) "ProNotes_Backup_$stamp.pnbak" else "ProNotes_Backup_$stamp.zip"
+                val contentType = if (encrypted) "application/octet-stream" else "application/zip"
 
-            val prefData = buildJsonObject {
-                put("themeMode", fsStr(s.themeMode.name))
-                put("accent", fsStr(s.accent.name))
-                put("appFont", fsStr(s.appFont.name))
-                put("motionStyle", fsStr(s.motionStyle.name))
-                put("paperTint", fsStr(s.paperTint.name))
-                put("defaultPaper", fsStr(s.defaultPaper.name))
-                put("scroll", fsStr(s.scroll.name))
-                put("pomodoroMinutes", fsInt(s.pomodoroMinutes.toLong()))
-            }
-            val prefBody = buildJsonObject {
-                put("fields", buildJsonObject {
-                    put("updatedAt", fsInt(now))
-                    put("data", fsMap(prefData))
-                })
-            }.toString()
-            runCatching { httpJson("$fsBase/users/${u.uid}/preferences/main", "PATCH", prefBody, tok) }
+                val existingId = if (fixedFileName != null) {
+                    val q = "'$folderId' in parents and name = '$fixedFileName' and trashed = false"
+                    val res = httpJson(
+                        "https://www.googleapis.com/drive/v3/files?q=${URLEncoder.encode(q, "UTF-8")}&fields=files(id)",
+                        "GET",
+                        null,
+                        tok,
+                    )
+                    res["files"]?.jsonArray?.firstOrNull()?.jsonObject?.get("id")?.jsonPrimitive?.content
+                } else null
 
-            val folderItems = buildJsonArray {
-                repo.library.value.folders.forEach { f ->
-                    add(fsMap(buildJsonObject {
-                        put("id", fsStr(f.id))
-                        put("name", fsStr(f.name))
-                        put("parentId", if (f.parentId != null) fsStr(f.parentId) else fsNull())
-                        put("color", fsInt(f.color.toLong()))
-                        put("emoji", fsStr(f.emoji))
-                        put("created", fsInt(f.created))
-                        put("modified", fsInt(f.modified))
-                    }))
-                }
-            }
-            val foldersBody = buildJsonObject {
-                put("fields", buildJsonObject {
-                    put("updatedAt", fsInt(now))
-                    put("items", buildJsonObject { put("arrayValue", buildJsonObject { put("values", folderItems) }) })
-                })
-            }.toString()
-            runCatching { httpJson("$fsBase/users/${u.uid}/library/folders", "PATCH", foldersBody, tok) }
-
-            var pushed = 0
-            var pulled = 0
-            val localNotes = repo.library.value.notebooks.filter { it.deletedAt == null }
-            val remoteDocs = runCatching {
-                httpJson("$fsBase/users/${u.uid}/notebooks?pageSize=100", "GET", null, tok)["documents"]?.jsonArray.orEmpty()
-            }.getOrDefault(emptyList())
-            val remoteMod = HashMap<String, Pair<Long, JsonObject>>()
-            for (el in remoteDocs) {
-                val obj = el.jsonObject
-                val fields = obj["fields"]?.jsonObject ?: continue
-                val rid = fields["id"]?.jsonObject?.get("stringValue")?.jsonPrimitive?.content ?: continue
-                val mod = fields["modified"]?.jsonObject?.get("integerValue")?.jsonPrimitive?.content?.toLongOrNull() ?: 0L
-                remoteMod[rid] = mod to fields
-            }
-
-            for (meta in localNotes) {
-                val r = remoteMod[meta.id]
-                if (r == null || meta.modified >= r.first) {
-                    val rawJson = repo.readSerializedNoteDoc(meta.id)
-                    val payloadFields = buildJsonObject {
-                        put("coverColor", fsInt(meta.coverColor.toLong()))
-                        put("paper", fsStr(meta.paper.name))
-                        put("cover", fsStr(meta.coverSpec))
-                        put("isWhiteboard", fsBool(meta.isWhiteboard))
-                        put("noteJson", fsStr(rawJson.take(750_000)))
-                    }
-                    val docBody = buildJsonObject {
-                        put("fields", buildJsonObject {
-                            put("id", fsStr(meta.id))
-                            put("title", fsStr(meta.title.take(280)))
-                            if (meta.folderId != null) put("folderId", fsStr(meta.folderId))
-                            put("modified", fsInt(meta.modified))
-                            put("updatedAt", fsInt(now))
-                            put("deleted", fsBool(false))
-                            put("payload", fsMap(payloadFields))
-                        })
+                val metaJson = if (existingId == null) {
+                    buildJsonObject {
+                        put("name", fileName)
+                        put("parents", buildJsonArray { add(kotlinx.serialization.json.JsonPrimitive(folderId)) })
                     }.toString()
-                    if (runCatching { httpJson("$fsBase/users/${u.uid}/notebooks/${meta.id}", "PATCH", docBody, tok) }.isSuccess) {
-                        pushed++
+                } else {
+                    buildJsonObject { put("name", fileName) }.toString()
+                }
+
+                val boundary = "pn_${UUID.randomUUID().toString().replace("-", "")}"
+                val endpoint = if (existingId == null) {
+                    "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,modifiedTime,size"
+                } else {
+                    "https://www.googleapis.com/upload/drive/v3/files/$existingId?uploadType=multipart&fields=id,name,modifiedTime,size"
+                }
+
+                val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                    requestMethod = if (existingId == null) "POST" else "PATCH"
+                    doOutput = true
+                    connectTimeout = 20_000
+                    readTimeout = 60_000
+                    setRequestProperty("Authorization", "Bearer $tok")
+                    setRequestProperty("Content-Type", "multipart/related; boundary=$boundary")
+                }
+
+                val uploadedJson = try {
+                    conn.outputStream.use { os ->
+                        val head1 = "--$boundary\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n$metaJson\r\n"
+                        val head2 = "--$boundary\r\nContent-Type: $contentType\r\n\r\n"
+                        val tail = "\r\n--$boundary--\r\n"
+                        os.write(head1.toByteArray(Charsets.UTF_8))
+                        os.write(head2.toByteArray(Charsets.UTF_8))
+                        os.write(payloadBytes)
+                        os.write(tail.toByteArray(Charsets.UTF_8))
+                        os.flush()
                     }
+                    val code = conn.responseCode
+                    val raw = (if (code in 200..299) conn.inputStream else conn.errorStream)
+                        ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                    check(code in 200..299) { "Drive upload HTTP $code: ${raw.take(180)}" }
+                    json.parseToJsonElement(raw).jsonObject
+                } finally {
+                    conn.disconnect()
+                }
+
+                val driveFile = DriveBackupFile(
+                    id = uploadedJson["id"]?.jsonPrimitive?.content.orEmpty(),
+                    name = uploadedJson["name"]?.jsonPrimitive?.content ?: fileName,
+                    modifiedTime = uploadedJson["modifiedTime"]?.jsonPrimitive?.content.orEmpty(),
+                    sizeBytes = uploadedJson["size"]?.jsonPrimitive?.content?.toLongOrNull() ?: payloadBytes.size.toLong(),
+                )
+                SettingsStore.get(context).update { it.copy(lastCloudSyncMs = System.currentTimeMillis()) }
+                _status.value = "Backed up to Google Drive (${driveFile.name})"
+                runCatching { listDriveBackups(context) }
+                driveFile
+            }.onFailure {
+                _status.value = "Drive backup failed: ${it.message}"
+            }
+        } finally {
+            _syncing.value = false
+        }
+    }
+
+    suspend fun restoreDriveBackup(
+        context: Context,
+        fileId: String,
+        passphrase: String? = null,
+    ): Result<Int> = withContext(Dispatchers.IO) {
+        _syncing.value = true
+        try {
+            runCatching {
+                val tok = validGoogleAccessToken(context)
+                    ?: error("Sign in with Google first.")
+                val url = "https://www.googleapis.com/drive/v3/files/$fileId?alt=media"
+                val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 20_000
+                    readTimeout = 60_000
+                    setRequestProperty("Authorization", "Bearer $tok")
+                }
+                val bytes = try {
+                    val code = conn.responseCode
+                    check(code in 200..299) { "Drive download HTTP $code" }
+                    conn.inputStream.use { it.readBytes() }
+                } finally {
+                    conn.disconnect()
+                }
+                val restored = Repository.get(context).restoreAuto(ByteArrayInputStream(bytes), passphrase)
+                _status.value = "Restored $restored new notebook(s) from Google Drive"
+                restored
+            }.onFailure {
+                _status.value = "Restore failed: ${it.message}"
+            }
+        } finally {
+            _syncing.value = false
+        }
+    }
+
+    suspend fun deleteDriveBackup(context: Context, fileId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val tok = validGoogleAccessToken(context) ?: error("Sign in with Google first.")
+            val conn = (URL("https://www.googleapis.com/drive/v3/files/$fileId").openConnection() as HttpURLConnection).apply {
+                requestMethod = "DELETE"
+                connectTimeout = 15_000
+                readTimeout = 20_000
+                setRequestProperty("Authorization", "Bearer $tok")
+            }
+            try {
+                val code = conn.responseCode
+                check(code in 200..299) { "Delete failed (HTTP $code)" }
+            } finally {
+                conn.disconnect()
+            }
+            _status.value = "Deleted backup from Google Drive"
+            listDriveBackups(context)
+            Unit
+        }
+    }
+
+    /**
+     * Full cloud sync: uses Google Drive when connected via Google OAuth (pulls latest snapshot if
+     * present and pushes an updated full archive), or Firebase Firestore if custom configured.
+     */
+    suspend fun syncAll(context: Context): Result<String> = withContext(Dispatchers.IO) {
+        val u = _user.value ?: return@withContext Result.failure(IllegalStateException("Please sign in with Google first."))
+        _syncing.value = true
+        try {
+            val driveToken = validGoogleAccessToken(context)
+            if (driveToken != null) {
+                var pulled = 0
+                val backups = listDriveBackups(context).getOrDefault(emptyList())
+                val remoteSync = backups.firstOrNull { it.name == DRIVE_SYNC_SNAPSHOT_NAME } ?: backups.firstOrNull()
+                if (remoteSync != null && remoteSync.name.endsWith(".zip", ignoreCase = true)) {
+                    pulled = restoreDriveBackup(context, remoteSync.id).getOrDefault(0)
+                }
+                val uploaded = uploadDriveBackup(context, passphrase = null, fixedFileName = DRIVE_SYNC_SNAPSHOT_NAME)
+                return@withContext uploaded.map {
+                    val msg = if (pulled > 0) "Synced with Google Drive ($pulled imported & snapshot updated)"
+                    else "Backed up & synced with Google Drive"
+                    _status.value = msg
+                    msg
                 }
             }
 
-            val localMap = localNotes.associateBy { it.id }
-            for ((rid, pair) in remoteMod) {
-                val (mod, fields) = pair
-                val deleted = fields["deleted"]?.jsonObject?.get("booleanValue")?.jsonPrimitive?.content?.toBoolean() ?: false
-                if (deleted) continue
-                val existing = localMap[rid]
-                if (existing == null || mod > existing.modified + 2000L) {
-                    val title = fields["title"]?.jsonObject?.get("stringValue")?.jsonPrimitive?.content ?: "Cloud Note"
-                    val payload = fields["payload"]?.jsonObject?.get("mapValue")?.jsonObject?.get("fields")?.jsonObject
-                    val rawJson = payload?.get("noteJson")?.jsonObject?.get("stringValue")?.jsonPrimitive?.content
-                    if (!rawJson.isNullOrBlank() && rawJson.trimStart().startsWith("{")) {
-                        val paper = payload["paper"]?.jsonObject?.get("stringValue")?.jsonPrimitive?.content?.let {
-                            runCatching { PaperStyle.valueOf(it) }.getOrNull()
-                        } ?: PaperStyle.RULED
-                        val coverColor = payload["coverColor"]?.jsonObject?.get("integerValue")?.jsonPrimitive?.content?.toIntOrNull() ?: CoverColors[0]
-                        val newId = if (existing != null) existing.id else repo.createNotebook(title, null, coverColor, paper)
-                        repo.writeSerializedNoteDoc(newId, rawJson)
-                        pulled++
-                    }
-                }
+            if (isCustomFirebaseConfigured) {
+                return@withContext syncAllFirebase(context, u)
             }
 
-            store.update { it.copy(lastCloudSyncMs = now) }
-            val msg = "Synced: $pushed pushed, $pulled updated"
-            _status.value = msg
-            Result.success(msg)
+            Result.failure(IllegalStateException("Google Drive session expired — please sign in again."))
         } catch (e: Throwable) {
             val msg = "Sync failed: ${e.message}"
             _status.value = msg
@@ -527,77 +780,77 @@ object CloudSync {
         }
     }
 
-    /** 100% Free Cloud Sync over keyless public relay + local vault backup. */
-    private suspend fun syncAllFreeRelay(context: Context, u: CloudUser): Result<String> {
-        return runCatching {
-            val repo = Repository.get(context)
-            val store = SettingsStore.get(context)
-            val now = System.currentTimeMillis()
-            val topic = "pronotes_v10_vault_${u.uid.take(24)}"
-            val vaultDir = File(context.filesDir, "free_cloud_vault/${u.uid}").apply { mkdirs() }
+    private suspend fun syncAllFirebase(context: Context, u: CloudUser): Result<String> {
+        val tok = validFirebaseToken(context) ?: return Result.failure(IllegalStateException("Session expired — please sign in again"))
+        val repo = Repository.get(context)
+        val store = SettingsStore.get(context)
+        val now = System.currentTimeMillis()
 
-            var pushed = 0
-            var pulled = 0
-            val localNotes = repo.library.value.notebooks.filter { it.deletedAt == null }
-
-            // 1. Pull remote note packets from free relay stream
-            val remotePackets = fetchFreeRelayMessages(topic, since = "72h")
-            val remoteNotes = HashMap<String, JsonObject>()
-            for (pkt in remotePackets) {
-                if (pkt["kind"]?.jsonPrimitive?.content == "note") {
-                    val nid = pkt["id"]?.jsonPrimitive?.content ?: continue
-                    val mod = pkt["modified"]?.jsonPrimitive?.content?.toLongOrNull() ?: 0L
-                    val prevMod = remoteNotes[nid]?.get("modified")?.jsonPrimitive?.content?.toLongOrNull() ?: -1L
-                    if (mod >= prevMod) remoteNotes[nid] = pkt
-                }
-            }
-
-            val localMap = localNotes.associateBy { it.id }
-            for ((nid, pkt) in remoteNotes) {
-                val mod = pkt["modified"]?.jsonPrimitive?.content?.toLongOrNull() ?: 0L
-                val existing = localMap[nid]
-                if (existing == null || mod > existing.modified + 2000L) {
-                    val title = pkt["title"]?.jsonPrimitive?.content ?: "Cloud Note"
-                    val rawJson = pkt["noteJson"]?.jsonPrimitive?.content
-                    if (!rawJson.isNullOrBlank() && rawJson.trimStart().startsWith("{")) {
-                        val paper = pkt["paper"]?.jsonPrimitive?.content?.let {
-                            runCatching { PaperStyle.valueOf(it) }.getOrNull()
-                        } ?: PaperStyle.RULED
-                        val coverColor = pkt["coverColor"]?.jsonPrimitive?.content?.toIntOrNull() ?: CoverColors[0]
-                        val targetId = existing?.id ?: repo.createNotebook(title, null, coverColor, paper)
-                        repo.writeSerializedNoteDoc(targetId, rawJson)
-                        pulled++
-                    }
-                }
-            }
-
-            // 2. Push local notebooks that are newer or not yet in remote stream
-            for (meta in localNotes) {
-                val rMod = remoteNotes[meta.id]?.get("modified")?.jsonPrimitive?.content?.toLongOrNull() ?: -1L
+        var pushed = 0
+        var pulled = 0
+        val localNotes = repo.library.value.notebooks.filter { it.deletedAt == null }
+        val remoteDocs = runCatching {
+            httpJson("$fsBase/users/${u.uid}/notebooks?pageSize=100", "GET", null, tok)["documents"]?.jsonArray.orEmpty()
+        }.getOrDefault(emptyList())
+        val remoteMod = HashMap<String, Pair<Long, JsonObject>>()
+        for (el in remoteDocs) {
+            val fields = el.jsonObject["fields"]?.jsonObject ?: continue
+            val rid = fields["id"]?.jsonObject?.get("stringValue")?.jsonPrimitive?.content ?: continue
+            val mod = fields["modified"]?.jsonObject?.get("integerValue")?.jsonPrimitive?.content?.toLongOrNull() ?: 0L
+            remoteMod[rid] = mod to fields
+        }
+        for (meta in localNotes) {
+            val r = remoteMod[meta.id]
+            if (r == null || meta.modified >= r.first) {
                 val rawJson = repo.readSerializedNoteDoc(meta.id)
-                AtomicFiles.writeTextAtomic(File(vaultDir, "${meta.id}.json"), rawJson)
-                if (meta.modified > rMod) {
-                    val pkt = buildJsonObject {
-                        put("kind", "note")
-                        put("id", meta.id)
-                        put("title", meta.title.take(180))
-                        put("paper", meta.paper.name)
-                        put("coverColor", meta.coverColor)
-                        put("modified", meta.modified)
-                        put("noteJson", rawJson.take(3600))
-                    }.toString()
-                    runCatching { postFreeRelayMessage(topic, pkt) }
+                val payloadFields = buildJsonObject {
+                    put("coverColor", fsInt(meta.coverColor.toLong()))
+                    put("paper", fsStr(meta.paper.name))
+                    put("cover", fsStr(meta.coverSpec))
+                    put("isWhiteboard", fsBool(meta.isWhiteboard))
+                    put("noteJson", fsStr(rawJson.take(750_000)))
+                }
+                val docBody = buildJsonObject {
+                    put("fields", buildJsonObject {
+                        put("id", fsStr(meta.id))
+                        put("title", fsStr(meta.title.take(280)))
+                        if (meta.folderId != null) put("folderId", fsStr(meta.folderId))
+                        put("modified", fsInt(meta.modified))
+                        put("updatedAt", fsInt(now))
+                        put("deleted", fsBool(false))
+                        put("payload", fsMap(payloadFields))
+                    })
+                }.toString()
+                if (runCatching { httpJson("$fsBase/users/${u.uid}/notebooks/${meta.id}", "PATCH", docBody, tok) }.isSuccess) {
                     pushed++
                 }
             }
-
-            store.update { it.copy(lastCloudSyncMs = now) }
-            val msg = "Free Cloud Synced: $pushed saved, $pulled updated"
-            _status.value = msg
-            msg
-        }.onFailure {
-            _status.value = "Sync failed: ${it.message}"
         }
+        val localMap = localNotes.associateBy { it.id }
+        for ((rid, pair) in remoteMod) {
+            val (mod, fields) = pair
+            val deleted = fields["deleted"]?.jsonObject?.get("booleanValue")?.jsonPrimitive?.content?.toBoolean() ?: false
+            if (deleted) continue
+            val existing = localMap[rid]
+            if (existing == null || mod > existing.modified + 2000L) {
+                val title = fields["title"]?.jsonObject?.get("stringValue")?.jsonPrimitive?.content ?: "Cloud Note"
+                val payload = fields["payload"]?.jsonObject?.get("mapValue")?.jsonObject?.get("fields")?.jsonObject
+                val rawJson = payload?.get("noteJson")?.jsonObject?.get("stringValue")?.jsonPrimitive?.content
+                if (!rawJson.isNullOrBlank() && rawJson.trimStart().startsWith("{")) {
+                    val paper = payload["paper"]?.jsonObject?.get("stringValue")?.jsonPrimitive?.content?.let {
+                        runCatching { PaperStyle.valueOf(it) }.getOrNull()
+                    } ?: PaperStyle.RULED
+                    val coverColor = payload["coverColor"]?.jsonObject?.get("integerValue")?.jsonPrimitive?.content?.toIntOrNull() ?: CoverColors[0]
+                    val newId = if (existing != null) existing.id else repo.createNotebook(title, null, coverColor, paper)
+                    repo.writeSerializedNoteDoc(newId, rawJson)
+                    pulled++
+                }
+            }
+        }
+        store.update { it.copy(lastCloudSyncMs = now) }
+        val msg = "Synced: $pushed pushed, $pulled updated"
+        _status.value = msg
+        return Result.success(msg)
     }
 
     // ---------------------------------------------------------------- Live Collab Study Rooms
@@ -623,173 +876,94 @@ object CloudSync {
             val now = System.currentTimeMillis()
             val titleClean = roomTitle.trim().ifBlank { "Study Room $cleanId" }.take(150)
 
-            if (!isCustomFirebaseConfigured) {
-                val topic = roomTopic(cleanId)
-                val joinPkt = buildJsonObject {
-                    put("kind", "member")
-                    put("roomId", cleanId)
-                    put("roomTitle", titleClean)
-                    put("uid", u.uid)
-                    put("displayName", u.displayName.ifBlank { u.email.substringBefore('@') }.take(70))
-                    put("color", "#3D6CF4")
-                    put("lastSeen", now)
-                }.toString()
-                runCatching { postFreeRelayMessage(topic, joinPkt) }
-                appendLocalRoomEvent(context, cleanId, json.parseToJsonElement(joinPkt).jsonObject)
-                return@runCatching CollabRoomInfo(cleanId, titleClean, u.uid, now)
-            }
-
-            val tok = validToken(context) ?: error("Session expired — please sign in again.")
-            val existing = runCatching { httpJson("$fsBase/collabRooms/$cleanId", "GET", null, tok) }.getOrNull()
-            val info = if (existing != null && existing["fields"] != null) {
-                val f = existing["fields"]!!.jsonObject
-                CollabRoomInfo(
-                    roomId = cleanId,
-                    title = f["title"]?.jsonObject?.get("stringValue")?.jsonPrimitive?.content ?: "Study Room $cleanId",
-                    ownerId = f["ownerId"]?.jsonObject?.get("stringValue")?.jsonPrimitive?.content ?: u.uid,
-                    createdAt = f["createdAt"]?.jsonObject?.get("integerValue")?.jsonPrimitive?.content?.toLongOrNull() ?: now,
-                )
-            } else {
-                val body = buildJsonObject {
-                    put("fields", buildJsonObject {
-                        put("roomId", fsStr(cleanId))
-                        put("ownerId", fsStr(u.uid))
-                        put("title", fsStr(titleClean))
-                        put("createdAt", fsInt(now))
-                        put("updatedAt", fsInt(now))
-                    })
-                }.toString()
-                httpJson("$fsBase/collabRooms/$cleanId?currentDocument.exists=false", "PATCH", body, tok)
-                CollabRoomInfo(cleanId, titleClean, u.uid, now)
-            }
-            val memBody = buildJsonObject {
-                put("fields", buildJsonObject {
-                    put("uid", fsStr(u.uid))
-                    put("displayName", fsStr(u.displayName.ifBlank { u.email.substringBefore('@') }.take(70)))
-                    put("color", fsStr("#3D6CF4"))
-                    put("lastSeen", fsInt(now))
-                })
+            val topic = roomTopic(cleanId)
+            val joinPkt = buildJsonObject {
+                put("kind", "member")
+                put("roomId", cleanId)
+                put("roomTitle", titleClean)
+                put("uid", u.uid)
+                put("displayName", u.displayName.ifBlank { u.email.substringBefore('@') }.take(70))
+                put("color", "#3D6CF4")
+                put("lastSeen", now)
             }.toString()
-            httpJson("$fsBase/collabRooms/$cleanId/members/${u.uid}", "PATCH", memBody, tok)
-            info
+            runCatching { postFreeRelayMessage(topic, joinPkt) }
+            appendLocalRoomEvent(context, cleanId, json.parseToJsonElement(joinPkt).jsonObject)
+            CollabRoomInfo(cleanId, titleClean, u.uid, now)
         }
     }
 
     suspend fun fetchRoomFeed(context: Context, roomId: String): Result<Triple<List<CollabMemberInfo>, List<CollabChatMsg>, List<CollabSharedNote>>> =
         withContext(Dispatchers.IO) {
             runCatching {
-                if (!isCustomFirebaseConfigured) {
-                    val topic = roomTopic(roomId)
-                    val remoteEvents = fetchFreeRelayMessages(topic, since = "12h")
-                    val localEvents = readLocalRoomEvents(context, roomId)
-                    val allEvents = localEvents + remoteEvents
+                val topic = roomTopic(roomId)
+                val remoteEvents = fetchFreeRelayMessages(topic, since = "12h")
+                val localEvents = readLocalRoomEvents(context, roomId)
+                val allEvents = localEvents + remoteEvents
 
-                    val memberMap = LinkedHashMap<String, CollabMemberInfo>()
-                    val msgMap = LinkedHashMap<String, CollabChatMsg>()
-                    val itemMap = LinkedHashMap<String, CollabSharedNote>()
+                val memberMap = LinkedHashMap<String, CollabMemberInfo>()
+                val msgMap = LinkedHashMap<String, CollabChatMsg>()
+                val itemMap = LinkedHashMap<String, CollabSharedNote>()
 
-                    for (ev in allEvents) {
-                        when (ev["kind"]?.jsonPrimitive?.content) {
-                            "member" -> {
-                                val uid = ev["uid"]?.jsonPrimitive?.content ?: continue
-                                val name = ev["displayName"]?.jsonPrimitive?.content ?: "Student"
-                                val color = ev["color"]?.jsonPrimitive?.content ?: "#3D6CF4"
-                                val seen = ev["lastSeen"]?.jsonPrimitive?.content?.toLongOrNull() ?: 0L
-                                val prev = memberMap[uid]
-                                if (prev == null || seen >= prev.lastSeen) {
-                                    memberMap[uid] = CollabMemberInfo(uid, name, color, seen)
-                                }
-                            }
-                            "chat" -> {
-                                val id = ev["id"]?.jsonPrimitive?.content ?: continue
-                                val existing = msgMap[id]
-                                msgMap[id] = CollabChatMsg(
-                                    id = id,
-                                    authorId = ev["authorId"]?.jsonPrimitive?.content.orEmpty(),
-                                    authorName = ev["authorName"]?.jsonPrimitive?.content ?: "Student",
-                                    text = ev["text"]?.jsonPrimitive?.content.orEmpty(),
-                                    createdAt = ev["createdAt"]?.jsonPrimitive?.content?.toLongOrNull() ?: 0L,
-                                    replyToId = ev["replyToId"]?.jsonPrimitive?.content.orEmpty(),
-                                    replyPreview = ev["replyPreview"]?.jsonPrimitive?.content.orEmpty(),
-                                    reactions = existing?.reactions ?: emptyMap(),
-                                    pinned = existing?.pinned ?: false,
-                                )
-                            }
-                            "react" -> {
-                                val targetId = ev["msgId"]?.jsonPrimitive?.content ?: continue
-                                val emoji = ev["emoji"]?.jsonPrimitive?.content ?: continue
-                                val cur = msgMap[targetId] ?: continue
-                                val updated = cur.reactions.toMutableMap()
-                                updated[emoji] = (updated[emoji] ?: 0) + 1
-                                msgMap[targetId] = cur.copy(reactions = updated)
-                            }
-                            "pin" -> {
-                                val targetId = ev["msgId"]?.jsonPrimitive?.content ?: continue
-                                val pinState = ev["pinned"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: true
-                                val cur = msgMap[targetId] ?: continue
-                                msgMap[targetId] = cur.copy(pinned = pinState)
-                            }
-                            "item" -> {
-                                val id = ev["id"]?.jsonPrimitive?.content ?: continue
-                                itemMap[id] = CollabSharedNote(
-                                    id = id,
-                                    kind = "sticky",
-                                    authorId = ev["authorId"]?.jsonPrimitive?.content.orEmpty(),
-                                    pageIdx = ev["pageIdx"]?.jsonPrimitive?.content?.toIntOrNull() ?: 0,
-                                    updatedAt = ev["updatedAt"]?.jsonPrimitive?.content?.toLongOrNull() ?: 0L,
-                                    summary = ev["summary"]?.jsonPrimitive?.content.orEmpty(),
-                                    itemsJson = ev["text"]?.jsonPrimitive?.content.orEmpty(),
-                                )
+                for (ev in allEvents) {
+                    when (ev["kind"]?.jsonPrimitive?.content) {
+                        "member" -> {
+                            val uid = ev["uid"]?.jsonPrimitive?.content ?: continue
+                            val name = ev["displayName"]?.jsonPrimitive?.content ?: "Student"
+                            val color = ev["color"]?.jsonPrimitive?.content ?: "#3D6CF4"
+                            val seen = ev["lastSeen"]?.jsonPrimitive?.content?.toLongOrNull() ?: 0L
+                            val prev = memberMap[uid]
+                            if (prev == null || seen >= prev.lastSeen) {
+                                memberMap[uid] = CollabMemberInfo(uid, name, color, seen)
                             }
                         }
+                        "chat" -> {
+                            val id = ev["id"]?.jsonPrimitive?.content ?: continue
+                            val existing = msgMap[id]
+                            msgMap[id] = CollabChatMsg(
+                                id = id,
+                                authorId = ev["authorId"]?.jsonPrimitive?.content.orEmpty(),
+                                authorName = ev["authorName"]?.jsonPrimitive?.content ?: "Student",
+                                text = ev["text"]?.jsonPrimitive?.content.orEmpty(),
+                                createdAt = ev["createdAt"]?.jsonPrimitive?.content?.toLongOrNull() ?: 0L,
+                                replyToId = ev["replyToId"]?.jsonPrimitive?.content.orEmpty(),
+                                replyPreview = ev["replyPreview"]?.jsonPrimitive?.content.orEmpty(),
+                                reactions = existing?.reactions ?: emptyMap(),
+                                pinned = existing?.pinned ?: false,
+                            )
+                        }
+                        "react" -> {
+                            val targetId = ev["msgId"]?.jsonPrimitive?.content ?: continue
+                            val emoji = ev["emoji"]?.jsonPrimitive?.content ?: continue
+                            val cur = msgMap[targetId] ?: continue
+                            val updated = cur.reactions.toMutableMap()
+                            updated[emoji] = (updated[emoji] ?: 0) + 1
+                            msgMap[targetId] = cur.copy(reactions = updated)
+                        }
+                        "pin" -> {
+                            val targetId = ev["msgId"]?.jsonPrimitive?.content ?: continue
+                            val pinState = ev["pinned"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: true
+                            val cur = msgMap[targetId] ?: continue
+                            msgMap[targetId] = cur.copy(pinned = pinState)
+                        }
+                        "item" -> {
+                            val id = ev["id"]?.jsonPrimitive?.content ?: continue
+                            itemMap[id] = CollabSharedNote(
+                                id = id,
+                                kind = "sticky",
+                                authorId = ev["authorId"]?.jsonPrimitive?.content.orEmpty(),
+                                pageIdx = ev["pageIdx"]?.jsonPrimitive?.content?.toIntOrNull() ?: 0,
+                                updatedAt = ev["updatedAt"]?.jsonPrimitive?.content?.toLongOrNull() ?: 0L,
+                                summary = ev["summary"]?.jsonPrimitive?.content.orEmpty(),
+                                itemsJson = ev["text"]?.jsonPrimitive?.content.orEmpty(),
+                            )
+                        }
                     }
-                    return@runCatching Triple(
-                        memberMap.values.sortedByDescending { it.lastSeen },
-                        msgMap.values.sortedBy { it.createdAt },
-                        itemMap.values.sortedByDescending { it.updatedAt },
-                    )
                 }
-
-                val tok = validToken(context) ?: error("Sign in required")
-                val memDocs = runCatching { httpJson("$fsBase/collabRooms/$roomId/members?pageSize=30", "GET", null, tok)["documents"]?.jsonArray.orEmpty() }.getOrDefault(emptyList())
-                val members = memDocs.mapNotNull { el ->
-                    val f = el.jsonObject["fields"]?.jsonObject ?: return@mapNotNull null
-                    CollabMemberInfo(
-                        uid = f["uid"]?.jsonObject?.get("stringValue")?.jsonPrimitive?.content ?: return@mapNotNull null,
-                        displayName = f["displayName"]?.jsonObject?.get("stringValue")?.jsonPrimitive?.content ?: "Student",
-                        color = f["color"]?.jsonObject?.get("stringValue")?.jsonPrimitive?.content ?: "#3D6CF4",
-                        lastSeen = f["lastSeen"]?.jsonObject?.get("integerValue")?.jsonPrimitive?.content?.toLongOrNull() ?: 0L,
-                    )
-                }.sortedByDescending { it.lastSeen }
-
-                val msgDocs = runCatching { httpJson("$fsBase/collabRooms/$roomId/messages?pageSize=60", "GET", null, tok)["documents"]?.jsonArray.orEmpty() }.getOrDefault(emptyList())
-                val msgs = msgDocs.mapNotNull { el ->
-                    val f = el.jsonObject["fields"]?.jsonObject ?: return@mapNotNull null
-                    CollabChatMsg(
-                        id = f["id"]?.jsonObject?.get("stringValue")?.jsonPrimitive?.content ?: return@mapNotNull null,
-                        authorId = f["authorId"]?.jsonObject?.get("stringValue")?.jsonPrimitive?.content.orEmpty(),
-                        authorName = f["authorName"]?.jsonObject?.get("stringValue")?.jsonPrimitive?.content ?: "Student",
-                        text = f["text"]?.jsonObject?.get("stringValue")?.jsonPrimitive?.content.orEmpty(),
-                        createdAt = f["createdAt"]?.jsonObject?.get("integerValue")?.jsonPrimitive?.content?.toLongOrNull() ?: 0L,
-                    )
-                }.sortedBy { it.createdAt }
-
-                val itemDocs = runCatching { httpJson("$fsBase/collabRooms/$roomId/items?pageSize=50", "GET", null, tok)["documents"]?.jsonArray.orEmpty() }.getOrDefault(emptyList())
-                val items = itemDocs.mapNotNull { el ->
-                    val f = el.jsonObject["fields"]?.jsonObject ?: return@mapNotNull null
-                    val dataF = f["data"]?.jsonObject?.get("mapValue")?.jsonObject?.get("fields")?.jsonObject
-                    CollabSharedNote(
-                        id = f["id"]?.jsonObject?.get("stringValue")?.jsonPrimitive?.content ?: return@mapNotNull null,
-                        kind = f["kind"]?.jsonObject?.get("stringValue")?.jsonPrimitive?.content ?: "text",
-                        authorId = f["authorId"]?.jsonObject?.get("stringValue")?.jsonPrimitive?.content.orEmpty(),
-                        pageIdx = f["pageIdx"]?.jsonObject?.get("integerValue")?.jsonPrimitive?.content?.toIntOrNull() ?: 0,
-                        updatedAt = f["updatedAt"]?.jsonObject?.get("integerValue")?.jsonPrimitive?.content?.toLongOrNull() ?: 0L,
-                        summary = dataF?.get("summary")?.jsonObject?.get("stringValue")?.jsonPrimitive?.content.orEmpty(),
-                        itemsJson = dataF?.get("text")?.jsonObject?.get("stringValue")?.jsonPrimitive?.content.orEmpty(),
-                    )
-                }.sortedByDescending { it.updatedAt }
-
-                Triple(members, msgs, items)
+                Triple(
+                    memberMap.values.sortedByDescending { it.lastSeen },
+                    msgMap.values.sortedBy { it.createdAt },
+                    itemMap.values.sortedByDescending { it.updatedAt },
+                )
             }
         }
 
@@ -807,36 +981,18 @@ object CloudSync {
             val msgId = "m_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}"
             val now = System.currentTimeMillis()
             val authorName = u.displayName.ifBlank { u.email.substringBefore('@') }.take(70)
-
-            if (!isCustomFirebaseConfigured) {
-                val pkt = buildJsonObject {
-                    put("kind", "chat")
-                    put("id", msgId)
-                    put("authorId", u.uid)
-                    put("authorName", authorName)
-                    put("text", clean)
-                    put("createdAt", now)
-                    if (replyToId.isNotBlank()) put("replyToId", replyToId)
-                    if (replyPreview.isNotBlank()) put("replyPreview", replyPreview.take(90))
-                }
-                appendLocalRoomEvent(context, roomId, pkt)
-                runCatching { postFreeRelayMessage(roomTopic(roomId), pkt.toString()) }
-                return@runCatching
+            val pkt = buildJsonObject {
+                put("kind", "chat")
+                put("id", msgId)
+                put("authorId", u.uid)
+                put("authorName", authorName)
+                put("text", clean)
+                put("createdAt", now)
+                if (replyToId.isNotBlank()) put("replyToId", replyToId)
+                if (replyPreview.isNotBlank()) put("replyPreview", replyPreview.take(90))
             }
-
-            val tok = validToken(context) ?: error("Session expired")
-            val body = buildJsonObject {
-                put("fields", buildJsonObject {
-                    put("id", fsStr(msgId))
-                    put("authorId", fsStr(u.uid))
-                    put("authorName", fsStr(authorName))
-                    put("text", fsStr(clean))
-                    put("createdAt", fsInt(now))
-                    if (replyToId.isNotBlank()) put("replyToId", fsStr(replyToId))
-                    if (replyPreview.isNotBlank()) put("replyPreview", fsStr(replyPreview.take(90)))
-                })
-            }.toString()
-            httpJson("$fsBase/collabRooms/$roomId/messages/$msgId?currentDocument.exists=false", "PATCH", body, tok)
+            appendLocalRoomEvent(context, roomId, pkt)
+            runCatching { postFreeRelayMessage(roomTopic(roomId), pkt.toString()) }
             Unit
         }
     }
@@ -853,9 +1009,8 @@ object CloudSync {
                     put("createdAt", System.currentTimeMillis())
                 }
                 appendLocalRoomEvent(context, roomId, pkt)
-                if (!isCustomFirebaseConfigured) {
-                    runCatching { postFreeRelayMessage(roomTopic(roomId), pkt.toString()) }
-                }
+                runCatching { postFreeRelayMessage(roomTopic(roomId), pkt.toString()) }
+                Unit
             }
         }
 
@@ -871,9 +1026,8 @@ object CloudSync {
                     put("createdAt", System.currentTimeMillis())
                 }
                 appendLocalRoomEvent(context, roomId, pkt)
-                if (!isCustomFirebaseConfigured) {
-                    runCatching { postFreeRelayMessage(roomTopic(roomId), pkt.toString()) }
-                }
+                runCatching { postFreeRelayMessage(roomTopic(roomId), pkt.toString()) }
+                Unit
             }
         }
 
@@ -883,44 +1037,20 @@ object CloudSync {
                 val u = ensureRoomParticipant(context)
                 val itemId = "note_${u.uid.take(8)}_${System.currentTimeMillis()}"
                 val now = System.currentTimeMillis()
-
-                if (!isCustomFirebaseConfigured) {
-                    val pkt = buildJsonObject {
-                        put("kind", "item")
-                        put("id", itemId)
-                        put("authorId", u.uid)
-                        put("pageIdx", pageIdx)
-                        put("updatedAt", now)
-                        put("summary", summary.take(180))
-                        put("text", textBody.take(3500))
-                    }
-                    appendLocalRoomEvent(context, roomId, pkt)
-                    runCatching { postFreeRelayMessage(roomTopic(roomId), pkt.toString()) }
-                    return@runCatching
+                val pkt = buildJsonObject {
+                    put("kind", "item")
+                    put("id", itemId)
+                    put("authorId", u.uid)
+                    put("pageIdx", pageIdx)
+                    put("updatedAt", now)
+                    put("summary", summary.take(180))
+                    put("text", textBody.take(1800))
                 }
-
-                val tok = validToken(context) ?: error("Session expired")
-                val dataFields = buildJsonObject {
-                    put("summary", fsStr(summary.take(180)))
-                    put("text", fsStr(textBody.take(12000)))
-                    put("authorName", fsStr(u.displayName.ifBlank { u.email.substringBefore('@') }))
-                }
-                val body = buildJsonObject {
-                    put("fields", buildJsonObject {
-                        put("id", fsStr(itemId))
-                        put("kind", fsStr("sticky"))
-                        put("authorId", fsStr(u.uid))
-                        put("pageIdx", fsInt(pageIdx.toLong()))
-                        put("updatedAt", fsInt(now))
-                        put("data", fsMap(dataFields))
-                    })
-                }.toString()
-                httpJson("$fsBase/collabRooms/$roomId/items/$itemId", "PATCH", body, tok)
+                appendLocalRoomEvent(context, roomId, pkt)
+                runCatching { postFreeRelayMessage(roomTopic(roomId), pkt.toString()) }
                 Unit
             }
         }
-
-    // ---------------------------------------------------------------- Free File Sharing & Saved Study Friends Rooms
 
     fun savedStudyRooms(context: Context): List<SavedStudyRoom> {
         val raw = prefs(context).getString("saved_study_rooms", "").orEmpty()
@@ -949,10 +1079,6 @@ object CloudSync {
         prefs(context).edit().putString("saved_study_rooms", encoded).apply()
     }
 
-    /**
-     * Uploads any file (PDF, image, notebook backup, slides — up to 15 MB) completely free via ntfy.sh's
-     * built-in file attachment relay, and broadcasts the download link to everyone in the study room.
-     */
     suspend fun uploadFileToRoom(
         context: Context,
         roomId: String,
@@ -965,7 +1091,7 @@ object CloudSync {
             val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                 ?: error("Could not read selected file")
             require(bytes.isNotEmpty()) { "Selected file is empty." }
-            require(bytes.size <= 15 * 1024 * 1024) { "File exceeds 15 MB free relay limit — use Share Drive Link for larger files." }
+            require(bytes.size <= 15 * 1024 * 1024) { "File exceeds 15 MB relay limit — use Share Drive Link for larger files." }
 
             val fileTopic = "${roomTopic(roomId)}_files"
             val conn = (URL("$FREE_RELAY_BASE/$fileTopic").openConnection() as HttpURLConnection).apply {
@@ -988,7 +1114,7 @@ object CloudSync {
             }
             val respObj = json.parseToJsonElement(responseText).jsonObject
             val attachUrl = respObj["attachment"]?.jsonObject?.get("url")?.jsonPrimitive?.content
-                ?: error("Free relay did not return a download link")
+                ?: error("Relay did not return a download link")
             val now = System.currentTimeMillis()
             val fileId = "f_${now}_${UUID.randomUUID().toString().take(6)}"
             val authorName = u.displayName.ifBlank { "Student" }.take(60)
@@ -1008,7 +1134,6 @@ object CloudSync {
         }
     }
 
-    /** Shares a Google Drive (or any cloud storage) link with study friends in the room. */
     suspend fun shareDriveOrUrlToRoom(
         context: Context,
         roomId: String,
@@ -1072,8 +1197,6 @@ object CloudSync {
         return uri.lastPathSegment?.substringAfterLast('/')
     }
 
-    // ---------------------------------------------------------------- Free Cloud Relay & Local Cache Helpers
-
     private fun postFreeRelayMessage(topic: String, jsonPayload: String) {
         val conn = (URL("$FREE_RELAY_BASE/$topic").openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
@@ -1134,13 +1257,30 @@ object CloudSync {
         }.getOrDefault(emptyList())
     }
 
-    // ---------------------------------------------------------------- Firestore REST Helpers
-
     private fun fsStr(v: String) = buildJsonObject { put("stringValue", v) }
     private fun fsInt(v: Long) = buildJsonObject { put("integerValue", v.toString()) }
     private fun fsBool(v: Boolean) = buildJsonObject { put("booleanValue", v) }
     private fun fsNull() = buildJsonObject { put("nullValue", JsonNull) }
     private fun fsMap(fields: JsonObject) = buildJsonObject { put("mapValue", buildJsonObject { put("fields", fields) }) }
+
+    private fun httpFormPost(url: String, formBody: String): JsonObject {
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            doOutput = true
+            connectTimeout = 15_000
+            readTimeout = 25_000
+            setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+        }
+        try {
+            conn.outputStream.use { it.write(formBody.toByteArray(Charsets.UTF_8)) }
+            val code = conn.responseCode
+            val raw = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
+            check(code in 200..299) { "OAuth HTTP $code: ${raw.take(200)}" }
+            return if (raw.isBlank()) JsonObject(emptyMap()) else json.parseToJsonElement(raw).jsonObject
+        } finally {
+            conn.disconnect()
+        }
+    }
 
     private fun httpJson(url: String, method: String, body: String?, bearer: String? = null): JsonObject {
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
@@ -1164,9 +1304,65 @@ object CloudSync {
     }
 }
 
+/** Official branded Sign-In with Google button with the standard four-color Google 'G' mark. */
+@Composable
+fun GoogleSignInOfficialButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    label: String = "Sign in with Google",
+) {
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = CircleShape,
+        color = Color.White,
+        contentColor = Color(0xFF1F1F1F),
+        border = BorderStroke(1.dp, Color(0xFFDADCE0)),
+        shadowElevation = 1.dp,
+        modifier = modifier.height(44.dp),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            Canvas(modifier = Modifier.size(18.dp)) {
+                val strokeW = size.minDimension * 0.22f
+                val inset = strokeW / 2f
+                val arcSize = Size(size.width - strokeW, size.height - strokeW)
+                val tl = Offset(inset, inset)
+                // Red top
+                drawArc(Color(0xFFEA4335), startAngle = 215f, sweepAngle = 105f, useCenter = false, topLeft = tl, size = arcSize, style = Stroke(strokeW, cap = StrokeCap.Butt))
+                // Yellow left
+                drawArc(Color(0xFFFBBC05), startAngle = 145f, sweepAngle = 72f, useCenter = false, topLeft = tl, size = arcSize, style = Stroke(strokeW, cap = StrokeCap.Butt))
+                // Green bottom
+                drawArc(Color(0xFF34A853), startAngle = 42f, sweepAngle = 105f, useCenter = false, topLeft = tl, size = arcSize, style = Stroke(strokeW, cap = StrokeCap.Butt))
+                // Blue right
+                drawArc(Color(0xFF4285F4), startAngle = -8f, sweepAngle = 52f, useCenter = false, topLeft = tl, size = arcSize, style = Stroke(strokeW, cap = StrokeCap.Butt))
+                // Blue horizontal bar
+                drawLine(
+                    color = Color(0xFF4285F4),
+                    start = Offset(size.width * 0.52f, size.height * 0.50f),
+                    end = Offset(size.width - inset * 0.6f, size.height * 0.50f),
+                    strokeWidth = strokeW,
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            Text(label, fontWeight = FontWeight.Medium, style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
+private sealed class DriveConfirmAction {
+    data object SyncOverwrite : DriveConfirmAction()
+    data class RestoreBackup(val file: DriveBackupFile) : DriveConfirmAction()
+    data class DeleteBackup(val file: DriveBackupFile) : DriveConfirmAction()
+}
+
 /**
- * Global host for the 100% Free Google Account & Cloud Sync sign-in dialog.
- * Lets users pick their device Google account or enter their Google email + sync key with zero secrets or paid APIs.
+ * Global host for real Google OAuth 2.0 + Google Drive Backup & Sync management.
+ * Enforces explicit user confirmation before overwriting/restoring/deleting Drive files.
  */
 @Composable
 fun CloudSignInDialogHost() {
@@ -1178,47 +1374,138 @@ fun CloudSignInDialogHost() {
     val curUser by CloudSync.user.collectAsStateWithLifecycle()
     val syncStatus by CloudSync.status.collectAsStateWithLifecycle()
     val isSyncing by CloudSync.syncing.collectAsStateWithLifecycle()
+    val backups by CloudSync.driveBackups.collectAsStateWithLifecycle()
 
-    var email by remember { mutableStateOf("") }
-    var name by remember { mutableStateOf("") }
-    var syncKey by remember { mutableStateOf("") }
+    var customClientId by remember { mutableStateOf(CloudSync.savedCustomClientId(context)) }
+    var backupPassphrase by remember { mutableStateOf("") }
+    var restorePassphrase by remember { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf("") }
+    var confirmAction by remember { mutableStateOf<DriveConfirmAction?>(null) }
 
-    val deviceAccounts = remember {
-        runCatching {
-            val am = AccountManager.get(context)
-            am.getAccountsByType("com.google").map { it.name }.filter { it.isNotBlank() }
-        }.getOrDefault(emptyList())
-    }
-
-    val accountPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val pickedEmail = result.data?.getStringExtra(AccountManager.KEY_ACCOUNT_NAME).orEmpty()
-            if (pickedEmail.isNotBlank()) {
-                email = pickedEmail
-                if (name.isBlank()) name = pickedEmail.substringBefore('@')
-                scope.launch {
-                    CloudSync.signInWithFreeGoogleAccount(context, email, name, syncKey)
-                        .onFailure { errorMsg = it.message ?: "Could not complete sign in." }
-                }
-            }
+    val activeUser = curUser
+    LaunchedEffect(activeUser?.uid) {
+        if (activeUser != null) {
+            CloudSync.listDriveBackups(context)
         }
     }
 
-    val activeUser = curUser
+    when (val act = confirmAction) {
+        is DriveConfirmAction.SyncOverwrite -> {
+            AppDialog(
+                onDismissRequest = { confirmAction = null },
+                title = { Text("Confirm Google Drive Sync", fontWeight = FontWeight.Bold) },
+                text = {
+                    Text(
+                        "This will import any newer notebooks from 'ProNotes Backups' and update the Drive sync snapshot in your Google Drive.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            confirmAction = null
+                            scope.launch {
+                                CloudSync.syncAll(context).onFailure { errorMsg = it.message ?: "Sync failed" }
+                            }
+                        },
+                        shape = CircleShape,
+                    ) { Text("Sync Now") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmAction = null }) { Text("Cancel") }
+                },
+            )
+            return
+        }
+        is DriveConfirmAction.RestoreBackup -> {
+            AppDialog(
+                onDismissRequest = { confirmAction = null },
+                title = { Text("Restore Backup from Drive", fontWeight = FontWeight.Bold) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "Download and restore '${act.file.name}' into your local library?",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        if (act.file.name.endsWith(".pnbak", ignoreCase = true)) {
+                            OutlinedTextField(
+                                value = restorePassphrase,
+                                onValueChange = { restorePassphrase = it },
+                                label = { Text("Backup Passphrase") },
+                                visualTransformation = PasswordVisualTransformation(),
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            val target = act.file
+                            val pass = restorePassphrase
+                            confirmAction = null
+                            restorePassphrase = ""
+                            scope.launch {
+                                CloudSync.restoreDriveBackup(context, target.id, pass.ifBlank { null })
+                                    .onFailure { errorMsg = it.message ?: "Restore failed" }
+                            }
+                        },
+                        shape = CircleShape,
+                    ) { Text("Restore") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmAction = null; restorePassphrase = "" }) { Text("Cancel") }
+                },
+            )
+            return
+        }
+        is DriveConfirmAction.DeleteBackup -> {
+            AppDialog(
+                onDismissRequest = { confirmAction = null },
+                title = { Text("Delete Drive Backup?", fontWeight = FontWeight.Bold) },
+                text = {
+                    Text(
+                        "Permanently delete '${act.file.name}' from Google Drive?",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            val target = act.file
+                            confirmAction = null
+                            scope.launch {
+                                CloudSync.deleteDriveBackup(context, target.id)
+                                    .onFailure { errorMsg = it.message ?: "Delete failed" }
+                            }
+                        },
+                        shape = CircleShape,
+                    ) { Text("Delete") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmAction = null }) { Text("Cancel") }
+                },
+            )
+            return
+        }
+        null -> Unit
+    }
+
     if (activeUser != null) {
-        com.pronotes.app.ui.AppDialog(
+        AppDialog(
             onDismissRequest = { CloudSync.dismissSignInDialog() },
             title = {
-                Text("Google Account & Sync", fontWeight = FontWeight.Bold)
+                Text("Google Drive Backup & Sync", fontWeight = FontWeight.Bold)
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    com.pronotes.app.ui.AppCard(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    AppCard(modifier = Modifier.fillMaxWidth()) {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("Signed in as", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                            Text("Connected Google Account", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                             Text(activeUser.email, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                             if (activeUser.displayName.isNotBlank()) {
                                 Text(activeUser.displayName, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1226,50 +1513,113 @@ fun CloudSignInDialogHost() {
                         }
                     }
 
-                    Text(
-                        "Your notebooks and settings automatically synchronize between devices using this Google ID with zero subscription fees.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    OutlinedTextField(
+                        value = backupPassphrase,
+                        onValueChange = { backupPassphrase = it },
+                        label = { Text("Optional encryption passphrase (.pnbak)") },
+                        placeholder = { Text("Leave blank for standard Drive ZIP") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth(),
                     )
-
-                    if (syncStatus.isNotBlank()) {
-                        Text(syncStatus, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                    }
 
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
                             enabled = !isSyncing,
-                            onClick = { scope.launch { CloudSync.syncAll(context) } },
+                            onClick = {
+                                scope.launch {
+                                    CloudSync.uploadDriveBackup(context, backupPassphrase.ifBlank { null })
+                                        .onFailure { errorMsg = it.message ?: "Upload failed" }
+                                }
+                            },
                             shape = CircleShape,
                             modifier = Modifier.weight(1f),
                         ) {
-                            Text(if (isSyncing) "Syncing…" else "Sync All Now")
+                            Icon(Icons.Outlined.CloudUpload, null, Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (isSyncing) "Working…" else "Backup Now")
                         }
                         OutlinedButton(
-                            onClick = { CloudSync.signOut(context) },
+                            enabled = !isSyncing,
+                            onClick = { confirmAction = DriveConfirmAction.SyncOverwrite },
                             shape = CircleShape,
                             modifier = Modifier.weight(1f),
                         ) {
-                            Text("Sign Out")
+                            Icon(Icons.Outlined.Sync, null, Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Sync")
                         }
+                    }
+
+                    if (isSyncing) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Text("Communicating with Google Drive…", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+
+                    if (syncStatus.isNotBlank()) {
+                        Text(syncStatus, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    }
+                    if (errorMsg.isNotBlank()) {
+                        Text(errorMsg, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                    }
+
+                    if (backups.isNotEmpty()) {
+                        Text(
+                            "DRIVE BACKUPS ('ProNotes Backups')",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        for (file in backups.take(8)) {
+                            AppCard(modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(file.name, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                                        val kb = (file.sizeBytes / 1024L).coerceAtLeast(1L)
+                                        Text("${kb} KB · ${file.modifiedTime.take(10)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    IconButton(onClick = { confirmAction = DriveConfirmAction.RestoreBackup(file) }) {
+                                        Icon(Icons.Outlined.Restore, contentDescription = "Restore backup")
+                                    }
+                                    IconButton(onClick = { confirmAction = DriveConfirmAction.DeleteBackup(file) }) {
+                                        Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete backup")
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = { CloudSync.signOut(context) },
+                        shape = CircleShape,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Disconnect Google Account")
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { CloudSync.dismissSignInDialog() }) { Text("Close") }
+                TextButton(onClick = { CloudSync.dismissSignInDialog() }) { Text("Done") }
             },
         )
         return
     }
 
-    com.pronotes.app.ui.AppDialog(
+    val hasBuiltInClientId = BuildConfig.GOOGLE_CLIENT_ID.isNotBlank()
+    AppDialog(
         onDismissRequest = { CloudSync.dismissSignInDialog() },
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Sign in with Google", fontWeight = FontWeight.Bold)
-                com.pronotes.app.ui.AppPill {
+                AppPill {
                     Text(
-                        "100% Free Cloud · Zero Cost · Cross-Device Sync",
+                        "OAuth 2.0 PKCE · Google Drive Backups",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary,
                     )
@@ -1277,110 +1627,67 @@ fun CloudSignInDialogHost() {
             }
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 Text(
-                    "Sign in to synchronize your notes, bookmarks, and Live Study Rooms seamlessly across tablets and phones.",
+                    "Connect your Google account via official OAuth 2.0 to back up and restore your notebooks & voice memos privately in your own Google Drive ('ProNotes Backups').",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                if (deviceAccounts.isNotEmpty()) {
+
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(Icons.Outlined.Security, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
                     Text(
-                        "DISCOVERED GOOGLE ACCOUNTS",
+                        "Tokens are encrypted on-device with Android Keystore AES-256-GCM.",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        for (acc in deviceAccounts) {
-                            com.pronotes.app.ui.AppChip(
-                                selected = email == acc,
-                                label = acc,
-                                onClick = {
-                                    email = acc
-                                    if (name.isBlank()) name = acc.substringBefore('@')
-                                },
-                            )
-                        }
-                    }
                 }
-                Button(
+
+                if (!hasBuiltInClientId) {
+                    OutlinedTextField(
+                        value = customClientId,
+                        onValueChange = {
+                            customClientId = it
+                            errorMsg = ""
+                        },
+                        label = { Text("Google OAuth Client ID (Android / Installed)") },
+                        placeholder = { Text("1234567890-xxxx.apps.googleusercontent.com") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        "Redirect URI: com.pronotes.app://auth · Scopes: userinfo & drive.file",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                GoogleSignInOfficialButton(
                     onClick = {
-                        val launched = runCatching {
-                            @Suppress("DEPRECATION")
-                            val intent = AccountManager.newChooseAccountIntent(
-                                null,
-                                null,
-                                arrayOf("com.google"),
-                                null,
-                                null,
-                                null,
-                                null,
-                            )
-                            accountPickerLauncher.launch(intent)
-                        }.isSuccess
-                        if (!launched) {
-                            runCatching {
-                                val authUrl = "https://accounts.google.com/signin/v2/identifier?flowName=GlifWebSignIn"
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(authUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                            }
+                        if (!hasBuiltInClientId) {
+                            CloudSync.saveCustomClientId(context, customClientId)
+                        }
+                        if (!CloudSync.launchGoogleSignIn(context)) {
+                            errorMsg = "Enter a valid Google OAuth Client ID to launch Google Sign-In."
                         }
                     },
-                    shape = CircleShape,
                     modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text("Choose Google Account on Device")
+                )
+
+                if (syncStatus.isNotBlank()) {
+                    Text(syncStatus, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                 }
-                OutlinedTextField(
-                    value = email,
-                    onValueChange = { email = it; errorMsg = "" },
-                    label = { Text("Google Email") },
-                    placeholder = { Text("you@gmail.com") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Display Name (for Study Rooms)") },
-                    placeholder = { Text("Alex") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = syncKey,
-                    onValueChange = { syncKey = it },
-                    label = { Text("Sync Passphrase (optional, matches devices)") },
-                    placeholder = { Text("e.g. MyStudyPass2026") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                )
                 if (errorMsg.isNotBlank()) {
-                    Text(errorMsg, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
+                    Text(errorMsg, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
                 }
             }
         },
         confirmButton = {
-            Button(
-                onClick = {
-                    scope.launch {
-                        CloudSync.signInWithFreeGoogleAccount(context, email, name, syncKey)
-                            .onFailure { errorMsg = it.message ?: "Invalid email address." }
-                    }
-                },
-                shape = CircleShape,
-            ) {
-                Text("Sign In & Sync")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = { CloudSync.dismissSignInDialog() }) {
-                Text("Cancel")
-            }
+            TextButton(onClick = { CloudSync.dismissSignInDialog() }) { Text("Close") }
         },
     )
 }

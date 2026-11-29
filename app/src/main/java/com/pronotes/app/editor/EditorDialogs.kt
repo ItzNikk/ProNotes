@@ -60,6 +60,8 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.FormatAlignLeft
 import androidx.compose.material.icons.automirrored.outlined.FormatAlignRight
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CheckBox
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -73,12 +75,14 @@ import androidx.compose.material.icons.outlined.FormatUnderlined
 import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.LockOpen
+import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.UnfoldLess
 import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.TableChart
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.ViewCarousel
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
@@ -1455,7 +1459,9 @@ internal fun InlineStickyNoteEditor(
     val item = edit.item
     var handwritingMode by remember(edit.item.id) { mutableStateOf(true) }
     var showStyleTray by remember(edit.item.id) { mutableStateOf(false) }
-    var text by remember(edit) { mutableStateOf(item.text) }
+    var stickyPages by remember(edit.item.id) { mutableStateOf(item.resolvedPages()) }
+    var stickyPageIdx by remember(edit.item.id) { mutableIntStateOf(item.activePageIndex()) }
+    var text by remember(edit.item.id) { mutableStateOf(stickyPages.getOrElse(stickyPageIdx) { item.text }) }
     var title by remember(edit) { mutableStateOf(item.title) }
     var color by remember(edit) { mutableIntStateOf(item.color) }
     var fontSize by remember(edit) { mutableFloatStateOf(item.fontSize) }
@@ -1469,11 +1475,96 @@ internal fun InlineStickyNoteEditor(
     var suppressWatcher by remember { mutableStateOf(false) }
 
     val settingsStore = com.pronotes.app.data.SettingsStore.get(context)
+    val autoPaginate = vm.settingsFlow.value.stickyAutoPaginate
     val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val hasExternalKeyboard = remember(context) {
         val cfg = context.resources.configuration
         cfg.keyboard != Configuration.KEYBOARD_NOKEYS &&
             cfg.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO
+    }
+
+    // Keep local pages synchronized when drawing/auto-handwriting appends externally in handwritingMode
+    LaunchedEffect(item.pages, item.currentPage, item.text, handwritingMode) {
+        if (handwritingMode) {
+            val fresh = item.resolvedPages()
+            val idx = item.activePageIndex()
+            stickyPages = fresh
+            stickyPageIdx = idx
+            text = fresh.getOrElse(idx) { item.text }
+        }
+    }
+
+    fun currentPagesSnapshot(): Pair<List<String>, Int> {
+        val live = editTextRef?.text?.toString() ?: text
+        val updated = stickyPages.toMutableList()
+        val safeIdx = stickyPageIdx.coerceIn(0, (updated.size - 1).coerceAtLeast(0))
+        if (updated.isEmpty()) updated += live else updated[safeIdx] = live
+        return updated to safeIdx
+    }
+
+    fun switchStickyPage(targetIdx: Int) {
+        val (snap, curIdx) = currentPagesSnapshot()
+        val nextIdx = targetIdx.coerceIn(0, (snap.size - 1).coerceAtLeast(0))
+        stickyPages = snap
+        if (nextIdx == curIdx && snap.getOrNull(nextIdx) == text) return
+        stickyPageIdx = nextIdx
+        val nextText = snap.getOrElse(nextIdx) { "" }
+        text = nextText
+        vm.saveStickyLive(
+            text = snap.getOrElse(nextIdx) { "" },
+            color = color,
+            fontSize = fontSize,
+            font = font,
+            collapsed = collapsed,
+            pinned = pinned,
+            title = title,
+            style = style,
+            pagesList = snap,
+            currentPageIndex = nextIdx,
+        )
+    }
+
+    fun addStickyPageAndSwitch() {
+        val (snap, _) = currentPagesSnapshot()
+        val expanded = snap + ""
+        val nextIdx = expanded.lastIndex
+        stickyPages = expanded
+        stickyPageIdx = nextIdx
+        text = ""
+        vm.saveStickyLive(
+            text = "",
+            color = color,
+            fontSize = fontSize,
+            font = font,
+            collapsed = collapsed,
+            pinned = pinned,
+            title = title,
+            style = style,
+            pagesList = expanded,
+            currentPageIndex = nextIdx,
+        )
+    }
+
+    fun splitOverflowIntoPages() {
+        val (snap, curIdx) = currentPagesSnapshot()
+        val combined = snap.joinToString("\n").trim()
+        val split = StickyPagination.paginateText(combined, item.w, item.h, fontSize, font)
+        val nextIdx = curIdx.coerceIn(0, (split.size - 1).coerceAtLeast(0))
+        stickyPages = split
+        stickyPageIdx = nextIdx
+        text = split.getOrElse(nextIdx) { "" }
+        vm.showHint("Split into ${split.size} sticky page${if (split.size == 1) "" else "s"}")
+    }
+
+    fun deleteCurrentStickyPage() {
+        if (stickyPages.size <= 1) return
+        val updated = stickyPages.toMutableList()
+        val removeAt = stickyPageIdx.coerceIn(0, updated.lastIndex)
+        updated.removeAt(removeAt)
+        val nextIdx = removeAt.coerceIn(0, updated.lastIndex)
+        stickyPages = updated
+        stickyPageIdx = nextIdx
+        text = updated.getOrElse(nextIdx) { "" }
     }
 
     fun hideStickyKeyboard() {
@@ -1485,7 +1576,8 @@ internal fun InlineStickyNoteEditor(
 
     fun commitAndClose() {
         hideStickyKeyboard()
-        val liveText = editTextRef?.text?.toString() ?: text
+        val (snap, curIdx) = currentPagesSnapshot()
+        val liveText = snap.getOrElse(curIdx) { text }
         vm.stickyColor = color
         vm.commitSticky(
             text = liveText,
@@ -1496,6 +1588,8 @@ internal fun InlineStickyNoteEditor(
             pinned = pinned,
             title = title,
             style = style,
+            pagesList = snap,
+            currentPageIndex = curIdx,
         )
     }
 
@@ -1555,6 +1649,55 @@ internal fun InlineStickyNoteEditor(
                             }
                         }
                     }
+                    // Quick multi-page navigation & +Page in handwriting mode
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f))
+                            .padding(horizontal = 4.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        IconButton(
+                            onClick = { switchStickyPage(stickyPageIdx - 1) },
+                            enabled = stickyPageIdx > 0,
+                            modifier = Modifier.size(24.dp),
+                        ) {
+                            Icon(
+                                Icons.Filled.ChevronLeft,
+                                contentDescription = "Previous sticky page",
+                                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (stickyPageIdx > 0) 0.9f else 0.3f),
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                        Text(
+                            "${stickyPageIdx + 1}/${stickyPages.size}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        IconButton(
+                            onClick = { switchStickyPage(stickyPageIdx + 1) },
+                            enabled = stickyPageIdx < stickyPages.lastIndex,
+                            modifier = Modifier.size(24.dp),
+                        ) {
+                            Icon(
+                                Icons.Filled.ChevronRight,
+                                contentDescription = "Next sticky page",
+                                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (stickyPageIdx < stickyPages.lastIndex) 0.9f else 0.3f),
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(ProButtonPalette.ElectricBlue.copy(alpha = 0.16f))
+                                .clickable { addStickyPageAndSwitch() }
+                                .padding(horizontal = 7.dp, vertical = 3.dp),
+                        ) {
+                            Text("+Page", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = ProButtonPalette.ElectricBlue)
+                        }
+                    }
                     AppPill(
                         selected = true,
                         tint = ProButtonPalette.Emerald,
@@ -1605,7 +1748,7 @@ internal fun InlineStickyNoteEditor(
                 },
         )
 
-        // Clean, intuitive inline sticky card — obvious Type|Draw toggle, labeled Style/Fold/Done, animated Style tray
+        // Clean, intuitive inline sticky card — obvious Type|Draw toggle, labeled Style/Fold/Done, animated Style tray & multi-page controls
         Column(
             modifier = Modifier
                 .offset { IntOffset(screenLeft.roundToInt(), screenTop.roundToInt()) }
@@ -1628,7 +1771,7 @@ internal fun InlineStickyNoteEditor(
                     indication = null,
                 ) {},
         ) {
-            // Clear, easy-to-understand header bar: Title + [Type | Draw] + Style + Fold + Done
+            // Clear, easy-to-understand header bar: Title + [Type | Draw] + Style + Done
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1678,7 +1821,9 @@ internal fun InlineStickyNoteEditor(
                         modifier = Modifier
                             .clip(CircleShape)
                             .clickable {
-                                val live = editTextRef?.text?.toString() ?: text
+                                val (snap, curIdx) = currentPagesSnapshot()
+                                stickyPages = snap
+                                val live = snap.getOrElse(curIdx) { text }
                                 text = live
                                 vm.saveStickyLive(
                                     text = live,
@@ -1689,6 +1834,8 @@ internal fun InlineStickyNoteEditor(
                                     pinned = pinned,
                                     title = title,
                                     style = style,
+                                    pagesList = snap,
+                                    currentPageIndex = curIdx,
                                 )
                                 handwritingMode = true
                                 keyboardController?.hide()
@@ -1777,7 +1924,7 @@ internal fun InlineStickyNoteEditor(
                             }
                         }
                     }
-                    // Row 2: Text size, Checklist, Pin, Copy, Delete — all clearly labeled!
+                    // Row 2: Text size, Checklist, Pagination tools, Voice Memos, Fold, Pin, Copy, Delete
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1826,6 +1973,49 @@ internal fun InlineStickyNoteEditor(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(7.dp))
                                 .background(Color.Black.copy(alpha = 0.07f))
+                                .clickable { splitOverflowIntoPages() }
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Icon(Icons.Outlined.ViewCarousel, null, Modifier.size(13.dp), tint = fgColor)
+                            Text("Split pages", style = MaterialTheme.typography.labelSmall, color = fgColor, fontWeight = FontWeight.Medium)
+                        }
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(if (autoPaginate) ProButtonPalette.ElectricBlue.copy(alpha = 0.22f) else Color.Black.copy(alpha = 0.07f))
+                                .clickable { settingsStore.update { it.copy(stickyAutoPaginate = !autoPaginate) } }
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Text(
+                                if (autoPaginate) "Auto-split: On" else "Auto-split",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (autoPaginate) ProButtonPalette.ElectricBlue else fgColor,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(Color.Black.copy(alpha = 0.07f))
+                                .clickable {
+                                    commitAndClose()
+                                    vm.showVoiceMemosDialog = true
+                                }
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Icon(Icons.Outlined.Mic, null, Modifier.size(13.dp), tint = fgColor)
+                            Text("Voice", style = MaterialTheme.typography.labelSmall, color = fgColor, fontWeight = FontWeight.Medium)
+                        }
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(Color.Black.copy(alpha = 0.07f))
                                 .clickable {
                                     collapsed = true
                                     commitAndClose()
@@ -1864,8 +2054,9 @@ internal fun InlineStickyNoteEditor(
                                 .clip(RoundedCornerShape(7.dp))
                                 .background(Color.Black.copy(alpha = 0.07f))
                                 .clickable {
-                                    val live = editTextRef?.text?.toString() ?: text
-                                    vm.commitSticky(live, color, fontSize, font, collapsed, pinned, title, style)
+                                    val (snap, curIdx) = currentPagesSnapshot()
+                                    val live = snap.getOrElse(curIdx) { text }
+                                    vm.commitSticky(live, color, fontSize, font, collapsed, pinned, title, style, pagesList = snap, currentPageIndex = curIdx)
                                     vm.duplicateSticky()
                                 }
                                 .padding(horizontal = 8.dp, vertical = 4.dp),
@@ -1896,7 +2087,7 @@ internal fun InlineStickyNoteEditor(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
             ) {
                 AndroidView(
                     modifier = Modifier.fillMaxSize(),
@@ -2016,7 +2207,12 @@ internal fun InlineStickyNoteEditor(
                                             suppressWatcher = false
                                         }
                                     }
-                                    text = s?.toString() ?: ""
+                                    val newText = s?.toString() ?: ""
+                                    text = newText
+                                    val curList = stickyPages.toMutableList()
+                                    val idx = stickyPageIdx.coerceIn(0, (curList.size - 1).coerceAtLeast(0))
+                                    if (curList.isEmpty()) curList += newText else curList[idx] = newText
+                                    stickyPages = curList
                                 }
                             })
                             editTextRef = this
@@ -2043,8 +2239,76 @@ internal fun InlineStickyNoteEditor(
                         et.setTextSize(TypedValue.COMPLEX_UNIT_PX, (fontSize * zoomScale * 0.78f).coerceIn(13f, 72f))
                         et.setTextColor(if (lum < 0.38f) android.graphics.Color.WHITE else 0xFF1E293B.toInt())
                         et.setLineSpacing(0f, 1.12f)
+                        if (et.text?.toString() != text) {
+                            suppressWatcher = true
+                            et.setText(text)
+                            et.setSelection(text.length.coerceAtLeast(0))
+                            suppressWatcher = false
+                        }
                     },
                 )
+            }
+
+            // Compact Multi-Page Footer Strip: < Page 1 / N > +Page | Del Page
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color.Black.copy(alpha = if (lum < 0.38f) 0.14f else 0.045f))
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                IconButton(
+                    onClick = { switchStickyPage(stickyPageIdx - 1) },
+                    enabled = stickyPageIdx > 0,
+                    modifier = Modifier.size(26.dp),
+                ) {
+                    Icon(
+                        Icons.Filled.ChevronLeft,
+                        contentDescription = "Previous page",
+                        tint = fgColor.copy(alpha = if (stickyPageIdx > 0) 0.9f else 0.3f),
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+                Text(
+                    "Page ${stickyPageIdx + 1} / ${stickyPages.size}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = fgColor,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                IconButton(
+                    onClick = { switchStickyPage(stickyPageIdx + 1) },
+                    enabled = stickyPageIdx < stickyPages.lastIndex,
+                    modifier = Modifier.size(26.dp),
+                ) {
+                    Icon(
+                        Icons.Filled.ChevronRight,
+                        contentDescription = "Next page",
+                        tint = fgColor.copy(alpha = if (stickyPageIdx < stickyPages.lastIndex) 0.9f else 0.3f),
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                if (stickyPages.size > 1) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Color(0x1ADC2626))
+                            .clickable { deleteCurrentStickyPage() }
+                            .padding(horizontal = 7.dp, vertical = 3.dp),
+                    ) {
+                        Text("Del Page", style = MaterialTheme.typography.labelSmall, color = Color(0xFFDC2626), fontWeight = FontWeight.Medium)
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(fgColor.copy(alpha = 0.12f))
+                        .clickable { addStickyPageAndSwitch() }
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                ) {
+                    Text("+ Page", style = MaterialTheme.typography.labelSmall, color = fgColor, fontWeight = FontWeight.SemiBold)
+                }
             }
         }
 

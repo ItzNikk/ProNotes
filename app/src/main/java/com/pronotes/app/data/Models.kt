@@ -158,6 +158,8 @@ sealed class ItemDoc {
         val x: Float, val y: Float, val w: Float, val h: Float, val color: Int, val text: String, val rot: Float = 0f,
         val fontSize: Float = 28f, val font: String = "SANS", val collapsed: Boolean = false, val pinned: Boolean = false,
         val title: String = "", val style: String = "classic",
+        val pages: List<String> = emptyList(),
+        val currentPage: Int = 0,
     ) : ItemDoc()
 
     @Immutable

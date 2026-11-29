@@ -70,6 +70,8 @@ interface CanvasHost {
     fun onStickyTap(page: Int, x: Float, y: Float, existing: StickyItem?)
     fun onStickyToggleCollapse(page: Int, sticky: StickyItem) {}
     fun onStickyTogglePin(page: Int, sticky: StickyItem) {}
+    fun onStickyFlipPage(page: Int, sticky: StickyItem, delta: Int) {}
+    fun onStickyAddPage(page: Int, sticky: StickyItem) {}
     fun onStickyChecklistToggle(page: Int, sticky: StickyItem, lineIndex: Int) {}
     fun onWebLinkTap(page: Int, x: Float, y: Float, existing: WebLinkItem?) {}
     fun onTableTap(page: Int, item: TableItem, row: Int, col: Int) {}
@@ -1621,9 +1623,7 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
             val pageStickies = pages.getOrNull(activePage)?.items?.filterIsInstance<StickyItem>().orEmpty()
             // 1) Check bottom-right direct resize corner on expanded unpinned sticky notes first
             val resizeSticky = pageStickies.lastOrNull { s ->
-                !s.collapsed && !s.pinned &&
-                    wx in (s.raw.right - 44f)..(s.raw.right + 8f) &&
-                    wy in (s.raw.bottom - 44f)..(s.raw.bottom + 8f)
+                !s.collapsed && !s.pinned && StickyHitZones.resizeHitRect(s.raw).contains(wx, wy)
             }
             if (resizeSticky != null) {
                 clearStickyDrag()
@@ -1645,10 +1645,32 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                 return
             }
 
-            // 2) Check collapsed badge or expanded header bar controls
+            // 1b) Check footer page-flip (< / >) and +Page controls
+            val footerSticky = pageStickies.lastOrNull { s ->
+                !s.collapsed && s.raw.contains(wx, wy) && (
+                    StickyHitZones.prevPageHitRect(s.raw, s.pageCount())?.contains(wx, wy) == true ||
+                        StickyHitZones.nextPageHitRect(s.raw, s.pageCount())?.contains(wx, wy) == true ||
+                        StickyHitZones.addPageHitRect(s.raw)?.contains(wx, wy) == true
+                    )
+            }
+            if (footerSticky != null) {
+                buzz(HapticFeedbackConstants.CLOCK_TICK)
+                when {
+                    StickyHitZones.prevPageHitRect(footerSticky.raw, footerSticky.pageCount())?.contains(wx, wy) == true ->
+                        host.onStickyFlipPage(activePage, footerSticky, -1)
+                    StickyHitZones.nextPageHitRect(footerSticky.raw, footerSticky.pageCount())?.contains(wx, wy) == true ->
+                        host.onStickyFlipPage(activePage, footerSticky, +1)
+                    StickyHitZones.addPageHitRect(footerSticky.raw)?.contains(wx, wy) == true ->
+                        host.onStickyAddPage(activePage, footerSticky)
+                }
+                mode = Mode.IGNORE
+                return
+            }
+
+            // 2) Check collapsed badge or expanded header bar controls using exact StickyHitZones
             val hitSticky = pageStickies.lastOrNull { s ->
                 if (s.collapsed) s.raw.contains(wx, wy)
-                else s.raw.contains(wx, wy) && wy <= s.raw.top + 42f
+                else s.raw.contains(wx, wy) && wy <= s.raw.top + StickyHitZones.HEADER_HIT_HEIGHT
             }
             if (hitSticky != null) {
                 if (hitSticky.collapsed) {
@@ -1665,17 +1687,17 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                     mode = Mode.STICKY_DRAG
                     postDelayed(stickyHoldRunnable, 280L)
                     return
-                } else if (wx >= hitSticky.raw.right - 42f) {
+                } else if (StickyHitZones.foldHitRect(hitSticky.raw).contains(wx, wy)) {
                     buzz(HapticFeedbackConstants.CLOCK_TICK)
                     host.onStickyToggleCollapse(activePage, hitSticky)
                     mode = Mode.IGNORE
                     return
-                } else if (wx >= hitSticky.raw.right - 78f) {
+                } else if (StickyHitZones.editHitRect(hitSticky.raw).contains(wx, wy)) {
                     buzz(HapticFeedbackConstants.CLOCK_TICK)
                     host.onStickyTap(activePage, wx, wy, hitSticky)
                     mode = Mode.IGNORE
                     return
-                } else if (hitSticky.raw.width() >= 190f && wx >= hitSticky.raw.right - 114f) {
+                } else if (StickyHitZones.pinHitRect(hitSticky.raw)?.contains(wx, wy) == true) {
                     buzz(HapticFeedbackConstants.CLOCK_TICK)
                     host.onStickyTogglePin(activePage, hitSticky)
                     mode = Mode.IGNORE

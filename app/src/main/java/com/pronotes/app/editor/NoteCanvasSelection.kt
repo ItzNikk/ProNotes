@@ -351,16 +351,17 @@ internal fun NoteCanvasView.commitMove() {
     reportSelection()
 }
 
-/** Returns the line index in [item.text] when (wx, wy) hits a checklist checkbox gutter, else null. */
+/** Returns the line index in active sticky page text when (wx, wy) hits a checklist checkbox gutter, else null. */
 internal fun NoteCanvasView.findStickyChecklistLine(item: StickyItem, wx: Float, wy: Float): Int? {
-    if (item.collapsed || item.text.isBlank()) return null
+    val activeText = item.activePageText()
+    if (item.collapsed || activeText.isBlank()) return null
     val r = item.raw
-    val barH = minOf(r.height(), if (item.title.isNotBlank()) 38f else 34f)
-    if (wx > r.left + 64f || wy < r.top + barH) return null
-    val fSize = item.fontSize.coerceIn(14f, 64f) * (r.width() / 280f).coerceIn(0.45f, 3.5f)
-    val lineStep = (fSize * 1.45f).coerceAtLeast(24f)
-    var cy = r.top + barH + 10f
-    item.text.split('\n').forEachIndexed { idx, line ->
+    val barH = minOf(r.height(), 36f)
+    if (wx > r.left + 64f || wy < r.top + barH || wy > r.bottom - StickyHitZones.FOOTER_HEIGHT) return null
+    val fSize = item.fontSize.coerceIn(12f, 48f) * (r.width() / 440f).coerceIn(0.65f, 1.45f)
+    val lineStep = (fSize * 1.38f).coerceAtLeast(22f)
+    var cy = r.top + barH + 7f
+    activeText.split('\n').forEachIndexed { idx, line ->
         val tr = line.trimStart()
         val isTask = tr.startsWith("- [ ] ") || tr.startsWith("- [x] ", ignoreCase = true) || tr.startsWith("☐ ") || tr.startsWith("☑ ")
         if (wy >= cy - 4f && wy <= cy + lineStep + 6f) {

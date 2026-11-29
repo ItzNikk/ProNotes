@@ -23,6 +23,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.Search
@@ -43,6 +44,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -57,6 +60,7 @@ private data class StickyBoardEntry(
 /** Notein-style Sticky Notes Manager across the notebook: search, color filter, ink count, fold/pin toggles, and tap-to-jump. */
 @Composable
 fun StickyBoard(vm: EditorViewModel, onDismiss: () -> Unit) {
+    val clipboard = LocalClipboardManager.current
     var query by remember { mutableStateOf("") }
     var colorFilter by remember { mutableStateOf<Int?>(null) }
 
@@ -79,7 +83,7 @@ fun StickyBoard(vm: EditorViewModel, onDismiss: () -> Unit) {
             val colorOk = colorFilter == null || entry.sticky.color == colorFilter
             val queryOk = q.isEmpty() ||
                 entry.sticky.title.lowercase().contains(q) ||
-                entry.sticky.text.lowercase().contains(q)
+                entry.sticky.allText().lowercase().contains(q)
             colorOk && queryOk
         }
     }
@@ -226,6 +230,20 @@ fun StickyBoard(vm: EditorViewModel, onDismiss: () -> Unit) {
                                         modifier = Modifier.weight(1f),
                                     )
                                     IconButton(
+                                        onClick = {
+                                            clipboard.setText(AnnotatedString(sticky.allText()))
+                                            vm.showHint("Copied sticky note text")
+                                        },
+                                        modifier = Modifier.size(24.dp),
+                                    ) {
+                                        Icon(
+                                            Icons.Outlined.ContentCopy,
+                                            contentDescription = "Copy all sticky pages",
+                                            tint = fgMuted,
+                                            modifier = Modifier.size(13.dp),
+                                        )
+                                    }
+                                    IconButton(
                                         onClick = { vm.toggleStickyPin(entry.pageIndex, sticky) },
                                         modifier = Modifier.size(24.dp),
                                     ) {
@@ -249,12 +267,13 @@ fun StickyBoard(vm: EditorViewModel, onDismiss: () -> Unit) {
                                     }
                                 }
                                 Spacer(Modifier.height(4.dp))
+                                val preview = sticky.activePageText().ifBlank { sticky.allText() }
                                 Text(
-                                    sticky.text.ifBlank {
+                                    preview.ifBlank {
                                         if (entry.inkCount > 0) "Handwritten sticky" else "Empty note"
                                     },
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = if (sticky.text.isBlank()) fgMuted else fg,
+                                    color = if (preview.isBlank()) fgMuted else fg,
                                     maxLines = 4,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.heightIn(min = 38.dp),
@@ -270,18 +289,35 @@ fun StickyBoard(vm: EditorViewModel, onDismiss: () -> Unit) {
                                         style = MaterialTheme.typography.labelSmall,
                                         color = fgMuted,
                                     )
-                                    if (entry.inkCount > 0) {
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(5.dp))
-                                                .background(fg.copy(alpha = 0.12f))
-                                                .padding(horizontal = 5.dp, vertical = 1.dp),
-                                        ) {
-                                            Text(
-                                                "${entry.inkCount} ink",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = fg,
-                                            )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        if (sticky.pageCount() > 1) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(5.dp))
+                                                    .background(fg.copy(alpha = 0.14f))
+                                                    .padding(horizontal = 5.dp, vertical = 1.dp),
+                                            ) {
+                                                Text(
+                                                    "${sticky.activePageIndex() + 1}/${sticky.pageCount()}p",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = fg,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                )
+                                            }
+                                        }
+                                        if (entry.inkCount > 0) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(5.dp))
+                                                    .background(fg.copy(alpha = 0.12f))
+                                                    .padding(horizontal = 5.dp, vertical = 1.dp),
+                                            ) {
+                                                Text(
+                                                    "${entry.inkCount} ink",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = fg,
+                                                )
+                                            }
                                         }
                                     }
                                 }

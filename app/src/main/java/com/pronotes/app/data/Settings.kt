@@ -393,6 +393,11 @@ data class AppSettings(
     val customStickyPresetsJson: String = "",
     /** User-saved custom colour palette presets persisted as delimited strings. */
     val customColorPresetsJson: String = "",
+    // Security, Voice & Sticky Pages
+    val encryptLocalData: Boolean = true,
+    val selectedVoiceModelId: String = "system",
+    val readAloudSpeed: Float = 1.0f,
+    val stickyAutoPaginate: Boolean = true,
 ) {
     fun toolbarState(): ToolbarState {
         val parts = toolbarPos.split(',')
@@ -682,6 +687,10 @@ class SettingsStore private constructor(context: Context, file: String = "settin
             appLanguage = prefs.getString("appLanguage", "") ?: "",
             customStickyPresetsJson = prefs.getString("customStickyPresetsJson", "") ?: "",
             customColorPresetsJson = prefs.getString("customColorPresetsJson", "") ?: "",
+            encryptLocalData = b("encryptLocalData", d.encryptLocalData),
+            selectedVoiceModelId = prefs.getString("selectedVoiceModelId", d.selectedVoiceModelId) ?: d.selectedVoiceModelId,
+            readAloudSpeed = prefs.getFloat("readAloudSpeed", d.readAloudSpeed).coerceIn(0.75f, 2.0f),
+            stickyAutoPaginate = b("stickyAutoPaginate", d.stickyAutoPaginate),
         )
     }
 
@@ -834,6 +843,10 @@ class SettingsStore private constructor(context: Context, file: String = "settin
         putS("appLanguage", prev.appLanguage, s.appLanguage)
         putS("customStickyPresetsJson", prev.customStickyPresetsJson, s.customStickyPresetsJson)
         putS("customColorPresetsJson", prev.customColorPresetsJson, s.customColorPresetsJson)
+        putB("encryptLocalData", prev.encryptLocalData, s.encryptLocalData)
+        putS("selectedVoiceModelId", prev.selectedVoiceModelId, s.selectedVoiceModelId)
+        putF("readAloudSpeed", prev.readAloudSpeed.coerceIn(0.75f, 2.0f), s.readAloudSpeed.coerceIn(0.75f, 2.0f))
+        putB("stickyAutoPaginate", prev.stickyAutoPaginate, s.stickyAutoPaginate)
 
         if (dirty) ed.apply()
     }

@@ -398,8 +398,9 @@ object InkCodec {
                 is ImageItem -> ItemDoc.Image(item.file, item.x, item.y, item.w, item.h, item.rot)
                 is TapeItem -> ItemDoc.Tape(item.x, item.y, item.w, item.h, item.color, item.rot, item.pts?.toList() ?: emptyList(), item.thick, item.pattern)
                 is StickyItem -> ItemDoc.Sticky(
-                    item.x, item.y, item.w, item.h, item.color, item.text, item.rot,
+                    item.x, item.y, item.w, item.h, item.color, item.activePageText(), item.rot,
                     item.fontSize, item.font, item.collapsed, item.pinned, item.title, item.style,
+                    item.resolvedPages(), item.activePageIndex(),
                 )
                 is MindNodeItem -> ItemDoc.MindNode(item.id, item.x, item.y, item.w, item.h, item.label, item.parentId, item.color, item.shape, item.collapsed, item.notes, item.tag)
                 is WebLinkItem -> ItemDoc.WebLink(item.url, item.title, item.note, item.x, item.y, item.w, item.h, item.color, item.rot, item.embedded)
@@ -468,10 +469,16 @@ object InkCodec {
                             ItemIds.next(), item.x, item.y, item.w, item.h, item.color, rot = item.rot,
                             pts = item.pts.takeIf { it.size >= 4 }?.toFloatArray(), thick = item.thick, pattern = item.pattern,
                         )
-                        is ItemDoc.Sticky -> StickyItem(
-                            ItemIds.next(), item.x, item.y, item.w, item.h, item.color, item.text, item.rot,
-                            item.fontSize, item.font, item.collapsed, item.pinned, item.title, item.style,
-                        )
+                        is ItemDoc.Sticky -> {
+                            val resolvedPages = if (item.pages.isNotEmpty()) item.pages else listOf(item.text)
+                            val clampedIdx = item.currentPage.coerceIn(0, (resolvedPages.size - 1).coerceAtLeast(0))
+                            StickyItem(
+                                ItemIds.next(), item.x, item.y, item.w, item.h, item.color,
+                                resolvedPages.getOrElse(clampedIdx) { item.text }, item.rot,
+                                item.fontSize, item.font, item.collapsed, item.pinned, item.title, item.style,
+                                resolvedPages, clampedIdx,
+                            )
+                        }
                         is ItemDoc.MindNode -> MindNodeItem(
                             id = nodeIds[item.nodeId] ?: ItemIds.next(),
                             x = item.x,

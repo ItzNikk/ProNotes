@@ -399,11 +399,66 @@ fun EditorScreen(
     var stickyBoard by remember { mutableStateOf(false) }
     var showCards by remember { mutableStateOf(false) }
     var showCollabRoom by remember { mutableStateOf(false) }
+    var showVoiceModels by remember { mutableStateOf(false) }
     var activePopoverTool by remember { mutableStateOf<Tool?>(null) }
     var quickInsert by remember { mutableStateOf<QuickInsertRequest?>(null) }
     var pendingInsertCoords by remember { mutableStateOf<Triple<Int, Float, Float>?>(null) }
     var splitId by remember { mutableStateOf<String?>(null) }
     var splitWeight by remember { mutableFloatStateOf(0.8f) }
+
+    val requestMicPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            vm.startVoiceRecording()
+        } else {
+            vm.showHint("Microphone permission is needed to record voice notes")
+        }
+    }
+
+    fun triggerVoiceRecord() {
+        val granted = androidx.core.content.ContextCompat.checkSelfPermission(
+            context,
+            android.Manifest.permission.RECORD_AUDIO,
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            vm.startVoiceRecording()
+        } else {
+            requestMicPermission.launch(android.Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    fun startReadAloudAt(targetPage: Int) {
+        scope.launch {
+            val safePage = targetPage.coerceIn(0, (vm.pages.size - 1).coerceAtLeast(0))
+            val text = vm.extractPageSpeechText(safePage)
+            if (text.isBlank()) {
+                val nextNonEmpty = ((safePage + 1) until vm.pages.size).firstOrNull { idx ->
+                    vm.extractPageSpeechText(idx).isNotBlank()
+                }
+                if (nextNonEmpty != null) {
+                    vm.goToPage(nextNonEmpty)
+                    startReadAloudAt(nextNonEmpty)
+                } else {
+                    vm.showHint("No readable text or transcript found on this page")
+                }
+                return@launch
+            }
+            com.pronotes.app.audio.ReadAloudEngine.startReading(
+                context = context,
+                title = vm.title,
+                pageLabel = "Page ${safePage + 1} of ${vm.pages.size}",
+                rawText = text,
+                onPageCompleted = {
+                    val next = safePage + 1
+                    if (next < vm.pages.size) {
+                        vm.goToPage(next)
+                        startReadAloudAt(next)
+                    } else {
+                        com.pronotes.app.audio.ReadAloudEngine.stop()
+                    }
+                },
+            )
+        }
+    }
 
     val pickBackground = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) vm.setPageBackground(uri)
@@ -475,6 +530,7 @@ fun EditorScreen(
 
     DisposableEffect(Unit) {
         onDispose {
+            com.pronotes.app.audio.ReadAloudEngine.stop()
             vm.onRequestCommitText?.invoke(); vm.saveNow()
             vm.onPagesChanged = null
             vm.onScrollTo = null
@@ -749,6 +805,9 @@ fun EditorScreen(
                                 onPageImage = {
                                     pickBackground.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                                 },
+                                onVoiceRecord = { triggerVoiceRecord() },
+                                onVoiceMemos = { vm.showVoiceMemosDialog = true },
+                                onReadAloud = { startReadAloudAt(vm.pageIndex) },
                             )
                         }
                     }
@@ -859,6 +918,10 @@ fun EditorScreen(
                                     override fun onStickyTogglePin(page: Int, sticky: StickyItem) = vm.toggleStickyPin(page, sticky)
                                     override fun onStickyChecklistToggle(page: Int, sticky: StickyItem, lineIndex: Int) =
                                         vm.toggleStickyCheckLine(page, sticky, lineIndex)
+                                    override fun onStickyFlipPage(page: Int, sticky: StickyItem, delta: Int) =
+                                        vm.flipStickyPage(page, sticky, delta)
+                                    override fun onStickyAddPage(page: Int, sticky: StickyItem) =
+                                        vm.addStickyPage(page, sticky)
                                     override fun onWebLinkTap(page: Int, x: Float, y: Float, existing: WebLinkItem?) =
                                         vm.openWebLink(page, x, y, existing)
                                     override fun onTableTap(page: Int, item: TableItem, row: Int, col: Int) =
@@ -1581,6 +1644,21 @@ fun EditorScreen(
                         StudyTimer(vm, settings, areaSize)
                     }
 
+                    // Active Voice Recording While Writing pill & Read Aloud mini-player
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(horizontal = 16.dp, vertical = 16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        VoiceRecordingFloatingPill(vm = vm)
+                        com.pronotes.app.audio.ReadAloudMiniPlayer(
+                            onOpenVoiceModels = { showVoiceModels = true },
+                        )
+                    }
+
                     // Area-capture / Link-target banner
                     val banner = when {
                         vm.capturingCard && vm.backFor != null -> "Drag a box over the answer"
@@ -1928,6 +2006,16 @@ fun EditorScreen(
 
     if (showCollabRoom) {
         LiveCollabRoomDialog(vm = vm, onDismiss = { showCollabRoom = false })
+    }
+    if (vm.showVoiceMemosDialog) {
+        VoiceMemosDialog(
+            vm = vm,
+            onRecordNew = { triggerVoiceRecord() },
+            onDismiss = { vm.showVoiceMemosDialog = false },
+        )
+    }
+    if (showVoiceModels) {
+        com.pronotes.app.audio.VoiceModelsDialog(onDismiss = { showVoiceModels = false })
     }
 }
 

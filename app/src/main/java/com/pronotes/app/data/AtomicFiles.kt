@@ -1,6 +1,7 @@
 package com.pronotes.app.data
 
 import android.content.ComponentCallbacks2
+import android.content.Context
 import java.io.File
 import java.io.FileOutputStream
 import java.io.OutputStream
@@ -20,6 +21,28 @@ object AtomicFiles {
         writeBytesAtomic(target) { out ->
             out.write(content.toByteArray(Charsets.UTF_8))
         }
+    }
+
+    fun writeTextAutoEncrypted(context: Context?, target: File, content: String, encrypt: Boolean) {
+        if (!encrypt) {
+            writeTextAtomic(target, content)
+            return
+        }
+        val encrypted = SecureVault.encryptLocalBytes(context, content.toByteArray(Charsets.UTF_8))
+        writeBytesAtomic(target) { out ->
+            out.write(encrypted)
+        }
+    }
+
+    fun readTextAutoDecrypted(context: Context?, target: File): String {
+        if (!target.exists()) return ""
+        val raw = target.readBytes()
+        val plain = if (SecureVault.isEncryptedLocalBytes(raw)) {
+            SecureVault.decryptLocalBytes(context, raw)
+        } else {
+            raw
+        }
+        return String(plain, Charsets.UTF_8)
     }
 
     fun writeBytesAtomic(target: File, writer: (OutputStream) -> Unit) {

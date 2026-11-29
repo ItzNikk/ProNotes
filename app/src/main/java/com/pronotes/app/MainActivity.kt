@@ -113,6 +113,7 @@ class MainActivity : ComponentActivity() {
             dm.registerDisplayListener(listener, null)
         }
         com.pronotes.app.data.CloudSync.init(this)
+        com.pronotes.app.audio.VoiceModelManager.refresh(this)
         if (savedInstanceState == null || intent.action in setOf(Intent.ACTION_VIEW, Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE)) {
             handleIntent(intent)
         }
@@ -243,8 +244,19 @@ class MainActivity : ComponentActivity() {
                 if (uri.scheme == "com.pronotes.app" && uri.host == "auth") {
                     kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
                         val res = com.pronotes.app.data.CloudSync.handleAuthUri(this@MainActivity, uri)
+                        res.onSuccess { u ->
+                            android.widget.Toast.makeText(
+                                this@MainActivity,
+                                "Signed in to Google as ${u.email}",
+                                android.widget.Toast.LENGTH_SHORT,
+                            ).show()
+                        }
                         res.onFailure {
-                            android.widget.Toast.makeText(this@MainActivity, it.message ?: "Sign-in failed", android.widget.Toast.LENGTH_SHORT).show()
+                            android.widget.Toast.makeText(
+                                this@MainActivity,
+                                it.message ?: "Google sign-in failed",
+                                android.widget.Toast.LENGTH_LONG,
+                            ).show()
                         }
                     }
                 } else {

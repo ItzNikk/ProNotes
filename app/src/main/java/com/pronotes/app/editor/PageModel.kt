@@ -171,12 +171,20 @@ data class StickyItem(
     val pinned: Boolean = false,
     val title: String = "",
     val style: String = "classic",
+    val pages: List<String> = emptyList(),
+    val currentPage: Int = 0,
 ) : PageItem {
     val paperBounds: RectF get() = RectF(x, y, x + w, y + h)
     val raw: RectF get() = if (collapsed) RectF(x, y, x + 76f, y + 76f) else paperBounds
     override val bounds: RectF get() = rotatedBounds(raw, rot)
     override fun translated(dx: Float, dy: Float): PageItem = if (pinned) this else copy(x = x + dx, y = y + dy)
     override fun withId(newId: Long): PageItem = copy(id = newId)
+
+    fun resolvedPages(): List<String> = if (pages.isNotEmpty()) pages else listOf(text)
+    fun activePageIndex(): Int = currentPage.coerceIn(0, (resolvedPages().size - 1).coerceAtLeast(0))
+    fun activePageText(): String = resolvedPages().getOrElse(activePageIndex()) { text }
+    fun pageCount(): Int = resolvedPages().size
+    fun allText(): String = resolvedPages().filter { it.isNotBlank() }.joinToString("\n\n")
 }
 
 /** Solid fill inside a closed shape. Drawn under the shape's outline. */

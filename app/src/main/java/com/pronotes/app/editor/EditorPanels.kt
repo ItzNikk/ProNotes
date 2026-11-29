@@ -44,16 +44,24 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AllInclusive
+import androidx.compose.material.icons.outlined.BookmarkAdd
 import androidx.compose.material.icons.outlined.ContentCut
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Crop
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.IosShare
 import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.PictureAsPdf
+import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.Icon
@@ -61,7 +69,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
@@ -92,6 +102,7 @@ import com.pronotes.app.data.SettingsStore
 import com.pronotes.app.data.UiColorScheme
 import com.pronotes.app.library.PdfSkeletonPreviewBox
 import com.pronotes.app.ui.AppCard
+import com.pronotes.app.ui.AppDialog
 import com.pronotes.app.ui.AppMenuButton
 import com.pronotes.app.ui.AppMenuItem
 import com.pronotes.app.ui.AppPill
@@ -105,6 +116,9 @@ import com.pronotes.app.ui.ScaleInAnimatedText
 import com.pronotes.app.ui.SurfaceRole
 import com.pronotes.app.ui.appCardShape
 import com.pronotes.app.ui.tactilePressScale
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 
@@ -308,6 +322,9 @@ internal fun TopBar(
     onTemplates: () -> Unit,
     onImportFiles: () -> Unit,
     onSplit: () -> Unit,
+    onVoiceRecord: () -> Unit,
+    onVoiceMemos: () -> Unit,
+    onReadAloud: () -> Unit,
 ) {
     val context = LocalContext.current
     val store = remember(context) { SettingsStore.get(context) }
@@ -356,6 +373,45 @@ internal fun TopBar(
                 .clickable(role = Role.Button, onClickLabel = "Rename notebook", onClick = onRename)
                 .padding(horizontal = 10.dp, vertical = 12.dp),
         )
+
+        val recState by vm.voiceRecorder.state.collectAsState()
+        val readAloudState by com.pronotes.app.audio.ReadAloudEngine.state.collectAsState()
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(if (recState.isRecording) Color(0xFFDC2626).copy(alpha = 0.24f) else Color.White.copy(alpha = 0.08f))
+                .clickable(role = Role.Button, onClickLabel = "Voice note recording") {
+                    if (recState.isRecording) vm.stopVoiceRecordingAndSave() else onVoiceRecord()
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Outlined.Mic,
+                contentDescription = if (recState.isRecording) "Stop voice recording" else "Record voice note while writing",
+                tint = if (recState.isRecording) Color(0xFFF87171) else fgColor,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        Spacer(Modifier.width(3.dp))
+        if (!compact) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (readAloudState.isActive) ProButtonPalette.ElectricBlue.copy(alpha = 0.26f) else Color.White.copy(alpha = 0.08f))
+                    .clickable(role = Role.Button, onClickLabel = "Read page aloud") { onReadAloud() },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Outlined.RecordVoiceOver,
+                    contentDescription = "Read page aloud",
+                    tint = if (readAloudState.isActive) ProButtonPalette.ElectricBlue else fgColor,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            Spacer(Modifier.width(3.dp))
+        }
 
         Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(22.dp).background(dividerColor))
 
@@ -471,6 +527,26 @@ internal fun TopBar(
                 if (page.bookmarked) add(AppMenuItem("Bookmark · Page " + (index + 1)) { vm.goToPage(index) })
             }
             add(AppMenuItem("Sticky board") { onStickyBoard() })
+            add(
+                AppMenuItem(
+                    if (vm.voiceRecorder.state.value.isRecording) "Stop voice recording" else "Record voice while writing",
+                    icon = { Icon(Icons.Outlined.Mic, null, Modifier.size(18.dp), tint = if (vm.voiceRecorder.state.value.isRecording) Color(0xFFDC2626) else MaterialTheme.colorScheme.onSurface) },
+                ) {
+                    if (vm.voiceRecorder.state.value.isRecording) vm.stopVoiceRecordingAndSave() else onVoiceRecord()
+                },
+            )
+            add(
+                AppMenuItem(
+                    "Voice memos (${vm.voiceMemos.size})",
+                    icon = { Icon(Icons.Outlined.GraphicEq, null, Modifier.size(18.dp), tint = ProButtonPalette.ElectricBlue) },
+                ) { onVoiceMemos() },
+            )
+            add(
+                AppMenuItem(
+                    "Read page aloud",
+                    icon = { Icon(Icons.Outlined.RecordVoiceOver, null, Modifier.size(18.dp), tint = ProButtonPalette.Emerald) },
+                ) { onReadAloud() },
+            )
             add(
                 AppMenuItem(
                     "Flashcards",
@@ -641,7 +717,8 @@ internal fun SearchBar(vm: EditorViewModel, onClose: () -> Unit) {
             when (sourceFilter) {
                 "Handwriting" -> hit.source == "Handwriting"
                 "PDF" -> hit.source == "PDF"
-                "Text" -> hit.source != "Handwriting" && hit.source != "PDF"
+                "Voice" -> hit.source == "Voice"
+                "Text" -> hit.source != "Handwriting" && hit.source != "PDF" && hit.source != "Voice"
                 else -> true
             }
         }
@@ -774,11 +851,12 @@ internal fun SearchBar(vm: EditorViewModel, onClose: () -> Unit) {
                             mapOf(
                                 "All" to vm.searchHits.size,
                                 "Handwriting" to vm.searchHits.count { it.source == "Handwriting" },
-                                "Text" to vm.searchHits.count { it.source != "Handwriting" && it.source != "PDF" },
+                                "Text" to vm.searchHits.count { it.source != "Handwriting" && it.source != "PDF" && it.source != "Voice" },
+                                "Voice" to vm.searchHits.count { it.source == "Voice" },
                                 "PDF" to vm.searchHits.count { it.source == "PDF" },
                             )
                         }
-                        listOf("All", "Handwriting", "Text", "PDF").forEach { tab ->
+                        listOf("All", "Handwriting", "Text", "Voice", "PDF").forEach { tab ->
                             val cnt = counts[tab] ?: 0
                             if (tab == "All" || cnt > 0) {
                                 val selected = sourceFilter == tab
@@ -869,6 +947,7 @@ internal fun SearchBar(vm: EditorViewModel, onClose: () -> Unit) {
                                 "Handwriting" -> Color(0xFFF59E0B)
                                 "PDF" -> Color(0xFF38BDF8)
                                 "Sticky" -> Color(0xFFA78BFA)
+                                "Voice" -> Color(0xFFF43F5E)
                                 "Mind Map" -> Color(0xFF34D399)
                                 else -> Color(0xFF94A3B8)
                             }
@@ -1227,4 +1306,321 @@ internal fun WriteBoxStudioBar(
             }
         }
     }
+}
+
+/**
+ * Floating live voice recording pill displayed while writing/drawing on canvas.
+ * Shows live on-device speech transcript, audio amplitude bars, page bookmarking, and Save/Discard.
+ */
+@Composable
+internal fun VoiceRecordingFloatingPill(
+    vm: EditorViewModel,
+    modifier: Modifier = Modifier,
+) {
+    val rec by vm.voiceRecorder.state.collectAsState()
+    if (!rec.isRecording) return
+
+    val pulse = rememberInfiniteTransition(label = "voiceRecPulse").animateFloat(
+        initialValue = 0.45f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(650), RepeatMode.Reverse),
+        label = "recDot",
+    ).value
+
+    AppSurface(
+        role = SurfaceRole.Popover,
+        containerColor = Color(0xFF141720).copy(alpha = 0.94f),
+        contentColor = Color.White,
+        shape = RoundedCornerShape(20.dp),
+        borderColor = Color(0xFFEF4444).copy(alpha = 0.55f),
+        shadowElevation = 12.dp,
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        modifier = modifier.widthIn(max = 520.dp),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(
+                    Modifier
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(if (rec.isPaused) Color(0xFFF59E0B) else Color(0xFFEF4444).copy(alpha = pulse)),
+                )
+                Text(
+                    if (rec.isPaused) "Paused · ${formatDurationMs(rec.elapsedMs)}" else formatDurationMs(rec.elapsedMs),
+                    style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                )
+                // Lightweight live RMS level bars
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val lvl = rec.amplitude
+                    listOf(0.35f, 0.7f, 1.0f, 0.8f, 0.45f).forEach { factor ->
+                        val h = (4f + 12f * (lvl * factor).coerceIn(0.05f, 1f)).dp
+                        Box(
+                            Modifier
+                                .width(3.dp)
+                                .height(h)
+                                .clip(CircleShape)
+                                .background(Color(0xFFF87171)),
+                        )
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                IconButton(
+                    onClick = { vm.bookmarkVoiceRecording() },
+                    modifier = Modifier.size(32.dp),
+                ) {
+                    Icon(
+                        Icons.Outlined.BookmarkAdd,
+                        contentDescription = "Bookmark current page timestamp",
+                        tint = Color(0xFF93C5FD),
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                IconButton(
+                    onClick = { vm.toggleVoiceRecordingPause() },
+                    modifier = Modifier.size(32.dp),
+                ) {
+                    Icon(
+                        if (rec.isPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
+                        contentDescription = if (rec.isPaused) "Resume recording" else "Pause recording",
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                AppPill(
+                    selected = true,
+                    tint = Color(0xFFDC2626),
+                    onClick = { vm.stopVoiceRecordingAndSave() },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
+                ) {
+                    Icon(Icons.Filled.Stop, null, Modifier.size(14.dp), tint = Color.White)
+                    Spacer(Modifier.width(4.dp))
+                    Text("Save", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = Color.White)
+                }
+                IconButton(
+                    onClick = { vm.cancelVoiceRecording() },
+                    modifier = Modifier.size(28.dp),
+                ) {
+                    Icon(Icons.Filled.Close, contentDescription = "Discard recording", tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(16.dp))
+                }
+            }
+            val liveText = rec.livePartial.ifBlank { rec.segments.lastOrNull()?.text.orEmpty() }
+            if (liveText.isNotBlank()) {
+                Text(
+                    liveText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFFCBD5E1),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Dialog listing all voice memos recorded in this notebook, with playback controls,
+ * timestamped page bookmarks, live on-device transcript review, and 1-tap insert to page or sticky note.
+ */
+@Composable
+internal fun VoiceMemosDialog(
+    vm: EditorViewModel,
+    onRecordNew: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val playback by vm.voicePlayer.state.collectAsState()
+    val memos = vm.voiceMemos
+    val dateFmt = remember { SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()) }
+
+    AppDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Voice Memos (${memos.size})", fontWeight = FontWeight.SemiBold)
+                TextButton(onClick = {
+                    onDismiss()
+                    onRecordNew()
+                }) {
+                    Icon(Icons.Outlined.Mic, null, Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Record")
+                }
+            }
+        },
+        text = {
+            if (memos.isEmpty()) {
+                Column(
+                    Modifier.fillMaxWidth().padding(vertical = 22.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(Icons.Outlined.GraphicEq, null, Modifier.size(34.dp), tint = ProButtonPalette.ElectricBlue)
+                    Text(
+                        "No voice recordings yet. Tap Record to capture audio and live on-device transcripts while writing.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 430.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    itemsIndexed(memos, key = { _, m -> m.id }) { _, memo ->
+                        val isThis = playback.playingMemoId == memo.id
+                        val isPlaying = isThis && playback.isPlaying
+                        AppCard(Modifier.fillMaxWidth()) {
+                            Column(
+                                Modifier.fillMaxWidth().padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    IconButton(
+                                        onClick = { vm.toggleVoicePlayback(memo) },
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .clip(CircleShape)
+                                            .background(ProButtonPalette.ElectricBlue.copy(alpha = 0.14f)),
+                                    ) {
+                                        Icon(
+                                            if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                            contentDescription = if (isPlaying) "Pause memo" else "Play memo",
+                                            tint = ProButtonPalette.ElectricBlue,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            memo.title,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            "${formatDurationMs(memo.durationMs)} · p.${memo.pageIndex + 1} · ${dateFmt.format(Date(memo.createdAt))}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { vm.deleteVoiceMemo(memo.id) },
+                                        modifier = Modifier.size(28.dp),
+                                    ) {
+                                        Icon(
+                                            Icons.Outlined.DeleteOutline,
+                                            contentDescription = "Delete memo",
+                                            tint = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                }
+                                if (isThis && playback.durationMs > 0L) {
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Slider(
+                                            value = playback.positionMs.toFloat().coerceIn(0f, playback.durationMs.toFloat()),
+                                            onValueChange = { vm.seekVoicePlayback(it.toLong()) },
+                                            valueRange = 0f..playback.durationMs.toFloat().coerceAtLeast(1f),
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        val nextSpd = when {
+                                            playback.speed < 1.15f -> 1.25f
+                                            playback.speed < 1.45f -> 1.5f
+                                            playback.speed < 1.7f -> 1.75f
+                                            else -> 1.0f
+                                        }
+                                        TextButton(
+                                            onClick = { vm.setVoicePlaybackSpeed(nextSpd) },
+                                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                        ) {
+                                            Text("${playback.speed}x", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                                if (memo.bookmarks.isNotEmpty()) {
+                                    Row(
+                                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        memo.bookmarks.forEach { bm ->
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .background(ProButtonPalette.ElectricBlue.copy(alpha = 0.12f))
+                                                    .clickable {
+                                                        vm.goToPage(bm.pageIndex)
+                                                        onDismiss()
+                                                    }
+                                                    .padding(horizontal = 7.dp, vertical = 3.dp),
+                                            ) {
+                                                Text(
+                                                    "${bm.label} · ${formatDurationMs(bm.timeMs)}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = ProButtonPalette.ElectricBlue,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                if (memo.transcript.isNotBlank()) {
+                                    Text(
+                                        memo.transcript,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 4,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        AppPill(
+                                            onClick = {
+                                                vm.insertVoiceTranscriptToPage(memo.transcript, asSticky = false)
+                                                onDismiss()
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp),
+                                        ) {
+                                            Text("+ Text", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                                        }
+                                        AppPill(
+                                            onClick = {
+                                                vm.insertVoiceTranscriptToPage(memo.transcript, asSticky = true)
+                                                onDismiss()
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp),
+                                        ) {
+                                            Text("+ Sticky", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
+        },
+    )
 }

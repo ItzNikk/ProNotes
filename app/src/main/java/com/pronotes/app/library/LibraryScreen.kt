@@ -559,12 +559,25 @@ fun LibraryScreen(
 
 
 
-    val entries: ImmutableList<Entry> = remember(lib, section, folderId, query, sort) {
+    var contentMatches by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    LaunchedEffect(query, lib.notebooks.size) {
+        val q = query.trim().removePrefix("#")
+        if (q.length < 2) {
+            contentMatches = emptyMap()
+            return@LaunchedEffect
+        }
+        delay(160)
+        contentMatches = runCatching { repo.searchNotebookContent(q) }.getOrDefault(emptyMap())
+    }
+
+    val entries: ImmutableList<Entry> = remember(lib, section, folderId, query, sort, contentMatches) {
         val q = query.trim().lowercase().removePrefix("#")
         val live = lib.notebooks.filter { n ->
+            val titleMatch = n.title.contains(q, ignoreCase = true)
+            val contentMatch = q.isNotEmpty() && contentMatches.containsKey(n.id)
             (if (section == Section.TRASH) n.deletedAt != null else n.deletedAt == null) &&
                 (section != Section.FAVORITES || n.favorite) &&
-                n.title.contains(q, ignoreCase = true)
+                (titleMatch || contentMatch)
         }
         fun sortNotes(l: List<NotebookMeta>) = when (sort) {
             SortBy.MODIFIED -> l.sortedByDescending { it.modified }
@@ -1026,24 +1039,45 @@ fun LibraryScreen(
                         }
 
                         AnimatedVisibility(searching) {
-                            AppCard(
-                                hero = false,
-                                shape = appCardShape(),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                OutlinedTextField(
-                                    query,
-                                    { query = it },
-                                    placeholder = {
-                                        com.pronotes.app.ui.AnimatedGradientSearchPlaceholder(appStrings.searchPrompt)
-                                    },
-                                    singleLine = true,
-                                    leadingIcon = { Icon(Icons.Rounded.Search, null) },
-                                    trailingIcon = { IconButton(onClick = { query = ""; searching = false; searchFocusManager.clearFocus(); searchKeyboard?.hide() }) { Icon(Icons.Filled.Close, "Cancel search") } },
-                                    shape = RoundedCornerShape(14.dp),
+                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                AppCard(
+                                    hero = false,
+                                    shape = appCardShape(),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                     modifier = Modifier.fillMaxWidth(),
-                                )
+                                ) {
+                                    OutlinedTextField(
+                                        query,
+                                        { query = it },
+                                        placeholder = {
+                                            com.pronotes.app.ui.AnimatedGradientSearchPlaceholder("Search titles, page text, stickies & transcripts…")
+                                        },
+                                        singleLine = true,
+                                        leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                                        trailingIcon = { IconButton(onClick = { query = ""; searching = false; searchFocusManager.clearFocus(); searchKeyboard?.hide() }) { Icon(Icons.Filled.Close, "Cancel search") } },
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                                if (contentMatches.isNotEmpty() && query.trim().length >= 2) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        contentMatches.entries.take(5).forEach { (nid, snippet) ->
+                                            val noteTitle = lib.notebooks.firstOrNull { it.id == nid }?.title ?: "Note"
+                                            AppChip(
+                                                selected = false,
+                                                onClick = { onOpen(nid) },
+                                                label = "$noteTitle · ${snippet.take(28)}",
+                                                tint = ProButtonPalette.ElectricBlue,
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -1851,24 +1885,20 @@ private fun Sidebar(
                 }
                 Spacer(Modifier.height(6.dp))
                 if (cloudUser == null) {
-                    AppPill(
-                        selected = true,
-                        tint = ProButtonPalette.ElectricBlue,
-                        onClick = { runCatching { context.startActivity(CloudSync.buildGoogleAuthIntent()) } },
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp),
+                    com.pronotes.app.data.GoogleSignInOfficialButton(
+                        onClick = { CloudSync.launchGoogleSignIn(context) },
+                        label = strings.signInGoogle,
                         modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(strings.signInGoogle, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                    }
+                    )
                 } else {
                     AppPill(
                         selected = true,
                         tint = ProButtonPalette.Emerald,
-                        onClick = { if (!syncing) scope.launch { CloudSync.syncAll(context) } },
+                        onClick = { CloudSync.openSignInDialog() },
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text(if (syncing) strings.syncing else strings.syncNow, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        Text(if (syncing) strings.syncing else "Drive Backup & Sync…", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                     }
                 }
             }

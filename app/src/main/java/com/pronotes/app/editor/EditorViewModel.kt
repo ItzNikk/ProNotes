@@ -231,7 +231,14 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
     var canRedo by mutableStateOf(false)
         private set
 
-    // ---------------------------------------------------------------- search
+    // ---------------------------------------------------------------- voice memos & search
+    internal val voiceStore = VoiceMemoStore(app, noteId)
+    val voiceRecorder = VoiceNoteRecorder(app)
+    val voicePlayer = VoiceMemoPlayer()
+    var voiceMemos by mutableStateOf<List<VoiceMemoDoc>>(emptyList())
+        private set
+    var showVoiceMemosDialog by mutableStateOf(false)
+
     var searchQuery by mutableStateOf("")
     var searchHits by mutableStateOf<List<SearchHit>>(emptyList())
         private set
@@ -319,7 +326,11 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
             // Immediately rasterize the active PDF page (zero delay!) and prefetch neighbors in parallel.
             prefetchPdf(startPage, immediateCenter = true)
 
-            // Secondary metadata, caches & handwriting ML Kit model load in the background without delaying the canvas.
+            // Secondary metadata, caches, voice memos & handwriting ML Kit model load in the background without delaying the canvas.
+            launch(Dispatchers.IO) {
+                val memos = voiceStore.loadAll()
+                withContext(Dispatchers.Main) { voiceMemos = memos }
+            }
             launch(Dispatchers.IO) { loadStudy() }
             launch(Dispatchers.IO) { repo.markOpened(noteId) }
             launch(Dispatchers.IO) {
@@ -522,7 +533,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         val existingText = picked.mapNotNull { item ->
             when (item) {
                 is TextItem -> stripInlineBoldMarkers(item.text).trim().takeIf { it.isNotEmpty() }
-                is StickyItem -> item.text.trim().takeIf { it.isNotEmpty() }
+                is StickyItem -> item.allText().trim().takeIf { it.isNotEmpty() }
                 is WebLinkItem -> item.url.trim().takeIf { it.isNotEmpty() }
                 is TableItem -> item.cells.filter { it.isNotBlank() }.joinToString(" | ").takeIf { it.isNotEmpty() }
                 is MindNodeItem -> item.label.trim().takeIf { it.isNotEmpty() }
@@ -575,7 +586,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         val extractedText = items.mapNotNull { item ->
             when (item) {
                 is TextItem -> stripInlineBoldMarkers(item.text).trim().takeIf { it.isNotEmpty() }
-                is StickyItem -> item.text.trim().takeIf { it.isNotEmpty() }
+                is StickyItem -> item.allText().trim().takeIf { it.isNotEmpty() }
                 is WebLinkItem -> item.url.trim().takeIf { it.isNotEmpty() }
                 is TableItem -> item.cells.filter { it.isNotBlank() }.joinToString(" | ").takeIf { it.isNotEmpty() }
                 is MindNodeItem -> item.label.trim().takeIf { it.isNotEmpty() }
@@ -1586,17 +1597,30 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
                 !s.collapsed && (s.bounds.contains(union.centerX(), union.centerY()) || RectF.intersects(s.bounds, union))
             }
             if (targetSticky != null) {
-                // Writing on an expanded sticky note with Auto Handwriting converts straight into the sticky note's text!
+                // Writing on an expanded sticky note with Auto Handwriting converts straight into the sticky note's active page!
                 if (automatic && ((!options.autoHandwriting && tool != Tool.AUTO_TEXT) || penActive)) return
                 if (text.isBlank() || (automatic && !hasRecognizableContent)) return
                 val ids = selectedInk.map { it.id }.toSet()
-                val existingText = targetSticky.text.trimEnd()
+                val curIdx = targetSticky.activePageIndex()
+                val curPages = targetSticky.resolvedPages().toMutableList()
+                val existingText = curPages.getOrElse(curIdx) { targetSticky.text }.trimEnd()
                 val sep = when {
                     existingText.isEmpty() -> ""
                     union.top > targetSticky.y + 88f && existingText.isNotEmpty() && !existingText.endsWith("\n") -> "\n"
                     else -> " "
                 }
-                val updatedSticky = targetSticky.copy(text = existingText + sep + text)
+                curPages[curIdx] = existingText + sep + text
+                val finalPages = if (store.settings.value.stickyAutoPaginate) {
+                    StickyPagination.autoPaginatePages(curPages, targetSticky.w, targetSticky.h, targetSticky.fontSize, targetSticky.font)
+                } else curPages
+                val finalIdx = if (store.settings.value.stickyAutoPaginate && finalPages.size > curPages.size) {
+                    (finalPages.size - 1).coerceAtLeast(curIdx)
+                } else curIdx.coerceIn(0, (finalPages.size - 1).coerceAtLeast(0))
+                val updatedSticky = targetSticky.copy(
+                    text = finalPages.getOrElse(finalIdx) { "" },
+                    pages = finalPages,
+                    currentPage = finalIdx,
+                )
                 beginEdit(idx)
                 applyItems(
                     idx,
@@ -1938,11 +1962,18 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         pinned: Boolean = false,
         title: String = "",
         style: String = "classic",
+        pagesList: List<String>? = null,
+        currentPageIndex: Int? = null,
     ) {
         val edit = stickyEdit ?: return
         val p = pages.getOrNull(edit.page) ?: return
+        val basePages = (pagesList ?: edit.item.resolvedPages()).toMutableList()
+        val activeIdx = (currentPageIndex ?: edit.item.activePageIndex()).coerceIn(0, (basePages.size - 1).coerceAtLeast(0))
+        if (basePages.isEmpty()) basePages += text else basePages[activeIdx] = text
         val item = edit.item.copy(
-            text = text,
+            text = basePages.getOrElse(activeIdx) { text },
+            pages = basePages,
+            currentPage = activeIdx,
             color = color,
             fontSize = fontSize.coerceIn(14f, 44f),
             font = font,
@@ -1971,6 +2002,41 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         say(if (updated.pinned) "Sticky note locked in place" else "Sticky note unlocked")
     }
 
+    fun flipStickyPage(page: Int, sticky: StickyItem, delta: Int) {
+        val p = pages.getOrNull(page) ?: return
+        val resolved = sticky.resolvedPages()
+        if (resolved.size <= 1) return
+        val nextIdx = (sticky.activePageIndex() + delta).coerceIn(0, resolved.size - 1)
+        if (nextIdx == sticky.activePageIndex()) return
+        val updated = sticky.copy(
+            pages = resolved,
+            currentPage = nextIdx,
+            text = resolved.getOrElse(nextIdx) { "" },
+        )
+        applyItems(page, p.items.map { if (it.id == sticky.id) updated else it })
+        if (stickyEdit?.item?.id == sticky.id) {
+            stickyEdit = stickyEdit?.copy(item = updated)
+        }
+    }
+
+    fun addStickyPage(page: Int, sticky: StickyItem, initialText: String = "") {
+        val p = pages.getOrNull(page) ?: return
+        val resolved = sticky.resolvedPages().toMutableList()
+        resolved += initialText
+        val nextIdx = resolved.lastIndex
+        val updated = sticky.copy(
+            pages = resolved,
+            currentPage = nextIdx,
+            text = initialText,
+        )
+        beginEdit(page)
+        applyItems(page, p.items.map { if (it.id == sticky.id) updated else it })
+        if (stickyEdit?.item?.id == sticky.id) {
+            stickyEdit = stickyEdit?.copy(item = updated)
+        }
+        say("Sticky page ${nextIdx + 1}/${resolved.size}")
+    }
+
     fun commitSticky(
         text: String,
         color: Int,
@@ -1980,14 +2046,29 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         pinned: Boolean = false,
         title: String = "",
         style: String = "classic",
+        pagesList: List<String>? = null,
+        currentPageIndex: Int? = null,
+        autoPaginate: Boolean = store.settings.value.stickyAutoPaginate,
     ) {
         val edit = stickyEdit ?: return
         stickyEdit = null
         val p = pages.getOrNull(edit.page) ?: return
+        val rawPages = (pagesList ?: edit.item.resolvedPages()).toMutableList()
+        var activeIdx = (currentPageIndex ?: edit.item.activePageIndex()).coerceIn(0, (rawPages.size - 1).coerceAtLeast(0))
+        if (rawPages.isEmpty()) rawPages += text else rawPages[activeIdx] = text
+        val cleanFontSize = fontSize.coerceIn(14f, 44f)
+        val finalPages = if (autoPaginate) {
+            StickyPagination.autoPaginatePages(rawPages, edit.item.w, edit.item.h, cleanFontSize, font)
+        } else {
+            rawPages
+        }
+        if (activeIdx >= finalPages.size) activeIdx = (finalPages.size - 1).coerceAtLeast(0)
         val item = edit.item.copy(
-            text = text,
+            text = finalPages.getOrElse(activeIdx) { text },
+            pages = finalPages,
+            currentPage = activeIdx,
             color = color,
-            fontSize = fontSize.coerceIn(14f, 44f),
+            fontSize = cleanFontSize,
             font = font,
             collapsed = collapsed,
             pinned = pinned,
@@ -2001,7 +2082,10 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
 
     fun toggleStickyCheckLine(page: Int, sticky: StickyItem, lineIndex: Int) {
         val p = pages.getOrNull(page) ?: return
-        val lines = sticky.text.split('\n').toMutableList()
+        val resolved = sticky.resolvedPages().toMutableList()
+        val activeIdx = sticky.activePageIndex()
+        val activeText = resolved.getOrElse(activeIdx) { sticky.text }
+        val lines = activeText.split('\n').toMutableList()
         val raw = lines.getOrNull(lineIndex) ?: return
         val indent = raw.takeWhile { it == ' ' || it == '\t' }
         val tr = raw.drop(indent.length)
@@ -2012,7 +2096,9 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
             tr.startsWith("☑ ") -> indent + "☐ " + tr.removePrefix("☑ ")
             else -> return
         }
-        val updated = sticky.copy(text = lines.joinToString("\n"))
+        val nextText = lines.joinToString("\n")
+        resolved[activeIdx] = nextText
+        val updated = sticky.copy(text = nextText, pages = resolved, currentPage = activeIdx)
         beginEdit(page)
         applyItems(page, p.items.map { if (it.id == sticky.id) updated else it })
     }
@@ -2618,38 +2704,70 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
             return
         }
         searchJob = viewModelScope.launch {
-            delay(180)
+            delay(130)
             searching = true
             val cleanQ = query.trim()
             val queryNorm = normalizeForSearch(cleanQ)
             val queryTokens = tokenizeForSearch(queryNorm)
             val hits = ArrayList<SearchHit>()
-            if (isPdf) {
-                val index = textIndex()
-                val map = pages.withIndex().filter { it.value.pdfPage >= 0 }.associate { it.value.pdfPage to it.index }
-                if (index != null) hits += withContext(Dispatchers.Default) { index.search(cleanQ) { map[it] } }
-            }
             val lang = settingsFlow.value.toolDefaults.handwritingLanguage
             val snapshotPages = pages.toList()
-            // 1) Typed text, sticky notes, web links, write boxes, and concept map nodes (fuzzy + multi-word + diacritic-insensitive)
-            snapshotPages.forEachIndexed { i, p ->
-                p.items.forEach { item ->
-                    val (source, text) = when (item) {
-                        is TextItem -> "Text" to stripInlineBoldMarkers(item.text)
-                        is StickyItem -> "Sticky" to listOf(item.title, item.text).filter { it.isNotBlank() }.joinToString(" · ")
-                        is WebLinkItem -> "Link" to listOf(item.title, item.url, item.note).filter { it.isNotBlank() }.joinToString(" · ")
-                        is TableItem -> "Table" to item.cells.filter { it.isNotBlank() }.joinToString(" · ")
-                        is MindNodeItem -> "Mind Map" to listOf(item.label, item.tag, item.notes).filter { it.isNotBlank() }.joinToString(" · ")
-                        is WriteBoxItem -> "Write Box" to item.convertedText
-                        else -> "" to ""
-                    }
-                    if (text.isNotEmpty()) {
-                        val score = scoreTextMatch(text, queryNorm, queryTokens)
-                        if (score > 0) {
-                            val snippet = text.replace('\n', ' ').replace(Regex("\\s+"), " ").trim().take(68)
-                            hits += SearchHit(i, listOf(item.bounds), snippet, source = source, score = score)
+
+            // 1) Instant in-memory search: text items, all pages of sticky notes, web links, tables, write boxes, mind map & voice transcripts
+            withContext(Dispatchers.Default) {
+                snapshotPages.forEachIndexed { i, p ->
+                    p.items.forEach { item ->
+                        val (source, text) = when (item) {
+                            is TextItem -> "Text" to stripInlineBoldMarkers(item.text)
+                            is StickyItem -> "Sticky" to listOf(item.title, item.allText()).filter { it.isNotBlank() }.joinToString(" · ")
+                            is WebLinkItem -> "Link" to listOf(item.title, item.url, item.note).filter { it.isNotBlank() }.joinToString(" · ")
+                            is TableItem -> "Table" to item.cells.filter { it.isNotBlank() }.joinToString(" · ")
+                            is MindNodeItem -> "Mind Map" to listOf(item.label, item.tag, item.notes).filter { it.isNotBlank() }.joinToString(" · ")
+                            is WriteBoxItem -> "Write Box" to item.convertedText
+                            else -> "" to ""
+                        }
+                        if (text.isNotEmpty()) {
+                            val score = scoreTextMatch(text, queryNorm, queryTokens)
+                            if (score > 0) {
+                                val snippet = text.replace('\n', ' ').replace(Regex("\\s+"), " ").trim().take(68)
+                                hits += SearchHit(i, listOf(item.bounds), snippet, source = source, score = score)
+                            }
                         }
                     }
+                }
+                voiceMemos.forEach { memo ->
+                    val combined = listOf(memo.title, memo.transcript).filter { it.isNotBlank() }.joinToString(" · ")
+                    if (combined.isNotEmpty()) {
+                        val score = scoreTextMatch(combined, queryNorm, queryTokens)
+                        if (score > 0) {
+                            val hitPage = memo.segments.firstOrNull {
+                                scoreTextMatch(it.text, queryNorm, queryTokens) > 0
+                            }?.pageIndex ?: memo.pageIndex
+                            val safePage = hitPage.coerceIn(0, (snapshotPages.size - 1).coerceAtLeast(0))
+                            val snippet = combined.replace('\n', ' ').replace(Regex("\\s+"), " ").trim().take(68)
+                            hits += SearchHit(safePage, emptyList(), snippet, source = "Voice", score = score)
+                        }
+                    }
+                }
+            }
+
+            // Publish instant results immediately before PDF & heavy handwriting recognition run
+            if (hits.isNotEmpty()) {
+                val instantSorted = hits.sortedWith(compareBy<SearchHit> { it.page }.thenByDescending { it.score })
+                searchHits = instantSorted
+                activeHit = 0
+                onPagesChanged?.invoke()
+            }
+
+            if (isPdf) {
+                val index = textIndex()
+                val map = snapshotPages.withIndex().filter { it.value.pdfPage >= 0 }.associate { it.value.pdfPage to it.index }
+                if (index != null) {
+                    hits += withContext(Dispatchers.Default) { index.search(cleanQ) { map[it] } }
+                    val midSorted = hits.sortedWith(compareBy<SearchHit> { it.page }.thenByDescending { it.score })
+                    searchHits = midSorted
+                    if (activeHit < 0 && midSorted.isNotEmpty()) activeHit = 0
+                    onPagesChanged?.invoke()
                 }
             }
             // 2) Deep handwriting search across all pages with word-level cluster highlighting & persistent fingerprint cache
@@ -2800,7 +2918,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
             val pageTexts = p.items.mapNotNull { item ->
                 when (item) {
                     is TextItem -> stripInlineBoldMarkers(item.text).takeIf { it.isNotBlank() }?.let { item.bounds to it }
-                    is StickyItem -> listOf(item.title, item.text).filter { it.isNotBlank() }.joinToString(" · ")
+                    is StickyItem -> listOf(item.title, item.allText()).filter { it.isNotBlank() }.joinToString(" · ")
                         .takeIf { it.isNotBlank() }?.let { item.bounds to it }
                     is WriteBoxItem -> item.convertedText.takeIf { it.isNotBlank() }?.let { item.bounds to it }
                     else -> null
@@ -3120,13 +3238,141 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         return p.items.mapNotNull { item ->
             when (item) {
                 is TextItem -> stripInlineBoldMarkers(item.text)
-                is StickyItem -> listOf(item.title, item.text).filter { it.isNotBlank() }.joinToString(": ")
+                is StickyItem -> listOf(item.title, item.allText()).filter { it.isNotBlank() }.joinToString(": ")
                 is WebLinkItem -> listOf(item.title, item.url, item.note).filter { it.isNotBlank() }.joinToString(" · ")
                 is TableItem -> item.cells.filter { it.isNotBlank() }.joinToString(" | ")
                 is MindNodeItem -> listOf(item.tag, item.label, item.notes).filter { it.isNotBlank() }.joinToString(" — ")
                 else -> null
             }
         }.joinToString("\n").trim()
+    }
+
+    /** Extracts complete readable text for Read Aloud (PDF page text + typed text + all sticky pages + write boxes + voice transcripts). */
+    suspend fun extractPageSpeechText(pageIdx: Int): String {
+        val p = pages.getOrNull(pageIdx) ?: return ""
+        val parts = ArrayList<String>()
+        if (isPdf && p.pdfPage >= 0) {
+            val idx = pageTextIdx[p.pdfPage] ?: textIndex()
+            val pdfBody = idx?.pageText(p.pdfPage)?.trim().orEmpty()
+            if (pdfBody.isNotBlank()) parts += pdfBody
+        }
+        p.items.forEach { item ->
+            when (item) {
+                is TextItem -> stripInlineBoldMarkers(item.text).trim().takeIf { it.isNotBlank() }?.let { parts += it }
+                is StickyItem -> {
+                    val body = listOf(item.title, item.allText()).filter { it.isNotBlank() }.joinToString(". ").trim()
+                    if (body.isNotBlank()) parts += body
+                }
+                is WriteBoxItem -> item.convertedText.trim().takeIf { it.isNotBlank() }?.let { parts += it }
+                is TableItem -> item.cells.filter { it.isNotBlank() }.joinToString(", ").takeIf { it.isNotBlank() }?.let { parts += it }
+                is MindNodeItem -> listOf(item.label, item.notes).filter { it.isNotBlank() }.joinToString(": ").takeIf { it.isNotBlank() }?.let { parts += it }
+                else -> Unit
+            }
+        }
+        val pageMemos = voiceMemos.filter { it.pageIndex == pageIdx || it.segments.any { s -> s.pageIndex == pageIdx } }
+        pageMemos.forEach { memo ->
+            val t = memo.segments.filter { it.pageIndex == pageIdx }.joinToString(" ") { it.text }.ifBlank { memo.transcript }
+            if (t.isNotBlank()) parts += t
+        }
+        return parts.joinToString("\n\n").trim()
+    }
+
+    // --------------------------------------------------------------- voice memos while writing
+
+    fun startVoiceRecording(): Boolean {
+        val file = voiceStore.audioFile(voiceStore.newAudioFileName())
+        val lang = settingsFlow.value.toolDefaults.handwritingLanguage
+        val ok = voiceRecorder.start(
+            destFile = file,
+            pageIndex = pageIndex,
+            languageTag = lang,
+            activePageProvider = { pageIndex },
+        )
+        if (!ok) {
+            val err = voiceRecorder.state.value.error
+            if (err.isNotBlank()) say(err)
+        }
+        return ok
+    }
+
+    fun toggleVoiceRecordingPause() = voiceRecorder.togglePause()
+
+    fun bookmarkVoiceRecording() {
+        voiceRecorder.addBookmark(pageIndex, "Page ${pageIndex + 1}")
+        say("Voice bookmark added on Page ${pageIndex + 1}")
+    }
+
+    fun stopVoiceRecordingAndSave(customTitle: String = "") {
+        val memo = voiceRecorder.stopAndBuildMemo(customTitle)
+        if (memo == null) {
+            say("No audio recorded")
+            return
+        }
+        viewModelScope.launch {
+            val updated = withContext(Dispatchers.IO) { voiceStore.addOrUpdate(memo) }
+            voiceMemos = updated
+            if (memo.transcript.isNotBlank()) {
+                say("Voice memo saved with transcript", "Insert") {
+                    insertVoiceTranscriptToPage(memo.transcript, asSticky = false)
+                }
+            } else {
+                say("Voice memo saved (${formatDurationMs(memo.durationMs)})")
+            }
+        }
+    }
+
+    fun cancelVoiceRecording() {
+        voiceRecorder.cancel()
+        say("Recording discarded")
+    }
+
+    fun deleteVoiceMemo(memoId: String) {
+        if (voicePlayer.state.value.playingMemoId == memoId) voicePlayer.stop()
+        viewModelScope.launch {
+            val updated = withContext(Dispatchers.IO) { voiceStore.delete(memoId) }
+            voiceMemos = updated
+        }
+    }
+
+    fun toggleVoicePlayback(memo: VoiceMemoDoc) {
+        voicePlayer.toggle(memo.id, voiceStore.audioFile(memo.fileName))
+    }
+
+    fun seekVoicePlayback(positionMs: Long) = voicePlayer.seekTo(positionMs)
+
+    fun setVoicePlaybackSpeed(speed: Float) = voicePlayer.setSpeed(speed)
+
+    fun insertVoiceTranscriptToPage(text: String, asSticky: Boolean = false) {
+        val clean = text.trim()
+        if (clean.isBlank()) return
+        val idx = pageIndex
+        val p = pages.getOrNull(idx) ?: return
+        beginEdit(idx)
+        if (asSticky) {
+            val w = 500f
+            val h = 440f
+            val sx = (p.width * 0.5f - w * 0.5f).coerceAtLeast(24f)
+            val sy = (p.height * 0.25f).coerceAtLeast(36f)
+            val stickyPages = StickyPagination.paginateText(clean, w, h, 20f, "SANS")
+            val sticky = StickyItem(
+                id = ItemIds.next(),
+                x = sx,
+                y = sy,
+                w = w,
+                h = h,
+                color = stickyColor,
+                text = stickyPages.firstOrNull().orEmpty(),
+                fontSize = 20f,
+                title = "Voice Transcript",
+                pages = stickyPages,
+                currentPage = 0,
+            )
+            applyItems(idx, p.items + sticky)
+            say("Inserted transcript as ${stickyPages.size}-page sticky note")
+        } else {
+            applyItems(idx, p.items + TextItem(ItemIds.next(), clean.take(3600), 72f, 96f, 24f, penStyle.color))
+            say("Transcript added to Page ${idx + 1}")
+        }
     }
 
     fun insertTextToPage(text: String) {
@@ -3224,6 +3470,8 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
 
     override fun onCleared() {
         runCatching { sysClipboard?.removePrimaryClipChangedListener(systemClipListener) }
+        voiceRecorder.cancel()
+        voicePlayer.stop()
         if (saveJob?.isActive == true || synchronized(dirtyPageIds) { dirtyPageIds.isNotEmpty() } || structureDirty) {
             saveNow()
         }

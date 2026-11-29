@@ -41,16 +41,14 @@ internal fun NoteCanvasView.handleFingers(e: MotionEvent, action: Int) {
                 val (lx, ly) = toLocal(e.x, e.y, pi)
                 val stickies = pages.getOrNull(pi)?.items?.filterIsInstance<StickyItem>().orEmpty()
                 val resizeHit = stickies.lastOrNull { s ->
-                    !s.collapsed && !s.pinned &&
-                        lx in (s.raw.right - 44f)..(s.raw.right + 8f) &&
-                        ly in (s.raw.bottom - 44f)..(s.raw.bottom + 8f)
+                    !s.collapsed && !s.pinned && StickyHitZones.resizeHitRect(s.raw).contains(lx, ly)
                 }
                 if (resizeHit != null) {
                     Triple(pi, resizeHit, Triple(lx, ly, true))
                 } else {
                     val s = stickies.lastOrNull {
-                        val headerButtonsW = if (it.raw.width() >= 220f) 166f else 106f
-                        it.bounds.contains(lx, ly) && (it.collapsed || (ly <= it.raw.top + 44f && lx < it.raw.right - headerButtonsW))
+                        val headerButtonsW = StickyHitZones.headerButtonsWidth(it.raw.width())
+                        it.bounds.contains(lx, ly) && (it.collapsed || (ly <= it.raw.top + StickyHitZones.HEADER_HIT_HEIGHT && lx < it.raw.right - headerButtonsW))
                     }
                     if (s != null) Triple(pi, s, Triple(lx, ly, false)) else null
                 }
@@ -278,12 +276,20 @@ internal fun NoteCanvasView.handleFingers(e: MotionEvent, action: Int) {
                 val (lx, ly) = toLocal(e.x, e.y, pi)
                 val pItems = pages.getOrNull(pi)?.items.orEmpty()
                 val taskSticky = if (!readOnly) pItems.lastOrNull { it is StickyItem && it.bounds.contains(lx, ly) } as StickyItem? else null
-                val hitCollapse = taskSticky != null && (taskSticky.collapsed || (lx >= taskSticky.raw.right - 54f && ly <= taskSticky.raw.top + 44f))
+                val hitCollapse = taskSticky != null && (taskSticky.collapsed || StickyHitZones.foldHitRect(taskSticky.raw).contains(lx, ly))
                 val hitEdit = taskSticky != null && !taskSticky.collapsed && !hitCollapse &&
-                    (lx >= taskSticky.raw.right - 104f && ly <= taskSticky.raw.top + 44f)
+                    StickyHitZones.editHitRect(taskSticky.raw).contains(lx, ly)
                 val hitPin = taskSticky != null && !taskSticky.collapsed && !hitCollapse && !hitEdit &&
-                    taskSticky.raw.width() >= 220f && (lx >= taskSticky.raw.right - 166f && ly <= taskSticky.raw.top + 44f)
-                val taskIdx = if (!hitCollapse && !hitEdit && !hitPin) taskSticky?.let { findStickyChecklistLine(it, lx, ly) } else null
+                    (StickyHitZones.pinHitRect(taskSticky.raw)?.contains(lx, ly) == true)
+                val hitPrevPage = taskSticky != null && !taskSticky.collapsed &&
+                    (StickyHitZones.prevPageHitRect(taskSticky.raw, taskSticky.pageCount())?.contains(lx, ly) == true)
+                val hitNextPage = taskSticky != null && !taskSticky.collapsed &&
+                    (StickyHitZones.nextPageHitRect(taskSticky.raw, taskSticky.pageCount())?.contains(lx, ly) == true)
+                val hitAddPage = taskSticky != null && !taskSticky.collapsed &&
+                    (StickyHitZones.addPageHitRect(taskSticky.raw)?.contains(lx, ly) == true)
+                val taskIdx = if (!hitCollapse && !hitEdit && !hitPin && !hitPrevPage && !hitNextPage && !hitAddPage) {
+                    taskSticky?.let { findStickyChecklistLine(it, lx, ly) }
+                } else null
                 if (taskSticky != null && hitCollapse) {
                     buzz(HapticFeedbackConstants.CLOCK_TICK)
                     host.onStickyToggleCollapse(pi, taskSticky)
@@ -299,13 +305,27 @@ internal fun NoteCanvasView.handleFingers(e: MotionEvent, action: Int) {
                     host.onStickyTogglePin(pi, taskSticky)
                     lastTapTime = 0L
                     null
+                } else if (taskSticky != null && hitPrevPage) {
+                    buzz(HapticFeedbackConstants.CLOCK_TICK)
+                    host.onStickyFlipPage(pi, taskSticky, -1)
+                    lastTapTime = 0L
+                    null
+                } else if (taskSticky != null && hitNextPage) {
+                    buzz(HapticFeedbackConstants.CLOCK_TICK)
+                    host.onStickyFlipPage(pi, taskSticky, +1)
+                    lastTapTime = 0L
+                    null
+                } else if (taskSticky != null && hitAddPage) {
+                    buzz(HapticFeedbackConstants.CLOCK_TICK)
+                    host.onStickyAddPage(pi, taskSticky)
+                    lastTapTime = 0L
+                    null
                 } else if (taskSticky != null && taskIdx != null) {
                     buzz(HapticFeedbackConstants.CLOCK_TICK)
                     host.onStickyChecklistToggle(pi, taskSticky, taskIdx)
                     lastTapTime = 0L
                     null
                 } else if (taskSticky != null && !taskSticky.collapsed && !readOnly) {
-                    // Notein-style direct tap on sticky opens inline editor/toolbar
                     buzz(HapticFeedbackConstants.CLOCK_TICK)
                     host.onStickyTap(pi, lx, ly, taskSticky)
                     lastTapTime = 0L

@@ -68,8 +68,11 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.DragHandle
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.EnhancedEncryption
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
@@ -250,7 +253,10 @@ private val SettingsSearchIndex = listOf(
     SettingSearchEntry("Typography & motion", "App font, spring animations, reduced motion", Category.LOOK, "font animation speed"),
     SettingSearchEntry("App display language", "Switch interface language and RTL", Category.LANGUAGE, "locale translation"),
     SettingSearchEntry("Handwriting recognition packs", "Download offline language models", Category.LANGUAGE, "ocr convert text"),
+    SettingSearchEntry("Voice models & read aloud", "Optional speech voices and read-aloud speed", Category.LANGUAGE, "tts read aloud speak voice model"),
+    SettingSearchEntry("Sticky notes auto-pagination", "Automatically split overflowing sticky note text into pages", Category.PAGES, "sticky note pages overflow"),
     SettingSearchEntry("Cloud storage & sync", "Google Drive, OneDrive, iCloud Drive, auto backup", Category.LIBRARY, "backup export sync drive"),
+    SettingSearchEntry("Local encryption & .pnbak", "Android Keystore AES-256-GCM encryption and encrypted backups", Category.LIBRARY, "security keystore encrypt password"),
     SettingSearchEntry("Library covers & backups", "Page 1 thumbnails, export/import backup zip", Category.LIBRARY, "cover restore"),
     SettingSearchEntry("App version & updates", "Check for updates, changelog, feedback", Category.ABOUT, "update version support"),
 )
@@ -1264,6 +1270,7 @@ private fun Detail(
                         }
                         Toggle("Swipe to add a page", "Swipe past the last page to add a new page", s.pullToAddPage) { v -> up { it.copy(pullToAddPage = v) } }
                         Toggle("Page numbers", "Show a number under each page", s.pageNumbers) { v -> up { it.copy(pageNumbers = v) } }
+                        Toggle("Sticky note auto-pagination", "Automatically split overflowing sticky note text into pages", s.stickyAutoPaginate) { v -> up { it.copy(stickyAutoPaginate = v) } }
                         Toggle("Dark PDF pages", "Invert PDF pages for reading at night", s.darkPdf) { v -> up { it.copy(darkPdf = v) } }
                         Toggle("Keep screen on", "While a notebook is open", s.keepScreenOn) { v -> up { it.copy(keepScreenOn = v) } }
                     }
@@ -1671,6 +1678,85 @@ private fun Detail(
                         Info("Handwriting packs are never bundled into the APK—download only the languages you write in (Latin, Devanagari, Bengali, Tamil, Telugu, CJK, Japanese, Korean, Arabic, Hebrew, Cyrillic, Thai, Vietnamese, and more) and delete unused models anytime.")
                     }
 
+                    var showVoiceModelsDialog by remember { mutableStateOf(false) }
+                    val installedVoiceIds by com.pronotes.app.audio.VoiceModelManager.installedIds.collectAsStateWithLifecycle()
+                    val activeVoiceModel = remember(s.selectedVoiceModelId, installedVoiceIds) {
+                        com.pronotes.app.audio.VoiceModelManager.resolvePack(context, s.selectedVoiceModelId)
+                    }
+                    Section("Voice Models & Read Aloud") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showVoiceModelsDialog = true }
+                                .padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                Icons.Outlined.RecordVoiceOver,
+                                contentDescription = null,
+                                tint = ProButtonPalette.ElectricBlue,
+                                modifier = Modifier.size(22.dp),
+                            )
+                            Spacer(Modifier.width(14.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(activeVoiceModel.name, fontWeight = FontWeight.SemiBold)
+                                val totalBytes = com.pronotes.app.audio.VoiceModelManager.totalInstalledBytes(context)
+                                val sizeStr = if (totalBytes > 0L) " · ${(totalBytes / 1024L).coerceAtLeast(1L)} KB on device" else ""
+                                Text(
+                                    "${installedVoiceIds.size} optional voice pack(s) downloaded$sizeStr · Tap to manage",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Icon(
+                                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        HorizontalDivider(Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                        Text(
+                            "READ ALOUD SPEED",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 16.dp, top = 10.dp),
+                        )
+                        FlowRow(
+                            Modifier.padding(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            listOf(0.85f, 1.0f, 1.25f, 1.5f, 1.75f).forEach { spd ->
+                                AppChip(
+                                    selected = kotlin.math.abs(s.readAloudSpeed - spd) < 0.05f,
+                                    onClick = { up { it.copy(readAloudSpeed = spd) } },
+                                    label = "${spd}x",
+                                    tint = ProButtonPalette.ElectricBlue,
+                                )
+                            }
+                            AppChip(
+                                selected = false,
+                                onClick = { showVoiceModelsDialog = true },
+                                label = "Download Voice Models…",
+                                tint = ProButtonPalette.Violet,
+                            )
+                        }
+                        if (installedVoiceIds.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.End,
+                            ) {
+                                TextButton(onClick = {
+                                    com.pronotes.app.audio.VoiceModelManager.deleteAllDownloaded(context)
+                                    up { it.copy(selectedVoiceModelId = "system-default") }
+                                }) {
+                                    Text("Remove downloaded voices", color = MaterialTheme.colorScheme.error)
+                                }
+                            }
+                        }
+                        Info("No bulky speech weights are bundled in the APK. Download optional voice packs anytime to read notes and PDFs aloud, and remove them anytime.")
+                    }
+
                     if (showAppLangPicker) {
                         com.pronotes.app.ui.AppLanguagePickerDialog(
                             selectedTag = s.appLanguage,
@@ -1691,9 +1777,63 @@ private fun Detail(
                             },
                         )
                     }
+                    if (showVoiceModelsDialog) {
+                        com.pronotes.app.audio.VoiceModelsDialog(onDismiss = { showVoiceModelsDialog = false })
+                    }
                 }
                 Category.LIBRARY -> {
                     CloudAccountSection(s)
+                    Section("Security & Local Encryption") {
+                        val libRepo = remember { Repository.get(context) }
+                        val secScope = rememberCoroutineScope()
+                        var cryptoBusy by remember { mutableStateOf(false) }
+                        var cryptoStatus by remember { mutableStateOf<String?>(null) }
+                        Toggle(
+                            "Encrypt local notes & tokens",
+                            "Protect notebook JSON, voice indexes, and OAuth tokens on disk using Android Keystore AES-256-GCM",
+                            s.encryptLocalData,
+                        ) { v ->
+                            up { it.copy(encryptLocalData = v) }
+                            secScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                                cryptoBusy = true
+                                val count = runCatching { libRepo.reEncryptLibraryNow(v) }.getOrDefault(0)
+                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                    cryptoBusy = false
+                                    cryptoStatus = if (v) "Encrypted $count file(s) with hardware Keystore."
+                                    else "Rewrote $count file(s) in standard JSON."
+                                }
+                            }
+                        }
+                        HorizontalDivider(Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable(enabled = !cryptoBusy) {
+                                    secScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                                        cryptoBusy = true
+                                        val count = runCatching { libRepo.reEncryptLibraryNow(s.encryptLocalData) }.getOrDefault(0)
+                                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                            cryptoBusy = false
+                                            cryptoStatus = if (s.encryptLocalData) "Verified & re-encrypted $count file(s)."
+                                            else "Migrated $count file(s) to standard JSON."
+                                        }
+                                    }
+                                }
+                                .padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Outlined.EnhancedEncryption, contentDescription = null, tint = ProButtonPalette.Emerald, modifier = Modifier.size(22.dp))
+                            Spacer(Modifier.width(14.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(if (cryptoBusy) "Updating encryption…" else "Re-encrypt / Verify Library Now", fontWeight = FontWeight.Medium)
+                                Text(
+                                    cryptoStatus ?: "OAuth tokens remain encrypted via Android Keystore at all times",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
                     Section("Cloud storage (Drive · OneDrive · iCloud)") {
                         val libRepo = remember { Repository.get(context) }
                         com.pronotes.app.data.CloudStorageProvidersPanel(
@@ -2099,7 +2239,12 @@ private fun BackupRows() {
     val repo = remember { Repository.get(context) }
     val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf<String?>(null) }
-    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+    var askExportPass by remember { mutableStateOf(false) }
+    var exportPass by remember { mutableStateOf("") }
+    var pendingRestoreUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    var restorePass by remember { mutableStateOf("") }
+
+    val saveZip = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         if (uri != null) scope.launch {
             status = runCatching {
                 context.contentResolver.openOutputStream(uri)?.use { repo.backup(it) } ?: error("Unable to write file")
@@ -2107,30 +2252,134 @@ private fun BackupRows() {
             }.getOrElse { "Backup failed: ${it.message}" }
         }
     }
-    val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) scope.launch {
-            status = runCatching {
-                val n = context.contentResolver.openInputStream(uri)?.use { repo.restore(it) } ?: error("Unable to open file")
-                "Restored $n notebook(s)."
-            }.getOrElse { "Restore failed: ${it.message}" }
+    val saveEnc = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        if (uri != null) {
+            val pw = exportPass
+            exportPass = ""
+            scope.launch {
+                status = runCatching {
+                    context.contentResolver.openOutputStream(uri)?.use { repo.backupEncrypted(it, pw) } ?: error("Unable to write file")
+                    "Encrypted .pnbak backup saved."
+                }.getOrElse { "Encrypted backup failed: ${it.message}" }
+            }
+        } else {
+            exportPass = ""
         }
     }
-    Row(Modifier.fillMaxWidth().clickable { save.launch("ProNotes-backup.zip") }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-        ProIconView(ProIcon.SHARE, ProButtonPalette.ElectricBlue, Modifier.size(22.dp)); Spacer(Modifier.width(14.dp))
+    val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            val res = runCatching {
+                context.contentResolver.openInputStream(uri)?.use { repo.restoreAuto(it, null) } ?: error("Unable to open file")
+            }
+            if (res.isSuccess) {
+                status = "Restored ${res.getOrThrow()} notebook(s)."
+            } else {
+                val msg = res.exceptionOrNull()?.message.orEmpty()
+                if (msg.contains("passphrase", ignoreCase = true) || msg.contains("encrypted", ignoreCase = true)) {
+                    restorePass = ""
+                    pendingRestoreUri = uri
+                } else {
+                    status = "Restore failed: $msg"
+                }
+            }
+        }
+    }
+
+    Row(Modifier.fillMaxWidth().clickable { askExportPass = true }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Outlined.Lock, null, Modifier.size(22.dp), tint = ProButtonPalette.Violet); Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text("Back up library")
-            Text("Saves every notebook, folder and sticker to one file", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Back up library (Encrypted .pnbak)", fontWeight = FontWeight.SemiBold)
+            Text("Passphrase-protected AES-256-GCM archive of notes, folders & audio", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
     HorizontalDivider(Modifier.padding(start = 54.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
-    Row(Modifier.fillMaxWidth().clickable { open.launch(arrayOf("application/zip", "application/octet-stream")) }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clickable { saveZip.launch("ProNotes-backup.zip") }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        ProIconView(ProIcon.SHARE, ProButtonPalette.ElectricBlue, Modifier.size(22.dp)); Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text("Back up library (.zip)")
+            Text("Saves every notebook, folder and sticker to a portable ZIP", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+    HorizontalDivider(Modifier.padding(start = 54.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+    Row(Modifier.fillMaxWidth().clickable { open.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
         ProIconView(ProIcon.RESTORE, ProButtonPalette.Emerald, Modifier.size(22.dp)); Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text("Restore from backup")
+            Text("Restore from backup (.zip or .pnbak)")
             Text("Adds notebooks from a backup file; nothing is overwritten", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
     status?.let { Info(it) }
+
+    if (askExportPass) {
+        com.pronotes.app.ui.AppDialog(
+            onDismissRequest = { askExportPass = false; exportPass = "" },
+            title = { Text("Encrypt Backup Archive") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Enter a passphrase (min 6 characters) to encrypt this backup. Keep it safe — it cannot be recovered if lost.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    OutlinedTextField(
+                        value = exportPass,
+                        onValueChange = { exportPass = it },
+                        singleLine = true,
+                        label = { Text("Backup passphrase") },
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = exportPass.length >= 6,
+                    onClick = {
+                        askExportPass = false
+                        saveEnc.launch("ProNotes-encrypted.pnbak")
+                    },
+                ) { Text("Choose File…") }
+            },
+            dismissButton = {
+                TextButton(onClick = { askExportPass = false; exportPass = "" }) { Text("Cancel") }
+            },
+        )
+    }
+
+    pendingRestoreUri?.let { uri ->
+        com.pronotes.app.ui.AppDialog(
+            onDismissRequest = { pendingRestoreUri = null; restorePass = "" },
+            title = { Text("Enter Backup Passphrase") },
+            text = {
+                OutlinedTextField(
+                    value = restorePass,
+                    onValueChange = { restorePass = it },
+                    singleLine = true,
+                    label = { Text("Passphrase") },
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = restorePass.isNotEmpty(),
+                    onClick = {
+                        val pw = restorePass
+                        pendingRestoreUri = null
+                        restorePass = ""
+                        scope.launch {
+                            status = runCatching {
+                                val n = context.contentResolver.openInputStream(uri)?.use { repo.restoreAuto(it, pw) } ?: error("Unable to open file")
+                                "Restored $n encrypted notebook(s)."
+                            }.getOrElse { "Restore failed: ${it.message}" }
+                        }
+                    },
+                ) { Text("Unlock & Restore") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingRestoreUri = null; restorePass = "" }) { Text("Cancel") }
+            },
+        )
+    }
 }
 
 @Composable
@@ -2326,29 +2575,27 @@ private fun PensSection(store: SettingsStore) {
 @Composable
 private fun CloudAccountSection(s: AppSettings) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val cloudUser by CloudSync.user.collectAsStateWithLifecycle()
     val syncing by CloudSync.syncing.collectAsStateWithLifecycle()
     val status by CloudSync.status.collectAsStateWithLifecycle()
 
-    Section("Google Account & Cloud Sync") {
+    Section("Google Account & Drive Backup") {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val activeUser = cloudUser
             if (activeUser == null) {
                 Text(
-                    "Sign in with Google to sync your notebooks, folders, and settings across devices.",
+                    "Sign in with Google OAuth to back up and restore your library inside your 'ProNotes Backups' Google Drive folder.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Button(
-                    onClick = { runCatching { context.startActivity(CloudSync.buildGoogleAuthIntent()) } },
-                    shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(containerColor = ProButtonPalette.ElectricBlue, contentColor = Color.White),
-                ) { Text("Sign in with Google") }
+                com.pronotes.app.data.GoogleSignInOfficialButton(
+                    onClick = { CloudSync.launchGoogleSignIn(context) },
+                    label = "Sign in with Google",
+                )
             } else {
                 Text(activeUser.displayName.ifBlank { activeUser.email }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 if (activeUser.email.isNotBlank()) {
-                    Text(activeUser.email, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${activeUser.email} · Google Drive ('ProNotes Backups')", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (s.lastCloudSyncMs > 0L) {
                     Text(
@@ -2360,10 +2607,10 @@ private fun CloudAccountSection(s: AppSettings) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         enabled = !syncing,
-                        onClick = { scope.launch { CloudSync.syncAll(context) } },
+                        onClick = { CloudSync.openSignInDialog() },
                         shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(containerColor = ProButtonPalette.Emerald, contentColor = Color.White),
-                    ) { Text(if (syncing) "SyncingΓÇª" else "Sync Now") }
+                    ) { Text(if (syncing) "Syncing…" else "Backup & Sync on Drive…") }
                     OutlinedButton(onClick = { CloudSync.signOut(context) }, shape = CircleShape) { Text("Sign Out") }
                 }
             }

@@ -1996,12 +1996,23 @@ class PageRenderer(
 
                 // Pin / content indicator dot on top-right
                 val hasInkInside = allItems.any { it is InkItem && item.paperBounds.contains(it.bounds.centerX(), it.bounds.centerY()) }
-                if (item.pinned || item.text.isNotBlank() || item.title.isNotBlank() || hasInkInside) {
+                if (item.pinned || item.allText().isNotBlank() || item.title.isNotBlank() || hasInkInside) {
                     fillPaint.color = if (item.pinned) 0xFFE65100.toInt() else 0xFF2563EB.toInt()
                     canvas.drawCircle(r.right - 9f, r.top + 9f, 7.5f, fillPaint)
                     stickyStroke.color = Color.WHITE
                     stickyStroke.strokeWidth = 2f
                     canvas.drawCircle(r.right - 9f, r.top + 9f, 7.5f, stickyStroke)
+                }
+                if (item.pageCount() > 1) {
+                    stickyBtnRect.set(stickyTmpRect.left + 4f, stickyTmpRect.bottom - 19f, stickyTmpRect.left + 32f, stickyTmpRect.bottom - 4f)
+                    fillPaint.color = 0x33000000
+                    canvas.drawRoundRect(stickyBtnRect, 5f, 5f, fillPaint)
+                    stickyText.color = Color.WHITE
+                    stickyText.textSize = 10f
+                    stickyText.isFakeBoldText = true
+                    val lbl = "${item.pageCount()}p"
+                    canvas.drawText(lbl, stickyBtnRect.centerX() - stickyText.measureText(lbl) / 2f, stickyBtnRect.centerY() + 3.5f, stickyText)
+                    stickyText.isFakeBoldText = false
                 }
             }
             return
@@ -2166,24 +2177,30 @@ class PageRenderer(
                 }
             }
 
-            if (item.text.isNotEmpty()) {
+            val activeText = item.activePageText()
+            val pageCount = item.pageCount()
+            val activePageIdx = item.activePageIndex()
+            val showFooter = pageCount > 1 || StickyHitZones.addPageHitRect(r) != null
+            val bodyBottom = if (showFooter) (r.bottom - StickyHitZones.FOOTER_HEIGHT - 4f) else (r.bottom - 8f)
+
+            if (activeText.isNotEmpty()) {
                 stickyText.typeface = resolveStickyTypeface(item.font)
                 val fSize = item.fontSize.coerceIn(12f, 48f) * (r.width() / 440f).coerceIn(0.65f, 1.45f)
                     stickyText.textSize = fSize
                     val availW = (r.width() - 24f).toInt().coerceAtLeast(16)
-                    val lines = item.text.split('\n')
+                    val lines = activeText.split('\n')
                     val hasChecklist = lines.any {
                         val tr = it.trimStart()
                         tr.startsWith("- [ ] ") || tr.startsWith("- [x] ", ignoreCase = true) || tr.startsWith("☐ ") || tr.startsWith("☑ ")
                     }
                     canvas.save()
-                    canvas.clipRect(r.left + 10f, r.top + barH + 3f, r.right - 10f, r.bottom - 8f)
+                    canvas.clipRect(r.left + 10f, r.top + barH + 3f, r.right - 10f, bodyBottom)
                     if (!hasChecklist) {
                         stickyText.color = fg
                         stickyText.isStrikeThruText = false
-                        val cacheKey = "${item.id}:${item.text.hashCode()}:${item.font}:${(fSize * 10f).toInt()}:$availW:$fg"
+                        val cacheKey = "${item.id}:$activePageIdx:${activeText.hashCode()}:${item.font}:${(fSize * 10f).toInt()}:$availW:$fg"
                         val layout = stickyLayoutCache.get(cacheKey) ?: StaticLayout.Builder
-                            .obtain(item.text, 0, item.text.length, TextPaint(stickyText), availW)
+                            .obtain(activeText, 0, activeText.length, TextPaint(stickyText), availW)
                             .setAlignment(Layout.Alignment.ALIGN_NORMAL)
                             .setLineSpacing(1f, 1.08f)
                             .setMaxLines(40)
@@ -2195,7 +2212,7 @@ class PageRenderer(
                         var cy = r.top + barH + 7f
                         val checkCol = if (isTranslucentStyle) item.color else 0xFF3D6CF4.toInt()
                         for (line in lines) {
-                            if (cy > r.bottom - 10f) break
+                            if (cy > bodyBottom - 4f) break
                             val tr = line.trimStart()
                             val checked = tr.startsWith("- [x] ", ignoreCase = true) || tr.startsWith("☑ ")
                             val unchecked = tr.startsWith("- [ ] ") || tr.startsWith("☐ ")
@@ -2249,6 +2266,43 @@ class PageRenderer(
                         stickyText.isStrikeThruText = false
                     }
                     canvas.restore()
+            }
+
+            if (showFooter) {
+                val fyTop = r.bottom - StickyHitZones.FOOTER_HEIGHT + 2f
+                val fyBot = r.bottom - 5f
+                stickyText.typeface = android.graphics.Typeface.SANS_SERIF
+                stickyText.textSize = 11.5f
+                stickyText.isFakeBoldText = true
+                if (pageCount > 1 && r.width() >= 180f) {
+                    // Prev pill
+                    stickyBtnRect.set(r.left + 8f, fyTop, r.left + 40f, fyBot)
+                    fillPaint.color = if (activePageIdx > 0) 0x1A000000 else 0x0A000000
+                    canvas.drawRoundRect(stickyBtnRect, 8f, 8f, fillPaint)
+                    stickyText.color = if (activePageIdx > 0) fg else fgMuted
+                    canvas.drawText("<", stickyBtnRect.centerX() - stickyText.measureText("<") / 2f, stickyBtnRect.centerY() + 4f, stickyText)
+
+                    // Page label "1/N"
+                    val pgLabel = "${activePageIdx + 1}/$pageCount"
+                    stickyText.color = fgMuted
+                    canvas.drawText(pgLabel, r.left + 64f - stickyText.measureText(pgLabel) / 2f, stickyBtnRect.centerY() + 4f, stickyText)
+
+                    // Next pill
+                    stickyBtnRect.set(r.left + 88f, fyTop, r.left + 120f, fyBot)
+                    fillPaint.color = if (activePageIdx + 1 < pageCount) 0x1A000000 else 0x0A000000
+                    canvas.drawRoundRect(stickyBtnRect, 8f, 8f, fillPaint)
+                    stickyText.color = if (activePageIdx + 1 < pageCount) fg else fgMuted
+                    canvas.drawText(">", stickyBtnRect.centerX() - stickyText.measureText(">") / 2f, stickyBtnRect.centerY() + 4f, stickyText)
+                }
+                if (StickyHitZones.addPageHitRect(r) != null) {
+                    stickyBtnRect.set(r.right - 98f, fyTop, r.right - 36f, fyBot)
+                    fillPaint.color = 0x16000000
+                    canvas.drawRoundRect(stickyBtnRect, 8f, 8f, fillPaint)
+                    stickyText.color = fgMuted
+                    val plusLbl = "+Page"
+                    canvas.drawText(plusLbl, stickyBtnRect.centerX() - stickyText.measureText(plusLbl) / 2f, stickyBtnRect.centerY() + 4f, stickyText)
+                }
+                stickyText.isFakeBoldText = false
             }
             canvas.restore()
         }

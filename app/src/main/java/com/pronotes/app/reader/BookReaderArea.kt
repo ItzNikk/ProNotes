@@ -92,6 +92,7 @@ import android.media.AudioFormat
 import android.media.AudioTrack
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.TextFields
@@ -180,6 +181,7 @@ import com.pronotes.app.ui.appCardShape
 import com.pronotes.app.ui.appContentBottomPadding
 import com.pronotes.app.ui.appPillShape
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.Executors
@@ -877,6 +879,8 @@ fun BookReaderScreen(
     var showDisplaySheet by remember { mutableStateOf(false) }
     var showContentsSheet by remember { mutableStateOf(false) }
     var showSearchSheet by remember { mutableStateOf(false) }
+    var showVoiceModels by remember { mutableStateOf(false) }
+    var cachedTextIndex by remember(bookId) { mutableStateOf<PdfTextIndex?>(null) }
     var zoom by remember(bookId) { mutableFloatStateOf(1f) }
     var pan by remember(bookId) { mutableStateOf(Offset.Zero) }
 
@@ -896,6 +900,7 @@ fun BookReaderScreen(
 
     DisposableEffect(bookId) {
         onDispose {
+            com.pronotes.app.audio.ReadAloudEngine.stop()
             pdfPages.close()
             bitmapCache.evictAll()
             pageRenderer.evictCaches()
@@ -991,6 +996,78 @@ fun BookReaderScreen(
         turnDir = direction
         curlTouchY = normalizedY.coerceIn(0.24f, 0.96f)
         settleTurn(true)
+    }
+
+    suspend fun getOrBuildPdfTextIndex(): PdfTextIndex? {
+        cachedTextIndex?.let { return it }
+        if (!pdfPages.exists) return null
+        val built = withContext(Dispatchers.IO) {
+            runCatching { PdfTextIndex.build(context, repo.pdfFile(bookId)) }.getOrNull()
+        }
+        if (built != null) cachedTextIndex = built
+        return built
+    }
+
+    suspend fun extractBookSpeechText(idx: Int): String {
+        val page = pages.getOrNull(idx) ?: return ""
+        val parts = ArrayList<String>()
+        if (pdfPages.exists && page.pdfPage >= 0) {
+            val tIdx = getOrBuildPdfTextIndex()
+            val body = tIdx?.pageText(page.pdfPage)?.trim().orEmpty()
+            if (body.isNotBlank()) parts += body
+        }
+        page.items.forEach { item ->
+            when (item) {
+                is TextItem -> item.text.trim().takeIf { it.isNotBlank() }?.let { parts += it }
+                is StickyItem -> listOf(item.title, item.allText()).filter { it.isNotBlank() }.joinToString(". ").takeIf { it.isNotBlank() }?.let { parts += it }
+                else -> Unit
+            }
+        }
+        return parts.joinToString("\n\n").trim()
+    }
+
+    fun startBookReadAloud(targetPage: Int) {
+        scope.launch {
+            val safe = targetPage.coerceIn(0, (pages.size - 1).coerceAtLeast(0))
+            val parts = ArrayList<String>()
+            extractBookSpeechText(safe).takeIf { it.isNotBlank() }?.let { parts += it }
+            if (effectiveSpread && safe + 1 in pages.indices) {
+                extractBookSpeechText(safe + 1).takeIf { it.isNotBlank() }?.let { parts += it }
+            }
+            val text = parts.joinToString("\n\n").trim()
+            if (text.isBlank()) {
+                val nextPage = ((safe + pageStep) until pages.size).firstOrNull { idx ->
+                    extractBookSpeechText(idx).isNotBlank()
+                }
+                if (nextPage != null) {
+                    currentPage = nextPage
+                    startBookReadAloud(nextPage)
+                } else {
+                    android.widget.Toast.makeText(context, "No readable text found on this page", android.widget.Toast.LENGTH_SHORT).show()
+                }
+                return@launch
+            }
+            val label = if (effectiveSpread && safe + 1 < pages.size) {
+                "Pages ${safe + 1}–${safe + 2} of ${pages.size}"
+            } else {
+                "Page ${safe + 1} of ${pages.size}"
+            }
+            com.pronotes.app.audio.ReadAloudEngine.startReading(
+                context = context,
+                title = bookTitle,
+                pageLabel = label,
+                rawText = text,
+                onPageCompleted = {
+                    val next = safe + pageStep
+                    if (next < pages.size) {
+                        currentPage = next
+                        startBookReadAloud(next)
+                    } else {
+                        com.pronotes.app.audio.ReadAloudEngine.stop()
+                    }
+                },
+            )
+        }
     }
     // Helper to render/fetch bitmap into cache
     suspend fun ensureRendered(pageIdx: Int, widthPx: Int, nightMode: Boolean): Bitmap? {
@@ -1372,6 +1449,12 @@ fun BookReaderScreen(
                         )
                     }
                     IconButton(
+                        onClick = { startBookReadAloud(currentPage) },
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                    ) {
+                        Icon(Icons.Outlined.RecordVoiceOver, contentDescription = "Read book aloud", tint = theme.inkText)
+                    }
+                    IconButton(
                         onClick = { showSearchSheet = true },
                         modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                     ) {
@@ -1489,6 +1572,19 @@ fun BookReaderScreen(
                 }
             }
         }
+
+        // Read Aloud floating mini-player cleanly positioned above bottom bar / edge
+        com.pronotes.app.audio.ReadAloudMiniPlayer(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(horizontal = 14.dp, vertical = if (showChrome) 98.dp else 18.dp),
+            onOpenVoiceModels = { showVoiceModels = true },
+        )
+    }
+
+    if (showVoiceModels) {
+        com.pronotes.app.audio.VoiceModelsDialog(onDismiss = { showVoiceModels = false })
     }
 
     // Theme & Reading Comfort Sheet
@@ -1721,22 +1817,21 @@ fun BookReaderScreen(
                 searchHits = emptyList()
                 return@LaunchedEffect
             }
+            delay(160)
             indexing = true
+            val pdfIdx = getOrBuildPdfTextIndex()
             val hits = withContext(Dispatchers.IO) {
                 val out = ArrayList<SearchHit>()
-                if (pdfPages.exists) {
-                    val idx = runCatching { PdfTextIndex.build(context, repo.pdfFile(bookId)) }.getOrNull()
-                    if (idx != null) {
-                        out += idx.search(q) { pdfIdx ->
-                            pages.indexOfFirst { it.pdfPage == pdfIdx }.takeIf { it >= 0 }
-                        }
+                if (pdfIdx != null) {
+                    out += pdfIdx.search(q) { pIdx ->
+                        pages.indexOfFirst { it.pdfPage == pIdx }.takeIf { it >= 0 }
                     }
                 }
                 pages.forEachIndexed { pageIdx, pg ->
                     pg.items.forEach { item ->
                         val text = when (item) {
                             is TextItem -> item.text
-                            is StickyItem -> "${item.title} ${item.text}".trim()
+                            is StickyItem -> "${item.title} ${item.allText()}".trim()
                             else -> ""
                         }
                         if (text.contains(q, ignoreCase = true)) {
