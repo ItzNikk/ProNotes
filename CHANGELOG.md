@@ -1,18 +1,32 @@
 # Changelog
 
-All notable changes to Pro Notes are documented in this file.
+All notable changes to Pro Notes are documented here.
+
+## v18.1.0 - 2026-11-29
+
+### Editor & Stylus
+- **Pen Button Lasso Transform:** Hold the stylus side button while a lasso selection is active to freely resize and rotate; release the button to lock in and stop immediately.
+- **Dynamic Sticky Note Text Scaling:** Resizing a sticky note now scales its text smoothly in real time, with fixes for tapping Edit, duplicating notes, and keeping pages synced.
+- **Underlined Links:** Linked ink, text, and web anchors now display crisp styled underlines with compact end markers instead of cluttered boxes.
+- **Smart Lasso Sticker Cutouts:** Saving a lasso selection or PDF region as a sticker automatically detects and separates solid/paper backgrounds with soft anti-aliased edges.
+- **Responsive Embedded Web Pages:** Resizing an embedded webpage now dynamically updates the live WebView viewport and layout rather than clipping a fixed view.
+
+### Reading & Audio
+- **On-Screen Read Aloud Animation:** Follow along as Read Aloud highlights and animates the active reading line and spoken word directly on notebook pages and in the Book Reader.
+- **Voice Recording While Writing & Transcription:** Record synced audio memos while handwriting and transcribe recordings into clean note text on device.
+
+### Interface & Visuals
+- **Subtle Multi-Color Ambient Glow:** Deep obsidian backgrounds now carry a refined, multi-color ambient glow evenly across Library, Settings, Editor, and Reader screens.
+- **Bottom-Only Stacked Dropdowns:** Every dropdown and create menu now features frosted blur and smooth bottom-only card stacking.
+- **Refined Changelog Viewer:** Release notes now render with clean categorized sections, readable spacing, and structured feature cards.
+
+---
 
 ## v18.0.0 - 2026-11-27
 
-### What's changed
-
-- **S Pen Pressure Sensitivity & Stylus Fixes:** Fixed Samsung S Pen pressure normalization (no longer crushed by raw digitizer range reporting) and added true hardware pressure-to-width dynamics across Fountain, Ball, Brush, Lettering, Pencil, Crayon, and Calligraphy pens; fixed Hold-to-Erase on older Samsung tablets (e.g., Galaxy Tab S7+) with expanded S Pen side-button detection and 420ms hover-to-touch latching.
-- **Interactive Tables (Notebooks & PDFs):** Added a first-class Table tool (`+` Insert menu & Pen Quick Actions) to place customizable tables on any notebook or PDF page, edit any cell directly with the keyboard (with cell navigation, add/remove rows & columns, header row toggle, and color themes), and write or highlight freely on top of cells.
-- **Live Interactive Web Pages:** Insert a live, movable, resizable website directly inside any note page — scroll and interact inside the webpage without panning your note, navigate Back/Forward/Reload, or collapse to a link card.
-- **Adaptive 3D Page Curl (Reading Mode):** Upgraded the book reader page curl to adapt naturally to your drag direction and grab corner (top corner, bottom corner, or middle edge, forward and backward) with a deeper, curlier 3D rolled paper cylinder and realistic crease shading.
-- **Improved Pen Quick Actions:** Upgraded the stylus radial wheel with a live active-tool center hub, circular color swatches, non-dismissing Undo/Redo taps, a 1-tap Pen Nib switcher, Bookmark Page toggle, and direct access to Table, Web Page, and Sticky Note tools.
-- **Better Scribble-to-Erase & Highlighter:** Tuned Scribble-to-Erase for natural quick scratch-outs across both ink strokes and individual converted-text words without false triggers during cursive writing; upgraded the Highlighter with a cleaner flat-chisel marker feel and subtle horizontal line snapping for neat, level highlights.
-- **Hold-to-Shape Live Adjust & Slimmer Black Lasso:** Continue holding after Hold-to-Shape snaps a stroke to resize, rotate, or re-aim the shape live before lifting; slimmed black lasso outlines and selection handles for cleaner precision.
-- **Handwriting Copy & Upgraded Tapes:** Copy editable vector handwriting across pages and notebooks or copy handwriting as recognized text; added Rectangle tape mode alongside Straight and Freehand, fixed blurry custom tapes with crisp high-res tiling, and permanently saved imported custom tapes inside the app.
-- **Cloud Storage (Google Drive, OneDrive & iCloud Drive):** Store full library backups, link synced cloud folders for automatic mirroring, restore archives, and open/import documents directly from Google Drive, Microsoft OneDrive, or Apple iCloud Drive.
-- **Smoother Notebook Creation & Lag-Free Dropdowns:** Eliminated upfront CPU thumbnail spikes and title-typing recompositions in the New Notebook dialog, and optimized dropdown/popover animations across the app.
+### Highlights
+- **S Pen Pressure & Side-Button Fixes:** Accurate pressure normalization across all pen nibs and reliable hold-to-erase latching on older Samsung tablets.
+- **Interactive Tables:** Place customizable tables on notebooks and PDFs with direct cell editing, row/column controls, and handwriting overlay.
+- **Live Embedded Web Pages:** Browse, scroll, and navigate websites directly inside note pages.
+- **Adaptive 3D Page Curl:** Corner-aware curved paper flip physics with crease shading in Book Reader mode.
+- **Cloud Storage Backups:** Full library backup, restore, and synced folder support for Google Drive, OneDrive, and iCloud Drive.

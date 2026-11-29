@@ -1457,18 +1457,18 @@ internal fun InlineStickyNoteEditor(
     val context = LocalContext.current
     val density = LocalDensity.current
     val item = edit.item
-    var handwritingMode by remember(edit.item.id) { mutableStateOf(true) }
+    var handwritingMode by remember(edit.item.id) { mutableStateOf(false) }
     var showStyleTray by remember(edit.item.id) { mutableStateOf(false) }
     var stickyPages by remember(edit.item.id) { mutableStateOf(item.resolvedPages()) }
     var stickyPageIdx by remember(edit.item.id) { mutableIntStateOf(item.activePageIndex()) }
     var text by remember(edit.item.id) { mutableStateOf(stickyPages.getOrElse(stickyPageIdx) { item.text }) }
-    var title by remember(edit) { mutableStateOf(item.title) }
-    var color by remember(edit) { mutableIntStateOf(item.color) }
-    var fontSize by remember(edit) { mutableFloatStateOf(item.fontSize) }
-    var font by remember(edit) { mutableStateOf(item.font) }
-    var style by remember(edit) { mutableStateOf(item.style.ifBlank { "classic" }) }
-    var pinned by remember(edit) { mutableStateOf(item.pinned) }
-    var collapsed by remember(edit) { mutableStateOf(item.collapsed) }
+    var title by remember(edit.item.id) { mutableStateOf(item.title) }
+    var color by remember(edit.item.id) { mutableIntStateOf(item.color) }
+    var fontSize by remember(edit.item.id) { mutableFloatStateOf(item.fontSize) }
+    var font by remember(edit.item.id) { mutableStateOf(item.font) }
+    var style by remember(edit.item.id) { mutableStateOf(item.style.ifBlank { "classic" }) }
+    var pinned by remember(edit.item.id) { mutableStateOf(item.pinned) }
+    var collapsed by remember(edit.item.id) { mutableStateOf(item.collapsed) }
     var showSavePresetDialog by remember { mutableStateOf(false) }
     var newPresetName by remember { mutableStateOf("") }
     var editTextRef by remember { mutableStateOf<EditText?>(null) }
@@ -2066,7 +2066,7 @@ internal fun InlineStickyNoteEditor(
                                 .clickable {
                                     val (snap, curIdx) = currentPagesSnapshot()
                                     val live = snap.getOrElse(curIdx) { text }
-                                    vm.commitSticky(live, color, fontSize, font, collapsed, pinned, title, style, pagesList = snap, currentPageIndex = curIdx)
+                                    vm.saveStickyLive(live, color, fontSize, font, collapsed, pinned, title, style, pagesList = snap, currentPageIndex = curIdx)
                                     vm.duplicateSticky()
                                 }
                                 .padding(horizontal = 8.dp, vertical = 4.dp),
@@ -2273,7 +2273,7 @@ internal fun InlineStickyNoteEditor(
                             "HAND" -> android.graphics.Typeface.create("cursive", android.graphics.Typeface.NORMAL)
                             else -> android.graphics.Typeface.SANS_SERIF
                         }
-                        et.setTextSize(TypedValue.COMPLEX_UNIT_PX, (fontSize * zoomScale * 0.78f).coerceIn(13f, 72f))
+                        et.setTextSize(TypedValue.COMPLEX_UNIT_PX, (fontSize * zoomScale).coerceIn(12f, 96f))
                         et.setTextColor(if (lum < 0.38f) android.graphics.Color.WHITE else 0xFF1E293B.toInt())
                         et.setLineSpacing(0f, 1.12f)
                         if (et.text?.toString() != text) {

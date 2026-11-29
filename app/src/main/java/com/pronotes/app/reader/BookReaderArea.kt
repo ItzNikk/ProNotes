@@ -377,7 +377,7 @@ fun BookReaderHubScreen(
             )),
     ) {
         if (dark && !com.pronotes.app.ui.LocalReduceEffects.current) {
-            com.pronotes.app.ui.WorkspaceGlow(intensity = 0.72f, paused = false)
+            com.pronotes.app.ui.WorkspaceGlow(intensity = 0.95f, paused = false)
         }
         val topReaderInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 74.dp
         val bottomPad = appContentBottomPadding(24.dp)
@@ -1176,6 +1176,9 @@ fun BookReaderScreen(
             .background(theme.pageBg)
             .safeDrawingPadding(),
     ) {
+        if (theme.isDark && !com.pronotes.app.ui.LocalReduceEffects.current) {
+            com.pronotes.app.ui.WorkspaceGlow(intensity = 0.88f, paused = false)
+        }
         val density = LocalDensity.current
         val renderWidthPx = with(density) {
             val perPageDp = if (effectiveSpread) (maxWidth / 2f).coerceAtMost(580.dp) else maxWidth.coerceAtMost(840.dp)
@@ -1396,6 +1399,19 @@ fun BookReaderScreen(
                     curlTouchY = curlTouchY,
                     colorFilter = colorFilter,
                     shimmer = shimmer,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            scaleX = zoom
+                            scaleY = zoom
+                            translationX = pan.x
+                            translationY = pan.y
+                        },
+                )
+                BookReadAloudStageHighlight(
+                    page = pages.getOrNull(currentPage),
+                    textIndex = cachedTextIndex,
+                    spread = effectiveSpread,
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
@@ -1930,4 +1946,122 @@ fun BookReaderScreen(
 }
 
 // BookCurlStage, BookSheetFrame, and page loader preview extracted to BookReaderCanvas.kt
+
+@Composable
+private fun BookReadAloudStageHighlight(
+    page: com.pronotes.app.editor.Page?,
+    textIndex: com.pronotes.app.editor.PdfTextIndex?,
+    spread: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val st by com.pronotes.app.audio.ReadAloudEngine.state.collectAsStateWithLifecycle()
+    if (!st.isActive || page == null) return
+
+    val lineRect = remember(page, textIndex, st.currentSentence, st.sentenceIndex, st.totalSentences) {
+        val pdfRects = if (page.pdfPage >= 0 && textIndex != null) {
+            textIndex.sentenceLineRects(page.pdfPage, st.currentSentence)
+        } else emptyList()
+        if (pdfRects.isNotEmpty()) {
+            pdfRects.first()
+        } else {
+            val total = st.totalSentences.coerceAtLeast(1)
+            val frac = (st.sentenceIndex.toFloat() / total.toFloat()).coerceIn(0f, 0.94f)
+            val marginX = page.width * 0.08f
+            val topMargin = page.height * 0.09f
+            val usableH = (page.height * 0.80f).coerceAtLeast(120f)
+            val bandH = (usableH / total.coerceIn(6, 22)).coerceIn(28f, 48f)
+            val y = topMargin + frac * (usableH - bandH).coerceAtLeast(0f)
+            android.graphics.RectF(marginX, y, page.width - marginX, y + bandH)
+        }
+    }
+
+    val pw = page.width.coerceAtLeast(1f)
+    val ph = page.height.coerceAtLeast(1f)
+    val targetTopFrac = (lineRect.top / ph).coerceIn(0.04f, 0.92f)
+    val targetBottomFrac = (lineRect.bottom / ph).coerceIn(targetTopFrac + 0.022f, 0.96f)
+    val targetLeftFrac = (lineRect.left / pw).coerceIn(0.05f, 0.88f)
+    val targetRightFrac = (lineRect.right / pw).coerceIn(targetLeftFrac + 0.08f, 0.95f)
+
+    val animTop by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = targetTopFrac,
+        animationSpec = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.82f, stiffness = 420f),
+        label = "bookReadTop",
+    )
+    val animBottom by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = targetBottomFrac,
+        animationSpec = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.82f, stiffness = 420f),
+        label = "bookReadBottom",
+    )
+    val animLeft by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = targetLeftFrac,
+        animationSpec = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.84f, stiffness = 420f),
+        label = "bookReadLeft",
+    )
+    val animRight by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = targetRightFrac,
+        animationSpec = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.84f, stiffness = 420f),
+        label = "bookReadRight",
+    )
+
+    val sentenceLen = st.currentSentence.length.coerceAtLeast(1)
+    val wordStartFrac by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = (st.wordStart.toFloat() / sentenceLen).coerceIn(0f, 0.92f),
+        animationSpec = tween(110, easing = FastOutSlowInEasing),
+        label = "bookWordStart",
+    )
+    val wordEndFrac by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = (st.wordEnd.toFloat() / sentenceLen).coerceIn((st.wordStart.toFloat() / sentenceLen + 0.08f).coerceAtMost(1f), 1f),
+        animationSpec = tween(110, easing = FastOutSlowInEasing),
+        label = "bookWordEnd",
+    )
+
+    androidx.compose.foundation.Canvas(modifier = modifier) {
+        val sheetW = if (spread) size.width * 0.48f else size.width * 0.92f
+        val sheetH = size.height * 0.92f
+        val sheetLeft = if (spread) size.width * 0.02f else (size.width - sheetW) * 0.5f
+        val sheetTop = (size.height - sheetH) * 0.5f
+
+        val l = sheetLeft + sheetW * animLeft
+        val r = (sheetLeft + sheetW * animRight).coerceAtLeast(l + 32.dp.toPx())
+        val t = sheetTop + sheetH * animTop
+        val b = (sheetTop + sheetH * animBottom).coerceAtLeast(t + 18.dp.toPx())
+        val h = b - t
+        val cr = androidx.compose.ui.geometry.CornerRadius((h * 0.28f).coerceIn(6.dp.toPx(), 12.dp.toPx()))
+
+        // Line highlight pill
+        drawRoundRect(
+            color = Color(0xFF3B82F6).copy(alpha = 0.22f),
+            topLeft = Offset(l - 4.dp.toPx(), t - 2.dp.toPx()),
+            size = androidx.compose.ui.geometry.Size((r - l) + 8.dp.toPx(), h + 4.dp.toPx()),
+            cornerRadius = cr,
+        )
+
+        // Active spoken word sweep pill + underline
+        val lineW = (r - l).coerceAtLeast(24.dp.toPx())
+        val wl = l + lineW * wordStartFrac
+        val wr = (l + lineW * wordEndFrac).coerceAtLeast(wl + 18.dp.toPx()).coerceAtMost(r)
+        drawRoundRect(
+            color = Color(0xFF60A5FA).copy(alpha = 0.36f),
+            topLeft = Offset(wl, t),
+            size = androidx.compose.ui.geometry.Size(wr - wl, h),
+            cornerRadius = cr,
+        )
+        drawLine(
+            color = Color(0xFF2563EB).copy(alpha = 0.85f),
+            start = Offset(wl + 2.dp.toPx(), b + 1.5.dp.toPx()),
+            end = Offset(wr - 2.dp.toPx(), b + 1.5.dp.toPx()),
+            strokeWidth = 2.6.dp.toPx(),
+            cap = androidx.compose.ui.graphics.StrokeCap.Round,
+        )
+
+        // Left active reading rail indicator
+        drawRoundRect(
+            color = Color(0xFF3B82F6).copy(alpha = 0.92f),
+            topLeft = Offset(l - 9.dp.toPx(), t),
+            size = androidx.compose.ui.geometry.Size(3.5.dp.toPx(), h),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()),
+        )
+    }
+}
+
 

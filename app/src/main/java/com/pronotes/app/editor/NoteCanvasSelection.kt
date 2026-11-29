@@ -39,7 +39,7 @@ internal fun NoteCanvasView.selectionPageBounds(): RectF? {
     val r = RectF(items.first().bounds)
     items.drop(1).forEach { r.union(it.bounds) }
     r.inset(-12f, -12f)
-    liveMatrix?.let { if (grab != NoteCanvasView.Grab.ROTATE) it.mapRect(r) }
+    liveMatrix?.let { if (grab != NoteCanvasView.Grab.ROTATE && grab != NoteCanvasView.Grab.PEN_TRANSFORM) it.mapRect(r) }
     return r
 }
 
@@ -70,7 +70,7 @@ private fun pointInOutline(x: Float, y: Float, poly: List<Pt>): Boolean {
 }
 
 /** Starts move / resize / stretch / rotate when the pen lands on the selection or one of its handles. */
-internal fun NoteCanvasView.beginGrab(px: Float, py: Float): Boolean {
+internal fun NoteCanvasView.beginGrab(px: Float, py: Float, allowPenFreeTransform: Boolean = false): Boolean {
     val base = selectionBaseBounds() ?: return false
     val p = pages.getOrNull(selectionPage)
     if (p != null && selection.isNotEmpty() && p.items.filter { it.id in selection }.all { it is StickyItem && it.pinned }) {
@@ -89,6 +89,7 @@ internal fun NoteCanvasView.beginGrab(px: Float, py: Float): Boolean {
         (sb.centerX() to sb.bottom) to NoteCanvasView.Grab.STRETCH_B,
     ).firstOrNull { (pt, _) -> hypot(px - pt.first, py - pt.second) < handleRadius() * 0.85f }?.second
     val insideOutline = selectionOutline?.let { pointInOutline(lx, ly, it) } == true
+    val expandedSb = RectF(sb).apply { inset(-42f * density, -42f * density) }
     grab = when {
         selectionTransformEnabled && hit >= 0 -> {
             val opp = baseCorners[(hit + 2) % 4]
@@ -101,6 +102,11 @@ internal fun NoteCanvasView.beginGrab(px: Float, py: Float): Boolean {
             anchorX = base.centerX()
             anchorY = base.centerY()
             NoteCanvasView.Grab.ROTATE
+        }
+        allowPenFreeTransform && (insideOutline || expandedSb.contains(px, py)) -> {
+            anchorX = base.centerX()
+            anchorY = base.centerY()
+            NoteCanvasView.Grab.PEN_TRANSFORM
         }
         insideOutline || sb.contains(px, py) -> NoteCanvasView.Grab.MOVE
         else -> return false
@@ -183,6 +189,19 @@ internal fun NoteCanvasView.updateGrab(x: Float, y: Float, scrollAtEdge: Boolean
             if (abs(deg - snapped) < 4f) deg = snapped // snap to 15° steps
             liveDeg = deg
             m.setRotate(deg, anchorX, anchorY)
+        }
+        NoteCanvasView.Grab.PEN_TRANSFORM -> {
+            val d0 = hypot(grabStartX - anchorX, grabStartY - anchorY).coerceAtLeast(28f)
+            val d1 = hypot(x - anchorX, y - anchorY).coerceAtLeast(10f)
+            liveScale = (d1 / d0).coerceIn(0.15f, 8f)
+            val a0 = Math.toDegrees(atan2((grabStartY - anchorY).toDouble(), (grabStartX - anchorX).toDouble()))
+            val a1 = Math.toDegrees(atan2((y - anchorY).toDouble(), (x - anchorX).toDouble()))
+            var deg = (a1 - a0).toFloat()
+            val snapped = (Math.round(deg / 15f) * 15).toFloat()
+            if (abs(deg - snapped) < 3.5f) deg = snapped
+            liveDeg = deg
+            m.setScale(liveScale, liveScale, anchorX, anchorY)
+            m.postRotate(liveDeg, anchorX, anchorY)
         }
     }
     liveMatrix = m
@@ -333,6 +352,7 @@ internal fun NoteCanvasView.commitMove() {
                     if (it.id in selection) it.stretched(grabBase, liveBox) else it
                 }
                 NoteCanvasView.Grab.ROTATE -> initialPage.items.map { if (it.id in selection) it.transformed(m, 1f, liveDeg) else it }
+                NoteCanvasView.Grab.PEN_TRANSFORM -> initialPage.items.map { if (it.id in selection) it.transformed(m, liveScale, liveDeg) else it }
                 NoteCanvasView.Grab.MOVE -> initialPage.items
             }
             updatePage(selectionPage, items)
@@ -358,7 +378,7 @@ internal fun NoteCanvasView.findStickyChecklistLine(item: StickyItem, wx: Float,
     val r = item.raw
     val barH = minOf(r.height(), 36f)
     if (wx > r.left + 64f || wy < r.top + barH || wy > r.bottom - StickyHitZones.FOOTER_HEIGHT) return null
-    val fSize = item.fontSize.coerceIn(12f, 48f) * (r.width() / 440f).coerceIn(0.65f, 1.45f)
+    val fSize = item.fontSize.coerceIn(10f, 72f)
     val lineStep = (fSize * 1.38f).coerceAtLeast(22f)
     var cy = r.top + barH + 7f
     activeText.split('\n').forEachIndexed { idx, line ->

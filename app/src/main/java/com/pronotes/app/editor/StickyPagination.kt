@@ -73,7 +73,7 @@ object StickyPagination {
         val footerH = 30f
         val availW = (stickyW - 26f).toInt().coerceAtLeast(80)
         val availH = (stickyH - barH - footerH - 14f).coerceAtLeast(56f)
-        val scaledFont = fontSize.coerceIn(12f, 48f) * (stickyW / 440f).coerceIn(0.65f, 1.45f)
+        val scaledFont = fontSize.coerceIn(10f, 72f)
 
         val paint = TextPaint().apply {
             typeface = resolveTypeface(font)

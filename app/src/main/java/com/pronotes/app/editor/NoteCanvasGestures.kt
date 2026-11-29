@@ -63,6 +63,7 @@ internal fun NoteCanvasView.handleFingers(e: MotionEvent, action: Int) {
                 dragStickyOrigY = s.y
                 dragStickyOrigW = s.w
                 dragStickyOrigH = s.h
+                dragStickyOrigFontSize = s.fontSize
                 dragStickyDownWx = lx
                 dragStickyDownWy = ly
                 dragStickyFromFinger = true
@@ -654,6 +655,8 @@ internal fun NoteCanvasView.trackPenButton(e: MotionEvent) {
     if (!released || !buttonDown) return
     buttonDown = false
     lastHoverButtonHeldAt = 0L
+    // Releasing the side button while inside a lasso selection stops transform instead of firing a pen shortcut
+    if (selection.isNotEmpty() || penBtnTransformActive) return
     val pressMs = now - buttonDownAt
     if (pressMs < 40 || pressMs > 450) return
     if (now - lastPenTouchAt < 600) return

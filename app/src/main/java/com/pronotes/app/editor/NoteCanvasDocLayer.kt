@@ -610,11 +610,16 @@ internal class NoteCanvasDocLayer(
     override fun onDraw(canvas: Canvas) {
         val r = owner.renderer ?: return
         val desk = owner.deskArgb()
-        pagePaintBg.color = desk
-        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), pagePaintBg)
+        val transparentDarkDesk = owner.darkUi &&
+            !owner.settings.reduceEffects &&
+            owner.settings.deskColor == com.pronotes.app.data.DeskColor.AUTO
+        if (!transparentDarkDesk) {
+            pagePaintBg.color = desk
+            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), pagePaintBg)
+        }
         r.paperColor = owner.settings.paperTint.argb
         r.highlighterBehind = owner.settings.highlighterBehind
-        pageNumberPaint.color = if (Color.luminance(desk) < 0.4f) 0xFFB0B6C0.toInt() else 0xFF7B8391.toInt()
+        pageNumberPaint.color = if (transparentDarkDesk || Color.luminance(desk) < 0.4f) 0xFFB0B6C0.toInt() else 0xFF7B8391.toInt()
         val viewMargin = 36f * density
         tmpViewRect.set(-viewMargin, -viewMargin, width.toFloat() + viewMargin, height.toFloat() + viewMargin)
         val active = owner.host.activeHighlight()
@@ -671,6 +676,9 @@ internal class NoteCanvasDocLayer(
                 i != owner.selectionPage -> r.drawPageItemsCached(canvas, p, p.items, m)
                 sourceItems != null -> r.drawPageItemsCached(canvas, p, remainingItems, m)
                 else -> r.drawItems(canvas, p.items, m, transform = owner.liveMatrix, transformIds = owner.selection)
+            }
+            if (owner.readAloudState.active && owner.readAloudState.pageIndex == i) {
+                drawReadAloudHighlight(canvas, i, p, SystemClock.uptimeMillis())
             }
             if (fadingErases.isNotEmpty()) {
                 if (drawFadingErasedForPage(canvas, i, r, m, SystemClock.uptimeMillis())) {
@@ -836,12 +844,22 @@ internal class NoteCanvasDocLayer(
         strokeWidth = 1.8f * owner.density
         strokeCap = Paint.Cap.ROUND
     }
-    private val linkBoxFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x143D6CF4 }
+    private val linkBoxFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x0D2563EB }
     private val linkBoxLine = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 1.5f * owner.density
         color = 0x993D6CF4.toInt()
         pathEffect = DashPathEffect(floatArrayOf(6f * owner.density, 4f * owner.density), 0f)
+    }
+    private val linkUnderlineGlow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 5.5f * owner.density
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val linkUnderlineStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2.35f * owner.density
+        strokeCap = Paint.Cap.ROUND
     }
     private val linkRing = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -849,34 +867,224 @@ internal class NoteCanvasDocLayer(
         strokeWidth = 3f * owner.density
     }
 
+    // Animated on-screen Read Aloud line & active-word highlight state
+    private val readLineFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x2B3D6CF4 }
+    private val readLineBarPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF3B82F6.toInt() }
+    private val readWordSweepPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x4E60A5FA }
+    private val readUnderlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        color = 0xCC3B82F6.toInt()
+    }
+    private var readAnimRect: RectF? = null
+    private var readAnimPage: Int = -1
+    private var readCachedKey: String = ""
+    private var readCachedRects: List<RectF> = emptyList()
+
+    private fun resolveReadAloudLineRects(pageIndex: Int, page: Page, st: ReadAloudCanvasState): List<RectF> {
+        val key = "$pageIndex:${st.sentenceIndex}:${st.sentence.hashCode()}"
+        if (key == readCachedKey && readCachedRects.isNotEmpty()) return readCachedRects
+
+        // 1) Exact PDF text line bounds (when reading a PDF page)
+        val pdfRects = owner.host.readAloudLineRects(pageIndex, st.sentence)
+        if (pdfRects.isNotEmpty()) {
+            readCachedKey = key
+            readCachedRects = pdfRects
+            return pdfRects
+        }
+
+        // 2) Match TextItem or StickyItem on the page
+        val needle = st.sentence.trim().replace(Regex("\\s+"), " ").lowercase()
+        val probe = needle.split(' ').take(5).joinToString(" ").take(36)
+        if (probe.length >= 3) {
+            for (item in page.items) {
+                when (item) {
+                    is TextItem -> {
+                        val hay = item.text.replace(Regex("\\s+"), " ").lowercase()
+                        val idx = hay.indexOf(probe)
+                        if (idx >= 0) {
+                            val b = item.bounds
+                            val ratio = (idx.toFloat() / hay.length.coerceAtLeast(1)).coerceIn(0f, 0.9f)
+                            val lineH = (item.size * 1.32f).coerceIn(24f, b.height().coerceAtLeast(28f))
+                            val topY = (b.top + ratio * (b.height() - lineH).coerceAtLeast(0f)).coerceIn(b.top, (b.bottom - lineH).coerceAtLeast(b.top))
+                            val rect = RectF(b.left - 6f, topY - 3f, b.right + 6f, topY + lineH + 3f)
+                            readCachedKey = key
+                            readCachedRects = listOf(rect)
+                            return readCachedRects
+                        }
+                    }
+                    is StickyItem -> {
+                        if (item.collapsed) continue
+                        val hay = item.activePageText().replace(Regex("\\s+"), " ").lowercase()
+                        val idx = hay.indexOf(probe)
+                        if (idx >= 0) {
+                            val b = item.raw
+                            val barH = minOf(b.height(), 36f)
+                            val bodyH = (b.height() - barH - StickyHitZones.FOOTER_HEIGHT - 12f).coerceAtLeast(24f)
+                            val ratio = (idx.toFloat() / hay.length.coerceAtLeast(1)).coerceIn(0f, 0.88f)
+                            val lineH = (item.fontSize * 1.38f).coerceIn(22f, bodyH)
+                            val topY = b.top + barH + 6f + ratio * (bodyH - lineH).coerceAtLeast(0f)
+                            val rect = RectF(b.left + 10f, topY, b.right - 10f, topY + lineH)
+                            readCachedKey = key
+                            readCachedRects = listOf(rect)
+                            return readCachedRects
+                        }
+                    }
+                    else -> Unit
+                }
+            }
+        }
+
+        // 3) Smooth vertical reading band proportional to sentence progress across the page
+        val total = st.totalSentences.coerceAtLeast(1)
+        val frac = (st.sentenceIndex.toFloat() / total.toFloat()).coerceIn(0f, 0.94f)
+        val marginX = page.width * 0.08f
+        val topMargin = page.height * 0.09f
+        val usableH = (page.height * 0.80f).coerceAtLeast(120f)
+        val bandH = (usableH / total.coerceIn(6, 22)).coerceIn(28f, 52f)
+        val y = topMargin + frac * (usableH - bandH).coerceAtLeast(0f)
+        val fallback = listOf(RectF(marginX, y, page.width - marginX, y + bandH))
+        readCachedKey = key
+        readCachedRects = fallback
+        return fallback
+    }
+
+    private fun drawReadAloudHighlight(canvas: Canvas, pageIndex: Int, page: Page, nowMs: Long) {
+        val st = owner.readAloudState
+        if (!st.active || st.pageIndex != pageIndex) return
+        val targets = resolveReadAloudLineRects(pageIndex, page, st)
+        if (targets.isEmpty()) return
+
+        val primary = RectF(targets.first()).apply { inset(-6f, -4f) }
+        val currentAnim = if (readAnimPage == pageIndex && readAnimRect != null) readAnimRect!! else RectF(primary).also {
+            readAnimRect = it
+            readAnimPage = pageIndex
+        }
+
+        // Smooth glide animation from previous line to current line
+        val lerp = 0.24f
+        currentAnim.left += (primary.left - currentAnim.left) * lerp
+        currentAnim.top += (primary.top - currentAnim.top) * lerp
+        currentAnim.right += (primary.right - currentAnim.right) * lerp
+        currentAnim.bottom += (primary.bottom - currentAnim.bottom) * lerp
+
+        val pulse = if (st.isPlaying) (0.78f + 0.22f * kotlin.math.sin(nowMs / 240.0).toFloat()) else 0.72f
+        val cornerR = (currentAnim.height() * 0.26f).coerceIn(6f, 14f)
+
+        // Draw any additional wrapped lines of the same sentence softly
+        for (idx in 1 until targets.size) {
+            val extra = RectF(targets[idx]).apply { inset(-5f, -3f) }
+            readLineFillPaint.alpha = (34 * pulse).toInt().coerceIn(20, 56)
+            canvas.drawRoundRect(extra, cornerR, cornerR, readLineFillPaint)
+        }
+
+        // Primary animated line glow highlight
+        readLineFillPaint.alpha = (46 * pulse).toInt().coerceIn(26, 72)
+        canvas.drawRoundRect(currentAnim, cornerR, cornerR, readLineFillPaint)
+
+        // Active word sweep pill interpolated across the active line
+        val sentenceLen = st.sentence.length.coerceAtLeast(1)
+        val startFrac = (st.wordStart.toFloat() / sentenceLen).coerceIn(0f, 0.92f)
+        val endFrac = (st.wordEnd.toFloat() / sentenceLen).coerceIn((startFrac + 0.08f).coerceAtMost(1f), 1f)
+        val lineW = currentAnim.width().coerceAtLeast(24f)
+        val wordLeft = currentAnim.left + lineW * startFrac
+        val wordRight = (currentAnim.left + lineW * endFrac).coerceAtLeast(wordLeft + 22f).coerceAtMost(currentAnim.right)
+        readWordSweepPaint.alpha = (84 * pulse).toInt().coerceIn(48, 120)
+        canvas.drawRoundRect(
+            wordLeft,
+            currentAnim.top + 1.5f,
+            wordRight,
+            currentAnim.bottom - 1.5f,
+            cornerR * 0.8f,
+            cornerR * 0.8f,
+            readWordSweepPaint,
+        )
+
+        // Crisp glowing underline directly beneath the spoken word
+        readUnderlinePaint.strokeWidth = (3.0f / owner.scale.coerceAtLeast(0.4f)).coerceIn(2.2f, 5.5f)
+        readUnderlinePaint.alpha = (210 * pulse).toInt().coerceIn(130, 240)
+        canvas.drawLine(wordLeft + 2f, currentAnim.bottom + 1.5f, wordRight - 2f, currentAnim.bottom + 1.5f, readUnderlinePaint)
+
+        // Left active reading rail indicator
+        val barW = (4.5f / owner.scale.coerceAtLeast(0.4f)).coerceIn(3.5f, 7.5f)
+        readLineBarPaint.alpha = (230 * pulse).toInt().coerceIn(150, 255)
+        canvas.drawRoundRect(
+            currentAnim.left - barW - 3f,
+            currentAnim.top + 2f,
+            currentAnim.left - 3f,
+            currentAnim.bottom - 2f,
+            barW / 2f,
+            barW / 2f,
+            readLineBarPaint,
+        )
+
+        val stillMoving = kotlin.math.abs(primary.top - currentAnim.top) > 0.6f ||
+            kotlin.math.abs(primary.left - currentAnim.left) > 0.6f ||
+            kotlin.math.abs(primary.bottom - currentAnim.bottom) > 0.6f
+        if (st.isPlaying || stillMoving) {
+            postInvalidateOnAnimation()
+        }
+    }
+
     private fun drawLinks(canvas: Canvas) {
         val ends = owner.host.linkEnds()
         if (ends.isEmpty() && owner.linkFlash == null) return
         val visRange = owner.visiblePageRange()
         val a = tmpPt2
-        val r = 12f * density
         for (e in ends) {
             if (e.page !in visRange || e.page !in owner.pages.indices) continue
-            e.box?.let { b ->
-                tmpLinkRect.set(b)
-                owner.pageMatrix(e.page, m).mapRect(tmpLinkRect)
-                if (RectF.intersects(tmpLinkRect, tmpViewRect)) {
-                    canvas.drawRoundRect(tmpLinkRect, 8f * density, 8f * density, linkBoxFill)
-                    canvas.drawRoundRect(tmpLinkRect, 8f * density, 8f * density, linkBoxLine)
-                }
+            val isWeb = !e.url.isNullOrBlank()
+            val accent = if (isWeb) 0xFF2563EB.toInt() else 0xFF4F46E5.toInt()
+            val pageMat = owner.pageMatrix(e.page, m)
+            val box = e.box
+            if (box != null) {
+                tmpLinkRect.set(box)
+                pageMat.mapRect(tmpLinkRect)
+                if (!RectF.intersects(tmpLinkRect, tmpViewRect)) continue
+
+                // Subtle soft tint behind linked content + crisp styled colored underline beneath it
+                linkBoxFill.color = (accent and 0x00FFFFFF) or (0x0E shl 24)
+                canvas.drawRoundRect(tmpLinkRect, 6f * density, 6f * density, linkBoxFill)
+
+                val underlineY = tmpLinkRect.bottom + 2.5f * density
+                val ulLeft = tmpLinkRect.left + 1f * density
+                val ulRight = tmpLinkRect.right - 1f * density
+                linkUnderlineGlow.color = (accent and 0x00FFFFFF) or (0x34 shl 24)
+                canvas.drawLine(ulLeft, underlineY, ulRight, underlineY, linkUnderlineGlow)
+                linkUnderlineStroke.color = accent
+                canvas.drawLine(ulLeft, underlineY, ulRight, underlineY, linkUnderlineStroke)
+
+                // Compact inline link badge neatly tucked at the end of the underline
+                val badgeR = 7.5f * density
+                val bx = tmpLinkRect.right + badgeR + 2f * density
+                val by = underlineY
+                linkFill.color = accent
+                canvas.drawCircle(bx, by, badgeR, linkFill)
+                canvas.save()
+                canvas.rotate(-45f, bx, by)
+                val w = 2.7f * density
+                val h = 1.65f * density
+                linkGlyph.strokeWidth = 1.35f * density
+                canvas.drawRoundRect(bx - w - 0.8f * density, by - h, bx + 0.8f * density, by + h, h, h, linkGlyph)
+                canvas.drawRoundRect(bx - 0.8f * density, by - h, bx + w + 0.8f * density, by + h, h, h, linkGlyph)
+                canvas.restore()
+            } else {
+                val r = 10.5f * density
+                a[0] = e.x
+                a[1] = e.y
+                pageMat.mapPoints(a)
+                if (a[0] < -r || a[1] < -r || a[0] > width + r || a[1] > height + r) continue
+                linkFill.color = accent
+                canvas.drawCircle(a[0], a[1], r, linkFill)
+                canvas.save()
+                canvas.rotate(-45f, a[0], a[1])
+                val w = 3.8f * density
+                val h = 2.3f * density
+                linkGlyph.strokeWidth = 1.7f * density
+                canvas.drawRoundRect(a[0] - w - 1.0f * density, a[1] - h, a[0] + 1.0f * density, a[1] + h, h, h, linkGlyph)
+                canvas.drawRoundRect(a[0] - 1.0f * density, a[1] - h, a[0] + w + 1.0f * density, a[1] + h, h, h, linkGlyph)
+                canvas.restore()
             }
-            a[0] = e.x
-            a[1] = e.y
-            owner.pageMatrix(e.page, m).mapPoints(a)
-            if (a[0] < -r || a[1] < -r || a[0] > width + r || a[1] > height + r) continue
-            canvas.drawCircle(a[0], a[1], r, linkFill)
-            canvas.save()
-            canvas.rotate(-45f, a[0], a[1])
-            val w = 4.2f * density
-            val h = 2.6f * density
-            canvas.drawRoundRect(a[0] - w - 1.2f * density, a[1] - h, a[0] + 1.2f * density, a[1] + h, h, h, linkGlyph)
-            canvas.drawRoundRect(a[0] - 1.2f * density, a[1] - h, a[0] + w + 1.2f * density, a[1] + h, h, h, linkGlyph)
-            canvas.restore()
         }
         val f = owner.linkFlash ?: return
         val age = SystemClock.uptimeMillis() - owner.linkFlashAt

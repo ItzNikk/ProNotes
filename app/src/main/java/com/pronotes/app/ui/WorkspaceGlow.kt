@@ -83,11 +83,11 @@ fun WorkspaceGlow(
 
     val baseFill = remember(scheme.background, dark) {
         if (dark) {
-            // Deep obsidian black base with almost imperceptible tonal depth
+            // Deep obsidian black base with subtle atmospheric depth
             Brush.verticalGradient(
-                0.00f to Color(0xFF040508),
-                0.52f to Color(0xFF06070B),
-                1.00f to Color(0xFF030406),
+                0.00f to Color(0xFF04050A),
+                0.50f to Color(0xFF06080F),
+                1.00f to Color(0xFF030408),
             )
         } else {
             val bg = scheme.background
@@ -100,33 +100,51 @@ fun WorkspaceGlow(
     }
 
     val orbs = remember(accentPrimary, accentSecondary, dark, k) {
-        val cPrimary = if (dark) lerp(accentPrimary, Color(0xFF2563EB), 0.35f) else lerp(accentPrimary, Color(0xFF3B82F6), 0.35f)
-        val cIndigo = if (dark) Color(0xFF5B3CE6) else Color(0xFF7C3AED)
-        val cCyan = if (dark) Color(0xFF0EA5E9) else Color(0xFF06B6D4)
+        val cSapphire = if (dark) lerp(accentPrimary, Color(0xFF2563EB), 0.35f) else lerp(accentPrimary, Color(0xFF3B82F6), 0.35f)
+        val cViolet = if (dark) Color(0xFF7C3AED) else Color(0xFF8B5CF6)
+        val cCyan = if (dark) Color(0xFF06B6D4) else Color(0xFF0EA5E9)
+        val cRose = if (dark) Color(0xFFDB2777) else Color(0xFFEC4899)
+        val cEmerald = if (dark) Color(0xFF10B981) else Color(0xFF14B8A6)
         listOf(
-            // Subtle upper-left sapphire whisper
+            // 1. Upper-left sapphire blue ambient glow
             GlowOrbSpec(
-                baseX = 0.14f, baseY = 0.10f,
-                ampX = 0.055f, ampY = 0.045f,
-                freqX = 1f, freqY = 1f, phaseOff = 0.25f,
-                radiusFactor = 0.62f, useMinDim = false, breatheAmp = 0.045f,
-                color = cPrimary, coreAlpha = (if (dark) 0.125f else 0.095f) * k,
-            ),
-            // Subtle lower-right deep violet-indigo aura
-            GlowOrbSpec(
-                baseX = 0.88f, baseY = 0.84f,
+                baseX = 0.18f, baseY = 0.14f,
                 ampX = 0.06f, ampY = 0.05f,
-                freqX = 1f, freqY = 2f, phaseOff = 2.40f,
-                radiusFactor = 0.66f, useMinDim = false, breatheAmp = 0.05f,
-                color = cIndigo, coreAlpha = (if (dark) 0.105f else 0.08f) * k,
+                freqX = 1f, freqY = 1f, phaseOff = 0.25f,
+                radiusFactor = 0.68f, useMinDim = false, breatheAmp = 0.055f,
+                color = cSapphire, coreAlpha = (if (dark) 0.22f else 0.14f) * k,
             ),
-            // Whisper-light top-right cool cyan rim glow
+            // 2. Upper-right luminous violet-indigo wash
             GlowOrbSpec(
-                baseX = 0.86f, baseY = 0.16f,
-                ampX = 0.045f, ampY = 0.045f,
-                freqX = 2f, freqY = 1f, phaseOff = 4.30f,
-                radiusFactor = 0.50f, useMinDim = true, breatheAmp = 0.04f,
-                color = cCyan, coreAlpha = (if (dark) 0.075f else 0.065f) * k,
+                baseX = 0.84f, baseY = 0.22f,
+                ampX = 0.055f, ampY = 0.05f,
+                freqX = 2f, freqY = 1f, phaseOff = 1.85f,
+                radiusFactor = 0.62f, useMinDim = false, breatheAmp = 0.05f,
+                color = cViolet, coreAlpha = (if (dark) 0.19f else 0.12f) * k,
+            ),
+            // 3. Center-left cool cyan-teal glow across mid screen
+            GlowOrbSpec(
+                baseX = 0.28f, baseY = 0.54f,
+                ampX = 0.07f, ampY = 0.055f,
+                freqX = 1f, freqY = 2f, phaseOff = 3.40f,
+                radiusFactor = 0.58f, useMinDim = true, breatheAmp = 0.05f,
+                color = cCyan, coreAlpha = (if (dark) 0.16f else 0.10f) * k,
+            ),
+            // 4. Center-right soft rose-magenta whisper glow
+            GlowOrbSpec(
+                baseX = 0.76f, baseY = 0.62f,
+                ampX = 0.06f, ampY = 0.055f,
+                freqX = 1f, freqY = 1f, phaseOff = 4.90f,
+                radiusFactor = 0.56f, useMinDim = true, breatheAmp = 0.045f,
+                color = cRose, coreAlpha = (if (dark) 0.145f else 0.095f) * k,
+            ),
+            // 5. Lower-center emerald-indigo atmospheric bloom
+            GlowOrbSpec(
+                baseX = 0.48f, baseY = 0.88f,
+                ampX = 0.075f, ampY = 0.045f,
+                freqX = 2f, freqY = 1f, phaseOff = 5.65f,
+                radiusFactor = 0.64f, useMinDim = false, breatheAmp = 0.05f,
+                color = lerp(cEmerald, cSapphire, 0.45f), coreAlpha = (if (dark) 0.175f else 0.11f) * k,
             ),
         )
     }
@@ -140,18 +158,18 @@ fun WorkspaceGlow(
                 val h = size.height
                 val minDim = minOf(w, h).coerceAtLeast(1f)
                 val maxDim = maxOf(w, h).coerceAtLeast(1f)
-                // Smooth 7-stop cubic-eased radial falloff prevents banding & harsh circle rings on OLED.
+                // Smooth 7-stop cubic-eased radial falloff prevents banding & harsh rings on OLED.
                 val cachedOrbs = orbs.map { spec ->
-                    val r = ((if (spec.useMinDim) minDim else maxDim) * spec.radiusFactor).coerceAtLeast(48f)
-                    val a = spec.coreAlpha.coerceIn(0f, 0.22f)
+                    val r = ((if (spec.useMinDim) minDim else maxDim) * spec.radiusFactor).coerceAtLeast(64f)
+                    val a = spec.coreAlpha.coerceIn(0f, 0.28f)
                     val brush = Brush.radialGradient(
                         colorStops = arrayOf(
                             0.00f to spec.color.copy(alpha = a),
-                            0.18f to spec.color.copy(alpha = a * 0.76f),
-                            0.36f to spec.color.copy(alpha = a * 0.46f),
-                            0.55f to spec.color.copy(alpha = a * 0.22f),
-                            0.74f to spec.color.copy(alpha = a * 0.08f),
-                            0.89f to spec.color.copy(alpha = a * 0.02f),
+                            0.18f to spec.color.copy(alpha = a * 0.78f),
+                            0.36f to spec.color.copy(alpha = a * 0.50f),
+                            0.55f to spec.color.copy(alpha = a * 0.25f),
+                            0.74f to spec.color.copy(alpha = a * 0.09f),
+                            0.89f to spec.color.copy(alpha = a * 0.025f),
                             1.00f to Color.Transparent,
                         ),
                         center = Offset.Zero,

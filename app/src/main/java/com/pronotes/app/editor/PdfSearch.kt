@@ -84,6 +84,36 @@ class PdfTextIndex private constructor(private val pages: Map<Int, PageText>) {
     /** All text of one PDF page (for reading and flashcard study). */
     fun pageText(pdfPage: Int): String = pages[pdfPage]?.text ?: ""
 
+    /** Finds the bounding line rectangles on [pdfPage] matching a Read Aloud [sentence]. */
+    fun sentenceLineRects(pdfPage: Int, sentence: String): List<RectF> {
+        val pt = pages[pdfPage] ?: return emptyList()
+        val rawQuery = foldSearchString(sentence.trim()).first.trim()
+        if (rawQuery.length < 2) return emptyList()
+        val (folded, idxMap) = foldSearchString(pt.text)
+        if (folded.isEmpty()) return emptyList()
+
+        // Try exact sentence match first, then progressive prefix probes (robust to minor punctuation/hyphen differences)
+        val words = rawQuery.split(' ').filter { it.isNotEmpty() }
+        val probes = ArrayList<String>(4)
+        probes += rawQuery
+        if (words.size > 7) probes += words.take(7).joinToString(" ")
+        if (words.size > 4) probes += words.take(4).joinToString(" ")
+        if (words.size > 2) probes += words.take(2).joinToString(" ")
+
+        for (probe in probes) {
+            if (probe.length < 3) continue
+            val at = folded.indexOf(probe)
+            if (at >= 0) {
+                val endIdx = (at + rawQuery.length - 1).coerceAtMost(folded.lastIndex)
+                val origStart = idxMap[at.coerceIn(0, idxMap.lastIndex)]
+                val origEnd = (idxMap[endIdx.coerceIn(0, idxMap.lastIndex)] + 1).coerceAtMost(pt.boxes.size)
+                val rects = mergeLine((origStart until origEnd).mapNotNull { pt.boxes.getOrNull(it) })
+                if (rects.isNotEmpty()) return rects
+            }
+        }
+        return emptyList()
+    }
+
     /** Character under (x, y) in page units, or the nearest one on that line. */
     fun charAt(pdfPage: Int, x: Float, y: Float): Int? {
         val pt = pages[pdfPage] ?: return null

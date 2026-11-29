@@ -682,7 +682,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         bmp
     }
 
-    /** Saves the current Lasso selection as a reusable custom sticker in the Stickers library. */
+    /** Saves the current Lasso selection as a reusable custom sticker with automatic background cutout when separable. */
     fun saveSelectionAsSticker() {
         if (selection.isEmpty()) return
         viewModelScope.launch {
@@ -691,22 +691,27 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
                 say("Nothing selected to save as sticker")
                 return@launch
             }
-            val saved = withContext(Dispatchers.IO) {
+            val (saved, didCutout) = withContext(Dispatchers.IO) {
+                var cutoutBmp: Bitmap? = null
                 try {
-                    StickerLibrary.saveCustomBitmap(getApplication<Application>(), bmp)
+                    val (processed, separated) = StickerLibrary.cutoutLassoSticker(bmp)
+                    if (processed !== bmp) cutoutBmp = processed
+                    val file = StickerLibrary.saveCustomBitmap(getApplication<Application>(), processed)
+                    file to separated
                 } finally {
+                    if (cutoutBmp != null && cutoutBmp !== bmp) cutoutBmp?.recycle()
                     bmp.recycle()
                 }
             }
             if (saved != null) {
-                say("Saved to Stickers")
+                say(if (didCutout) "Saved cutout sticker" else "Saved to Stickers")
             } else {
                 say("Could not save sticker")
             }
         }
     }
 
-    /** Saves a cropped page/PDF region (masked to [outline] if provided) as a reusable custom sticker. */
+    /** Saves a cropped page/PDF region (masked to [outline] if provided) as a reusable custom sticker with automatic background cutout. */
     fun saveRegionAsSticker(page: Int, rect: RectF, outline: List<Pair<Float, Float>>? = null) {
         val p = pages.getOrNull(page) ?: return
         viewModelScope.launch {
@@ -715,16 +720,21 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
                 say("Could not capture area")
                 return@launch
             }
-            val saved = withContext(Dispatchers.IO) {
+            val (saved, didCutout) = withContext(Dispatchers.IO) {
+                var cutoutBmp: Bitmap? = null
                 try {
-                    StickerLibrary.saveCustomBitmap(getApplication<Application>(), bmp)
+                    val (processed, separated) = StickerLibrary.cutoutLassoSticker(bmp)
+                    if (processed !== bmp) cutoutBmp = processed
+                    val file = StickerLibrary.saveCustomBitmap(getApplication<Application>(), processed)
+                    file to separated
                 } finally {
+                    if (cutoutBmp != null && cutoutBmp !== bmp) cutoutBmp?.recycle()
                     bmp.recycle()
                 }
             }
             clearPdfRegionSel()
             if (saved != null) {
-                say("Saved to Stickers")
+                say(if (didCutout) "Saved cutout sticker" else "Saved to Stickers")
             } else {
                 say("Could not save sticker")
             }
@@ -1976,7 +1986,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
             pages = basePages,
             currentPage = activeIdx,
             color = color,
-            fontSize = fontSize.coerceIn(14f, 44f),
+            fontSize = fontSize.coerceIn(10f, 72f),
             font = font,
             collapsed = collapsed,
             pinned = pinned,
@@ -2057,7 +2067,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         val rawPages = (pagesList ?: edit.item.resolvedPages()).toMutableList()
         var activeIdx = (currentPageIndex ?: edit.item.activePageIndex()).coerceIn(0, (rawPages.size - 1).coerceAtLeast(0))
         if (rawPages.isEmpty()) rawPages += text else rawPages[activeIdx] = text
-        val cleanFontSize = fontSize.coerceIn(14f, 44f)
+        val cleanFontSize = fontSize.coerceIn(10f, 72f)
         val finalPages = if (autoPaginate) {
             StickyPagination.autoPaginatePages(rawPages, edit.item.w, edit.item.h, cleanFontSize, font)
         } else {
@@ -3199,15 +3209,23 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         pdfRegionSel = null
         viewModelScope.launch {
             val bmp = clippedRegionBitmap(p, sel.rect, sel.outline) ?: return@launch
-            withContext(Dispatchers.IO) {
-                val app = getApplication<Application>()
-                val tmp = File(app.cacheDir, "pdf_sticker_${System.currentTimeMillis()}.png")
-                tmp.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 95, it) }
-                runCatching { StickerLibrary.import(app, Uri.fromFile(tmp), autoRemoveBg = false) }
-                tmp.delete()
+            val (saved, didCutout) = withContext(Dispatchers.IO) {
+                var cutoutBmp: Bitmap? = null
+                try {
+                    val (processed, separated) = StickerLibrary.cutoutLassoSticker(bmp)
+                    if (processed !== bmp) cutoutBmp = processed
+                    val file = StickerLibrary.saveCustomBitmap(getApplication<Application>(), processed)
+                    file to separated
+                } finally {
+                    if (cutoutBmp != null && cutoutBmp !== bmp) cutoutBmp?.recycle()
+                    bmp.recycle()
+                }
             }
-            bmp.recycle()
-            say("Saved PDF cutout to Stickers")
+            if (saved != null) {
+                say(if (didCutout) "Saved cutout sticker" else "Saved PDF sticker")
+            } else {
+                say("Could not save sticker")
+            }
         }
     }
 
@@ -3229,6 +3247,17 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
     /** Text of single PDF pages, read on demand so long-press works at once even on huge PDFs. */
     internal val pageTextIdx = java.util.concurrent.ConcurrentHashMap<Int, PdfTextIndex>()
     internal var pageTextJob: Job? = null
+
+    /** Page index currently being narrated by Read Aloud (for on-screen line animation). */
+    var readAloudPage by mutableStateOf(-1)
+
+    /** Returns exact page-coordinate line rectangles for the currently spoken Read Aloud sentence on a PDF page. */
+    fun readAloudLineRects(pageIdx: Int, sentence: String): List<RectF> {
+        val p = pages.getOrNull(pageIdx) ?: return emptyList()
+        if (p.pdfPage < 0 || sentence.isBlank()) return emptyList()
+        val idx = pageTextIdx[p.pdfPage] ?: return emptyList()
+        return idx.sentenceLineRects(p.pdfPage, sentence)
+    }
 
     // --------------------------------------------------------------- collab & reader helpers
 

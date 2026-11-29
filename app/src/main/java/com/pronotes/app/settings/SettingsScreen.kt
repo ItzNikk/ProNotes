@@ -1869,6 +1869,40 @@ private fun Detail(
                             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         HorizontalDivider(Modifier.padding(start = 56.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                        var showChangelog by remember { mutableStateOf(false) }
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable { showChangelog = true }
+                                .padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            ProIconView(ProIcon.INFO, Color(0xFFA78BFA), Modifier.size(22.dp))
+                            Spacer(Modifier.size(16.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text("What's New", fontWeight = FontWeight.SemiBold)
+                                Text("View categorized release notes and changelog", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (showChangelog) {
+                            AppDialog(
+                                onDismissRequest = { showChangelog = false },
+                                title = { Text("What's New", fontWeight = FontWeight.Bold) },
+                                text = {
+                                    Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                                        com.pronotes.app.ui.ChangelogContent(
+                                            com.pronotes.app.data.Updater.release?.notes?.takeIf { it.isNotBlank() }
+                                                ?: com.pronotes.app.ui.BUILT_IN_CHANGELOG_MD,
+                                        )
+                                    }
+                                },
+                                confirmButton = {
+                                    TextButton(onClick = { showChangelog = false }) { Text("Done") }
+                                },
+                            )
+                        }
+                        HorizontalDivider(Modifier.padding(start = 56.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
                         UpdateRow()
                         HorizontalDivider(Modifier.padding(start = 56.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
                         Toggle("Check for updates automatically", "Check when the library opens", s.autoUpdateCheck) { v -> up { it.copy(autoUpdateCheck = v) } }

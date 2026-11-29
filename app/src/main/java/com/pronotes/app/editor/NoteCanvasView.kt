@@ -48,6 +48,18 @@ enum class Tool { PEN, CRAYON, HIGHLIGHTER, ERASER, SHAPE, LASSO, MINDMAP, TEXT,
 
 enum class TapeMode { STRAIGHT, RECTANGLE, FREEHAND }
 
+/** Snapshot of active Read Aloud playback pushed to the canvas for on-screen line animation. */
+data class ReadAloudCanvasState(
+    val active: Boolean = false,
+    val isPlaying: Boolean = false,
+    val pageIndex: Int = -1,
+    val sentence: String = "",
+    val sentenceIndex: Int = 0,
+    val totalSentences: Int = 0,
+    val wordStart: Int = 0,
+    val wordEnd: Int = 0,
+)
+
 /** Callbacks from the canvas to the editor state. Page indices refer to the notebook's page list. */
 interface CanvasHost {
     fun brush(tool: Tool): Brush
@@ -128,6 +140,8 @@ interface CanvasHost {
     fun onAutoConvertWriteBox(page: Int, boxId: Long) {}
     /** Called when user focuses or taps inside/outside a WriteBoxItem. */
     fun onSelectWriteBox(page: Int, boxId: Long?) {}
+    /** Returns page-space line rectangles for the currently spoken Read Aloud sentence (e.g. from PDF text index). */
+    fun readAloudLineRects(page: Int, sentence: String): List<RectF> = emptyList()
     /** Shows a brief non-blocking hint (e.g. 'Shape not recognised'). */
     fun onHint(message: String) {}
     /** Called when scribble-to-erase removed one or more items so an undo snackbar can appear. */
@@ -280,25 +294,50 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
     internal var linkFlash: Triple<Int, Float, Float>? = null
     internal var linkFlashAt = 0L
 
+    internal var readAloudState: ReadAloudCanvasState = ReadAloudCanvasState()
+
+    fun setReadAloudState(state: ReadAloudCanvasState) {
+        if (readAloudState == state) return
+        readAloudState = state
+        layer.invalidate()
+    }
+
     private fun linkAt(x: Float, y: Float): LinkEnd? {
         val ends = host.linkEnds()
         if (ends.isEmpty()) return null
         val a = FloatArray(2)
         return ends.firstOrNull { e ->
             if (e.page !in pages.indices) return@firstOrNull false
-            a[0] = e.x; a[1] = e.y; pageMatrix(e.page, tmpMatrix).mapPoints(a)
+            val m = pageMatrix(e.page, tmpMatrix)
+            val b = e.box
+            if (b != null) {
+                // Inline underline-end link badge hit test
+                a[0] = b.right; a[1] = b.bottom
+                m.mapPoints(a)
+                if (hypot(x - (a[0] + 7f * density), y - (a[1] + 2.5f * density)) < 22f * density) return@firstOrNull true
+            }
+            a[0] = e.x; a[1] = e.y; m.mapPoints(a)
             hypot(x - a[0], y - a[1]) < 24f * density
         }
     }
 
-    /** A finger tap (or any tap in read-only mode) inside linked content. */
+    /** A finger tap (or any tap in read-only mode) inside linked content or directly on its underline. */
     internal fun linkBoxAt(x: Float, y: Float): LinkEnd? {
         val ends = host.linkEnds()
         if (ends.isEmpty()) return null
         val (dx, dy) = toDoc(x, y)
         val pi = pageAt(dx, dy)
         val (lx, ly) = toLocal(x, y, pi)
-        return ends.firstOrNull { e -> e.page == pi && e.box != null && RectF(e.box).apply { inset(-12f, -12f) }.contains(lx, ly) }
+        return ends.firstOrNull { e ->
+            if (e.page != pi || e.box == null) return@firstOrNull false
+            val hit = RectF(e.box).apply {
+                left -= 12f
+                top -= 10f
+                right += 28f
+                bottom += 22f
+            }
+            hit.contains(lx, ly)
+        }
     }
 
     internal fun jumpTo(e: LinkEnd) {
@@ -384,7 +423,8 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         }
     /** Live move / resize / rotate of the selection, in page coordinates. Baked in on release. */
     internal var liveMatrix: Matrix? = null
-    internal enum class Grab { MOVE, SCALE, STRETCH_L, STRETCH_R, STRETCH_T, STRETCH_B, ROTATE }
+    internal enum class Grab { MOVE, SCALE, STRETCH_L, STRETCH_R, STRETCH_T, STRETCH_B, ROTATE, PEN_TRANSFORM }
+    internal var penBtnTransformActive = false
     internal var grab = Grab.MOVE
     internal var anchorX = 0f
     internal var anchorY = 0f
@@ -1063,6 +1103,7 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
     internal var dragStickyOrigY = 0f
     internal var dragStickyOrigW = 0f
     internal var dragStickyOrigH = 0f
+    internal var dragStickyOrigFontSize = 20f
     internal var dragStickyDownWx = 0f
     internal var dragStickyDownWy = 0f
     internal var dragStickyActive = false
@@ -1103,8 +1144,12 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         if (dragStickyResize) {
             val nw = (dragStickyOrigW + dx).coerceIn(180f, (p.width - sticky.x - 16f).coerceAtLeast(180f))
             val nh = (dragStickyOrigH + dy).coerceIn(140f, (p.height - sticky.y - 16f).coerceAtLeast(140f))
+            val scaleRatio = kotlin.math.sqrt(
+                ((nw / dragStickyOrigW.coerceAtLeast(1f)) * (nh / dragStickyOrigH.coerceAtLeast(1f))).toDouble(),
+            ).toFloat()
+            val scaledFont = (dragStickyOrigFontSize * scaleRatio).coerceIn(10f, 72f)
             val updated = p.items.map { item ->
-                if (item is StickyItem && item.id == dragStickyId) item.copy(w = nw, h = nh) else item
+                if (item is StickyItem && item.id == dragStickyId) item.copy(w = nw, h = nh, fontSize = scaledFont) else item
             }
             pages = pages.toMutableList().also { it[dragStickyPage] = p.copy(items = updated) }
             layer.invalidate()
@@ -1596,6 +1641,26 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         val (wx, wy) = toLocal(px, py, activePage)
         points += wx to wy
         lastMovePt = wx to wy
+
+        // Inside an active Lasso selection, holding the stylus side button enables instant resize & rotate;
+        // releasing the side button immediately commits and stops transform mode.
+        val penButtonForTransform = selection.isNotEmpty() && !capturing && !linkPicking &&
+            isPen(e.getToolType(pIdx)) &&
+            (sideButtonHeld(e) || (buttonDown && (SystemClock.uptimeMillis() - lastHoverButtonHeldAt < 240L)))
+        if (penButtonForTransform) {
+            penBtnTransformActive = true
+            selectionTransformEnabled = true
+            strokeSideButtonLatched = false
+            strokeTool = Tool.LASSO
+            if (beginGrab(px, py, allowPenFreeTransform = true)) {
+                buzz(HapticFeedbackConstants.CLOCK_TICK)
+                layer.invalidate()
+                return
+            }
+            penBtnTransformActive = false
+            selectionTransformEnabled = false
+        }
+
         val t = effectiveTool(e, pIdx)
         strokeTool = t
         if (capturing) {
@@ -1633,6 +1698,7 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                 dragStickyOrigY = resizeSticky.y
                 dragStickyOrigW = resizeSticky.w
                 dragStickyOrigH = resizeSticky.h
+                dragStickyOrigFontSize = resizeSticky.fontSize
                 dragStickyDownWx = wx
                 dragStickyDownWy = wy
                 dragStickyActive = true
@@ -1963,6 +2029,16 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                         layer.invalidate()
                     }
                     Mode.MOVE -> {
+                        if (penBtnTransformActive && isPen(e.getToolType(idx)) && !sideButtonHeld(e)) {
+                            // Releasing the pen side button immediately commits and stops resize/rotate mode.
+                            commitMove()
+                            penBtnTransformActive = false
+                            selectionTransformEnabled = false
+                            mode = Mode.IGNORE
+                            buzz(HapticFeedbackConstants.CLOCK_TICK)
+                            layer.invalidate()
+                            return
+                        }
                         val sx = e.getX(idx)
                         val sy = e.getY(idx)
                         dragScreenX = sx
@@ -2125,7 +2201,13 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                         }
                         layer.invalidate()
                     }
-                    Mode.MOVE -> commitMove()
+                    Mode.MOVE -> {
+                        commitMove()
+                        if (penBtnTransformActive) {
+                            penBtnTransformActive = false
+                            selectionTransformEnabled = false
+                        }
+                    }
                     Mode.LASER -> laserUp()
                     Mode.SHAPE_DRAG -> {
                         // Build from the final pen position, so a quick flick still makes a full-size shape.
@@ -3386,16 +3468,29 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
             when (event.actionMasked) {
                 MotionEvent.ACTION_HOVER_MOVE, MotionEvent.ACTION_HOVER_ENTER -> {
                     stylusHovering = true
-                    if (sideButtonHeld(event)) lastHoverButtonHeldAt = SystemClock.uptimeMillis()
-                    val erasing = effectiveTool(event) == Tool.ERASER
+                    val sideHeld = sideButtonHeld(event)
+                    if (sideHeld) lastHoverButtonHeldAt = SystemClock.uptimeMillis()
+                    if (selection.isNotEmpty() && !capturing && !linkPicking) {
+                        if (sideHeld && !penBtnTransformActive) {
+                            penBtnTransformActive = true
+                            selectionTransformEnabled = true
+                        } else if (!sideHeld && penBtnTransformActive) {
+                            penBtnTransformActive = false
+                            selectionTransformEnabled = false
+                        }
+                    } else if (penBtnTransformActive && !sideHeld) {
+                        penBtnTransformActive = false
+                        selectionTransformEnabled = false
+                    }
+                    val erasing = !penBtnTransformActive && effectiveTool(event) == Tool.ERASER
                     layer.hoverAt = if (erasing) event.x to event.y else null
                     // Hover preview: custom imported hover cursor or a dot in the pen's colour and size.
                     val hasCustomHover = settings.customHoverIconPath.isNotBlank()
-                    layer.hoverDot = if (!erasing && settings.hoverCursor && stylusPointer == -1 && mode == Mode.NONE &&
+                    layer.hoverDot = if (!erasing && !penBtnTransformActive && settings.hoverCursor && stylusPointer == -1 && mode == Mode.NONE &&
                         (hasCustomHover || tool == Tool.PEN || tool == Tool.CRAYON || tool == Tool.AUTO_TEXT || tool == Tool.HIGHLIGHTER || tool == Tool.SHAPE))
                         (host.hoverInk() ?: (0xFF3D6CF4.toInt() to 6f)).let { (c, s) -> Triple(event.x, event.y, c to s * scale) } else null
                     // Update writing guide line position when hovering in Auto-Text or Align Handwriting mode
-                    if (!erasing && settings.toolDefaults.alignGuideLine && (tool == Tool.AUTO_TEXT || (tool == Tool.PEN && settings.toolDefaults.alignHandwriting))) {
+                    if (!erasing && !penBtnTransformActive && settings.toolDefaults.alignGuideLine && (tool == Tool.AUTO_TEXT || (tool == Tool.PEN && settings.toolDefaults.alignHandwriting))) {
                         val (ddx, ddy) = toDoc(event.x, event.y)
                         val pi = pageAt(ddx, ddy)
                         if (pi in pages.indices) {
@@ -3413,6 +3508,10 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                     stylusHovering = false
                     buttonDown = false
                     lastHoverButtonHeldAt = 0L
+                    if (penBtnTransformActive && mode != Mode.MOVE) {
+                        penBtnTransformActive = false
+                        selectionTransformEnabled = false
+                    }
                     clearHover()
                 }
             }

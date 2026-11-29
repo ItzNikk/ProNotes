@@ -66,11 +66,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import com.pronotes.app.ui.AppMenuItem
+import com.pronotes.app.ui.ApplySmoothBlurredPopupWindow
+import com.pronotes.app.ui.LocalReduceEffects
 import com.pronotes.app.ui.LocalReduceMotion
+import com.pronotes.app.ui.LocalScrollStacking
 import com.pronotes.app.ui.appCardShape
+import com.pronotes.app.ui.bottomOnlyDropdownStack
 import com.pronotes.app.ui.tactilePressScale
 
 private val CreateMenuAccents = listOf(
@@ -178,10 +183,30 @@ internal fun LibraryCreateMenu(
         }
 
         if (expandedState.currentState || expandedState.targetState) {
-            val surfaceBg = scheme.surfaceContainerHigh
-            val borderCol = scheme.outlineVariant.copy(alpha = 0.44f)
+            val reduceEffects = LocalReduceEffects.current
+            val scrollStacking = LocalScrollStacking.current
+            val isDark = scheme.surface.luminance() < 0.45f
+            val glassBg = remember(isDark, reduceEffects, scheme.surfaceContainerHigh) {
+                when {
+                    reduceEffects -> scheme.surfaceContainerHigh
+                    isDark -> Color(0xDC0B0D14)
+                    else -> Color(0xEAF8FAFF)
+                }
+            }
+            val rowBg = remember(isDark) {
+                if (isDark) Color(0xFF141824).copy(alpha = 0.74f) else Color.White.copy(alpha = 0.78f)
+            }
+            val borderCol = remember(isDark, scheme.outlineVariant) {
+                if (isDark) Color.White.copy(alpha = 0.13f) else scheme.outlineVariant.copy(alpha = 0.52f)
+            }
+            val topHighlight = remember(isDark) {
+                if (isDark) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.90f)
+            }
             val dividerColor = scheme.onSurface.copy(alpha = 0.08f)
             val disabledColor = scheme.onSurface.copy(alpha = 0.38f)
+            val bottomInsetPx = remember(density) { with(density) { 10.dp.toPx() } }
+            val itemGapPx = remember(density) { with(density) { 4.dp.toPx() } }
+            val peekStepPx = remember(density) { with(density) { 6.dp.toPx() } }
 
             Popup(
                 alignment = Alignment.TopEnd,
@@ -189,6 +214,13 @@ internal fun LibraryCreateMenu(
                 onDismissRequest = { expanded = false },
                 properties = PopupProperties(focusable = true),
             ) {
+                ApplySmoothBlurredPopupWindow(enableBlur = !reduceEffects)
+                val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+                val canScrollDown by remember(listState) {
+                    androidx.compose.runtime.derivedStateOf { listState.canScrollForward }
+                }
+                val stackEnabled = scrollStacking && !reduceMotion && items.size >= 2
+
                 AnimatedVisibility(
                     visibleState = expandedState,
                     enter = if (reduceMotion) fadeIn(snap()) else {
@@ -211,7 +243,7 @@ internal fun LibraryCreateMenu(
                     Column(
                         horizontalAlignment = Alignment.End,
                         modifier = Modifier
-                            .width(292.dp)
+                            .width(296.dp)
                             .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha },
                     ) {
                         // Connected caret aligned directly under the center of the 48.dp + button
@@ -226,7 +258,7 @@ internal fun LibraryCreateMenu(
                                 lineTo(size.width, size.height + 1f)
                                 close()
                             }
-                            drawPath(tri, surfaceBg)
+                            drawPath(tri, glassBg)
                             val strokePath = Path().apply {
                                 moveTo(0.5f, size.height)
                                 lineTo(size.width * 0.5f, 0.5f)
@@ -238,108 +270,178 @@ internal fun LibraryCreateMenu(
                                 style = Stroke(width = 1.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
                             )
                         }
-                        Surface(
-                            shape = cardShape,
-                            color = surfaceBg,
-                            tonalElevation = 0.dp,
-                            shadowElevation = 3.dp,
-                            border = BorderStroke(1.dp, borderCol),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 540.dp),
+
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            val scrollState = rememberScrollState()
-                            Column(
+                            Surface(
+                                shape = cardShape,
+                                color = glassBg,
+                                tonalElevation = 0.dp,
+                                shadowElevation = if (reduceEffects) 3.dp else 12.dp,
+                                border = BorderStroke(1.dp, borderCol),
                                 modifier = Modifier
-                                    .verticalScroll(scrollState)
-                                    .padding(bottom = 8.dp),
+                                    .fillMaxWidth()
+                                    .heightIn(max = 430.dp),
                             ) {
-                                Column(
-                                    Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(
+                                            androidx.compose.ui.graphics.Brush.verticalGradient(
+                                                colorStops = arrayOf(
+                                                    0f to topHighlight,
+                                                    0.15f to Color.Transparent,
+                                                    1f to Color.Black.copy(alpha = if (isDark) 0.22f else 0.04f),
+                                                ),
+                                            ),
+                                        ),
                                 ) {
-                                    Text(
-                                        label,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = scheme.onSurface,
-                                    )
-                                    Text(
-                                        "Notebooks, imports and study tools",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = scheme.onSurfaceVariant,
-                                    )
-                                }
-                                items.forEachIndexed { index, item ->
-                                    val group = groupForIndex(index)
-                                    val accent = CreateMenuAccents[group]
-                                    val badgeTint = CreateMenuBadgeTints[group]
-                                    if (isGroupStart(index)) {
-                                        if (index != 0) {
-                                            HorizontalDivider(
-                                                Modifier.padding(horizontal = 14.dp, vertical = 5.dp),
-                                                color = dividerColor,
-                                            )
-                                        }
-                                        Text(
-                                            CreateMenuGroupTitles[group],
-                                            Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = accent,
-                                        )
-                                    }
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(44.dp)
-                                            .padding(horizontal = 8.dp, vertical = 1.dp)
-                                            .clip(CreateMenuRowShape)
-                                            .clickable(enabled = item.enabled) {
-                                                expanded = false
-                                                item.onClick()
-                                            }
-                                            .padding(horizontal = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    androidx.compose.foundation.lazy.LazyColumn(
+                                        state = listState,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                                            top = 6.dp,
+                                            bottom = if (canScrollDown) 16.dp else 8.dp,
+                                        ),
                                     ) {
-                                        Box(
-                                            Modifier
-                                                .size(32.dp)
-                                                .background(badgeTint, CreateMenuBadgeShape),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            val vec = item.iconVector
-                                            when {
-                                                vec != null -> Icon(
-                                                    imageVector = vec,
-                                                    contentDescription = null,
-                                                    tint = accent,
-                                                    modifier = Modifier.size(19.dp),
+                                        item(key = "__header__") {
+                                            Column(
+                                                Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                            ) {
+                                                Text(
+                                                    label,
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = scheme.onSurface,
                                                 )
-                                                item.icon != null -> CompositionLocalProvider(LocalContentColor provides accent) {
-                                                    item.icon.invoke()
-                                                }
-                                                else -> Icon(
-                                                    imageVector = Icons.Rounded.ChevronRight,
-                                                    contentDescription = null,
-                                                    tint = accent,
-                                                    modifier = Modifier.size(18.dp),
+                                                Text(
+                                                    "Notebooks, imports and study tools",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = scheme.onSurfaceVariant,
                                                 )
                                             }
                                         }
-                                        Text(
-                                            item.label,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.Medium,
-                                            color = if (item.enabled) scheme.onSurface else disabledColor,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f),
-                                        )
+                                        items.forEachIndexed { index, item ->
+                                            val group = groupForIndex(index)
+                                            val accent = CreateMenuAccents[group]
+                                            val badgeTint = CreateMenuBadgeTints[group]
+                                            if (isGroupStart(index)) {
+                                                item(key = "__group_$group") {
+                                                    Column(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .bottomOnlyDropdownStack(
+                                                                listState = listState,
+                                                                itemKey = "__group_$group",
+                                                                enabled = stackEnabled,
+                                                                bottomInsetPx = bottomInsetPx,
+                                                                itemGapPx = itemGapPx,
+                                                                peekStepPx = peekStepPx,
+                                                            ),
+                                                    ) {
+                                                        if (index != 0) {
+                                                            HorizontalDivider(
+                                                                Modifier.padding(horizontal = 14.dp, vertical = 5.dp),
+                                                                color = dividerColor,
+                                                            )
+                                                        }
+                                                        Text(
+                                                            CreateMenuGroupTitles[group],
+                                                            Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = accent,
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            val rowKey = "create_${index}_${item.label}"
+                                            item(key = rowKey) {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .bottomOnlyDropdownStack(
+                                                            listState = listState,
+                                                            itemKey = rowKey,
+                                                            enabled = stackEnabled,
+                                                            bottomInsetPx = bottomInsetPx,
+                                                            itemGapPx = itemGapPx,
+                                                            peekStepPx = peekStepPx,
+                                                        )
+                                                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                                                        .height(44.dp)
+                                                        .clip(CreateMenuRowShape)
+                                                        .background(rowBg)
+                                                        .clickable(enabled = item.enabled) {
+                                                            expanded = false
+                                                            item.onClick()
+                                                        }
+                                                        .padding(horizontal = 8.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                                ) {
+                                                    Box(
+                                                        Modifier
+                                                            .size(32.dp)
+                                                            .background(badgeTint, CreateMenuBadgeShape),
+                                                        contentAlignment = Alignment.Center,
+                                                    ) {
+                                                        val vec = item.iconVector
+                                                        when {
+                                                            vec != null -> Icon(
+                                                                imageVector = vec,
+                                                                contentDescription = null,
+                                                                tint = accent,
+                                                                modifier = Modifier.size(19.dp),
+                                                            )
+                                                            item.icon != null -> CompositionLocalProvider(LocalContentColor provides accent) {
+                                                                item.icon.invoke()
+                                                            }
+                                                            else -> Icon(
+                                                                imageVector = Icons.Rounded.ChevronRight,
+                                                                contentDescription = null,
+                                                                tint = accent,
+                                                                modifier = Modifier.size(18.dp),
+                                                            )
+                                                        }
+                                                    }
+                                                    Text(
+                                                        item.label,
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        fontWeight = FontWeight.Medium,
+                                                        color = if (item.enabled) scheme.onSurface else disabledColor,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f),
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
                                 }
-                                Spacer(Modifier.height(2.dp))
+                            }
+
+                            // Bottom-only stacked deck ridges (strictly at the bottom, never at the top)
+                            if (stackEnabled) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(0.92f)
+                                        .height(if (canScrollDown) 5.dp else 4.dp)
+                                        .clip(RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp))
+                                        .background(glassBg.copy(alpha = if (isDark) 0.78f else 0.82f)),
+                                )
+                                if (items.size >= 4 || canScrollDown) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(0.84f)
+                                            .height(4.dp)
+                                            .clip(RoundedCornerShape(bottomStart = 10.dp, bottomEnd = 10.dp))
+                                            .background(glassBg.copy(alpha = if (isDark) 0.50f else 0.56f)),
+                                    )
+                                }
                             }
                         }
                     }

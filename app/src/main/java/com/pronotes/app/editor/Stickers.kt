@@ -136,6 +136,291 @@ object StickerLibrary {
         }
     }.getOrNull()
 
+    /**
+     * Automatically separates a uniform or paper background inside a lasso-captured bitmap
+     * (supporting both rectangular crops and freehand polygon-clipped regions with transparent exteriors).
+     * Returns the resulting tightly cropped sticker bitmap and `true` if background was cleanly cut out.
+     */
+    fun cutoutLassoSticker(bitmap: Bitmap): Pair<Bitmap, Boolean> {
+        val w = bitmap.width
+        val h = bitmap.height
+        if (w < 12 || h < 12) return bitmap to false
+        val total = w * h
+        val pixels = IntArray(total)
+        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+
+        var opaqueCount = 0
+        val perimeterIndices = IntArray(total)
+        var perimeterLen = 0
+        for (y in 0 until h) {
+            val row = y * w
+            for (x in 0 until w) {
+                val idx = row + x
+                val a = pixels[idx] ushr 24
+                if (a >= 180) {
+                    opaqueCount++
+                    val touchesEdge = x == 0 || x == w - 1 || y == 0 || y == h - 1 ||
+                        (pixels[idx - 1] ushr 24) < 64 ||
+                        (pixels[idx + 1] ushr 24) < 64 ||
+                        (pixels[idx - w] ushr 24) < 64 ||
+                        (pixels[idx + w] ushr 24) < 64
+                    if (touchesEdge) {
+                        perimeterIndices[perimeterLen++] = idx
+                    }
+                }
+            }
+        }
+
+        // If the bitmap is already sparse transparent ink/drawings, just trim transparent padding cleanly
+        val opaqueRatio = opaqueCount.toFloat() / total.toFloat()
+        if (perimeterLen < 16 || (opaqueRatio < 0.22f && opaqueCount < 3600)) {
+            return (trimTransparentBounds(pixels, w, h, pad = 8) ?: bitmap) to false
+        }
+
+        // Sample colors along the lasso perimeter (works for both polygon and rectangle captures)
+        val step = (perimeterLen / 600).coerceAtLeast(1)
+        val borderColors = ArrayList<Int>(perimeterLen / step + 1)
+        var pi = 0
+        while (pi < perimeterLen) {
+            borderColors += pixels[perimeterIndices[pi]]
+            pi += step
+        }
+        if (borderColors.isEmpty()) return (trimTransparentBounds(pixels, w, h, pad = 8) ?: bitmap) to false
+
+        // Cluster up to 4 background color seeds along the lasso perimeter
+        val seeds = ArrayList<Int>(4)
+        seeds += borderColors.first()
+        for (c in borderColors) {
+            if (seeds.size >= 4) break
+            if (seeds.all { perceptualColorDistSq(it, c) > 34 * 34 }) seeds += c
+        }
+        val seedR = DoubleArray(seeds.size) { Color.red(seeds[it]).toDouble() }
+        val seedG = DoubleArray(seeds.size) { Color.green(seeds[it]).toDouble() }
+        val seedB = DoubleArray(seeds.size) { Color.blue(seeds[it]).toDouble() }
+        repeat(2) {
+            val sumR = DoubleArray(seeds.size)
+            val sumG = DoubleArray(seeds.size)
+            val sumB = DoubleArray(seeds.size)
+            val cnt = IntArray(seeds.size)
+            for (c in borderColors) {
+                val r = Color.red(c).toDouble(); val g = Color.green(c).toDouble(); val b = Color.blue(c).toDouble()
+                var best = 0; var bestD = Double.MAX_VALUE
+                for (k in seeds.indices) {
+                    val dr = r - seedR[k]; val dg = g - seedG[k]; val db = b - seedB[k]
+                    val d = dr * dr + dg * dg + db * db
+                    if (d < bestD) { bestD = d; best = k }
+                }
+                sumR[best] += r; sumG[best] += g; sumB[best] += b; cnt[best]++
+            }
+            for (k in seeds.indices) {
+                if (cnt[k] > 0) {
+                    seedR[k] = sumR[k] / cnt[k]
+                    seedG[k] = sumG[k] / cnt[k]
+                    seedB[k] = sumB[k] / cnt[k]
+                }
+            }
+        }
+        val bgSeeds = IntArray(seeds.size) { k -> Color.rgb(seedR[k].toInt(), seedG[k].toInt(), seedB[k].toInt()) }
+
+        // Check if perimeter is cohesive enough to separate cleanly (paper/solid/soft gradient background)
+        var borderDistSum = 0.0
+        for (c in borderColors) {
+            borderDistSum += kotlin.math.sqrt(minSeedDistSq(c, bgSeeds).toDouble())
+        }
+        val avgBorderSpread = (borderDistSum / borderColors.size).toFloat()
+        if (avgBorderSpread > 62f) {
+            return (trimTransparentBounds(pixels, w, h, pad = 8) ?: bitmap) to false
+        }
+
+        val seedThresh = (34f + avgBorderSpread * 1.18f).coerceIn(32f, 76f)
+        val seedThreshSq = (seedThresh * seedThresh).toInt()
+        val localStepThreshSq = 28 * 28
+
+        val isBg = BooleanArray(total)
+        val queue = IntArray(total)
+        var qHead = 0
+        var qTail = 0
+
+        // Mark already-transparent exterior pixels as background
+        for (i in 0 until total) {
+            if ((pixels[i] ushr 24) < 64) isBg[i] = true
+        }
+
+        fun matchesBgSeed(c: Int): Boolean {
+            for (s in bgSeeds) {
+                if (perceptualColorDistSq(c, s) <= seedThreshSq) return true
+            }
+            return false
+        }
+
+        // Seed flood fill from all lasso-perimeter pixels matching background clusters
+        for (k in 0 until perimeterLen) {
+            val idx = perimeterIndices[k]
+            if (!isBg[idx] && matchesBgSeed(pixels[idx])) {
+                isBg[idx] = true
+                queue[qTail++] = idx
+            }
+        }
+
+        while (qHead < qTail) {
+            val cur = queue[qHead++]
+            val cx = cur % w
+            val cy = cur / w
+            val curC = pixels[cur]
+            fun tryNeighbor(nx: Int, ny: Int) {
+                val nIdx = ny * w + nx
+                if (isBg[nIdx]) return
+                val nc = pixels[nIdx]
+                if ((nc ushr 24) < 64 || matchesBgSeed(nc) || (perceptualColorDistSq(curC, nc) <= localStepThreshSq && minSeedDistSq(nc, bgSeeds) <= (seedThreshSq * 1.45f).toInt())) {
+                    isBg[nIdx] = true
+                    queue[qTail++] = nIdx
+                }
+            }
+            if (cx > 0) tryNeighbor(cx - 1, cy)
+            if (cx + 1 < w) tryNeighbor(cx + 1, cy)
+            if (cy > 0) tryNeighbor(cx, cy - 1)
+            if (cy + 1 < h) tryNeighbor(cx, cy + 1)
+        }
+
+        // Clear enclosed interior background pockets (loops inside letters, diagrams, etc.)
+        val pocketVisited = BooleanArray(total)
+        val pocketQueue = IntArray(total)
+        for (i in 0 until total) {
+            if (isBg[i] || pocketVisited[i]) continue
+            if (!matchesBgSeed(pixels[i])) continue
+            var pHead = 0; var pTail = 0
+            pocketVisited[i] = true
+            pocketQueue[pTail++] = i
+            while (pHead < pTail) {
+                val cur = pocketQueue[pHead++]
+                val cx = cur % w; val cy = cur / w
+                fun checkN(nx: Int, ny: Int) {
+                    val nIdx = ny * w + nx
+                    if (!isBg[nIdx] && !pocketVisited[nIdx] && matchesBgSeed(pixels[nIdx])) {
+                        pocketVisited[nIdx] = true
+                        pocketQueue[pTail++] = nIdx
+                    }
+                }
+                if (cx > 0) checkN(cx - 1, cy)
+                if (cx + 1 < w) checkN(cx + 1, cy)
+                if (cy > 0) checkN(cx, cy - 1)
+                if (cy + 1 < h) checkN(cx, cy + 1)
+            }
+            if (pTail < opaqueCount * 0.35f) {
+                for (k in 0 until pTail) isBg[pocketQueue[k]] = true
+            }
+        }
+
+        var fgCount = 0
+        for (i in 0 until total) if (!isBg[i]) fgCount++
+        val fgRatioOfOpaque = fgCount.toFloat() / opaqueCount.coerceAtLeast(1).toFloat()
+        if (fgCount < 24 || fgRatioOfOpaque < 0.02f || fgRatioOfOpaque > 0.94f) {
+            return (trimTransparentBounds(pixels, w, h, pad = 8) ?: bitmap) to false
+        }
+
+        // Edge feathering + color de-fringing so cutouts have clean borders on both dark and light paper
+        val primaryBg = bgSeeds.firstOrNull() ?: Color.WHITE
+        val bgR = Color.red(primaryBg)
+        val bgG = Color.green(primaryBg)
+        val bgB = Color.blue(primaryBg)
+
+        val cleanedColors = IntArray(total)
+        var minX = w; var minY = h; var maxX = 0; var maxY = 0
+        for (y in 0 until h) {
+            val row = y * w
+            for (x in 0 until w) {
+                val idx = row + x
+                if (isBg[idx]) continue
+                val orig = pixels[idx]
+                val origA = orig ushr 24
+                if (origA == 0) continue
+                var bgNeighbors = 0
+                if (x > 0 && isBg[idx - 1]) bgNeighbors++
+                if (x + 1 < w && isBg[idx + 1]) bgNeighbors++
+                if (y > 0 && isBg[idx - w]) bgNeighbors++
+                if (y + 1 < h && isBg[idx + w]) bgNeighbors++
+                if (x > 0 && y > 0 && isBg[idx - w - 1]) bgNeighbors++
+                if (x + 1 < w && y > 0 && isBg[idx - w + 1]) bgNeighbors++
+                if (x > 0 && y + 1 < h && isBg[idx + w - 1]) bgNeighbors++
+                if (x + 1 < w && y + 1 < h && isBg[idx + w + 1]) bgNeighbors++
+
+                val edgeA = when {
+                    bgNeighbors >= 5 -> 75
+                    bgNeighbors in 3..4 -> 155
+                    bgNeighbors in 1..2 -> 220
+                    else -> 255
+                }
+                val outA = ((origA * edgeA) / 255).coerceIn(0, 255)
+                cleanedColors[idx] = if (outA in 30..240) {
+                    val alphaRatio = outA / 255f
+                    val invRatio = 1f - alphaRatio
+                    val r = ((Color.red(orig) - bgR * invRatio) / alphaRatio).toInt().coerceIn(0, 255)
+                    val g = ((Color.green(orig) - bgG * invRatio) / alphaRatio).toInt().coerceIn(0, 255)
+                    val b = ((Color.blue(orig) - bgB * invRatio) / alphaRatio).toInt().coerceIn(0, 255)
+                    Color.argb(outA, r, g, b)
+                } else {
+                    (orig and 0x00FFFFFF) or (outA shl 24)
+                }
+                if (outA > 16) {
+                    if (x < minX) minX = x
+                    if (x > maxX) maxX = x
+                    if (y < minY) minY = y
+                    if (y > maxY) maxY = y
+                }
+            }
+        }
+        if (maxX <= minX + 3 || maxY <= minY + 3) {
+            return (trimTransparentBounds(pixels, w, h, pad = 8) ?: bitmap) to false
+        }
+
+        val pad = 8
+        val cropW = (maxX - minX + 1) + pad * 2
+        val cropH = (maxY - minY + 1) + pad * 2
+        val outPixels = IntArray(cropW * cropH)
+        for (y in minY..maxY) {
+            val srcRow = y * w
+            val dstRow = (y - minY + pad) * cropW + pad
+            for (x in minX..maxX) {
+                val c = cleanedColors[srcRow + x]
+                if ((c ushr 24) > 0) outPixels[dstRow + (x - minX)] = c
+            }
+        }
+        val result = Bitmap.createBitmap(cropW, cropH, Bitmap.Config.ARGB_8888).apply {
+            setPixels(outPixels, 0, cropW, 0, 0, cropW, cropH)
+        }
+        return result to true
+    }
+
+    private fun trimTransparentBounds(pixels: IntArray, w: Int, h: Int, pad: Int): Bitmap? {
+        var minX = w; var minY = h; var maxX = -1; var maxY = -1
+        for (y in 0 until h) {
+            val row = y * w
+            for (x in 0 until w) {
+                if ((pixels[row + x] ushr 24) > 12) {
+                    if (x < minX) minX = x
+                    if (x > maxX) maxX = x
+                    if (y < minY) minY = y
+                    if (y > maxY) maxY = y
+                }
+            }
+        }
+        if (maxX < minX || maxY < minY) return null
+        val cropW = (maxX - minX + 1) + pad * 2
+        val cropH = (maxY - minY + 1) + pad * 2
+        if (cropW >= w && cropH >= h) return null
+        val outPixels = IntArray(cropW * cropH)
+        for (y in minY..maxY) {
+            val srcRow = y * w
+            val dstRow = (y - minY + pad) * cropW + pad
+            for (x in minX..maxX) {
+                outPixels[dstRow + (x - minX)] = pixels[srcRow + x]
+            }
+        }
+        return Bitmap.createBitmap(cropW, cropH, Bitmap.Config.ARGB_8888).apply {
+            setPixels(outPixels, 0, cropW, 0, 0, cropW, cropH)
+        }
+    }
+
     /** Whether the most recent sticker import automatically cut out a recognizable subject. */
     @Volatile var lastImportCutout: Boolean = false
 

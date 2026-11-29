@@ -403,7 +403,17 @@ fun PageItem.transformed(m: android.graphics.Matrix, s: Float, deg: Float): Page
                 copy(x = cx - 38f, y = cy - 38f, rot = (rot + deg) % 360f)
             } else {
                 val (cx, cy) = movedCenter(raw)
-                copy(x = cx - w * s / 2f, y = cy - h * s / 2f, w = (w * s).coerceIn(140f, 1400f), h = (h * s).coerceIn(120f, 1400f), rot = (rot + deg) % 360f)
+                val nw = (w * s).coerceIn(140f, 1400f)
+                val nh = (h * s).coerceIn(120f, 1400f)
+                val actualS = kotlin.math.sqrt(((nw / w.coerceAtLeast(1f)) * (nh / h.coerceAtLeast(1f))).toDouble()).toFloat()
+                copy(
+                    x = cx - nw / 2f,
+                    y = cy - nh / 2f,
+                    w = nw,
+                    h = nh,
+                    fontSize = (fontSize * actualS).coerceIn(10f, 72f),
+                    rot = (rot + deg) % 360f,
+                )
             }
         }
         is MindNodeItem -> { val (cx, cy) = movedCenter(bounds); val nw = (w * s).coerceIn(110f, 520f); val nh = (h * s).coerceIn(48f, 220f); copy(x = cx - nw / 2f, y = cy - nh / 2f, w = nw, h = nh) }
@@ -472,7 +482,14 @@ fun PageItem.stretched(oldBox: RectF, newBox: RectF): PageItem {
                 val (cx, cy) = mapPt(raw.centerX(), raw.centerY())
                 val nw = (w * sx).coerceIn(140f, 1400f)
                 val nh = (h * sy).coerceIn(120f, 1400f)
-                copy(x = cx - nw / 2f, y = cy - nh / 2f, w = nw, h = nh)
+                val actualS = kotlin.math.sqrt(((nw / w.coerceAtLeast(1f)) * (nh / h.coerceAtLeast(1f))).toDouble()).toFloat()
+                copy(
+                    x = cx - nw / 2f,
+                    y = cy - nh / 2f,
+                    w = nw,
+                    h = nh,
+                    fontSize = (fontSize * actualS).coerceIn(10f, 72f),
+                )
             }
         }
         is MindNodeItem -> {

@@ -192,8 +192,16 @@ private fun EmbeddedWebPageCard(
         screenRect.top < areaSize.height + 48f
     if (!visible) return
 
-    val widthDp = (screenRect.width() / density).coerceIn(160f, 2400f).dp
-    val heightDp = (screenRect.height() / density).coerceIn(140f, 2400f).dp
+    val screenWpx = screenRect.width().roundToInt().coerceIn(
+        (160f * density).roundToInt(),
+        (2400f * density).roundToInt(),
+    )
+    val screenHpx = screenRect.height().roundToInt().coerceIn(
+        (140f * density).roundToInt(),
+        (2400f * density).roundToInt(),
+    )
+    val widthDp = (screenWpx / density).dp
+    val heightDp = (screenHpx / density).dp
     val accentColor = Color(item.color)
 
     var webViewRef by remember(item.id) { mutableStateOf<WebView?>(null) }
@@ -204,6 +212,34 @@ private fun EmbeddedWebPageCard(
     var currentTitle by remember(item.id, item.title) { mutableStateOf(item.title.ifBlank { item.domain }) }
     var activePageUrl by remember(item.id, item.url) { mutableStateOf(sanitizeWebPageUrl(item.url)) }
     var reloadNonce by remember(item.id) { mutableIntStateOf(0) }
+    var resizing by remember(item.id) { mutableStateOf(false) }
+
+    // Synchronize the WebView's real layout viewport + CSS media queries whenever the card size changes
+    LaunchedEffect(webViewRef, screenWpx, screenHpx, resizing) {
+        val wv = webViewRef ?: return@LaunchedEffect
+        val bodyHpx = (screenHpx - (38f * density).roundToInt()).coerceAtLeast(80)
+        val lp = wv.layoutParams
+        if (lp == null || lp.width != screenWpx || lp.height != bodyHpx) {
+            wv.layoutParams = android.view.ViewGroup.LayoutParams(screenWpx, bodyHpx)
+            wv.requestLayout()
+        }
+        val cssW = (screenWpx / density).roundToInt().coerceAtLeast(160)
+        val js = """
+            (function() {
+              try {
+                var vp = document.querySelector('meta[name="viewport"]');
+                if (!vp) {
+                  vp = document.createElement('meta');
+                  vp.name = 'viewport';
+                  if (document.head) document.head.appendChild(vp);
+                }
+                if (vp) vp.setAttribute('content', 'width=' + $cssW + ', initial-scale=1.0, maximum-scale=5.0');
+                window.dispatchEvent(new Event('resize'));
+              } catch (e) {}
+            })();
+        """.trimIndent()
+        runCatching { wv.evaluateJavascript(js, null) }
+    }
 
     DisposableEffect(item.id) {
         onDispose {
@@ -339,16 +375,21 @@ private fun EmbeddedWebPageCard(
                 }
 
                 Box(Modifier.fillMaxWidth().weight(1f)) {
-                    // Live interactive WebView body (consumes its own scroll/touch inside the frame)
+                    // Live interactive WebView body that genuinely reflows to match the resized frame
                     AndroidView(
                         modifier = Modifier.fillMaxSize(),
                         factory = { ctx ->
                             WebView(ctx).apply {
+                                layoutParams = android.view.ViewGroup.LayoutParams(
+                                    screenWpx,
+                                    (screenHpx - (38f * density).roundToInt()).coerceAtLeast(80),
+                                )
                                 settings.apply {
                                     javaScriptEnabled = true
                                     domStorageEnabled = true
-                                    loadWithOverviewMode = true
-                                    useWideViewPort = true
+                                    // Match CSS layout viewport directly to the card's actual width so resizing adapts the site
+                                    loadWithOverviewMode = false
+                                    useWideViewPort = false
                                     builtInZoomControls = true
                                     displayZoomControls = false
                                     // Strict security hardening: block local file/content access and mixed content
@@ -364,6 +405,7 @@ private fun EmbeddedWebPageCard(
                                         safeBrowsingEnabled = true
                                     }
                                 }
+                                setInitialScale(100)
                                 runCatching {
                                     CookieManager.getInstance().setAcceptCookie(true)
                                     CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
@@ -401,6 +443,11 @@ private fun EmbeddedWebPageCard(
                                         if (pageTitle.isNotBlank() && pageTitle != "about:blank") {
                                             currentTitle = pageTitle
                                         }
+                                        // Dispatch initial resize so responsive sites adapt immediately to the frame size
+                                        view?.evaluateJavascript(
+                                            "(function(){try{window.dispatchEvent(new Event('resize'));}catch(e){}})();",
+                                            null,
+                                        )
                                     }
 
                                     override fun onReceivedError(
@@ -454,6 +501,12 @@ private fun EmbeddedWebPageCard(
                         update = { view ->
                             @Suppress("UNUSED_VARIABLE")
                             val nonce = reloadNonce
+                            val bodyHpx = (screenHpx - (38f * density).roundToInt()).coerceAtLeast(80)
+                            val lp = view.layoutParams
+                            if (lp == null || lp.width != screenWpx || lp.height != bodyHpx) {
+                                view.layoutParams = android.view.ViewGroup.LayoutParams(screenWpx, bodyHpx)
+                                view.requestLayout()
+                            }
                             val safeUrl = sanitizeWebPageUrl(item.url)
                             val prevTarget = view.tag as? String
                             if (safeUrl.isNotEmpty() && (prevTarget != safeUrl || view.url.isNullOrBlank())) {
@@ -510,6 +563,25 @@ private fun EmbeddedWebPageCard(
                             }
                         }
                     }
+
+                    // Live viewport dimension badge while resizing
+                    if (resizing) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = Color(0xCC0B1020),
+                            border = BorderStroke(1.dp, accentColor.copy(alpha = 0.65f)),
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(8.dp),
+                        ) {
+                            Text(
+                                text = "${(screenWpx / density).roundToInt()} × ${(screenHpx / density).roundToInt()} dp",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
                 }
             }
 
@@ -519,14 +591,18 @@ private fun EmbeddedWebPageCard(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(4.dp)
-                        .size(26.dp)
+                        .size(28.dp)
                         .clip(CircleShape)
-                        .background(accentColor.copy(alpha = 0.88f))
+                        .background(accentColor.copy(alpha = 0.90f))
                         .pointerInput(item.id, pageWidth, pageHeight) {
                             detectDragGestures(
-                                onDragStart = { dragging = true },
+                                onDragStart = {
+                                    dragging = true
+                                    resizing = true
+                                },
                                 onDragCancel = {
                                     dragging = false
+                                    resizing = false
                                     currentOnMoveOrResize(localX, localY, localW, localH, true)
                                 },
                                 onDrag = { change, dragAmount ->
@@ -538,6 +614,7 @@ private fun EmbeddedWebPageCard(
                                 },
                                 onDragEnd = {
                                     dragging = false
+                                    resizing = false
                                     currentOnMoveOrResize(localX, localY, localW, localH, true)
                                 },
                             )

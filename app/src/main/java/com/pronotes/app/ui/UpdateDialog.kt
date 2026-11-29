@@ -156,9 +156,9 @@ fun UpdateDialogHost() {
                     }
                 }
 
-                Column(Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState())) {
+                Column(Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState())) {
                     val notes = rel.notes.ifBlank { "Improvements, performance upgrades, and fixes." }
-                    MiniMarkdown(notes)
+                    ChangelogContent(notes)
                 }
             }
         },
@@ -202,33 +202,219 @@ fun UpdateDialogHost() {
     )
 }
 
-@Composable
-private fun MiniMarkdown(text: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        text.lines().forEach { raw ->
-            val line = raw.trimEnd()
-            when {
-                line.isBlank() -> Spacer(Modifier.height(4.dp))
-                line.startsWith("#") -> Text(
-                    line.trimStart('#').trim().replace("**", ""),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(top = 6.dp),
-                )
-                line.trimStart().startsWith("- ") || line.trimStart().startsWith("* ") ->
-                    Row(Modifier.fillMaxWidth()) {
-                        Text("•  ", style = MaterialTheme.typography.bodyMedium)
-                        Text(bold(line.trimStart().drop(2)), style = MaterialTheme.typography.bodyMedium)
+private data class ChangelogBullet(val title: String?, val body: String)
+private data class ChangelogSection(val heading: String, val bullets: List<ChangelogBullet>)
+private data class ChangelogRelease(val version: String, val date: String?, val sections: List<ChangelogSection>)
+
+private fun parseChangelog(raw: String): List<ChangelogRelease> {
+    val releases = ArrayList<ChangelogRelease>()
+    var curVersion = ""
+    var curDate: String? = null
+    val curSections = ArrayList<ChangelogSection>()
+    var curHeading = "Highlights"
+    val curBullets = ArrayList<ChangelogBullet>()
+
+    fun flushSection() {
+        if (curBullets.isNotEmpty()) {
+            curSections += ChangelogSection(curHeading, curBullets.toList())
+            curBullets.clear()
+        }
+    }
+
+    fun flushRelease() {
+        flushSection()
+        if (curSections.isNotEmpty()) {
+            releases += ChangelogRelease(curVersion, curDate, curSections.toList())
+            curSections.clear()
+        }
+    }
+
+    raw.lines().forEach { lineRaw ->
+        val line = lineRaw.trim()
+        when {
+            line.isEmpty() || line == "---" || line.startsWith("# ") -> Unit
+            line.startsWith("## ") -> {
+                flushRelease()
+                val header = line.removePrefix("## ").trim().replace("**", "")
+                val parts = header.split("—", " - ", "·", limit = 2)
+                curVersion = parts[0].trim()
+                curDate = parts.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }
+                curHeading = "Highlights"
+            }
+            line.startsWith("### ") -> {
+                flushSection()
+                curHeading = line.removePrefix("### ").trim().replace("**", "")
+            }
+            line.startsWith("- ") || line.startsWith("* ") -> {
+                val content = line.drop(2).trim().replace("`", "")
+                val boldMatch = Regex("^\\*\\*([^*]+)\\*\\*[:\\s—–-]*(.*)$").find(content)
+                if (boldMatch != null) {
+                    val title = boldMatch.groupValues[1].trim().trimEnd(':')
+                    val body = boldMatch.groupValues[2].replace("**", "").trim()
+                    curBullets += ChangelogBullet(title.takeIf { it.isNotEmpty() }, body.ifEmpty { title })
+                } else {
+                    val colonIdx = content.indexOf(": ")
+                    if (colonIdx in 2..36) {
+                        curBullets += ChangelogBullet(
+                            title = content.substring(0, colonIdx).replace("**", "").trim(),
+                            body = content.substring(colonIdx + 2).replace("**", "").trim(),
+                        )
+                    } else {
+                        curBullets += ChangelogBullet(null, content.replace("**", ""))
                     }
-                else -> Text(bold(line), style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+            else -> {
+                curBullets += ChangelogBullet(null, line.replace("**", "").replace("`", ""))
+            }
+        }
+    }
+    flushRelease()
+    return releases
+}
+
+private fun categoryAccent(heading: String): androidx.compose.ui.graphics.Color {
+    val h = heading.lowercase()
+    return when {
+        "editor" in h || "stylus" in h || "canvas" in h -> ProButtonPalette.ElectricBlue
+        "read" in h || "audio" in h || "voice" in h -> ProButtonPalette.Emerald
+        "interface" in h || "visual" in h || "design" in h || "ui" in h -> androidx.compose.ui.graphics.Color(0xFFA78BFA)
+        "fix" in h || "bug" in h || "security" in h || "sync" in h -> ProButtonPalette.VibrantOrange
+        else -> ProButtonPalette.ElectricBlue
+    }
+}
+
+/**
+ * Clean, categorized changelog presentation used by both the update dialog and Settings -> What's New.
+ */
+@Composable
+fun ChangelogContent(text: String) {
+    val releases = androidx.compose.runtime.remember(text) { parseChangelog(text) }
+    val scheme = MaterialTheme.colorScheme
+    if (releases.isEmpty()) {
+        Text(
+            text.trim().ifEmpty { "Improvements, performance upgrades, and fixes." },
+            style = MaterialTheme.typography.bodyMedium,
+            color = scheme.onSurfaceVariant,
+        )
+        return
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        releases.forEach { rel ->
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (rel.version.isNotBlank()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        AppPill(selected = true, tint = ProButtonPalette.ElectricBlue) {
+                            Text(
+                                rel.version,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        if (!rel.date.isNullOrBlank()) {
+                            Text(
+                                rel.date,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = scheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+                rel.sections.forEach { section ->
+                    val accent = categoryAccent(section.heading)
+                    AppCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        containerColor = scheme.surfaceContainerHigh.copy(alpha = 0.65f),
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            ) {
+                                androidx.compose.material3.Surface(
+                                    color = accent,
+                                    shape = CircleShape,
+                                    modifier = Modifier
+                                        .padding(vertical = 0.5.dp)
+                                        .height(13.dp)
+                                        .let { it },
+                                ) {
+                                    Spacer(Modifier.padding(horizontal = 2.dp))
+                                }
+                                Text(
+                                    section.heading.uppercase(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = accent,
+                                )
+                            }
+                            section.bullets.forEach { item ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.Top,
+                                ) {
+                                    Text(
+                                        "•",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = accent,
+                                    )
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(1.dp),
+                                    ) {
+                                        if (!item.title.isNullOrBlank() && item.title != item.body) {
+                                            Text(
+                                                item.title,
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = scheme.onSurface,
+                                            )
+                                            Text(
+                                                item.body,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = scheme.onSurfaceVariant,
+                                            )
+                                        } else {
+                                            Text(
+                                                item.body,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = scheme.onSurface,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
 }
 
-private fun bold(s: String): AnnotatedString = buildAnnotatedString {
-    val parts = s.replace("`", "").split("**")
-    parts.forEachIndexed { i, p ->
-        if (i % 2 == 1) withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(p) } else append(p)
-    }
-}
+/** Built-in summary of the latest release highlights for the Settings -> What's New dialog. */
+internal const val BUILT_IN_CHANGELOG_MD: String = """
+## v18.1.0 — Polish & Precision
+
+### Editor & Stylus
+- **Lasso Pen Button Transform:** Hold the stylus side button inside a lasso selection to scale and rotate freely; release to lock in place.
+- **Dynamic Sticky Note Text:** Resizing a sticky note scales its text proportionally, with smoother editing, working copy, and smart multi-page splitting.
+- **Underlined Links:** Web and page links now appear as clean colored underlines with a subtle inline link marker.
+- **Automatic Sticker Cutout:** Saving a lasso selection as a sticker separates clean backgrounds automatically with feathered edges.
+- **Responsive Embedded Web Views:** Resizing an embedded web card updates the live WebView viewport so websites genuinely reflow.
+
+### Reading & Audio
+- **On-Screen Read Aloud Highlight:** Active lines and spoken words animate directly on the note page and book reader canvas.
+
+### Interface & Visuals
+- **Bottom-Stacked Menus:** Every dropdown menu uses frosted blur and smooth bottom-only card stacking.
+- **Ambient Multi-Color Glow:** Subtle multi-color ambient lighting flows across the deep obsidian workspace.
+- **Refined Changelog:** Release notes are grouped into clean, scannable categories.
+"""
+

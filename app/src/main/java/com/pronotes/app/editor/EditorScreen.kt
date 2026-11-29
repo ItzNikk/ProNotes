@@ -442,6 +442,7 @@ fun EditorScreen(
                 }
                 return@launch
             }
+            vm.readAloudPage = safePage
             com.pronotes.app.audio.ReadAloudEngine.startReading(
                 context = context,
                 title = vm.title,
@@ -453,6 +454,7 @@ fun EditorScreen(
                         vm.goToPage(next)
                         startReadAloudAt(next)
                     } else {
+                        vm.readAloudPage = -1
                         com.pronotes.app.audio.ReadAloudEngine.stop()
                     }
                 },
@@ -710,7 +712,7 @@ fun EditorScreen(
             },
     ) {
         if (darkUi && !reduceEffects) {
-            com.pronotes.app.ui.WorkspaceGlow(intensity = 0.68f, paused = true)
+            com.pronotes.app.ui.WorkspaceGlow(intensity = 0.94f, paused = false)
         }
         Column(Modifier.fillMaxSize()) {
             AnimatedVisibility(
@@ -976,6 +978,7 @@ fun EditorScreen(
                                     override fun onPlaceWriteBox(page: Int, x: Float, y: Float, w: Float, h: Float) = vm.placeWriteBox(page, x, y, w, h)
                                     override fun onAutoConvertWriteBox(page: Int, boxId: Long) = vm.autoConvertWriteBox(page, boxId)
                                     override fun onSelectWriteBox(page: Int, boxId: Long?) = vm.selectWriteBox(page, boxId)
+                                    override fun readAloudLineRects(page: Int, sentence: String) = vm.readAloudLineRects(page, sentence)
                                     override fun onHint(message: String) = vm.showHint(message)
                                     override fun onScribbleErased() = vm.onScribbleErased()
                                     override fun onQuickConvertInk(page: Int, ids: Set<Long>) {
@@ -1657,6 +1660,7 @@ fun EditorScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         VoiceRecordingFloatingPill(vm = vm)
+                        EditorReadAloudCanvasBridge(canvas = canvas, vm = vm)
                         com.pronotes.app.audio.ReadAloudMiniPlayer(
                             onOpenVoiceModels = { showVoiceModels = true },
                         )
@@ -2482,6 +2486,39 @@ private fun EditorPageIndicatorPill(
     }
 }
 
+@Composable
+private fun EditorReadAloudCanvasBridge(
+    canvas: NoteCanvasView?,
+    vm: EditorViewModel,
+) {
+    val st by com.pronotes.app.audio.ReadAloudEngine.state.collectAsStateWithLifecycle()
+    val targetPage = if (vm.readAloudPage in vm.pages.indices) vm.readAloudPage else vm.pageIndex
+    LaunchedEffect(
+        canvas,
+        st.isActive,
+        st.isPlaying,
+        st.currentSentence,
+        st.sentenceIndex,
+        st.totalSentences,
+        st.wordStart,
+        st.wordEnd,
+        targetPage,
+    ) {
+        canvas?.setReadAloudState(
+            ReadAloudCanvasState(
+                active = st.isActive,
+                isPlaying = st.isPlaying,
+                pageIndex = if (st.isActive) targetPage else -1,
+                sentence = st.currentSentence,
+                sentenceIndex = st.sentenceIndex,
+                totalSentences = st.totalSentences,
+                wordStart = st.wordStart,
+                wordEnd = st.wordEnd,
+            ),
+        )
+    }
+}
+
 @androidx.annotation.RequiresApi(35)
 private object Api35ScreenRecordingHelper {
     fun register(activity: android.app.Activity, onVisibilityChanged: (Boolean) -> Unit): (() -> Unit)? =
@@ -2496,5 +2533,6 @@ private object Api35ScreenRecordingHelper {
             cleanup
         }.getOrNull()
 }
+
 
 

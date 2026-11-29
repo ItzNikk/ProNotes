@@ -1259,7 +1259,7 @@ private val ContextMenuRowShape = RoundedCornerShape(11.dp)
  * rate so scrolling and menu transitions stay locked at 120Hz without jank.
  */
 @Composable
-private fun ApplySmoothBlurredPopupWindow(enableBlur: Boolean) {
+internal fun ApplySmoothBlurredPopupWindow(enableBlur: Boolean) {
     val view = LocalView.current
     DisposableEffect(view, enableBlur) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -1375,7 +1375,7 @@ fun AppContextMenu(
         val listState = rememberLazyListState()
         val canScrollDown by remember(listState) { derivedStateOf { listState.canScrollForward } }
         var actionFired by remember(expanded) { mutableStateOf(false) }
-        val stackEnabled = scrollStacking && items.size > 5
+        val stackEnabled = scrollStacking && items.size >= 2
 
         Column(
             horizontalAlignment = Alignment.End,
@@ -1418,122 +1418,155 @@ fun AppContextMenu(
                 }
             }
 
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 396.dp)
-                    .shadow(
-                        elevation = if (reduceEffects) 2.dp else 14.dp,
-                        shape = ContextMenuShape,
-                        ambientColor = Color.Black.copy(alpha = if (isDark) 0.65f else 0.16f),
-                        spotColor = Color.Black.copy(alpha = if (isDark) 0.72f else 0.22f),
-                    )
-                    .clip(ContextMenuShape)
-                    .background(glassBg)
-                    .background(
-                        Brush.verticalGradient(
-                            colorStops = arrayOf(
-                                0f to topHighlight,
-                                0.18f to Color.Transparent,
-                                1f to Color.Black.copy(alpha = if (isDark) 0.18f else 0.03f),
-                            ),
-                        ),
-                    )
-                    .border(BorderStroke(1.dp, borderCol), ContextMenuShape),
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(vertical = 7.dp, horizontal = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 288.dp)
+                        .shadow(
+                            elevation = if (reduceEffects) 2.dp else 14.dp,
+                            shape = ContextMenuShape,
+                            ambientColor = Color.Black.copy(alpha = if (isDark) 0.65f else 0.16f),
+                            spotColor = Color.Black.copy(alpha = if (isDark) 0.72f else 0.22f),
+                        )
+                        .clip(ContextMenuShape)
+                        .background(glassBg)
+                        .background(
+                            Brush.verticalGradient(
+                                colorStops = arrayOf(
+                                    0f to topHighlight,
+                                    0.18f to Color.Transparent,
+                                    1f to Color.Black.copy(alpha = if (isDark) 0.20f else 0.04f),
+                                ),
+                            ),
+                        )
+                        .border(BorderStroke(1.dp, borderCol), ContextMenuShape),
                 ) {
-                    itemsIndexed(items, key = { idx, it -> "${idx}_${it.label}" }) { idx, item ->
-                        val color = when {
-                            !item.enabled -> disabledColor
-                            item.destructive -> scheme.error
-                            item.selected -> ProButtonPalette.ElectricBlue
-                            else -> scheme.onSurface
-                        }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .bottomOnlyDropdownStack(
-                                    listState = listState,
-                                    itemKey = "${idx}_${item.label}",
-                                    enabled = stackEnabled,
-                                    bottomInsetPx = bottomInsetPx,
-                                    itemGapPx = itemGapPx,
-                                    peekStepPx = peekStepPx,
-                                )
-                                .heightIn(min = 42.dp)
-                                .clip(ContextMenuRowShape)
-                                .background(
-                                    when {
-                                        item.selected -> selectedRowBg
-                                        stackEnabled -> rowBg
-                                        else -> Color.Transparent
-                                    },
-                                )
-                                .clickable(enabled = item.enabled) {
-                                    if (!actionFired) {
-                                        actionFired = true
-                                        onDismissRequest()
-                                        item.onClick()
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(
+                            top = 7.dp,
+                            bottom = if (canScrollDown) 14.dp else 7.dp,
+                            start = 6.dp,
+                            end = 6.dp,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        itemsIndexed(items, key = { idx, it -> "${idx}_${it.label}" }) { idx, item ->
+                            val color = when {
+                                !item.enabled -> disabledColor
+                                item.destructive -> scheme.error
+                                item.selected -> ProButtonPalette.ElectricBlue
+                                else -> scheme.onSurface
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .bottomOnlyDropdownStack(
+                                        listState = listState,
+                                        itemKey = "${idx}_${item.label}",
+                                        enabled = stackEnabled,
+                                        bottomInsetPx = bottomInsetPx,
+                                        itemGapPx = itemGapPx,
+                                        peekStepPx = peekStepPx,
+                                    )
+                                    .heightIn(min = 42.dp)
+                                    .clip(ContextMenuRowShape)
+                                    .background(
+                                        when {
+                                            item.selected -> selectedRowBg
+                                            stackEnabled -> rowBg
+                                            else -> Color.Transparent
+                                        },
+                                    )
+                                    .clickable(enabled = item.enabled) {
+                                        if (!actionFired) {
+                                            actionFired = true
+                                            onDismissRequest()
+                                            item.onClick()
+                                        }
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                when {
+                                    item.iconVector != null -> {
+                                        Icon(
+                                            imageVector = item.iconVector,
+                                            contentDescription = null,
+                                            tint = color,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                    item.icon != null -> {
+                                        CompositionLocalProvider(LocalContentColor provides color) {
+                                            item.icon.invoke()
+                                        }
                                     }
                                 }
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            when {
-                                item.iconVector != null -> {
+                                Text(
+                                    item.label,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = if (item.selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = color,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (item.selected) {
                                     Icon(
-                                        imageVector = item.iconVector,
+                                        Icons.Outlined.Check,
                                         contentDescription = null,
-                                        tint = color,
-                                        modifier = Modifier.size(18.dp),
+                                        tint = ProButtonPalette.ElectricBlue,
+                                        modifier = Modifier.size(16.dp),
                                     )
                                 }
-                                item.icon != null -> {
-                                    CompositionLocalProvider(LocalContentColor provides color) {
-                                        item.icon.invoke()
-                                    }
-                                }
-                            }
-                            Text(
-                                item.label,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = if (item.selected) FontWeight.SemiBold else FontWeight.Medium,
-                                color = color,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            if (item.selected) {
-                                Icon(
-                                    Icons.Outlined.Check,
-                                    contentDescription = null,
-                                    tint = ProButtonPalette.ElectricBlue,
-                                    modifier = Modifier.size(16.dp),
-                                )
                             }
                         }
                     }
+
+                    // Soft frosted fade along the bottom edge while more stacked items lie below (never at top)
+                    if (canScrollDown) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .height(28.dp)
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(Color.Transparent, glassBg.copy(alpha = 0.92f)),
+                                    ),
+                                ),
+                        )
+                    }
                 }
 
-                // Soft frosted fade along the bottom edge while more stacked items lie below (never at top)
-                if (canScrollDown) {
+                // Bottom-only stacked deck layers peeking neatly beneath EVERY dropdown (never at top)
+                if (stackEnabled) {
+                    val deckShape = RoundedCornerShape(bottomStart = 14.dp, bottomEnd = 14.dp)
                     Box(
                         modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .height(26.dp)
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(Color.Transparent, glassBg.copy(alpha = 0.88f)),
-                                ),
-                            ),
+                            .fillMaxWidth(0.92f)
+                            .height(5.dp)
+                            .clip(deckShape)
+                            .background(glassBg.copy(alpha = if (isDark) 0.72f else 0.78f))
+                            .border(BorderStroke(0.8.dp, borderCol.copy(alpha = 0.75f)), deckShape),
                     )
+                    if (items.size >= 4 || canScrollDown) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(0.83f)
+                                .height(4.dp)
+                                .clip(deckShape)
+                                .background(glassBg.copy(alpha = if (isDark) 0.48f else 0.56f))
+                                .border(BorderStroke(0.7.dp, borderCol.copy(alpha = 0.50f)), deckShape),
+                        )
+                    }
                 }
             }
         }

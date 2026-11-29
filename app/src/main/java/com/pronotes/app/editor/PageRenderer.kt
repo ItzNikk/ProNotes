@@ -2185,7 +2185,7 @@ class PageRenderer(
 
             if (activeText.isNotEmpty()) {
                 stickyText.typeface = resolveStickyTypeface(item.font)
-                val fSize = item.fontSize.coerceIn(12f, 48f) * (r.width() / 440f).coerceIn(0.65f, 1.45f)
+                val fSize = item.fontSize.coerceIn(10f, 72f)
                     stickyText.textSize = fSize
                     val availW = (r.width() - 24f).toInt().coerceAtLeast(16)
                     val lines = activeText.split('\n')
