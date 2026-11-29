@@ -110,6 +110,28 @@ object StorageFolderSync {
                 }
             }
         }
+        runCatching { writeFullBackupZip(context, treeUri, repo) }
         synced
+    }
+
+    /** Writes a full restoreable `ProNotes-Latest-Backup.zip` archive directly into a linked SAF folder. */
+    suspend fun writeFullBackupZip(
+        context: Context,
+        treeUri: Uri,
+        repo: Repository,
+        fileName: String = "ProNotes-Latest-Backup.zip",
+    ): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val parentDocId = DocumentsContract.getTreeDocumentId(treeUri)
+            val parentDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, parentDocId)
+            val targetUri = findChildDocument(context, treeUri, parentDocId, fileName)
+                ?: DocumentsContract.createDocument(context.contentResolver, parentDocUri, "application/zip", fileName)
+                ?: return@runCatching false
+            context.contentResolver.openOutputStream(targetUri, "wt")?.use { out ->
+                repo.backup(out)
+                out.flush()
+            } ?: return@runCatching false
+            true
+        }.getOrDefault(false)
     }
 }

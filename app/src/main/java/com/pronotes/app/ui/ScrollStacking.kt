@@ -204,6 +204,68 @@ fun Modifier.gridEdgeDepthCard(
     }
 }
 
+/**
+ * Bottom-only GPU card stacking strictly for dropdown menu items.
+ *
+ * Top items always scroll normally with zero top stacking; only items near the bottom edge
+ * of a scrollable dropdown tuck smoothly behind active rows above with gentle scale,
+ * z-ordering, and feathered alpha fade at 120Hz (zero recompositions).
+ */
+fun Modifier.bottomOnlyDropdownStack(
+    listState: LazyListState,
+    itemKey: Any,
+    enabled: Boolean,
+    bottomInsetPx: Float,
+    itemGapPx: Float,
+    peekStepPx: Float,
+    minScale: Float = 0.88f,
+): Modifier {
+    if (!enabled) return this
+    return this
+        .layout { measurable, constraints ->
+            val placeable = measurable.measure(constraints)
+            layout(placeable.width, placeable.height) {
+                val info = listState.layoutInfo
+                val itemInfo = info.visibleItemsInfo.firstOrNull { it.key == itemKey }
+                var dynamicZ = 100f
+                if (itemInfo != null) {
+                    val itemY = itemInfo.offset.toFloat()
+                    val itemH = itemInfo.size.toFloat().coerceAtLeast(1f)
+                    val bottomAnchorOffset = (info.viewportEndOffset.toFloat() - bottomInsetPx - itemH)
+                        .coerceAtLeast(itemH)
+                    val bottomOverflow = (itemY - bottomAnchorOffset).coerceAtLeast(0f)
+                    if (bottomOverflow > 0f) {
+                        dynamicZ = 100f - bottomOverflow * 0.02f
+                    }
+                }
+                placeable.place(0, 0, zIndex = dynamicZ)
+            }
+        }
+        .graphicsLayer {
+            val info = listState.layoutInfo
+            val itemInfo = info.visibleItemsInfo.firstOrNull { it.key == itemKey } ?: return@graphicsLayer
+            val itemY = itemInfo.offset.toFloat()
+            val itemH = itemInfo.size.toFloat().coerceAtLeast(1f)
+            val step = (itemH + itemGapPx).coerceAtLeast(1f)
+            val bottomAnchorOffset = (info.viewportEndOffset.toFloat() - bottomInsetPx - itemH)
+                .coerceAtLeast(itemH)
+            // Strictly bottom-only stacking: top edge never stacks!
+            if (itemY > bottomAnchorOffset) {
+                val passed = itemY - bottomAnchorOffset
+                val depth = passed / step
+                val clampedDepth = depth.coerceIn(0f, 2.2f)
+                val peekDrop = (clampedDepth - 0.12f * clampedDepth * clampedDepth) * peekStepPx
+                translationY = -passed + peekDrop
+                val s = (1f - clampedDepth * 0.048f).coerceAtLeast(minScale)
+                scaleX = s
+                scaleY = s
+                transformOrigin = TransformOrigin(0.5f, 1f)
+                val maxPassed = (info.viewportEndOffset.toFloat() - bottomAnchorOffset).coerceAtLeast(step * 0.85f)
+                alpha = stackEdgeAlpha(passed, maxPassed)
+            }
+        }
+}
+
 private fun stackEdgeAlpha(passed: Float, maxPassed: Float): Float {
     val ratio = (passed / maxPassed.coerceAtLeast(1f)).coerceIn(0f, 1f)
     return when {

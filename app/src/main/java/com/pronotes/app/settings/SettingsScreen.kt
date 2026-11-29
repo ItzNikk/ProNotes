@@ -1589,13 +1589,12 @@ private fun Detail(
                         }
                         if (installedUiPacks.isNotEmpty()) {
                             HorizontalDivider(Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
-                            val kb = (com.pronotes.app.data.LanguagePackManager.installedBytes(context) / 1024L).coerceAtLeast(1L)
                             Row(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    "${installedUiPacks.size} optional UI pack(s) · ~$kb KB on device",
+                                    "${installedUiPacks.size} pack(s) downloaded",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.weight(1f),
@@ -1610,7 +1609,6 @@ private fun Detail(
                                 }
                             }
                         }
-                        Info("Only English is bundled by default to keep Pro Notes lightweight. Download optional language packs anytime and remove them whenever you want.")
                     }
 
                     Section(strings.handwritingRecognitionLang) {
@@ -1675,7 +1673,6 @@ private fun Detail(
                             "Multilingual spell check & accent restoration for converted handwriting and typed notes",
                             s.toolDefaults.autoSpellCheck,
                         ) { v -> up { it.copy(toolDefaults = it.toolDefaults.copy(autoSpellCheck = v)) } }
-                        Info("Handwriting packs are never bundled into the APK—download only the languages you write in (Latin, Devanagari, Bengali, Tamil, Telugu, CJK, Japanese, Korean, Arabic, Hebrew, Cyrillic, Thai, Vietnamese, and more) and delete unused models anytime.")
                     }
 
                     var showVoiceModelsDialog by remember { mutableStateOf(false) }
@@ -1734,27 +1731,20 @@ private fun Detail(
                                     tint = ProButtonPalette.ElectricBlue,
                                 )
                             }
-                            AppChip(
-                                selected = false,
-                                onClick = { showVoiceModelsDialog = true },
-                                label = "Download Voice Models…",
-                                tint = ProButtonPalette.Violet,
-                            )
                         }
                         if (installedVoiceIds.isNotEmpty()) {
                             Row(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                                 horizontalArrangement = Arrangement.End,
                             ) {
                                 TextButton(onClick = {
                                     com.pronotes.app.audio.VoiceModelManager.deleteAllDownloaded(context)
-                                    up { it.copy(selectedVoiceModelId = "system-default") }
+                                    up { it.copy(selectedVoiceModelId = "system") }
                                 }) {
                                     Text("Remove downloaded voices", color = MaterialTheme.colorScheme.error)
                                 }
                             }
                         }
-                        Info("No bulky speech weights are bundled in the APK. Download optional voice packs anytime to read notes and PDFs aloud, and remove them anytime.")
                     }
 
                     if (showAppLangPicker) {
@@ -1834,7 +1824,7 @@ private fun Detail(
                             }
                         }
                     }
-                    Section("Cloud storage (Drive · OneDrive · iCloud)") {
+                    Section("Cloud Backups (Drive · iCloud · OneDrive · WebDAV)") {
                         val libRepo = remember { Repository.get(context) }
                         com.pronotes.app.data.CloudStorageProvidersPanel(
                             repo = libRepo,

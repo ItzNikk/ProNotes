@@ -235,6 +235,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
     internal val voiceStore = VoiceMemoStore(app, noteId)
     val voiceRecorder = VoiceNoteRecorder(app)
     val voicePlayer = VoiceMemoPlayer()
+    val voiceTranscriber = VoiceMemoTranscriber(app)
     var voiceMemos by mutableStateOf<List<VoiceMemoDoc>>(emptyList())
         private set
     var showVoiceMemosDialog by mutableStateOf(false)
@@ -3342,6 +3343,47 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
 
     fun setVoicePlaybackSpeed(speed: Float) = voicePlayer.setSpeed(speed)
 
+    fun transcribeVoiceMemo(memo: VoiceMemoDoc) {
+        val file = voiceStore.audioFile(memo.fileName)
+        val lang = settingsFlow.value.toolDefaults.handwritingLanguage
+        voiceTranscriber.transcribe(memo, file, lang) { text, segs ->
+            viewModelScope.launch {
+                val nextTitle = if (memo.title.startsWith("Voice Note")) {
+                    text.split(Regex("\\s+")).take(6).joinToString(" ").take(42).ifBlank { memo.title }
+                } else memo.title
+                val updatedMemo = memo.copy(
+                    title = nextTitle,
+                    transcript = text,
+                    segments = if (segs.isNotEmpty()) segs else memo.segments,
+                )
+                val all = withContext(Dispatchers.IO) { voiceStore.addOrUpdate(updatedMemo) }
+                voiceMemos = all
+                say("Memo transcribed to text")
+            }
+        }
+    }
+
+    fun cancelVoiceTranscription() = voiceTranscriber.cancel()
+
+    fun updateVoiceMemoTranscript(memoId: String, newTranscript: String) {
+        val target = voiceMemos.firstOrNull { it.id == memoId } ?: return
+        val clean = newTranscript.trim()
+        viewModelScope.launch {
+            val all = withContext(Dispatchers.IO) {
+                voiceStore.addOrUpdate(target.copy(transcript = clean))
+            }
+            voiceMemos = all
+            say("Transcript updated")
+        }
+    }
+
+    fun cleanVoiceMemoTranscript(memoId: String) {
+        val target = voiceMemos.firstOrNull { it.id == memoId } ?: return
+        val cleaned = TranscriptFormatter.clean(target.transcript, removeFillers = true)
+        if (cleaned.isBlank()) return
+        updateVoiceMemoTranscript(memoId, cleaned)
+    }
+
     fun insertVoiceTranscriptToPage(text: String, asSticky: Boolean = false) {
         val clean = text.trim()
         if (clean.isBlank()) return
@@ -3471,6 +3513,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
     override fun onCleared() {
         runCatching { sysClipboard?.removePrimaryClipChangedListener(systemClipListener) }
         voiceRecorder.cancel()
+        voiceTranscriber.cancel()
         voicePlayer.stop()
         if (saveJob?.isActive == true || synchronized(dirtyPageIds) { dirtyPageIds.isNotEmpty() } || structureDirty) {
             saveNow()

@@ -420,7 +420,7 @@ fun AppLanguagePickerDialog(
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
-                            "English built-in · ${installedTags.size} optional packs installed · ~3 KB each",
+                            if (installedTags.isEmpty()) "English built-in" else "${installedTags.size} extra language(s) installed",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -535,11 +535,11 @@ fun AppLanguagePickerDialog(
                                 }
                                 Text(
                                     when {
-                                        opt.tag.isEmpty() -> "Matches your device language (uses downloaded pack if installed)"
+                                        opt.tag.isEmpty() -> "Matches your device language"
                                         opt.builtIn -> opt.region
                                         isDownloading -> strings.downloading
                                         isInstalled -> "${opt.englishName} · ${strings.downloaded}"
-                                        else -> "${opt.englishName} · Optional download (~${opt.approxKb} KB)"
+                                        else -> opt.englishName
                                     },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,

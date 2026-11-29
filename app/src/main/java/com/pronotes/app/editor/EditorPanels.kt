@@ -54,6 +54,9 @@ import androidx.compose.material.icons.outlined.ContentCut
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Crop
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.AutoFixHigh
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Image
@@ -62,10 +65,12 @@ import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.RecordVoiceOver
+import androidx.compose.material.icons.outlined.Subtitles
 import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -1435,9 +1440,13 @@ internal fun VoiceMemosDialog(
     onRecordNew: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val context = LocalContext.current
     val playback by vm.voicePlayer.state.collectAsState()
+    val trans by vm.voiceTranscriber.state.collectAsState()
     val memos = vm.voiceMemos
     val dateFmt = remember { SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()) }
+    var editingMemoId by remember { mutableStateOf<String?>(null) }
+    var editDraft by remember { mutableStateOf("") }
 
     AppDialog(
         onDismissRequest = onDismiss,
@@ -1467,23 +1476,27 @@ internal fun VoiceMemosDialog(
                 ) {
                     Icon(Icons.Outlined.GraphicEq, null, Modifier.size(34.dp), tint = ProButtonPalette.ElectricBlue)
                     Text(
-                        "No voice recordings yet. Tap Record to capture audio and live on-device transcripts while writing.",
+                        "No voice recordings yet. Tap Record to capture audio and transcribe memos into text on-device.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             } else {
                 LazyColumn(
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 430.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     itemsIndexed(memos, key = { _, m -> m.id }) { _, memo ->
                         val isThis = playback.playingMemoId == memo.id
                         val isPlaying = isThis && playback.isPlaying
+                        val isTranscribingThis = trans.memoId == memo.id && trans.isRunning
+                        val transErrorThis = if (trans.memoId == memo.id && !trans.isRunning) trans.error else ""
+                        val isEditingThis = editingMemoId == memo.id
+
                         AppCard(Modifier.fillMaxWidth()) {
                             Column(
                                 Modifier.fillMaxWidth().padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(7.dp),
                             ) {
                                 Row(
                                     Modifier.fillMaxWidth(),
@@ -1530,6 +1543,7 @@ internal fun VoiceMemosDialog(
                                         )
                                     }
                                 }
+
                                 if (isThis && playback.durationMs > 0L) {
                                     Row(
                                         Modifier.fillMaxWidth(),
@@ -1556,6 +1570,7 @@ internal fun VoiceMemosDialog(
                                         }
                                     }
                                 }
+
                                 if (memo.bookmarks.isNotEmpty()) {
                                     Row(
                                         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -1581,18 +1596,141 @@ internal fun VoiceMemosDialog(
                                         }
                                     }
                                 }
-                                if (memo.transcript.isNotBlank()) {
+
+                                // Live on-device transcription progress & streaming preview
+                                if (isTranscribingThis) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Row(
+                                            Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                trans.status.ifBlank { "Transcribing on-device…" },
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = ProButtonPalette.ElectricBlue,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                            TextButton(
+                                                onClick = { vm.cancelVoiceTranscription() },
+                                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                            ) {
+                                                Text("Cancel", style = MaterialTheme.typography.labelSmall)
+                                            }
+                                        }
+                                        LinearProgressIndicator(
+                                            progress = { trans.progress.coerceIn(0.04f, 1f) },
+                                            modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape),
+                                        )
+                                        if (trans.partialText.isNotBlank()) {
+                                            Text(
+                                                trans.partialText,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 3,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                }
+
+                                if (transErrorThis.isNotBlank()) {
+                                    Text(
+                                        transErrorThis,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
+                                }
+
+                                // Inline transcript editor OR transcript preview
+                                if (isEditingThis) {
+                                    OutlinedTextField(
+                                        value = editDraft,
+                                        onValueChange = { editDraft = it },
+                                        label = { Text("Transcript") },
+                                        minLines = 2,
+                                        maxLines = 5,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                        TextButton(onClick = { editingMemoId = null }) { Text("Cancel") }
+                                        TextButton(onClick = {
+                                            vm.updateVoiceMemoTranscript(memo.id, editDraft)
+                                            editingMemoId = null
+                                        }) {
+                                            Text("Save", fontWeight = FontWeight.SemiBold)
+                                        }
+                                    }
+                                } else if (memo.transcript.isNotBlank()) {
                                     Text(
                                         memo.transcript,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 4,
+                                        maxLines = 5,
                                         overflow = TextOverflow.Ellipsis,
                                     )
-                                    Row(
-                                        Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                }
+
+                                // Action pills: Transcribe / Smart Clean / Edit / Copy / +Text / +Sticky / +Timestamps
+                                Row(
+                                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    AppPill(
+                                        selected = memo.transcript.isBlank(),
+                                        tint = ProButtonPalette.ElectricBlue,
+                                        onClick = {
+                                            if (!isTranscribingThis) vm.transcribeVoiceMemo(memo)
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp),
                                     ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Icon(Icons.Outlined.Subtitles, null, Modifier.size(13.dp))
+                                            Text(
+                                                if (memo.transcript.isBlank()) "Transcribe" else "Re-transcribe",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                        }
+                                    }
+
+                                    AppPill(
+                                        onClick = {
+                                            editingMemoId = memo.id
+                                            editDraft = memo.transcript
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp),
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                            Icon(Icons.Outlined.Edit, null, Modifier.size(13.dp))
+                                            Text("Edit", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Medium)
+                                        }
+                                    }
+
+                                    if (memo.transcript.isNotBlank()) {
+                                        AppPill(
+                                            onClick = { vm.cleanVoiceMemoTranscript(memo.id) },
+                                            contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp),
+                                        ) {
+                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                                Icon(Icons.Outlined.AutoFixHigh, null, Modifier.size(13.dp))
+                                                Text("Clean", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Medium)
+                                            }
+                                        }
+                                        AppPill(
+                                            onClick = {
+                                                val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                                                cm?.setPrimaryClip(android.content.ClipData.newPlainText("Voice Transcript", memo.transcript))
+                                                vm.showHint("Transcript copied")
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp),
+                                        ) {
+                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                                Icon(Icons.Outlined.ContentCopy, null, Modifier.size(13.dp))
+                                                Text("Copy", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Medium)
+                                            }
+                                        }
                                         AppPill(
                                             onClick = {
                                                 vm.insertVoiceTranscriptToPage(memo.transcript, asSticky = false)
@@ -1610,6 +1748,20 @@ internal fun VoiceMemosDialog(
                                             contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp),
                                         ) {
                                             Text("+ Sticky", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                                        }
+                                        if (memo.segments.isNotEmpty()) {
+                                            AppPill(
+                                                onClick = {
+                                                    vm.insertVoiceTranscriptToPage(
+                                                        TranscriptFormatter.formatWithTimestamps(memo),
+                                                        asSticky = true,
+                                                    )
+                                                    onDismiss()
+                                                },
+                                                contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp),
+                                            ) {
+                                                Text("+ Timestamps", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Medium)
+                                            }
                                         }
                                     }
                                 }

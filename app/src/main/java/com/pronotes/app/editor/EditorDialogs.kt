@@ -1547,13 +1547,23 @@ internal fun InlineStickyNoteEditor(
 
     fun splitOverflowIntoPages() {
         val (snap, curIdx) = currentPagesSnapshot()
-        val combined = snap.joinToString("\n").trim()
+        val combined = snap.joinToString("\n\n").trim()
         val split = StickyPagination.paginateText(combined, item.w, item.h, fontSize, font)
         val nextIdx = curIdx.coerceIn(0, (split.size - 1).coerceAtLeast(0))
         stickyPages = split
         stickyPageIdx = nextIdx
         text = split.getOrElse(nextIdx) { "" }
-        vm.showHint("Split into ${split.size} sticky page${if (split.size == 1) "" else "s"}")
+        vm.showHint("Auto-arranged into ${split.size} sticky page${if (split.size == 1) "" else "s"}")
+    }
+
+    fun mergeAllStickyPages() {
+        if (stickyPages.size <= 1) return
+        val (snap, _) = currentPagesSnapshot()
+        val merged = snap.filter { it.isNotBlank() }.joinToString("\n\n")
+        stickyPages = listOf(merged)
+        stickyPageIdx = 0
+        text = merged
+        vm.showHint("Merged into 1 page")
     }
 
     fun deleteCurrentStickyPage() {
@@ -2208,9 +2218,36 @@ internal fun InlineStickyNoteEditor(
                                         }
                                     }
                                     val newText = s?.toString() ?: ""
-                                    text = newText
                                     val curList = stickyPages.toMutableList()
                                     val idx = stickyPageIdx.coerceIn(0, (curList.size - 1).coerceAtLeast(0))
+                                    if (autoPaginate && newText.length >= 48) {
+                                        val cursor = (selectionStart).coerceIn(0, newText.length)
+                                        val res = StickyPagination.paginateWithCursor(
+                                            fullText = newText,
+                                            cursorOffset = cursor,
+                                            stickyW = item.w,
+                                            stickyH = item.h,
+                                            fontSize = fontSize,
+                                            font = font,
+                                        )
+                                        if (res.pages.size > 1) {
+                                            val before = if (idx > 0) curList.subList(0, idx) else emptyList()
+                                            val after = if (idx + 1 < curList.size) curList.subList(idx + 1, curList.size) else emptyList()
+                                            val nextPages = before + res.pages + after
+                                            val nextPageIdx = (idx + res.pageIndex).coerceIn(0, nextPages.lastIndex)
+                                            val nextPageText = nextPages[nextPageIdx]
+                                            val nextCursor = res.cursorInPage.coerceIn(0, nextPageText.length)
+                                            stickyPages = nextPages
+                                            stickyPageIdx = nextPageIdx
+                                            text = nextPageText
+                                            suppressWatcher = true
+                                            setText(nextPageText)
+                                            setSelection(nextCursor)
+                                            suppressWatcher = false
+                                            return
+                                        }
+                                    }
+                                    text = newText
                                     if (curList.isEmpty()) curList += newText else curList[idx] = newText
                                     stickyPages = curList
                                 }
@@ -2249,7 +2286,7 @@ internal fun InlineStickyNoteEditor(
                 )
             }
 
-            // Compact Multi-Page Footer Strip: < Page 1 / N > +Page | Del Page
+            // Compact Multi-Page Footer Strip: < Page 1 / N ••• > Merge | Del | +Page
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -2271,11 +2308,28 @@ internal fun InlineStickyNoteEditor(
                     )
                 }
                 Text(
-                    "Page ${stickyPageIdx + 1} / ${stickyPages.size}",
+                    "${stickyPageIdx + 1}/${stickyPages.size}",
                     style = MaterialTheme.typography.labelSmall,
                     color = fgColor,
                     fontWeight = FontWeight.SemiBold,
                 )
+                if (stickyPages.size in 2..6) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 2.dp),
+                    ) {
+                        repeat(stickyPages.size) { dotIdx ->
+                            Box(
+                                modifier = Modifier
+                                    .size(if (dotIdx == stickyPageIdx) 6.dp else 4.dp)
+                                    .clip(CircleShape)
+                                    .background(fgColor.copy(alpha = if (dotIdx == stickyPageIdx) 0.92f else 0.30f))
+                                    .clickable { switchStickyPage(dotIdx) },
+                            )
+                        }
+                    }
+                }
                 IconButton(
                     onClick = { switchStickyPage(stickyPageIdx + 1) },
                     enabled = stickyPageIdx < stickyPages.lastIndex,
@@ -2293,17 +2347,26 @@ internal fun InlineStickyNoteEditor(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
+                            .background(fgColor.copy(alpha = 0.09f))
+                            .clickable { mergeAllStickyPages() }
+                            .padding(horizontal = 6.dp, vertical = 3.dp),
+                    ) {
+                        Text("Merge", style = MaterialTheme.typography.labelSmall, color = fgColor, fontWeight = FontWeight.Medium)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
                             .background(Color(0x1ADC2626))
                             .clickable { deleteCurrentStickyPage() }
-                            .padding(horizontal = 7.dp, vertical = 3.dp),
+                            .padding(horizontal = 6.dp, vertical = 3.dp),
                     ) {
-                        Text("Del Page", style = MaterialTheme.typography.labelSmall, color = Color(0xFFDC2626), fontWeight = FontWeight.Medium)
+                        Text("Del", style = MaterialTheme.typography.labelSmall, color = Color(0xFFDC2626), fontWeight = FontWeight.Medium)
                     }
                 }
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
-                        .background(fgColor.copy(alpha = 0.12f))
+                        .background(fgColor.copy(alpha = 0.13f))
                         .clickable { addStickyPageAndSwitch() }
                         .padding(horizontal = 8.dp, vertical = 3.dp),
                 ) {

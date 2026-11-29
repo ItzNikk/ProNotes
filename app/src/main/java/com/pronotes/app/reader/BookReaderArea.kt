@@ -363,7 +363,7 @@ fun BookReaderHubScreen(
     }
 
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.45f
-    val warmDeskBg = if (dark) Color(0xFF121316) else Color(0xFFF3EFE6)
+    val warmDeskBg = if (dark) Color(0xFF050609) else Color(0xFFF3EFE6)
     val readerHazeState = remember { HazeState() }
     val readerScheme = MaterialTheme.colorScheme
     val readerLiveBlur = com.pronotes.app.ui.LocalLiveBlur.current && !com.pronotes.app.ui.LocalReduceEffects.current
@@ -376,6 +376,9 @@ fun BookReaderHubScreen(
                     MaterialTheme.colorScheme.background else warmDeskBg,
             )),
     ) {
+        if (dark && !com.pronotes.app.ui.LocalReduceEffects.current) {
+            com.pronotes.app.ui.WorkspaceGlow(intensity = 0.72f, paused = false)
+        }
         val topReaderInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 74.dp
         val bottomPad = appContentBottomPadding(24.dp)
         val hubHeader: @Composable () -> Unit = {

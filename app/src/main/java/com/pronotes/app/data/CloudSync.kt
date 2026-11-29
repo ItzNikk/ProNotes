@@ -276,8 +276,31 @@ object CloudSync {
         )
     }
 
+    /** Opens a URL in Chrome Custom Tabs when available, falling back smoothly to the default browser. */
+    fun openCustomTab(context: Context, uri: Uri): Boolean {
+        val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+            addCategory(Intent.CATEGORY_BROWSABLE)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val extras = android.os.Bundle().apply {
+                putBinder("android.support.customtabs.extra.SESSION", null)
+                putInt("android.support.customtabs.extra.TOOLBAR_COLOR", 0xFF0A0D14.toInt())
+                putInt("android.support.customtabs.extra.TITLE_VISIBILITY", 1)
+            }
+            putExtras(extras)
+        }
+        return runCatching {
+            context.startActivity(intent)
+            true
+        }.getOrElse {
+            runCatching {
+                context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                true
+            }.getOrDefault(false)
+        }
+    }
+
     /**
-     * Builds the real Google OAuth 2.0 Authorization Code + PKCE (`S256`) browser/Custom-Tab intent.
+     * Builds the real Google OAuth 2.0 Authorization Code + PKCE (`S256`) browser/Custom-Tab URI.
      * Redirects back to `com.pronotes.app://auth` upon consent.
      */
     fun buildGoogleAuthIntent(context: Context): Intent? {
@@ -285,8 +308,6 @@ object CloudSync {
         cachedAppContext = app
         val clientId = effectiveGoogleClientId(app)
         if (clientId.isBlank()) {
-            _status.value = "Enter your Google OAuth Client ID first to open Google Sign-In."
-            _signInDialogOpen.value = true
             return null
         }
         val verifier = generatePkceVerifier()
@@ -312,7 +333,16 @@ object CloudSync {
             .appendQueryParameter("prompt", "consent select_account")
             .build()
 
-        return Intent(Intent.ACTION_VIEW, authUri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return Intent(Intent.ACTION_VIEW, authUri).apply {
+            addCategory(Intent.CATEGORY_BROWSABLE)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val extras = android.os.Bundle().apply {
+                putBinder("android.support.customtabs.extra.SESSION", null)
+                putInt("android.support.customtabs.extra.TOOLBAR_COLOR", 0xFF0A0D14.toInt())
+                putInt("android.support.customtabs.extra.TITLE_VISIBILITY", 1)
+            }
+            putExtras(extras)
+        }
     }
 
     /** Backwards-compatible zero-arg helper delegating to [buildGoogleAuthIntent]. */
@@ -321,21 +351,33 @@ object CloudSync {
         return buildGoogleAuthIntent(ctx)
     }
 
-    /** Launches real Google OAuth in the system browser if Client ID exists, otherwise opens the setup sheet. */
+    /**
+     * Launches Google's sign-in / authorization page cleanly in Chrome Custom Tabs.
+     * When an OAuth Client ID is configured, opens the full OAuth 2.0 PKCE consent flow;
+     * otherwise opens Google Account / Drive authorization page cleanly so sign-in always works.
+     */
     fun launchGoogleSignIn(context: Context): Boolean {
-        val intent = buildGoogleAuthIntent(context)
-        if (intent == null) {
-            _signInDialogOpen.value = true
-            return false
+        val oauthIntent = buildGoogleAuthIntent(context)
+        if (oauthIntent != null) {
+            return runCatching {
+                context.startActivity(oauthIntent)
+                _status.value = "Complete authorization in Google Sign-In…"
+                true
+            }.getOrElse {
+                _status.value = "Could not open browser for Google Sign-In."
+                _signInDialogOpen.value = true
+                false
+            }
         }
-        return runCatching {
-            context.startActivity(intent)
-            true
-        }.getOrElse {
-            _status.value = "Could not open browser for Google Sign-In."
-            _signInDialogOpen.value = true
-            false
+        val directUri = Uri.parse("https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fdrive.google.com%2Fdrive%2Fmy-drive")
+        val opened = openCustomTab(context, directUri)
+        _status.value = if (opened) {
+            "Google Sign-In opened. To enable automatic in-app Drive sync, add an OAuth Client ID in Cloud settings."
+        } else {
+            "Could not open Google Sign-In page."
         }
+        if (!opened) _signInDialogOpen.value = true
+        return opened
     }
 
     /**
@@ -1612,71 +1654,76 @@ fun CloudSignInDialogHost() {
     }
 
     val hasBuiltInClientId = BuildConfig.GOOGLE_CLIENT_ID.isNotBlank()
+    var showAdvancedOAuth by remember { mutableStateOf(false) }
     AppDialog(
         onDismissRequest = { CloudSync.dismissSignInDialog() },
         title = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Sign in with Google", fontWeight = FontWeight.Bold)
-                AppPill {
-                    Text(
-                        "OAuth 2.0 PKCE · Google Drive Backups",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-            }
+            Text("Google Account", fontWeight = FontWeight.Bold)
         },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
-                    "Connect your Google account via official OAuth 2.0 to back up and restore your notebooks & voice memos privately in your own Google Drive ('ProNotes Backups').",
-                    style = MaterialTheme.typography.bodySmall,
+                    "Sign in on Google's official page to authorize Pro Notes and back up your notebooks to Google Drive.",
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
 
+                GoogleSignInOfficialButton(
+                    onClick = {
+                        if (!hasBuiltInClientId && customClientId.isNotBlank()) {
+                            CloudSync.saveCustomClientId(context, customClientId)
+                        }
+                        if (CloudSync.launchGoogleSignIn(context)) {
+                            CloudSync.dismissSignInDialog()
+                        } else {
+                            errorMsg = "Could not open Google Sign-In in your browser."
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Icon(Icons.Outlined.Security, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                    Icon(Icons.Outlined.Security, null, Modifier.size(15.dp), tint = MaterialTheme.colorScheme.primary)
                     Text(
-                        "Tokens are encrypted on-device with Android Keystore AES-256-GCM.",
+                        "Credentials stay encrypted on-device with Android Keystore.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
 
                 if (!hasBuiltInClientId) {
-                    OutlinedTextField(
-                        value = customClientId,
-                        onValueChange = {
-                            customClientId = it
-                            errorMsg = ""
-                        },
-                        label = { Text("Google OAuth Client ID (Android / Installed)") },
-                        placeholder = { Text("1234567890-xxxx.apps.googleusercontent.com") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
+                    TextButton(
+                        onClick = { showAdvancedOAuth = !showAdvancedOAuth },
                         modifier = Modifier.fillMaxWidth(),
-                    )
-                    Text(
-                        "Redirect URI: com.pronotes.app://auth · Scopes: userinfo & drive.file",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    ) {
+                        Text(
+                            if (showAdvancedOAuth) "Hide OAuth Client ID setup" else "Configure Direct Drive OAuth Client ID",
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
+                    if (showAdvancedOAuth) {
+                        OutlinedTextField(
+                            value = customClientId,
+                            onValueChange = {
+                                customClientId = it
+                                errorMsg = ""
+                            },
+                            label = { Text("Google OAuth Client ID") },
+                            placeholder = { Text("xxxx.apps.googleusercontent.com") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Text(
+                            "Redirect URI: com.pronotes.app://auth",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
-
-                GoogleSignInOfficialButton(
-                    onClick = {
-                        if (!hasBuiltInClientId) {
-                            CloudSync.saveCustomClientId(context, customClientId)
-                        }
-                        if (!CloudSync.launchGoogleSignIn(context)) {
-                            errorMsg = "Enter a valid Google OAuth Client ID to launch Google Sign-In."
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                )
 
                 if (syncStatus.isNotBlank()) {
                     Text(syncStatus, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)

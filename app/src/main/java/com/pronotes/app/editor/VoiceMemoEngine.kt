@@ -676,3 +676,301 @@ fun formatDurationMs(ms: Long): String {
     val secs = totalSec % 60L
     return String.format(Locale.US, "%d:%02d", mins, secs)
 }
+
+/**
+ * Cleans and formats speech-to-text transcripts: capitalizes sentences, fixes punctuation spacing,
+ * removes optional filler words ("um", "uh"), deduplicates stuttered repeats, and supports
+ * timestamped note export (`[0:12] ...`).
+ */
+object TranscriptFormatter {
+    private val fillerRegex = Regex("\\b(um+|uh+|erm+|hmm+)\\b[,\\s]*", RegexOption.IGNORE_CASE)
+    private val repeatedWordRegex = Regex("\\b(\\w+)(\\s+\\1\\b)+", RegexOption.IGNORE_CASE)
+
+    fun clean(raw: String, removeFillers: Boolean = true): String {
+        if (raw.isBlank()) return ""
+        var text = raw.replace("\r\n", "\n").replace(Regex("[ \\t]+"), " ").trim()
+        if (removeFillers) {
+            text = fillerRegex.replace(text, " ")
+        }
+        text = repeatedWordRegex.replace(text, "$1")
+        text = text
+            .replace(Regex("\\s+([,.!?;:])"), "$1")
+            .replace(Regex("([,.!?;:])([^\\s\\n])"), "$1 $2")
+            .replace(Regex(" {2,}"), " ")
+            .trim()
+        if (text.isEmpty()) return ""
+        // Capitalize first letter and after sentence end punctuation
+        val sb = StringBuilder(text.length)
+        var capNext = true
+        for (ch in text) {
+            if (capNext && ch.isLetter()) {
+                sb.append(ch.uppercaseChar())
+                capNext = false
+            } else {
+                sb.append(ch)
+                if (ch == '.' || ch == '!' || ch == '?' || ch == '\n') {
+                    capNext = true
+                } else if (!ch.isWhitespace()) {
+                    capNext = false
+                }
+            }
+        }
+        val polished = sb.toString().trim()
+        return if (polished.last() in charArrayOf('.', '!', '?')) polished else "$polished."
+    }
+
+    fun formatWithTimestamps(memo: VoiceMemoDoc): String {
+        if (memo.segments.isEmpty()) return clean(memo.transcript)
+        return memo.segments.joinToString("\n") { seg ->
+            "[${formatDurationMs(seg.startMs)}] ${clean(seg.text, removeFillers = false)}"
+        }
+    }
+}
+
+data class TranscriptionState(
+    val memoId: String? = null,
+    val isRunning: Boolean = false,
+    val progress: Float = 0f,
+    val partialText: String = "",
+    val status: String = "",
+    val error: String = "",
+)
+
+/**
+ * On-device transcriber for saved `.wav` voice memos.
+ * Streams recorded 16kHz PCM audio into Android 13+'s [SpeechRecognizer] via
+ * [ParcelFileDescriptor.createPipe] without touching the microphone, collecting timestamped
+ * segments and formatting clean readable text.
+ */
+class VoiceMemoTranscriber(private val context: Context) {
+    private val appContext = context.applicationContext
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private val _state = MutableStateFlow(TranscriptionState())
+    val state: StateFlow<TranscriptionState> = _state
+
+    @Volatile private var running = false
+    private var feedThread: Thread? = null
+    private var recognizer: SpeechRecognizer? = null
+    private var pipeWrite: ParcelFileDescriptor.AutoCloseOutputStream? = null
+    private var pipeRead: ParcelFileDescriptor? = null
+
+    fun transcribe(
+        memo: VoiceMemoDoc,
+        audioFile: File,
+        languageTag: String = Locale.getDefault().toLanguageTag(),
+        onComplete: (transcript: String, segments: List<VoiceTranscriptSegment>) -> Unit,
+    ) {
+        cancel()
+        if (!audioFile.exists() || audioFile.length() <= 44L) {
+            _state.value = TranscriptionState(memoId = memo.id, error = "Audio file is missing or empty.")
+            return
+        }
+        if (Build.VERSION.SDK_INT < 33) {
+            _state.value = TranscriptionState(
+                memoId = memo.id,
+                error = "Re-transcribing saved audio files requires Android 13+. You can edit the transcript manually below.",
+            )
+            return
+        }
+        if (!SpeechRecognizer.isRecognitionAvailable(appContext)) {
+            _state.value = TranscriptionState(memoId = memo.id, error = "On-device speech recognition is unavailable on this device.")
+            return
+        }
+
+        running = true
+        val collected = ArrayList<VoiceTranscriptSegment>()
+        var latestPartial = ""
+        val totalAudioBytes = (audioFile.length() - 44L).coerceAtLeast(1L)
+        val totalDurationMs = memo.durationMs.coerceAtLeast((totalAudioBytes * 1000L) / 32_000L)
+
+        _state.value = TranscriptionState(
+            memoId = memo.id,
+            isRunning = true,
+            progress = 0.04f,
+            status = "Starting on-device transcription…",
+        )
+
+        mainHandler.post {
+            if (!running) return@post
+            val pipe = runCatching { ParcelFileDescriptor.createPipe() }.getOrNull()
+            if (pipe == null) {
+                running = false
+                _state.value = TranscriptionState(memoId = memo.id, error = "Could not open audio pipe.")
+                return@post
+            }
+            pipeRead = pipe[0]
+            pipeWrite = ParcelFileDescriptor.AutoCloseOutputStream(pipe[1])
+
+            val rec = runCatching {
+                if (Api31SpeechHelper.isOnDeviceAvailable(appContext)) {
+                    Api31SpeechHelper.createOnDevice(appContext)
+                } else {
+                    SpeechRecognizer.createSpeechRecognizer(appContext)
+                }
+            }.getOrNull()
+            if (rec == null) {
+                cleanup()
+                _state.value = TranscriptionState(memoId = memo.id, error = "Could not initialize speech recognizer.")
+                return@post
+            }
+            recognizer = rec
+
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageTag)
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                Api33PipeSpeechHelper.configureAudioSource(this, pipe[0], 16_000)
+            }
+
+            fun finishSuccess() {
+                if (!running) return
+                running = false
+                if (collected.isEmpty() && latestPartial.isNotBlank()) {
+                    collected += VoiceTranscriptSegment(0L, totalDurationMs, latestPartial, memo.pageIndex)
+                }
+                val joined = TranscriptFormatter.clean(collected.joinToString(" ") { it.text })
+                cleanup()
+                if (joined.isBlank()) {
+                    _state.value = TranscriptionState(
+                        memoId = memo.id,
+                        error = "No speech detected in this recording. Try editing manually.",
+                    )
+                } else {
+                    _state.value = TranscriptionState(
+                        memoId = memo.id,
+                        isRunning = false,
+                        progress = 1f,
+                        partialText = joined,
+                        status = "Transcription complete",
+                    )
+                    onComplete(joined, collected.toList())
+                }
+            }
+
+            rec.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) {
+                    _state.value = _state.value.copy(status = "Transcribing audio…")
+                }
+
+                override fun onBeginningOfSpeech() = Unit
+                override fun onRmsChanged(rmsdB: Float) = Unit
+                override fun onBufferReceived(buffer: ByteArray?) = Unit
+                override fun onEndOfSpeech() = Unit
+
+                override fun onPartialResults(partialResults: Bundle?) {
+                    val t = partialResults
+                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull()
+                        ?.trim()
+                        .orEmpty()
+                    if (t.isNotEmpty() && running) {
+                        latestPartial = t
+                        val preview = (collected.joinToString(" ") { it.text } + " " + t).trim()
+                        _state.value = _state.value.copy(partialText = preview)
+                    }
+                }
+
+                override fun onResults(results: Bundle?) {
+                    val t = results
+                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull()
+                        ?.trim()
+                        .orEmpty()
+                    if (t.isNotEmpty()) {
+                        val endMs = (_state.value.progress * totalDurationMs).toLong().coerceIn(0L, totalDurationMs)
+                        val startMs = collected.lastOrNull()?.endMs ?: 0L
+                        collected += VoiceTranscriptSegment(startMs, endMs, t, memo.pageIndex)
+                        latestPartial = ""
+                    }
+                    finishSuccess()
+                }
+
+                override fun onError(error: Int) {
+                    if (collected.isNotEmpty() || latestPartial.isNotBlank()) {
+                        finishSuccess()
+                    } else {
+                        running = false
+                        cleanup()
+                        _state.value = TranscriptionState(
+                            memoId = memo.id,
+                            error = "Could not recognize speech (code $error). You can type or edit the transcript directly.",
+                        )
+                    }
+                }
+
+                override fun onEvent(eventType: Int, params: Bundle?) = Unit
+            })
+
+            runCatching { rec.startListening(intent) }.onFailure {
+                running = false
+                cleanup()
+                _state.value = TranscriptionState(memoId = memo.id, error = "Failed to start transcription: ${it.message}")
+                return@post
+            }
+
+            feedThread = Thread({
+                try {
+                    audioFile.inputStream().use { fis ->
+                        var skipLeft = 44L
+                        while (skipLeft > 0L) {
+                            val skipped = fis.skip(skipLeft)
+                            if (skipped <= 0L) break
+                            skipLeft -= skipped
+                        }
+                        val chunk = ByteArray(1600) // 50ms of 16kHz 16-bit mono PCM
+                        var sent = 0L
+                        while (running) {
+                            val n = fis.read(chunk)
+                            if (n <= 0) break
+                            pipeWrite?.write(chunk, 0, n)
+                            sent += n
+                            val pct = (sent.toFloat() / totalAudioBytes.toFloat()).coerceIn(0.05f, 0.96f)
+                            _state.value = _state.value.copy(progress = pct)
+                            // Pace ~2x real time so the recognizer processes smoothly without buffer overrun
+                            Thread.sleep(24L)
+                        }
+                        // Append 400ms of silence so recognizer cleanly flushes its final utterance
+                        val silence = ByteArray(1600)
+                        repeat(8) {
+                            if (running) {
+                                runCatching { pipeWrite?.write(silence) }
+                                Thread.sleep(20L)
+                            }
+                        }
+                    }
+                } catch (_: Throwable) {
+                    // Pipe may close early once recognizer emits final result
+                } finally {
+                    runCatching { pipeWrite?.flush() }
+                    runCatching { pipeWrite?.close() }
+                }
+            }, "ProNotesVoiceTranscribe").apply { start() }
+        }
+    }
+
+    fun cancel() {
+        running = false
+        runCatching { feedThread?.interrupt() }
+        feedThread = null
+        cleanup()
+        _state.value = TranscriptionState()
+    }
+
+    private fun cleanup() {
+        runCatching { pipeWrite?.close() }
+        pipeWrite = null
+        runCatching { pipeRead?.close() }
+        pipeRead = null
+        val rec = recognizer
+        recognizer = null
+        if (rec != null) {
+            mainHandler.post {
+                runCatching { rec.stopListening() }
+                runCatching { rec.destroy() }
+            }
+        }
+    }
+}

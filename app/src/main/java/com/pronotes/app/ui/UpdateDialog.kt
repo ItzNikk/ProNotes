@@ -1,10 +1,7 @@
 package com.pronotes.app.ui
 
 import android.Manifest
-import android.content.Intent
-import android.net.Uri
 import android.os.Build
-import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -25,10 +22,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,11 +45,11 @@ private fun formatSpeed(bps: Long): String = when {
 
 private fun formatEtaLabel(sec: Long?): String = when {
     sec == null || sec < 0L -> ""
-    sec >= 60L -> "${sec / 60}m ${sec % 60}s remaining"
-    else -> "${sec}s remaining"
+    sec >= 60L -> "${sec / 60}m ${sec % 60}s left"
+    else -> "${sec}s left"
 }
 
-/** Shows what changed before an update is downloaded, live background download controls, and installer handoff. */
+/** Streamlined update dialog: version info, crisp download progress, release notes, and direct install. */
 @Composable
 fun UpdateDialogHost() {
     val context = LocalContext.current
@@ -71,8 +64,6 @@ fun UpdateDialogHost() {
     }
     if (!Updater.showDialog) return
     val rel = Updater.release ?: run { Updater.showDialog = false; return }
-    var autoOpen by remember { mutableStateOf(Updater.autoOpen(context)) }
-    var fastDownload by remember { mutableStateOf(Updater.fastDownload(context)) }
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     fun startOrResume() {
@@ -96,78 +87,52 @@ fun UpdateDialogHost() {
         onDismissRequest = { Updater.showDialog = false },
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Pro Notes ${rel.tag}", modifier = Modifier.weight(1f))
+                Text("Update ${rel.tag}", modifier = Modifier.weight(1f), fontWeight = FontWeight.Bold)
                 when {
                     isInstalling -> AppPill(selected = true, tint = ProButtonPalette.ElectricBlue) {
                         Text("Installing…", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
                     }
                     isReady -> AppPill(selected = true, tint = ProButtonPalette.Emerald) {
-                        Text("Ready to install", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                        Text("Ready", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
                     }
                     isPaused -> AppPill(selected = true, tint = ProButtonPalette.VibrantOrange) {
                         Text("Paused", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
                     }
                     isDownloading -> AppPill(selected = true, tint = ProButtonPalette.ElectricBlue) {
-                        Text("Downloading", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                        Text("${(Updater.progress * 100).toInt().coerceIn(0, 100)}%", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
         },
         text = {
-            Column {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 val mb = if (rel.size > 0) " · %.1f MB".format(rel.size / 1048576.0) else ""
                 Text(
-                    "Installed: ${Updater.currentVersion(context)}$mb · Verified offline installer",
+                    "Current ${Updater.currentVersion(context)} → ${rel.tag}$mb",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                if (isReady && !isInstalling) {
-                    Spacer(Modifier.height(12.dp))
-                    AppCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        containerColor = ProButtonPalette.Emerald.copy(alpha = 0.12f),
-                    ) {
-                        Column(Modifier.fillMaxWidth()) {
-                            Text(
-                                "Downloaded & verified — ready to install",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = ProButtonPalette.Emerald,
-                            )
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                "Saved securely on device. Tap Install Update anytime without downloading again.",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
+
                 if (isDownloading || isPaused) {
-                    Spacer(Modifier.height(12.dp))
                     AppCard(modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.fillMaxWidth()) {
-                            val pct = (Updater.progress * 100).toInt().coerceIn(0, 100)
+                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             val doneMb = "%.1f".format(Updater.downloadedBytes / 1048576.0)
                             val totalMb = if (Updater.totalBytes > 0L) " / %.1f MB".format(Updater.totalBytes / 1048576.0) else " MB"
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                val fastTag = if (isDownloading && Updater.activeStreams > 1) " · ${Updater.activeStreams}× Fast" else ""
                                 Text(
-                                    if (isDownloading) "Downloading $pct%$fastTag" else "Paused at $pct%",
-                                    style = MaterialTheme.typography.labelLarge,
+                                    if (isDownloading) "Downloading…" else "Paused",
+                                    style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.SemiBold,
                                 )
                                 Text("$doneMb$totalMb", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            Spacer(Modifier.height(6.dp))
                             LinearProgressIndicator(
                                 progress = { Updater.progress },
-                                modifier = Modifier.fillMaxWidth().height(7.dp).clip(CircleShape),
+                                modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
                             )
                             val sp = formatSpeed(Updater.speedBytesPerSec)
                             val eta = formatEtaLabel(Updater.etaSeconds)
                             if (sp.isNotEmpty() || eta.isNotEmpty()) {
-                                Spacer(Modifier.height(6.dp))
                                 Text(
                                     listOf(sp, eta).filter { it.isNotEmpty() }.joinToString(" · "),
                                     style = MaterialTheme.typography.labelSmall,
@@ -177,8 +142,8 @@ fun UpdateDialogHost() {
                         }
                     }
                 }
+
                 Updater.error?.takeIf { it.isNotBlank() }?.let { errMsg ->
-                    Spacer(Modifier.height(10.dp))
                     AppCard(
                         modifier = Modifier.fillMaxWidth(),
                         containerColor = (if (isReady) ProButtonPalette.VibrantOrange else ProButtonPalette.CoralRose).copy(alpha = 0.12f),
@@ -190,52 +155,10 @@ fun UpdateDialogHost() {
                         )
                     }
                 }
-                Spacer(Modifier.height(10.dp))
-                Text("What's new", style = MaterialTheme.typography.titleSmall)
-                Spacer(Modifier.height(4.dp))
-                Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
-                    val notes = rel.notes.ifBlank { "Improvements, design refinements, and fixes." }
+
+                Column(Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState())) {
+                    val notes = rel.notes.ifBlank { "Improvements, performance upgrades, and fixes." }
                     MiniMarkdown(notes)
-                }
-                Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f).padding(end = 10.dp)) {
-                        Text("Fast parallel download")
-                        Text(
-                            "Splits the update into 4 parallel streams for faster downloads.",
-                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    AppToggle(
-                        checked = fastDownload,
-                        onCheckedChange = { on ->
-                            fastDownload = on
-                            Updater.setFastDownload(context, on)
-                        },
-                    )
-                }
-                Spacer(Modifier.height(10.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f).padding(end = 10.dp)) {
-                        Text("Open after updating")
-                        Text(
-                            "Needs “Display over other apps”. Otherwise you get a tap-to-open notification.",
-                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    AppToggle(
-                        checked = autoOpen,
-                        onCheckedChange = { on ->
-                            autoOpen = on
-                            Updater.setAutoOpen(context, on)
-                            if (on && !Settings.canDrawOverlays(context)) {
-                                context.startActivity(
-                                    Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
-                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                                )
-                            }
-                        },
-                    )
                 }
             }
         },
@@ -244,7 +167,7 @@ fun UpdateDialogHost() {
                 when {
                     isDownloading -> {
                         OutlinedButton(onClick = { Updater.pauseDownload(context) }, shape = CircleShape) { Text("Pause") }
-                        Button(onClick = { Updater.showDialog = false }, shape = CircleShape) { Text("Background") }
+                        Button(onClick = { Updater.showDialog = false }, shape = CircleShape) { Text("Hide") }
                     }
                     isInstalling -> {
                         Button(onClick = { Updater.install(context) }, enabled = false, shape = CircleShape) {
@@ -253,12 +176,12 @@ fun UpdateDialogHost() {
                     }
                     isReady -> {
                         Button(onClick = { Updater.install(context) }, shape = CircleShape) {
-                            Text("Install Update")
+                            Text("Install")
                         }
                     }
                     else -> {
                         Button(onClick = { startOrResume() }, shape = CircleShape) {
-                            Text(if (isPaused) "Resume" else "Download & Update")
+                            Text(if (isPaused) "Resume" else "Download")
                         }
                     }
                 }
@@ -267,10 +190,10 @@ fun UpdateDialogHost() {
         dismissButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (isDownloading || isPaused) {
-                    TextButton(onClick = { Updater.cancelDownload(context) }) { Text("Cancel download") }
+                    TextButton(onClick = { Updater.cancelDownload(context) }) { Text("Cancel") }
                 } else {
                     if (isFailed && !isReady) {
-                        TextButton(onClick = { Updater.startDownload(context, forceRedownload = true) }) { Text("Re-download") }
+                        TextButton(onClick = { Updater.startDownload(context, forceRedownload = true) }) { Text("Retry") }
                     }
                     TextButton(onClick = { Updater.showDialog = false }) { Text("Later") }
                 }
@@ -279,7 +202,6 @@ fun UpdateDialogHost() {
     )
 }
 
-/** Just enough markdown for release notes: headings, bullets and **bold**. */
 @Composable
 private fun MiniMarkdown(text: String) {
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -289,7 +211,9 @@ private fun MiniMarkdown(text: String) {
                 line.isBlank() -> Spacer(Modifier.height(4.dp))
                 line.startsWith("#") -> Text(
                     line.trimStart('#').trim().replace("**", ""),
-                    style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(top = 6.dp),
                 )
                 line.trimStart().startsWith("- ") || line.trimStart().startsWith("* ") ->
                     Row(Modifier.fillMaxWidth()) {

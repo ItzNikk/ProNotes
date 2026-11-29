@@ -380,9 +380,26 @@ fun GradientText(text: String, style: TextStyle = MaterialTheme.typography.bodyM
 @Composable
 internal fun workspaceBackground(base: Color = MaterialTheme.colorScheme.background): Brush {
     val scheme = MaterialTheme.colorScheme
-    val stops = if (LocalUiColorScheme.current == UiColorScheme.COLORFUL) {
-        listOf(lerp(base, scheme.primaryContainer, .58f), base,
-            lerp(base, scheme.secondaryContainer, .38f), lerp(base, scheme.tertiaryContainer, .34f))
-    } else listOf(base, base)
+    val dark = base.luminance() < 0.45f
+    val stops = when {
+        dark && LocalUiColorScheme.current == UiColorScheme.COLORFUL -> listOf(
+            lerp(Color(0xFF040508), scheme.primary, 0.08f),
+            Color(0xFF05060A),
+            lerp(Color(0xFF040508), scheme.secondary, 0.06f),
+            Color(0xFF030406),
+        )
+        dark -> listOf(
+            Color(0xFF040508),
+            lerp(Color(0xFF05060A), scheme.primary, 0.035f),
+            Color(0xFF040508),
+        )
+        LocalUiColorScheme.current == UiColorScheme.COLORFUL -> listOf(
+            lerp(base, scheme.primaryContainer, 0.34f),
+            base,
+            lerp(base, scheme.secondaryContainer, 0.24f),
+            lerp(base, scheme.tertiaryContainer, 0.20f),
+        )
+        else -> listOf(base, base)
+    }
     return Brush.verticalGradient(stops)
 }

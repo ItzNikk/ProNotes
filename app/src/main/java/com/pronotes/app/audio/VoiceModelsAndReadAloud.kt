@@ -5,12 +5,28 @@ import android.content.Intent
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,13 +44,15 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material.icons.outlined.SkipNext
 import androidx.compose.material.icons.outlined.SkipPrevious
-import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalIconButton
@@ -54,9 +72,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pronotes.app.data.AtomicFiles
@@ -335,8 +358,11 @@ data class ReadAloudUiState(
     val title: String = "",
     val pageLabel: String = "",
     val currentSentence: String = "",
+    val sentences: List<String> = emptyList(),
     val sentenceIndex: Int = 0,
     val totalSentences: Int = 0,
+    val wordStart: Int = 0,
+    val wordEnd: Int = 0,
     val speed: Float = 1.0f,
     val activeModelId: String = "system",
     val autoAdvance: Boolean = true,
@@ -345,7 +371,8 @@ data class ReadAloudUiState(
 
 /**
  * Shared Read Aloud controller for both Notebooks (Editor) and PDFs/Books (Reader).
- * Uses local Android [TextToSpeech] + installed [VoiceModelManager] profile & pronunciation rules.
+ * Uses local Android [TextToSpeech] + installed [VoiceModelManager] profile & pronunciation rules,
+ * emitting live sentence AND word-range offsets via [UtteranceProgressListener.onRangeStart] (API 26+).
  */
 object ReadAloudEngine {
     private val _state = MutableStateFlow(ReadAloudUiState())
@@ -376,7 +403,20 @@ object ReadAloudEngine {
                 if (ttsReady) {
                     applyVoiceModelToTts()
                     tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                        override fun onStart(utteranceId: String?) = Unit
+                        override fun onStart(utteranceId: String?) {
+                            if (utteranceId == "utt_$currentIdx") {
+                                _state.value = _state.value.copy(wordStart = 0, wordEnd = 0)
+                            }
+                        }
+
+                        override fun onRangeStart(utteranceId: String?, start: Int, end: Int, frame: Int) {
+                            if (utteranceId != "utt_$currentIdx") return
+                            val len = sentences.getOrNull(currentIdx)?.length ?: return
+                            val s = start.coerceIn(0, len)
+                            val e = end.coerceIn(s, len)
+                            _state.value = _state.value.copy(wordStart = s, wordEnd = e)
+                        }
+
                         override fun onDone(utteranceId: String?) {
                             handleUtteranceFinished(utteranceId)
                         }
@@ -436,8 +476,11 @@ object ReadAloudEngine {
                 title = title,
                 pageLabel = pageLabel,
                 currentSentence = "No readable text found on this page.",
+                sentences = emptyList(),
                 sentenceIndex = 0,
                 totalSentences = 0,
+                wordStart = 0,
+                wordEnd = 0,
                 voiceStatus = "Tip: Convert handwriting or import searchable PDF text.",
             )
             return
@@ -451,8 +494,11 @@ object ReadAloudEngine {
             title = title,
             pageLabel = pageLabel,
             currentSentence = sentences.first(),
+            sentences = sentences,
             sentenceIndex = 0,
             totalSentences = sentences.size,
+            wordStart = 0,
+            wordEnd = 0,
             voiceStatus = currentPack.name,
         )
         if (ttsReady) speakCurrentSentence()
@@ -467,6 +513,17 @@ object ReadAloudEngine {
             _state.value = _state.value.copy(isPlaying = true)
             if (ttsReady) speakCurrentSentence()
         }
+    }
+
+    fun jumpToSentence(index: Int) {
+        if (sentences.isEmpty()) return
+        val clamped = index.coerceIn(0, sentences.lastIndex)
+        currentIdx = clamped
+        updateSentenceUi()
+        if (!_state.value.isPlaying) {
+            _state.value = _state.value.copy(isPlaying = true)
+        }
+        if (ttsReady) speakCurrentSentence()
     }
 
     fun nextSentence() {
@@ -496,8 +553,11 @@ object ReadAloudEngine {
             isActive = false,
             isPlaying = false,
             currentSentence = "",
+            sentences = emptyList(),
             sentenceIndex = 0,
             totalSentences = 0,
+            wordStart = 0,
+            wordEnd = 0,
         )
     }
 
@@ -531,7 +591,7 @@ object ReadAloudEngine {
             _state.value = _state.value.copy(voiceStatus = "Turning to next page…")
             cb?.invoke()
         } else {
-            _state.value = _state.value.copy(isPlaying = false, voiceStatus = "Finished page")
+            _state.value = _state.value.copy(isPlaying = false, wordStart = 0, wordEnd = 0, voiceStatus = "Finished page")
         }
     }
 
@@ -539,8 +599,11 @@ object ReadAloudEngine {
         val text = sentences.getOrNull(currentIdx).orEmpty()
         _state.value = _state.value.copy(
             currentSentence = text,
+            sentences = sentences,
             sentenceIndex = currentIdx,
             totalSentences = sentences.size,
+            wordStart = 0,
+            wordEnd = 0,
         )
     }
 
@@ -614,80 +677,238 @@ object ReadAloudEngine {
 }
 
 @Composable
+private fun LiveReadingEqualizer(isPlaying: Boolean, color: Color) {
+    val inf = rememberInfiniteTransition(label = "readEq")
+    val b1 by inf.animateFloat(
+        initialValue = 0.25f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(420, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "b1",
+    )
+    val b2 by inf.animateFloat(
+        initialValue = 0.9f,
+        targetValue = 0.22f,
+        animationSpec = infiniteRepeatable(tween(340, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "b2",
+    )
+    val b3 by inf.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 0.95f,
+        animationSpec = infiniteRepeatable(tween(480, easing = LinearEasing), RepeatMode.Reverse),
+        label = "b3",
+    )
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.5.dp),
+        modifier = Modifier.height(16.dp),
+    ) {
+        listOf(if (isPlaying) b1 else 0.3f, if (isPlaying) b2 else 0.5f, if (isPlaying) b3 else 0.3f).forEach { h ->
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .height((4f + h * 11f).dp)
+                    .clip(CircleShape)
+                    .background(color),
+            )
+        }
+    }
+}
+
+@Composable
 fun ReadAloudMiniPlayer(
     modifier: Modifier = Modifier,
     onOpenVoiceModels: () -> Unit,
 ) {
     val ctx = LocalContext.current
     val st by ReadAloudEngine.state.collectAsStateWithLifecycle()
+    var followAlongExpanded by remember { mutableStateOf(true) }
 
     AnimatedVisibility(
         visible = st.isActive,
-        enter = fadeIn() + expandVertically(),
-        exit = fadeOut() + shrinkVertically(),
+        enter = fadeIn(tween(180)) + expandVertically(),
+        exit = fadeOut(tween(140)) + shrinkVertically(),
         modifier = modifier,
     ) {
+        val scheme = MaterialTheme.colorScheme
+        val smoothProgress by animateFloatAsState(
+            targetValue = if (st.totalSentences > 0) ((st.sentenceIndex + 1).toFloat() / st.totalSentences.toFloat()).coerceIn(0f, 1f) else 0f,
+            animationSpec = tween(260, easing = FastOutSlowInEasing),
+            label = "readAloudProg",
+        )
+
         Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
+            shape = RoundedCornerShape(22.dp),
+            color = scheme.surfaceContainerHigh.copy(alpha = 0.95f),
+            border = BorderStroke(1.dp, scheme.primary.copy(alpha = 0.22f)),
             tonalElevation = 6.dp,
-            shadowElevation = 10.dp,
+            shadowElevation = 12.dp,
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                // Header row with animated equalizer, title, line counter, expand & close
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(
-                        Icons.Outlined.GraphicEq,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Text(
-                                st.title.ifBlank { "Read Aloud" },
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            if (st.pageLabel.isNotBlank()) {
-                                AppPill {
-                                    Text(st.pageLabel, style = MaterialTheme.typography.labelSmall)
-                                }
+                    LiveReadingEqualizer(isPlaying = st.isPlaying, color = scheme.primary)
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            st.title.ifBlank { "Read Aloud" },
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (st.pageLabel.isNotBlank()) {
+                            AppPill {
+                                Text(st.pageLabel, style = MaterialTheme.typography.labelSmall)
                             }
                         }
-                        if (st.currentSentence.isNotBlank()) {
+                        if (st.totalSentences > 0) {
                             Text(
-                                st.currentSentence,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
+                                "Line ${st.sentenceIndex + 1}/${st.totalSentences}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = scheme.primary,
+                                fontWeight = FontWeight.SemiBold,
                             )
                         }
                     }
-                    IconButton(onClick = { ReadAloudEngine.stop() }, modifier = Modifier.size(30.dp)) {
+                    if (st.totalSentences > 0) {
+                        IconButton(onClick = { followAlongExpanded = !followAlongExpanded }, modifier = Modifier.size(28.dp)) {
+                            Icon(
+                                if (followAlongExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                                contentDescription = "Toggle follow-along lines",
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                    IconButton(onClick = { ReadAloudEngine.stop() }, modifier = Modifier.size(28.dp)) {
                         Icon(Icons.Outlined.Close, contentDescription = "Close Read Aloud", modifier = Modifier.size(18.dp))
                     }
                 }
 
+                // Animated Follow-Along Line Reader: highlights active line + spoken word in real time
+                if (st.currentSentence.isNotBlank()) {
+                    val prevLine = if (followAlongExpanded && st.sentenceIndex > 0) st.sentences.getOrNull(st.sentenceIndex - 1) else null
+                    val nextLine = if (followAlongExpanded) st.sentences.getOrNull(st.sentenceIndex + 1) else null
+
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (!prevLine.isNullOrBlank()) {
+                            Text(
+                                text = prevLine,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = scheme.onSurfaceVariant.copy(alpha = 0.50f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { ReadAloudEngine.jumpToSentence(st.sentenceIndex - 1) }
+                                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
+                        }
+
+                        AnimatedContent(
+                            targetState = st.sentenceIndex to st.currentSentence,
+                            transitionSpec = {
+                                (fadeIn(tween(220, easing = FastOutSlowInEasing)) +
+                                    slideInVertically(tween(220, easing = FastOutSlowInEasing)) { it / 3 })
+                                    .togetherWith(
+                                        fadeOut(tween(150)) +
+                                            slideOutVertically(tween(150)) { -it / 4 },
+                                    )
+                            },
+                            label = "activeReadLine",
+                        ) { (_, sentenceText) ->
+                            val highlighted = buildAnnotatedString {
+                                val s = st.wordStart.coerceIn(0, sentenceText.length)
+                                val e = st.wordEnd.coerceIn(s, sentenceText.length)
+                                if (e > s && st.isPlaying) {
+                                    if (s > 0) {
+                                        withStyle(SpanStyle(color = scheme.onSurface.copy(alpha = 0.72f))) {
+                                            append(sentenceText.substring(0, s))
+                                        }
+                                    }
+                                    withStyle(
+                                        SpanStyle(
+                                            color = scheme.onPrimary,
+                                            background = scheme.primary,
+                                            fontWeight = FontWeight.Bold,
+                                        ),
+                                    ) {
+                                        append(sentenceText.substring(s, e))
+                                    }
+                                    if (e < sentenceText.length) {
+                                        withStyle(SpanStyle(color = scheme.onSurface)) {
+                                            append(sentenceText.substring(e))
+                                        }
+                                    }
+                                } else {
+                                    withStyle(SpanStyle(color = scheme.onSurface, fontWeight = FontWeight.Medium)) {
+                                        append(sentenceText)
+                                    }
+                                }
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = scheme.primary.copy(alpha = 0.13f),
+                                border = BorderStroke(1.dp, scheme.primary.copy(alpha = 0.34f)),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .width(3.dp)
+                                            .height(22.dp)
+                                            .clip(CircleShape)
+                                            .background(scheme.primary),
+                                    )
+                                    Text(
+                                        text = highlighted,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        maxLines = if (followAlongExpanded) 3 else 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            }
+                        }
+
+                        if (!nextLine.isNullOrBlank()) {
+                            Text(
+                                text = nextLine,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = scheme.onSurfaceVariant.copy(alpha = 0.62f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { ReadAloudEngine.jumpToSentence(st.sentenceIndex + 1) }
+                                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                }
+
                 if (st.totalSentences > 0) {
-                    val progress = ((st.sentenceIndex + 1).toFloat() / st.totalSentences.toFloat()).coerceIn(0f, 1f)
                     LinearProgressIndicator(
-                        progress = { progress },
-                        modifier = Modifier.fillMaxWidth().height(3.dp),
+                        progress = { smoothProgress },
+                        modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape),
                     )
                 }
 
@@ -701,7 +922,7 @@ fun ReadAloudMiniPlayer(
                         enabled = st.totalSentences > 0,
                         modifier = Modifier.size(34.dp),
                     ) {
-                        Icon(Icons.Outlined.SkipPrevious, contentDescription = "Previous", modifier = Modifier.size(20.dp))
+                        Icon(Icons.Outlined.SkipPrevious, contentDescription = "Previous line", modifier = Modifier.size(20.dp))
                     }
                     FilledTonalIconButton(
                         onClick = { ReadAloudEngine.togglePlayPause() },
@@ -719,7 +940,7 @@ fun ReadAloudMiniPlayer(
                         enabled = st.totalSentences > 0,
                         modifier = Modifier.size(34.dp),
                     ) {
-                        Icon(Icons.Outlined.SkipNext, contentDescription = "Next", modifier = Modifier.size(20.dp))
+                        Icon(Icons.Outlined.SkipNext, contentDescription = "Next line", modifier = Modifier.size(20.dp))
                     }
 
                     Spacer(Modifier.weight(1f))
@@ -759,13 +980,21 @@ fun VoiceModelsDialog(
     val downloading by VoiceModelManager.downloadProgress.collectAsStateWithLifecycle()
     val settings by SettingsStore.get(ctx).settings.collectAsStateWithLifecycle()
     var message by remember { mutableStateOf("") }
+    val installedCount = installed.size
 
     AppDialog(
         onDismissRequest = onDismiss,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Outlined.RecordVoiceOver, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                Text("Voice Models (Read Aloud)", fontWeight = FontWeight.Bold)
+                Column(Modifier.weight(1f)) {
+                    Text("Voice Models", fontWeight = FontWeight.Bold)
+                    Text(
+                        if (installedCount == 0) "Using device default voice" else "$installedCount optional pack(s) installed",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         },
         text = {
@@ -773,13 +1002,8 @@ fun VoiceModelsDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(
-                    "Voice packs are 100% optional and kept outside the core app so storage stays lean. Download only what you need for notes & PDFs.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
                 if (message.isNotBlank()) {
                     Text(message, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                 }
@@ -790,100 +1014,98 @@ fun VoiceModelsDialog(
                     val prog = downloading[pack.id]
 
                     AppCard(modifier = Modifier.fillMaxWidth()) {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            IconButton(
+                                onClick = { ReadAloudEngine.previewModel(ctx, pack) },
+                                modifier = Modifier.size(34.dp),
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                Icon(
+                                    Icons.Outlined.PlayArrow,
+                                    contentDescription = "Preview ${pack.name}",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    pack.name,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    pack.description,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            when {
+                                prog != null -> {
+                                    CircularProgressIndicator(
+                                        progress = { prog },
+                                        modifier = Modifier.size(22.dp),
+                                        strokeWidth = 2.5.dp,
+                                    )
+                                }
+                                !isInstalled -> {
+                                    IconButton(
+                                        onClick = {
+                                            scope.launch {
+                                                VoiceModelManager.downloadPack(ctx, pack.id)
+                                                    .onSuccess { message = "Installed ${pack.name}" }
+                                                    .onFailure { message = it.message ?: "Download failed" }
+                                            }
+                                        },
+                                        modifier = Modifier.size(34.dp),
                                     ) {
-                                        Text(pack.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                        Icon(
+                                            Icons.Outlined.Download,
+                                            contentDescription = "Download ${pack.name}",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
+                                }
+                                else -> {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        if (!pack.builtIn) {
+                                            IconButton(
+                                                onClick = {
+                                                    VoiceModelManager.deletePack(ctx, pack.id)
+                                                    message = "Removed ${pack.name}"
+                                                },
+                                                modifier = Modifier.size(30.dp),
+                                            ) {
+                                                Icon(
+                                                    Icons.Outlined.DeleteOutline,
+                                                    contentDescription = "Remove",
+                                                    modifier = Modifier.size(18.dp),
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                        }
                                         if (isSelected) {
                                             Icon(
                                                 Icons.Outlined.CheckCircle,
                                                 contentDescription = "Active",
                                                 tint = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(16.dp),
+                                                modifier = Modifier.size(20.dp),
                                             )
-                                        }
-                                    }
-                                    Text(
-                                        pack.sizeLabel,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                    )
-                                }
-                                if (prog != null) {
-                                    CircularProgressIndicator(
-                                        progress = { prog },
-                                        modifier = Modifier.size(24.dp),
-                                        strokeWidth = 2.5.dp,
-                                    )
-                                }
-                            }
-                            Text(
-                                pack.description,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                TextButton(onClick = { ReadAloudEngine.previewModel(ctx, pack) }) {
-                                    Icon(Icons.Outlined.PlayArrow, null, Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("Preview")
-                                }
-                                Spacer(Modifier.weight(1f))
-                                if (!isInstalled) {
-                                    Button(
-                                        enabled = prog == null,
-                                        onClick = {
-                                            scope.launch {
-                                                VoiceModelManager.downloadPack(ctx, pack.id)
-                                                    .onSuccess { message = "Installed & verified ${pack.name}" }
-                                                    .onFailure { message = it.message ?: "Download failed" }
+                                        } else {
+                                            TextButton(
+                                                onClick = {
+                                                    ReadAloudEngine.selectVoiceModel(ctx, pack.id)
+                                                    message = "Using ${pack.name}"
+                                                },
+                                            ) {
+                                                Text("Use")
                                             }
-                                        },
-                                        shape = CircleShape,
-                                    ) {
-                                        Icon(Icons.Outlined.Download, null, Modifier.size(16.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("Download")
-                                    }
-                                } else {
-                                    if (!pack.builtIn) {
-                                        IconButton(
-                                            onClick = {
-                                                VoiceModelManager.deletePack(ctx, pack.id)
-                                                message = "Removed ${pack.name}"
-                                            },
-                                        ) {
-                                            Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete model")
-                                        }
-                                    }
-                                    if (isSelected) {
-                                        AppPill {
-                                            Text(
-                                                "Active",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.primary,
-                                            )
-                                        }
-                                    } else {
-                                        OutlinedButton(
-                                            onClick = {
-                                                ReadAloudEngine.selectVoiceModel(ctx, pack.id)
-                                                message = "Active voice: ${pack.name}"
-                                            },
-                                            shape = CircleShape,
-                                        ) {
-                                            Text("Use Voice")
                                         }
                                     }
                                 }
@@ -895,15 +1117,15 @@ fun VoiceModelsDialog(
                 OutlinedButton(
                     onClick = {
                         if (!VoiceModelManager.openSystemVoiceInstaller(ctx)) {
-                            message = "Open Android Settings > Text-to-speech output to install offline HD voices."
+                            message = "Open Android Settings > Text-to-speech output for offline HD voices."
                         }
                     },
                     shape = CircleShape,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Icon(Icons.Outlined.Speed, null, Modifier.size(16.dp))
+                    Icon(Icons.Outlined.Tune, null, Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Install Android Offline HD System Voices")
+                    Text("System Offline HD Voices")
                 }
             }
         },

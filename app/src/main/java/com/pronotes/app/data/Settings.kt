@@ -187,13 +187,13 @@ enum class UiColorScheme(
 ) {
     SLATE_STUDIO(
         label = "Slate Studio",
-        subtitle = "Crisp studio dark & warm paper",
+        subtitle = "Deep obsidian black & warm paper",
         seedPrimary = 0xFF0044EA,
         seedSecondary = 0xFF00A3F5,
         lightBg = 0xFFF3F1EA,
         lightSurface = 0xFFFBF9F4,
-        darkBg = 0xFF141519,
-        darkSurface = 0xFF1C1C1C,
+        darkBg = 0xFF050609,
+        darkSurface = 0xFF0E1016,
     ),
     COLORFUL(
         label = "Colorful",
@@ -202,8 +202,8 @@ enum class UiColorScheme(
         seedSecondary = 0xFF007C79,
         lightBg = 0xFFF3EDFF,
         lightSurface = 0xFFFFFAFF,
-        darkBg = 0xFF16132B,
-        darkSurface = 0xFF242045,
+        darkBg = 0xFF07060E,
+        darkSurface = 0xFF121022,
     ),
     WARM_IVORY(
         label = "Warm Ivory",
@@ -212,8 +212,8 @@ enum class UiColorScheme(
         seedSecondary = 0xFF35655A,
         lightBg = 0xFFF6F1E6,
         lightSurface = 0xFFFDFBF6,
-        darkBg = 0xFF171614,
-        darkSurface = 0xFF211F1C,
+        darkBg = 0xFF070706,
+        darkSurface = 0xFF12110F,
     ),
     OCEAN_BREEZE(
         label = "Ocean Breeze",
@@ -222,8 +222,8 @@ enum class UiColorScheme(
         seedSecondary = 0xFF38BDF8,
         lightBg = 0xFFEEF6FA,
         lightSurface = 0xFFF8FCFF,
-        darkBg = 0xFF0D1722,
-        darkSurface = 0xFF152232,
+        darkBg = 0xFF04080D,
+        darkSurface = 0xFF0C141E,
     ),
     FOREST_SAGE(
         label = "Forest Sage",
@@ -232,8 +232,8 @@ enum class UiColorScheme(
         seedSecondary = 0xFF34D399,
         lightBg = 0xFFEEF4EF,
         lightSurface = 0xFFF7FBF8,
-        darkBg = 0xFF0F1913,
-        darkSurface = 0xFF17261D,
+        darkBg = 0xFF050A07,
+        darkSurface = 0xFF0D1711,
     ),
     ROSE_QUARTZ(
         label = "Rose Quartz",
@@ -242,8 +242,8 @@ enum class UiColorScheme(
         seedSecondary = 0xFFFB7185,
         lightBg = 0xFFFBF1F3,
         lightSurface = 0xFFFFF8F9,
-        darkBg = 0xFF1C1115,
-        darkSurface = 0xFF28181E,
+        darkBg = 0xFF0A0507,
+        darkSurface = 0xFF160D11,
     ),
     MIDNIGHT_OLED(
         label = "Midnight OLED",
@@ -253,7 +253,7 @@ enum class UiColorScheme(
         lightBg = 0xFFF1F3F9,
         lightSurface = 0xFFFFFFFF,
         darkBg = 0xFF000000,
-        darkSurface = 0xFF0D0E14,
+        darkSurface = 0xFF0A0B10,
     ),
     NORDIC_SLATE(
         label = "Nordic Slate",

@@ -239,7 +239,7 @@ private val TabStripDarkBg = Color(0xFF1F3162)
 private val TabStripLightBg = Color(0xFFE3EAF4)
 private val TopBarDarkBg = Color(0xFF27507F)
 private val TopBarLightBg = Color(0xFFD7E4F8)
-private val WorkspaceDarkBg = Color(0xFF1C1C1C)
+private val WorkspaceDarkBg = Color(0xFF050609)
 private val WorkspaceLightBg = Color(0xFFF3F1EA)
 private val PopoverDarkBg = Color(0xFF1C1C1C)
 private val PopoverLightBg = Color(0xFFFAF8F3)
@@ -621,8 +621,8 @@ fun EditorScreen(
         vm.animateHandwritingConversion = !reduceMotion && !reduceEffects
     }
     val workspaceBg = if (darkUi) WorkspaceDarkBg else WorkspaceLightBg
-    val tabStripBg = if (darkUi) Color(0xE80E1117) else Color(0xEDF1F5F9)
-    val topBarBg = if (darkUi) Color(0xE0141821) else Color(0xEAF8FAFC)
+    val tabStripBg = if (darkUi) Color(0xE6080A0F) else Color(0xEDF1F5F9)
+    val topBarBg = if (darkUi) Color(0xE00C0F16) else Color(0xEAF8FAFC)
     val topBarFg = if (darkUi) Color(0xFFF1F5F9) else Color(0xFF0F172A)
     val resolvedTabs = remember(tabs, activeNotebookTitles, noteId, vm.title) {
         val list = tabs.mapNotNull { id ->
@@ -709,6 +709,9 @@ fun EditorScreen(
                 } else false
             },
     ) {
+        if (darkUi && !reduceEffects) {
+            com.pronotes.app.ui.WorkspaceGlow(intensity = 0.68f, paused = true)
+        }
         Column(Modifier.fillMaxSize()) {
             AnimatedVisibility(
                 visible = !focus,

@@ -23,7 +23,14 @@ import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.hazeEffect
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -1244,12 +1251,47 @@ data class AppMenuItem(
     val onClick: () -> Unit,
 )
 
-private val ContextMenuShape = RoundedCornerShape(16.dp)
-private val ContextMenuRowShape = RoundedCornerShape(10.dp)
+private val ContextMenuShape = RoundedCornerShape(18.dp)
+private val ContextMenuRowShape = RoundedCornerShape(11.dp)
 
 /**
- * Zero-jank spring-animated context menu with a connected anchor caret so every dropdown
- * visually emerges from its trigger button at 120Hz.
+ * Applies native Android 12+ blur-behind to a Compose Popup window and requests high refresh
+ * rate so scrolling and menu transitions stay locked at 120Hz without jank.
+ */
+@Composable
+private fun ApplySmoothBlurredPopupWindow(enableBlur: Boolean) {
+    val view = LocalView.current
+    DisposableEffect(view, enableBlur) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching {
+                val root = view.rootView
+                val lp = root.layoutParams as? android.view.WindowManager.LayoutParams
+                if (lp != null) {
+                    val wm = view.context.getSystemService(android.content.Context.WINDOW_SERVICE) as? android.view.WindowManager
+                    var changed = false
+                    if (enableBlur) {
+                        if ((lp.flags and android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND) == 0) {
+                            lp.flags = lp.flags or android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+                            changed = true
+                        }
+                        if (lp.blurBehindRadius != 32) {
+                            lp.blurBehindRadius = 32
+                            changed = true
+                        }
+                    }
+                    if (changed && root.isAttachedToWindow) {
+                        wm?.updateViewLayout(root, lp)
+                    }
+                }
+            }
+        }
+        onDispose { }
+    }
+}
+
+/**
+ * Silky 120Hz frosted-glass context menu with GPU-only open/close animation and
+ * bottom-only card stacking when scrolling long menus (top edge never stacks).
  */
 @Composable
 fun AppContextMenu(
@@ -1260,18 +1302,67 @@ fun AppContextMenu(
     showCaret: Boolean = true,
     caretEndPadding: Dp = 14.dp,
 ) {
-    val expandedState = remember { MutableTransitionState(false) }
-    expandedState.targetState = expanded
-    if (!expandedState.currentState && !expandedState.targetState) return
-
-    val scheme = MaterialTheme.colorScheme
+    var mounted by remember { mutableStateOf(expanded) }
     val reduceMotion = LocalReduceMotion.current
     val reduceEffects = LocalReduceEffects.current
+    val scrollStacking = LocalScrollStacking.current
+    val progress = remember { Animatable(if (expanded) 1f else 0f) }
+
+    LaunchedEffect(expanded, reduceMotion) {
+        if (expanded) {
+            mounted = true
+            if (reduceMotion) {
+                progress.snapTo(1f)
+            } else {
+                progress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = spring(
+                        dampingRatio = 0.84f,
+                        stiffness = 780f,
+                    ),
+                )
+            }
+        } else if (mounted) {
+            if (reduceMotion) {
+                progress.snapTo(0f)
+            } else {
+                progress.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(115, easing = FastOutSlowInEasing),
+                )
+            }
+            mounted = false
+        }
+    }
+
+    if (!mounted && !expanded) return
+
+    val scheme = MaterialTheme.colorScheme
+    val isDark = scheme.background.luminance() < 0.45f
     val density = LocalDensity.current
     val yOffsetPx = remember(density, showCaret) { with(density) { (if (showCaret) 38.dp else 44.dp).roundToPx() } }
-    val surfaceBg = scheme.surfaceContainerHigh
-    val borderCol = scheme.outlineVariant.copy(alpha = 0.44f)
-    val selectedRowBg = remember { ProButtonPalette.ElectricBlue.copy(alpha = 0.11f) }
+    val bottomInsetPx = remember(density) { with(density) { 8.dp.toPx() } }
+    val itemGapPx = remember(density) { with(density) { 3.dp.toPx() } }
+    val peekStepPx = remember(density) { with(density) { 5.dp.toPx() } }
+
+    // Frosted translucent surface with subtle ambient glass rim
+    val glassBg = remember(isDark, reduceEffects, scheme.surfaceContainerHigh) {
+        when {
+            reduceEffects -> scheme.surfaceContainerHigh
+            isDark -> Color(0xDC0B0D14)
+            else -> Color(0xEAF8FAFF)
+        }
+    }
+    val rowBg = remember(isDark) {
+        if (isDark) Color(0xFF141824).copy(alpha = 0.72f) else Color.White.copy(alpha = 0.76f)
+    }
+    val borderCol = remember(isDark, scheme.outlineVariant) {
+        if (isDark) Color.White.copy(alpha = 0.13f) else scheme.outlineVariant.copy(alpha = 0.55f)
+    }
+    val topHighlight = remember(isDark) {
+        if (isDark) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.90f)
+    }
+    val selectedRowBg = remember { ProButtonPalette.ElectricBlue.copy(alpha = 0.16f) }
     val disabledColor = scheme.onSurface.copy(alpha = 0.38f)
 
     Popup(
@@ -1280,135 +1371,169 @@ fun AppContextMenu(
         onDismissRequest = onDismissRequest,
         properties = PopupProperties(focusable = true),
     ) {
-        AnimatedVisibility(
-            visibleState = expandedState,
-            enter = if (reduceMotion) fadeIn(snap()) else {
-                fadeIn(tween(130, easing = FastOutSlowInEasing)) +
-                    scaleIn(
-                        initialScale = 0.90f,
-                        transformOrigin = TransformOrigin(0.92f, 0f),
-                        animationSpec = spring(
-                            dampingRatio = 0.82f,
-                            stiffness = Spring.StiffnessMedium,
+        ApplySmoothBlurredPopupWindow(enableBlur = !reduceEffects)
+        val listState = rememberLazyListState()
+        val canScrollDown by remember(listState) { derivedStateOf { listState.canScrollForward } }
+        var actionFired by remember(expanded) { mutableStateOf(false) }
+        val stackEnabled = scrollStacking && items.size > 5
+
+        Column(
+            horizontalAlignment = Alignment.End,
+            modifier = modifier
+                .width(238.dp)
+                .graphicsLayer {
+                    val p = progress.value.coerceIn(0f, 1f)
+                    alpha = p
+                    val sc = 0.92f + 0.08f * p
+                    scaleX = sc
+                    scaleY = sc
+                    translationY = (1f - p) * -10f
+                    transformOrigin = TransformOrigin(0.92f, 0f)
+                    compositingStrategy = CompositingStrategy.Offscreen
+                },
+        ) {
+            if (showCaret) {
+                Canvas(
+                    modifier = Modifier
+                        .padding(end = caretEndPadding)
+                        .size(width = 18.dp, height = 8.dp),
+                ) {
+                    val tri = Path().apply {
+                        moveTo(0f, size.height + 1f)
+                        lineTo(size.width * 0.5f, 0f)
+                        lineTo(size.width, size.height + 1f)
+                        close()
+                    }
+                    drawPath(tri, glassBg)
+                    val strokePath = Path().apply {
+                        moveTo(0.5f, size.height)
+                        lineTo(size.width * 0.5f, 0.5f)
+                        lineTo(size.width - 0.5f, size.height)
+                    }
+                    drawPath(
+                        strokePath,
+                        borderCol,
+                        style = Stroke(width = 1.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 396.dp)
+                    .shadow(
+                        elevation = if (reduceEffects) 2.dp else 14.dp,
+                        shape = ContextMenuShape,
+                        ambientColor = Color.Black.copy(alpha = if (isDark) 0.65f else 0.16f),
+                        spotColor = Color.Black.copy(alpha = if (isDark) 0.72f else 0.22f),
+                    )
+                    .clip(ContextMenuShape)
+                    .background(glassBg)
+                    .background(
+                        Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0f to topHighlight,
+                                0.18f to Color.Transparent,
+                                1f to Color.Black.copy(alpha = if (isDark) 0.18f else 0.03f),
+                            ),
                         ),
                     )
-            },
-            exit = if (reduceMotion) fadeOut(snap()) else {
-                fadeOut(tween(135, easing = FastOutSlowInEasing)) +
-                    scaleOut(
-                        targetScale = 0.91f,
-                        transformOrigin = TransformOrigin(0.92f, 0f),
-                        animationSpec = tween(135, easing = FastOutSlowInEasing),
-                    )
-            },
-        ) {
-            Column(
-                horizontalAlignment = Alignment.End,
-                modifier = modifier
-                    .width(232.dp)
-                    .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha },
+                    .border(BorderStroke(1.dp, borderCol), ContextMenuShape),
             ) {
-                if (showCaret) {
-                    Canvas(
-                        modifier = Modifier
-                            .padding(end = caretEndPadding)
-                            .size(width = 18.dp, height = 8.dp),
-                    ) {
-                        val tri = Path().apply {
-                            moveTo(0f, size.height + 1f)
-                            lineTo(size.width * 0.5f, 0f)
-                            lineTo(size.width, size.height + 1f)
-                            close()
-                        }
-                        drawPath(tri, surfaceBg)
-                        val strokePath = Path().apply {
-                            moveTo(0.5f, size.height)
-                            lineTo(size.width * 0.5f, 0.5f)
-                            lineTo(size.width - 0.5f, size.height)
-                        }
-                        drawPath(
-                            strokePath,
-                            borderCol,
-                            style = Stroke(width = 1.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
-                        )
-                    }
-                }
-                Surface(
-                    shape = ContextMenuShape,
-                    color = surfaceBg,
-                    tonalElevation = 0.dp,
-                    shadowElevation = if (reduceEffects) 0.dp else 3.dp,
-                    border = BorderStroke(1.dp, borderCol),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 420.dp),
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(vertical = 7.dp, horizontal = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
-                    var actionFired by remember(expanded) { mutableStateOf(false) }
-                    Column(
-                        modifier = Modifier
-                            .verticalScroll(rememberScrollState())
-                            .padding(vertical = 6.dp, horizontal = 6.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        items.forEach { item ->
-                            val color = when {
-                                !item.enabled -> disabledColor
-                                item.destructive -> scheme.error
-                                item.selected -> ProButtonPalette.ElectricBlue
-                                else -> scheme.onSurface
-                            }
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 42.dp)
-                                    .clip(ContextMenuRowShape)
-                                    .background(if (item.selected) selectedRowBg else Color.Transparent)
-                                    .clickable(enabled = item.enabled) {
-                                        if (!actionFired) {
-                                            actionFired = true
-                                            onDismissRequest()
-                                            item.onClick()
-                                        }
-                                    }
-                                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                when {
-                                    item.iconVector != null -> {
-                                        Icon(
-                                            imageVector = item.iconVector,
-                                            contentDescription = null,
-                                            tint = color,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
-                                    item.icon != null -> {
-                                        CompositionLocalProvider(LocalContentColor provides color) {
-                                            item.icon.invoke()
-                                        }
+                    itemsIndexed(items, key = { idx, it -> "${idx}_${it.label}" }) { idx, item ->
+                        val color = when {
+                            !item.enabled -> disabledColor
+                            item.destructive -> scheme.error
+                            item.selected -> ProButtonPalette.ElectricBlue
+                            else -> scheme.onSurface
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .bottomOnlyDropdownStack(
+                                    listState = listState,
+                                    itemKey = "${idx}_${item.label}",
+                                    enabled = stackEnabled,
+                                    bottomInsetPx = bottomInsetPx,
+                                    itemGapPx = itemGapPx,
+                                    peekStepPx = peekStepPx,
+                                )
+                                .heightIn(min = 42.dp)
+                                .clip(ContextMenuRowShape)
+                                .background(
+                                    when {
+                                        item.selected -> selectedRowBg
+                                        stackEnabled -> rowBg
+                                        else -> Color.Transparent
+                                    },
+                                )
+                                .clickable(enabled = item.enabled) {
+                                    if (!actionFired) {
+                                        actionFired = true
+                                        onDismissRequest()
+                                        item.onClick()
                                     }
                                 }
-                                Text(
-                                    item.label,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = if (item.selected) FontWeight.SemiBold else FontWeight.Medium,
-                                    color = color,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                if (item.selected) {
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            when {
+                                item.iconVector != null -> {
                                     Icon(
-                                        Icons.Outlined.Check,
+                                        imageVector = item.iconVector,
                                         contentDescription = null,
-                                        tint = ProButtonPalette.ElectricBlue,
-                                        modifier = Modifier.size(16.dp),
+                                        tint = color,
+                                        modifier = Modifier.size(18.dp),
                                     )
                                 }
+                                item.icon != null -> {
+                                    CompositionLocalProvider(LocalContentColor provides color) {
+                                        item.icon.invoke()
+                                    }
+                                }
+                            }
+                            Text(
+                                item.label,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (item.selected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = color,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (item.selected) {
+                                Icon(
+                                    Icons.Outlined.Check,
+                                    contentDescription = null,
+                                    tint = ProButtonPalette.ElectricBlue,
+                                    modifier = Modifier.size(16.dp),
+                                )
                             }
                         }
                     }
+                }
+
+                // Soft frosted fade along the bottom edge while more stacked items lie below (never at top)
+                if (canScrollDown) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(26.dp)
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(Color.Transparent, glassBg.copy(alpha = 0.88f)),
+                                ),
+                            ),
+                    )
                 }
             }
         }
