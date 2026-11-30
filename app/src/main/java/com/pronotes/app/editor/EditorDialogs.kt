@@ -1946,7 +1946,7 @@ internal fun InlineStickyNoteEditor(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(7.dp))
                                 .background(Color.Black.copy(alpha = 0.07f))
-                                .clickable { fontSize = (fontSize - 2f).coerceAtLeast(14f) }
+                                .clickable { fontSize = (fontSize - 2f).coerceAtLeast(10f) }
                                 .padding(horizontal = 8.dp, vertical = 4.dp),
                         ) {
                             Text("A−", style = MaterialTheme.typography.labelSmall, color = fgColor, fontWeight = FontWeight.SemiBold)
@@ -1955,10 +1955,21 @@ internal fun InlineStickyNoteEditor(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(7.dp))
                                 .background(Color.Black.copy(alpha = 0.07f))
-                                .clickable { fontSize = (fontSize + 2f).coerceAtMost(44f) }
+                                .clickable { fontSize = (fontSize + 2f).coerceAtMost(64f) }
                                 .padding(horizontal = 8.dp, vertical = 4.dp),
                         ) {
                             Text("A+", style = MaterialTheme.typography.labelSmall, color = fgColor, fontWeight = FontWeight.SemiBold)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(Color.Black.copy(alpha = 0.07f))
+                                .clickable {
+                                    fontSize = StickyPagination.adaptiveFontSize(text, item.w, item.h, 36f, font)
+                                }
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                        ) {
+                            Text("Auto-Fit", style = MaterialTheme.typography.labelSmall, color = fgColor, fontWeight = FontWeight.SemiBold)
                         }
                         Row(
                             modifier = Modifier
@@ -2273,7 +2284,8 @@ internal fun InlineStickyNoteEditor(
                             "HAND" -> android.graphics.Typeface.create("cursive", android.graphics.Typeface.NORMAL)
                             else -> android.graphics.Typeface.SANS_SERIF
                         }
-                        et.setTextSize(TypedValue.COMPLEX_UNIT_PX, (fontSize * zoomScale).coerceIn(12f, 96f))
+                        val adaptedPx = StickyPagination.adaptiveFontSize(text, item.w, item.h, fontSize, font)
+                        et.setTextSize(TypedValue.COMPLEX_UNIT_PX, (adaptedPx * zoomScale).coerceIn(11f, 96f))
                         et.setTextColor(if (lum < 0.38f) android.graphics.Color.WHITE else 0xFF1E293B.toInt())
                         et.setLineSpacing(0f, 1.12f)
                         if (et.text?.toString() != text) {

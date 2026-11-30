@@ -88,6 +88,7 @@
 
         <receiver android:name=".InstallResultReceiver" android:exported="false" />
         <receiver android:name=".UpdateCheckReceiver" android:exported="false" />
+        <receiver android:name=".data.LiveActivityDismissReceiver" android:exported="false" />
 
         <service
             android:name=".data.UpdateDownloadService"

@@ -80,6 +80,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.automirrored.outlined.ViewList
+import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -1008,37 +1009,59 @@ fun LibraryScreen(
                                     label = if (selectionMode) "Done (${selectedDocuments.size})" else "Select",
                                     tint = ProButtonPalette.ElectricBlue,
                                 )
-                                if (selectionMode) {
-                                    TextButton(enabled = !batchBusy, onClick = { selectedDocuments = entries.filterIsInstance<Entry.N>().map { it.note.id }.toSet() }) { Text("Select all") }
-                                    TextButton(enabled = !batchBusy, onClick = { selectedDocuments = emptySet() }) { Text("Clear") }
-                                    TextButton(enabled = selectedDocuments.isNotEmpty() && !batchBusy, onClick = {
-                                        val firstNote = lib.notebooks.firstOrNull { it.id in selectedDocuments }
-                                        if (firstNote != null) {
-                                            exportPdfTarget = firstNote
-                                            val safe = firstNote.title.replace(Regex("[^a-zA-Z0-9._ -]"), "_").trim().ifBlank { "Notebook" }
-                                            exportPdfLauncher.launch("$safe.pdf")
-                                        }
-                                    }) { Text("Export PDF") }
-                                    TextButton(enabled = selectedDocuments.isNotEmpty() && !batchBusy, onClick = {
-                                        val ids = selectedDocuments
-                                        batchBusy = true
-                                        scope.launch {
-                                            try {
-                                                lib.notebooks.filter { it.id in ids && !it.favorite }.forEach { repo.toggleFavorite(it.id) }
-                                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                                                throw cancelled
-                                            } catch (_: Exception) {
-                                                android.widget.Toast.makeText(context, "Could not update every favorite. Please try again.", android.widget.Toast.LENGTH_LONG).show()
-                                            } finally { batchBusy = false }
-                                        }
-                                    }) { Text("Favorite") }
-                                    TextButton(enabled = selectedDocuments.isNotEmpty() && !batchBusy, onClick = { bulkMoveOpen = true }) { Text("Move") }
-                                    TextButton(enabled = selectedDocuments.isNotEmpty() && !batchBusy, onClick = { confirmBulkTrash = selectedDocuments.toSet() }) { Text("Trash") }
+                                androidx.compose.animation.AnimatedVisibility(
+                                    visible = selectionMode,
+                                    enter = androidx.compose.animation.expandHorizontally(
+                                        animationSpec = com.pronotes.app.ui.ProMotion.snappySpring(com.pronotes.app.ui.LocalReduceMotion.current),
+                                    ) + androidx.compose.animation.fadeIn(com.pronotes.app.ui.ProMotion.quickTween(com.pronotes.app.ui.LocalReduceMotion.current, 140)),
+                                    exit = androidx.compose.animation.shrinkHorizontally(
+                                        animationSpec = com.pronotes.app.ui.ProMotion.quickTween(com.pronotes.app.ui.LocalReduceMotion.current, 130),
+                                    ) + androidx.compose.animation.fadeOut(com.pronotes.app.ui.ProMotion.quickTween(com.pronotes.app.ui.LocalReduceMotion.current, 100)),
+                                ) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        TextButton(enabled = !batchBusy, onClick = { selectedDocuments = entries.filterIsInstance<Entry.N>().map { it.note.id }.toSet() }) { Text("Select all") }
+                                        TextButton(enabled = !batchBusy, onClick = { selectedDocuments = emptySet() }) { Text("Clear") }
+                                        TextButton(enabled = selectedDocuments.isNotEmpty() && !batchBusy, onClick = {
+                                            val firstNote = lib.notebooks.firstOrNull { it.id in selectedDocuments }
+                                            if (firstNote != null) {
+                                                exportPdfTarget = firstNote
+                                                val safe = firstNote.title.replace(Regex("[^a-zA-Z0-9._ -]"), "_").trim().ifBlank { "Notebook" }
+                                                exportPdfLauncher.launch("$safe.pdf")
+                                            }
+                                        }) { Text("Export PDF") }
+                                        TextButton(enabled = selectedDocuments.isNotEmpty() && !batchBusy, onClick = {
+                                            val ids = selectedDocuments
+                                            batchBusy = true
+                                            scope.launch {
+                                                try {
+                                                    lib.notebooks.filter { it.id in ids && !it.favorite }.forEach { repo.toggleFavorite(it.id) }
+                                                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                                    throw cancelled
+                                                } catch (_: Exception) {
+                                                    android.widget.Toast.makeText(context, "Could not update every favorite. Please try again.", android.widget.Toast.LENGTH_LONG).show()
+                                                } finally { batchBusy = false }
+                                            }
+                                        }) { Text("Favorite") }
+                                        TextButton(enabled = selectedDocuments.isNotEmpty() && !batchBusy, onClick = { bulkMoveOpen = true }) { Text("Move") }
+                                        TextButton(enabled = selectedDocuments.isNotEmpty() && !batchBusy, onClick = { confirmBulkTrash = selectedDocuments.toSet() }) { Text("Trash") }
+                                    }
                                 }
                             }
                         }
 
-                        AnimatedVisibility(searching) {
+                        val searchReduceMotion = com.pronotes.app.ui.LocalReduceMotion.current
+                        AnimatedVisibility(
+                            visible = searching,
+                            enter = androidx.compose.animation.expandVertically(
+                                animationSpec = com.pronotes.app.ui.ProMotion.sheetSpring(searchReduceMotion),
+                            ) + androidx.compose.animation.fadeIn(com.pronotes.app.ui.ProMotion.quickTween(searchReduceMotion, 160)),
+                            exit = androidx.compose.animation.shrinkVertically(
+                                animationSpec = com.pronotes.app.ui.ProMotion.quickTween(searchReduceMotion, 140),
+                            ) + androidx.compose.animation.fadeOut(com.pronotes.app.ui.ProMotion.quickTween(searchReduceMotion, 110)),
+                        ) {
                             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 AppCard(
                                     hero = false,
@@ -2025,7 +2048,7 @@ fun FolderArt(color: Int, tag: String, modifier: Modifier = Modifier) {
 private fun folderMenuItems(e: Entry.F, a: TileActions): List<AppMenuItem> = listOf(
     AppMenuItem("Colour & label", icon = { Icon(Icons.Rounded.Palette, null, Modifier.size(18.dp)) }) { a.onEditFolder(e.folder) },
     AppMenuItem("Rename", icon = { Icon(Icons.Rounded.Edit, null, Modifier.size(18.dp)) }) { a.onRename(e) },
-    AppMenuItem("Move", icon = { Icon(Icons.Rounded.DriveFileMove, null, Modifier.size(18.dp)) }) { a.onMove(e) },
+    AppMenuItem("Move", icon = { Icon(Icons.AutoMirrored.Rounded.DriveFileMove, null, Modifier.size(18.dp)) }) { a.onMove(e) },
     AppMenuItem("Delete", destructive = true, icon = { Icon(Icons.Rounded.Delete, null, Modifier.size(18.dp)) }) { a.onDelete(e) },
 )
 
@@ -2046,7 +2069,7 @@ private fun noteMenuItems(note: NotebookMeta, a: TileActions): List<AppMenuItem>
             ) { a.onFavorite(note) },
             AppMenuItem("Change cover", icon = { Icon(Icons.Rounded.Palette, null, Modifier.size(18.dp)) }) { a.onCover(note) },
             AppMenuItem("Rename", icon = { Icon(Icons.Rounded.Edit, null, Modifier.size(18.dp)) }) { a.onRename(Entry.N(note)) },
-            AppMenuItem("Move", icon = { Icon(Icons.Rounded.DriveFileMove, null, Modifier.size(18.dp)) }) { a.onMove(Entry.N(note)) },
+            AppMenuItem("Move", icon = { Icon(Icons.AutoMirrored.Rounded.DriveFileMove, null, Modifier.size(18.dp)) }) { a.onMove(Entry.N(note)) },
             AppMenuItem("Delete", destructive = true, icon = { Icon(Icons.Rounded.Delete, null, Modifier.size(18.dp)) }) { a.onDelete(Entry.N(note)) },
         )
     }

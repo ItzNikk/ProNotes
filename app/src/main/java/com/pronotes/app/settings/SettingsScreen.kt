@@ -1351,6 +1351,34 @@ private fun Detail(
                             val pomos = listOf(15, 25, 45)
                             Choice("Focus Pomodoro length", "${s.pomodoroMinutes} min", pomos.map { "$it min" }) { i -> up { it.copy(pomodoroMinutes = pomos[i]) } }
                         }
+                        val notifPermLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+                            androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+                        ) { granted ->
+                            if (granted) {
+                                up { it.copy(liveActivities = true) }
+                            }
+                        }
+                        Toggle(
+                            "Live Activities (Now Bar & Live Alerts)",
+                            "Show a quick-resume live pill in Samsung Now Bar, OnePlus Live Alerts, and Android Live Updates after leaving the app",
+                            s.liveActivities,
+                        ) { enabled ->
+                            if (enabled) {
+                                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU &&
+                                    androidx.core.content.ContextCompat.checkSelfPermission(
+                                        context,
+                                        android.Manifest.permission.POST_NOTIFICATIONS,
+                                    ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+                                ) {
+                                    notifPermLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                                } else {
+                                    up { it.copy(liveActivities = true) }
+                                }
+                            } else {
+                                up { it.copy(liveActivities = false) }
+                                com.pronotes.app.data.LiveActivityManager.dismiss(context)
+                            }
+                        }
                     }
                 }
                 Category.LOOK -> {

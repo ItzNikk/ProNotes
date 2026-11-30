@@ -2430,20 +2430,121 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         say(if (nextWb) "Switched to ∞ Infinite Whiteboard" else "Switched to standard page")
     }
 
-    fun addPage(atEnd: Boolean = false, paper: PaperStyle? = null, isWhiteboard: Boolean? = null, autoScroll: Boolean = true) {
+    fun addPage(
+        atEnd: Boolean = false,
+        before: Boolean = false,
+        paper: PaperStyle? = null,
+        isWhiteboard: Boolean? = null,
+        autoScroll: Boolean = true,
+    ) {
         val np = newPage().let {
             it.copy(
                 paper = paper ?: it.paper,
                 isWhiteboard = isWhiteboard ?: it.isWhiteboard,
             )
         }
-        val at = if (atEnd) pages.size else pageIndex + 1
+        val at = when {
+            atEnd -> pages.size
+            before -> pageIndex.coerceIn(0, pages.size)
+            else -> (pageIndex + 1).coerceIn(0, pages.size)
+        }
         pages.add(at, np)
         dirtyPageIds += np.id
         structureDirty = true
         undoStack.clear(); redoStack.clear(); refreshUndo()
         scheduleSave(); onPagesChanged?.invoke()
         if (autoScroll) onScrollTo?.invoke(at)
+    }
+
+    /** Inserts an additional page on BOTH sides (before/left and after/right) of the current page. */
+    fun addPagesBothSides(paper: PaperStyle? = null) {
+        if (readOnly) return
+        val curIdx = pageIndex.coerceIn(0, (pages.size - 1).coerceAtLeast(0))
+        val leftPage = newPage().let { it.copy(paper = paper ?: it.paper) }
+        val rightPage = newPage().let { it.copy(paper = paper ?: it.paper) }
+        pages.add(curIdx, leftPage)
+        pages.add(curIdx + 2, rightPage)
+        pageIndex = curIdx + 1
+        dirtyPageIds += leftPage.id
+        dirtyPageIds += rightPage.id
+        structureDirty = true
+        undoStack.clear(); redoStack.clear(); refreshUndo()
+        scheduleSave(); onPagesChanged?.invoke()
+        onScrollTo?.invoke(pageIndex)
+        say("Added new pages on both sides of page ${pageIndex + 1}")
+    }
+
+    /**
+     * Extends the current page's writing canvas on the Left, Right, Both Sides, Top, or Bottom
+     * (in multiples of the original base page width/height) while keeping existing ink & PDF content aligned.
+     */
+    fun extendPage(
+        leftFactor: Float = 0f,
+        rightFactor: Float = 0f,
+        topFactor: Float = 0f,
+        bottomFactor: Float = 0f,
+    ) {
+        if (readOnly) return
+        val p = currentPage ?: return
+        val baseW = p.baseWidth
+        val baseH = p.baseHeight
+        val addL = (baseW * leftFactor.coerceIn(0f, 2f)).coerceAtLeast(0f)
+        val addR = (baseW * rightFactor.coerceIn(0f, 2f)).coerceAtLeast(0f)
+        val addT = (baseH * topFactor.coerceIn(0f, 2f)).coerceAtLeast(0f)
+        val addB = (baseH * bottomFactor.coerceIn(0f, 2f)).coerceAtLeast(0f)
+        if (addL <= 0f && addR <= 0f && addT <= 0f && addB <= 0f) return
+        beginEdit(pageIndex)
+        val shiftedItems = if (addL > 0f || addT > 0f) {
+            p.items.map { it.translated(addL, addT) }
+        } else {
+            p.items
+        }
+        val updated = p.copy(
+            width = (p.width + addL + addR).coerceAtMost(baseW * 5f),
+            height = (p.height + addT + addB).coerceAtMost(baseH * 5f),
+            extLeft = p.extLeft + addL,
+            extRight = p.extRight + addR,
+            extTop = p.extTop + addT,
+            extBottom = p.extBottom + addB,
+            items = shiftedItems,
+        )
+        pages[pageIndex] = updated
+        dirtyPageIds += updated.id
+        structureDirty = true
+        scheduleSave(); onPagesChanged?.invoke()
+        val sideDesc = when {
+            addL > 0f && addR > 0f -> "both sides"
+            addL > 0f -> "left side"
+            addR > 0f -> "right side"
+            addB > 0f -> "bottom"
+            else -> "top"
+        }
+        say("Extended page on $sideDesc")
+    }
+
+    /** Resets left/right/top/bottom page extensions back to the original base page dimensions. */
+    fun resetPageExtensions() {
+        if (readOnly) return
+        val p = currentPage ?: return
+        if (!p.hasExtension) return
+        beginEdit(pageIndex)
+        val baseW = p.baseWidth
+        val baseH = p.baseHeight
+        val shiftedItems = p.items.map { it.translated(-p.extLeft, -p.extTop) }
+        val updated = p.copy(
+            width = baseW,
+            height = baseH,
+            extLeft = 0f,
+            extRight = 0f,
+            extTop = 0f,
+            extBottom = 0f,
+            items = shiftedItems,
+        )
+        pages[pageIndex] = updated
+        dirtyPageIds += updated.id
+        structureDirty = true
+        scheduleSave(); onPagesChanged?.invoke()
+        say("Reset page extensions")
     }
 
     fun deletePage(pageId: String) {
@@ -2483,7 +2584,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         val src = pdf ?: return null
         val have = src.cached(page.pdfPage)
         var want = ((widthPx + 255) / 256 * 256).coerceIn(768, 1600)
-        val aspect = page.height / page.width
+        val aspect = page.baseHeight / page.baseWidth
         // Keep very tall pages within a sane pixel budget.
         if (want * want * aspect > 4_500_000f) want = kotlin.math.sqrt(4_500_000f / aspect).toInt()
         val key = page.pdfPage
@@ -2532,11 +2633,14 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
             for ((pi, region, screenScale) in wants) {
                 val page = pages.getOrNull(pi) ?: continue
                 if (page.pdfPage < 0) continue
-                val k = minOf(1f, 2600f / (region.width() * screenScale), 2600f / (region.height() * screenScale))
-                val ow = (region.width() * screenScale * k).toInt().coerceAtLeast(1)
-                val oh = (region.height() * screenScale * k).toInt().coerceAtLeast(1)
-                val bmp = withContext(Dispatchers.IO) { runCatching { detailPdf().renderRegion(page.pdfPage, page.width, region, ow, oh) }.getOrNull() } ?: continue
-                out += Detail(pi, RectF(region), bmp, screenScale)
+                val pdfRegion = RectF(region).apply { offset(-page.extLeft, -page.extTop) }
+                if (!pdfRegion.intersect(0f, 0f, page.baseWidth, page.baseHeight)) continue
+                val k = minOf(1f, 2600f / (pdfRegion.width() * screenScale), 2600f / (pdfRegion.height() * screenScale))
+                val ow = (pdfRegion.width() * screenScale * k).toInt().coerceAtLeast(1)
+                val oh = (pdfRegion.height() * screenScale * k).toInt().coerceAtLeast(1)
+                val bmp = withContext(Dispatchers.IO) { runCatching { detailPdf().renderRegion(page.pdfPage, page.baseWidth, pdfRegion, ow, oh) }.getOrNull() } ?: continue
+                val drawRegion = RectF(pdfRegion).apply { offset(page.extLeft, page.extTop) }
+                out += Detail(pi, drawRegion, bmp, screenScale)
             }
             details = out
             onReady()
@@ -3256,7 +3360,12 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         val p = pages.getOrNull(pageIdx) ?: return emptyList()
         if (p.pdfPage < 0 || sentence.isBlank()) return emptyList()
         val idx = pageTextIdx[p.pdfPage] ?: return emptyList()
-        return idx.sentenceLineRects(p.pdfPage, sentence)
+        val raw = idx.sentenceLineRects(p.pdfPage, sentence)
+        return if (p.extLeft != 0f || p.extTop != 0f) {
+            raw.map { RectF(it).apply { offset(p.extLeft, p.extTop) } }
+        } else {
+            raw
+        }
     }
 
     // --------------------------------------------------------------- collab & reader helpers

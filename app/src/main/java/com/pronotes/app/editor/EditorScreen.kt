@@ -726,6 +726,14 @@ fun EditorScreen(
                         .background(if (settings.showTabs) tabStripBg else topBarBg)
                         .statusBarsPadding(),
                 ) {
+                    LaunchedEffect(noteId, vm.title, vm.pageIndex, vm.pages.size) {
+                        com.pronotes.app.data.LiveActivityManager.recordActiveNote(
+                            noteId = noteId,
+                            title = vm.title,
+                            pageIndex = vm.pageIndex,
+                            totalPages = vm.pages.size.coerceAtLeast(1),
+                        )
+                    }
                     if (settings.showTabs) {
                         TabStrip(
                             tabs = resolvedTabs,
@@ -735,7 +743,7 @@ fun EditorScreen(
                             activeTabBg = topBarBg,
                             fgColor = topBarFg,
                             onHome = { vm.onRequestCommitText?.invoke(); vm.saveNow(); onBack() },
-                            onRenameCurrent = { renaming = true },
+                            onRenameCurrent = {},
                             onNewPageTab = { vm.addPage(atEnd = true) },
                             onSelect = ::switchTo,
                             onClose = { id ->
@@ -1297,26 +1305,31 @@ fun EditorScreen(
                         },
                     )
 
-                    // Floating On-Canvas Write Box Studio Bar
+                    // Floating On-Canvas Write Box Studio Bar (animated open & close)
                     val activeWb = vm.activeWriteBox()
-                    if (activeWb != null && !focus) {
-                        Box(
-                            modifier = Modifier
-                                .align(if (settings.toolbarDock == ToolbarDock.BOTTOM) Alignment.TopCenter else Alignment.BottomCenter)
-                                .padding(
-                                    top = if (settings.toolbarDock == ToolbarDock.BOTTOM) 14.dp else 0.dp,
-                                    bottom = if (settings.toolbarDock == ToolbarDock.BOTTOM) 0.dp else 16.dp,
-                                    start = 12.dp,
-                                    end = 12.dp,
-                                ),
-                        ) {
-                            WriteBoxStudioBar(
-                                vm = vm,
-                                box = activeWb,
-                                pageIndex = vm.activeWriteBoxPage,
-                                darkUi = darkUi,
-                            )
-                        }
+                    var lastActiveWb by remember { mutableStateOf<WriteBoxItem?>(null) }
+                    if (activeWb != null) lastActiveWb = activeWb
+                    val wbAtTop = settings.toolbarDock == ToolbarDock.BOTTOM
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = activeWb != null && !focus,
+                        enter = com.pronotes.app.ui.ProMotion.elementPopEnter(reduceMotion, fromBottom = !wbAtTop, fromTop = wbAtTop),
+                        exit = com.pronotes.app.ui.ProMotion.elementPopExit(reduceMotion, fromBottom = !wbAtTop, fromTop = wbAtTop),
+                        modifier = Modifier
+                            .align(if (wbAtTop) Alignment.TopCenter else Alignment.BottomCenter)
+                            .padding(
+                                top = if (wbAtTop) 14.dp else 0.dp,
+                                bottom = if (wbAtTop) 0.dp else 16.dp,
+                                start = 12.dp,
+                                end = 12.dp,
+                            ),
+                    ) {
+                        val box = activeWb ?: lastActiveWb ?: return@AnimatedVisibility
+                        WriteBoxStudioBar(
+                            vm = vm,
+                            box = box,
+                            pageIndex = vm.activeWriteBoxPage,
+                            darkUi = darkUi,
+                        )
                     }
 
                     // Zoom indicator pill (scoped so pinch-zoom never recomposes EditorScreen)
@@ -1325,15 +1338,19 @@ fun EditorScreen(
                         modifier = Modifier.align(Alignment.TopStart).padding(start = 16.dp, top = 48.dp),
                     )
 
-                    // Exit Focus Mode button
-                    if (focus) {
+                    // Exit Focus Mode button (animated open & close)
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = focus,
+                        enter = com.pronotes.app.ui.ProMotion.elementPopEnter(reduceMotion, fromTop = true),
+                        exit = com.pronotes.app.ui.ProMotion.elementPopExit(reduceMotion, fromTop = true),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .statusBarsPadding()
+                            .padding(12.dp),
+                    ) {
                         AppPill(
                             onClick = { focus = false },
                             contentPadding = PaddingValues(10.dp),
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .statusBarsPadding()
-                                .padding(12.dp),
                         ) {
                             ProIconView(ProIcon.CLOSE, LocalContentColor.current, Modifier.size(20.dp))
                         }
@@ -1514,11 +1531,22 @@ fun EditorScreen(
                         }
                     }
 
-                    // Subtle auto-dismissing status toast (import/export/error feedback only)
-                    vm.toast?.let { msg ->
+                    // Subtle auto-dismissing status toast (animated open & close + readable in both light & dark themes)
+                    var lastToastMsg by remember { mutableStateOf<String?>(null) }
+                    if (vm.toast != null) lastToastMsg = vm.toast
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = vm.toast != null,
+                        enter = com.pronotes.app.ui.ProMotion.elementPopEnter(reduceMotion, fromBottom = true),
+                        exit = com.pronotes.app.ui.ProMotion.elementPopExit(reduceMotion, fromBottom = true),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(bottom = 112.dp),
+                    ) {
+                        val msg = vm.toast ?: lastToastMsg ?: return@AnimatedVisibility
                         AppSurface(
                             role = SurfaceRole.Popover,
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f),
                             contentColor = MaterialTheme.colorScheme.onSurface,
                             shape = appPillShape(),
                             onClick = { vm.dismissToast() },
@@ -1528,16 +1556,12 @@ fun EditorScreen(
                                 top = 8.dp,
                                 bottom = 8.dp,
                             ),
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .navigationBarsPadding()
-                                .padding(bottom = 112.dp),
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Text(msg, style = MaterialTheme.typography.labelLarge, color = Color.White)
+                                Text(msg, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
                                 val actionLabel = vm.toastActionLabel
                                 val action = vm.toastAction
                                 if (actionLabel != null && action != null) {
@@ -1551,7 +1575,7 @@ fun EditorScreen(
                                         Text(
                                             actionLabel,
                                             style = MaterialTheme.typography.labelLarge,
-                                            color = Color(0xFF93C5FD),
+                                            color = ProButtonPalette.ElectricBlue,
                                         )
                                     }
                                 }
@@ -1559,8 +1583,17 @@ fun EditorScreen(
                         }
                     }
 
-                    // Mind-map contextual bottom strip
-                    if (!focus && !vm.readOnly && (vm.tool == Tool.MINDMAP || vm.activeMindNodeId != null)) {
+                    // Mind-map contextual bottom strip (animated open & close)
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = !focus && !vm.readOnly && (vm.tool == Tool.MINDMAP || vm.activeMindNodeId != null),
+                        enter = com.pronotes.app.ui.ProMotion.elementPopEnter(reduceMotion, fromBottom = true),
+                        exit = com.pronotes.app.ui.ProMotion.elementPopExit(reduceMotion, fromBottom = true),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(bottom = 18.dp)
+                            .graphicsLayer { alpha = overlayFadeState.value },
+                    ) {
                         val selNode = vm.selectedMindNode()
                         val hasKids = selNode != null && vm.currentPage?.items?.any { it is MindNodeItem && it.parentId == selNode.id } == true
                         AppSurface(
@@ -1568,11 +1601,6 @@ fun EditorScreen(
                             shape = appPillShape(),
                             shadowElevation = 6.dp,
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .navigationBarsPadding()
-                                .padding(bottom = 18.dp)
-                                .graphicsLayer { alpha = overlayFadeState.value },
                         ) {
                             Row(
                                 Modifier.horizontalScroll(rememberScrollState()),
@@ -1616,14 +1644,18 @@ fun EditorScreen(
                         }
                     }
 
-                    // Read-only badge
-                    if (vm.readOnly && !focus) {
+                    // Read-only badge (animated open & close)
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = vm.readOnly && !focus,
+                        enter = com.pronotes.app.ui.ProMotion.elementPopEnter(reduceMotion, fromTop = true),
+                        exit = com.pronotes.app.ui.ProMotion.elementPopExit(reduceMotion, fromTop = true),
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(12.dp),
+                    ) {
                         AppPill(
                             onClick = { vm.toggleReadOnly() },
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .padding(12.dp),
                         ) {
                             Icon(Icons.Outlined.Lock, null, Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
@@ -1631,17 +1663,21 @@ fun EditorScreen(
                         }
                     }
 
-                    // Bottom-Left Page Indicator Pill (scoped so page turns never recompose EditorScreen)
-                    if (!focus && settings.pageNumbers) {
+                    // Bottom-Left Page Indicator Pill (animated open & close)
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = !focus && settings.pageNumbers,
+                        enter = com.pronotes.app.ui.ProMotion.elementPopEnter(reduceMotion, fromBottom = true),
+                        exit = com.pronotes.app.ui.ProMotion.elementPopExit(reduceMotion, fromBottom = true),
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .navigationBarsPadding()
+                            .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                    ) {
                         EditorPageIndicatorPill(
                             vm = vm,
                             darkUi = darkUi,
                             overlayFade = { overlayFadeState.value },
                             onGoTo = { goTo = true },
-                            modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .navigationBarsPadding()
-                                .padding(start = 16.dp, bottom = 16.dp),
                         )
                     }
 
@@ -1666,24 +1702,31 @@ fun EditorScreen(
                         )
                     }
 
-                    // Area-capture / Link-target banner
+                    // Area-capture / Link-target banner (animated open & close)
                     val banner = when {
                         vm.capturingCard && vm.backFor != null -> "Drag a box over the answer"
                         vm.capturingCard -> "Drag a box to cut from page"
                         vm.linkFrom != null -> "Tap where this should link to"
                         else -> null
                     }
-                    if (banner != null) {
+                    var lastBanner by remember { mutableStateOf<String?>(null) }
+                    if (banner != null) lastBanner = banner
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = banner != null,
+                        enter = com.pronotes.app.ui.ProMotion.elementPopEnter(reduceMotion, fromBottom = true),
+                        exit = com.pronotes.app.ui.ProMotion.elementPopExit(reduceMotion, fromBottom = true),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(bottom = 72.dp),
+                    ) {
+                        val bText = banner ?: lastBanner ?: return@AnimatedVisibility
                         AppPill(
                             selected = true,
                             tint = ProButtonPalette.ElectricBlue,
                             contentPadding = PaddingValues(start = 18.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .navigationBarsPadding()
-                                .padding(bottom = 72.dp),
                         ) {
-                            Text(banner, style = MaterialTheme.typography.labelLarge, color = Color.White)
+                            Text(bText, style = MaterialTheme.typography.labelLarge, color = Color.White)
                             Spacer(Modifier.width(8.dp))
                             TextButton(onClick = { vm.capturingCard = false; vm.linkFrom = null }) {
                                 Text("Cancel", color = Color.White)
@@ -2429,16 +2472,25 @@ private fun EditorZoomIndicatorOverlay(
     vm: EditorViewModel,
     modifier: Modifier = Modifier,
 ) {
-    val z = vm.zoomPercent ?: return
-    AppSurface(
-        role = SurfaceRole.Frost,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.90f),
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        shape = appPillShape(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+    val reduceMotion = LocalReduceMotion.current
+    var lastZoom by remember { mutableStateOf<Int?>(null) }
+    if (vm.zoomPercent != null) lastZoom = vm.zoomPercent
+    androidx.compose.animation.AnimatedVisibility(
+        visible = vm.zoomPercent != null,
+        enter = com.pronotes.app.ui.ProMotion.elementPopEnter(reduceMotion),
+        exit = com.pronotes.app.ui.ProMotion.elementPopExit(reduceMotion),
         modifier = modifier,
     ) {
-        Text("$z%", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+        val z = vm.zoomPercent ?: lastZoom ?: return@AnimatedVisibility
+        AppSurface(
+            role = SurfaceRole.Frost,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            shape = appPillShape(),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+        ) {
+            Text("$z%", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+        }
     }
 }
 
@@ -2453,35 +2505,110 @@ private fun EditorPageIndicatorPill(
     val pages = vm.pages
     if (pages.isEmpty()) return
     val current = vm.currentPage
-    val pagePillBg = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.90f)
+    val reduceMotion = LocalReduceMotion.current
+    val pagePillBg = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f)
     val pagePillFg = MaterialTheme.colorScheme.onSurface
-    AppSurface(
-        role = SurfaceRole.Capsule,
-        containerColor = pagePillBg,
-        contentColor = pagePillFg,
-        borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.34f),
-        shape = appPillShape(),
-        shadowElevation = 4.dp,
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp),
-        onClick = onGoTo,
-        modifier = modifier.graphicsLayer { alpha = overlayFade() },
+    var showExtendMenu by remember { mutableStateOf(false) }
+    Row(
+        modifier = modifier
+            .graphicsLayer { alpha = overlayFade() }
+            .horizontalScroll(rememberScrollState()),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        AppSurface(
+            role = SurfaceRole.Capsule,
+            containerColor = pagePillBg,
+            contentColor = pagePillFg,
+            borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.34f),
+            shape = appPillShape(),
+            shadowElevation = 4.dp,
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp),
+            onClick = onGoTo,
         ) {
-            if (current?.bookmarked == true) {
-                ProIconView(ProIcon.BOOKMARK, Color(0xFFE34948), Modifier.size(13.dp), ink = Color(0xFFE34948))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                if (current?.bookmarked == true) {
+                    ProIconView(ProIcon.BOOKMARK, Color(0xFFE34948), Modifier.size(13.dp), ink = Color(0xFFE34948))
+                }
+                Text(
+                    text = buildString {
+                        if (current?.isWhiteboard == true) append("Board · ")
+                        append("${vm.pageIndex + 1} of ${pages.size}")
+                        if (current?.hasExtension == true) append(" · Extended")
+                    },
+                    style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                    fontWeight = FontWeight.Medium,
+                )
             }
-            Text(
-                text = if (current?.isWhiteboard == true) {
-                    "Board · ${vm.pageIndex + 1} of ${pages.size}"
-                } else {
-                    "${vm.pageIndex + 1} of ${pages.size}"
-                },
-                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-                fontWeight = FontWeight.Medium,
-            )
+        }
+        if (!vm.readOnly && current?.isWhiteboard != true) {
+            AppSurface(
+                role = SurfaceRole.Capsule,
+                containerColor = pagePillBg,
+                contentColor = pagePillFg,
+                borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.34f),
+                shape = appPillShape(),
+                shadowElevation = 4.dp,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp),
+                onClick = { showExtendMenu = !showExtendMenu },
+            ) {
+                Text(
+                    text = if (showExtendMenu) "×" else "+⇄ Extend",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = ProButtonPalette.ElectricBlue,
+                )
+            }
+            AnimatedVisibility(
+                visible = showExtendMenu,
+                enter = androidx.compose.animation.expandHorizontally(
+                    animationSpec = com.pronotes.app.ui.ProMotion.snappySpring(reduceMotion),
+                ) + fadeIn(com.pronotes.app.ui.ProMotion.quickTween(reduceMotion, 150)),
+                exit = androidx.compose.animation.shrinkHorizontally(
+                    animationSpec = com.pronotes.app.ui.ProMotion.quickTween(reduceMotion, 130),
+                ) + fadeOut(com.pronotes.app.ui.ProMotion.quickTween(reduceMotion, 110)),
+            ) {
+                AppSurface(
+                    role = SurfaceRole.Capsule,
+                    containerColor = pagePillBg,
+                    contentColor = pagePillFg,
+                    borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.34f),
+                    shape = appPillShape(),
+                    shadowElevation = 4.dp,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        TextButton(
+                            onClick = { vm.extendPage(leftFactor = 1f); showExtendMenu = false },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        ) { Text("+Left Ext", style = MaterialTheme.typography.labelSmall) }
+                        TextButton(
+                            onClick = { vm.extendPage(leftFactor = 1f, rightFactor = 1f); showExtendMenu = false },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        ) { Text("+Both Ext", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold) }
+                        TextButton(
+                            onClick = { vm.extendPage(rightFactor = 1f); showExtendMenu = false },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        ) { Text("+Right Ext", style = MaterialTheme.typography.labelSmall) }
+                        TextButton(
+                            onClick = { vm.addPagesBothSides(); showExtendMenu = false },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        ) { Text("+Pages L&R", style = MaterialTheme.typography.labelSmall) }
+                        if (current?.hasExtension == true) {
+                            TextButton(
+                                onClick = { vm.resetPageExtensions(); showExtendMenu = false },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            ) { Text("Reset", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error) }
+                        }
+                    }
+                }
+            }
         }
     }
 }

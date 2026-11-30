@@ -599,7 +599,11 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         if (newPages.isEmpty() && pages.isNotEmpty()) return
         val structural = origins.size != newPages.size * 2 ||
             newPages.size != pages.size ||
-            newPages.zip(pages).any { (a, b) -> a.id != b.id || a.width != b.width || a.height != b.height }
+            newPages.zip(pages).any { (a, b) ->
+                a.id != b.id || a.width != b.width || a.height != b.height ||
+                    a.extLeft != b.extLeft || a.extRight != b.extRight ||
+                    a.extTop != b.extTop || a.extBottom != b.extBottom
+            }
         val keepSel = selectionPage in newPages.indices && pages.getOrNull(selectionPage)?.id == newPages[selectionPage].id
         pages = newPages
         if (newPages.isNotEmpty()) {
@@ -1149,7 +1153,17 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
             ).toFloat()
             val scaledFont = (dragStickyOrigFontSize * scaleRatio).coerceIn(10f, 72f)
             val updated = p.items.map { item ->
-                if (item is StickyItem && item.id == dragStickyId) item.copy(w = nw, h = nh, fontSize = scaledFont) else item
+                if (item is StickyItem && item.id == dragStickyId) {
+                    val (reflowed, nextIdx) = StickyPagination.reflowPagesForResize(item, nw, nh, scaledFont)
+                    item.copy(
+                        w = nw,
+                        h = nh,
+                        fontSize = scaledFont,
+                        text = reflowed.getOrElse(nextIdx) { item.text },
+                        pages = reflowed,
+                        currentPage = nextIdx,
+                    )
+                } else item
             }
             pages = pages.toMutableList().also { it[dragStickyPage] = p.copy(items = updated) }
             layer.invalidate()
@@ -1235,6 +1249,35 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
     private var penTapCount = 0
 
     private fun isPen(type: Int) = type == MotionEvent.TOOL_TYPE_STYLUS || type == MotionEvent.TOOL_TYPE_ERASER
+
+    /**
+     * Universal stylus detector supporting modern EMR/AES/USI/MPP pens AND older/legacy digitizers
+     * (older Samsung S Pen action codes 211..218, SOURCE_STYLUS/SOURCE_BLUETOOTH_STYLUS with TOOL_TYPE_UNKNOWN,
+     * hardware tilt/barrel-button reports, OTG drawing tablets, and dedicated pen digitizer input devices).
+     */
+    private fun isStylusPointer(e: MotionEvent, pointerIndex: Int = 0): Boolean {
+        val idx = pointerIndex.coerceIn(0, (e.pointerCount - 1).coerceAtLeast(0))
+        val tt = e.getToolType(idx)
+        if (isPen(tt)) return true
+        if (e.actionMasked in 211..218) return true
+        if (sideButtonHeld(e)) return true
+        val src = e.source
+        val hasStylusSource = (src and android.view.InputDevice.SOURCE_STYLUS) == android.view.InputDevice.SOURCE_STYLUS ||
+            (src and android.view.InputDevice.SOURCE_BLUETOOTH_STYLUS) == android.view.InputDevice.SOURCE_BLUETOOTH_STYLUS
+        if (hasStylusSource && tt == MotionEvent.TOOL_TYPE_UNKNOWN) return true
+        if (e.getAxisValue(MotionEvent.AXIS_TILT, idx) > 0.01f) return true
+        val devName = e.device?.name?.lowercase().orEmpty()
+        if (devName.isNotEmpty() && (
+                "s pen" in devName || "spen" in devName || "sec_e-pen" in devName || "e-pen" in devName ||
+                    "epen" in devName || "wacom" in devName || "stylus" in devName || "active pen" in devName ||
+                    "m-pencil" in devName || "m-pen" in devName || "huion" in devName || "xp-pen" in devName ||
+                    "gaomon" in devName || "ugee" in devName || "adonit" in devName
+                )
+        ) {
+            return true
+        }
+        return false
+    }
 
     internal var fingerContactPointer = -1
     private var fingerGrabPointer = -1
@@ -1426,7 +1469,7 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
             return true
         }
         if (readOnly) { handleFingers(event, action); return true }
-        val penIndex = (0 until event.pointerCount).firstOrNull { isPen(event.getToolType(it)) }
+        val penIndex = (0 until event.pointerCount).firstOrNull { isStylusPointer(event, it) }
         if (penIndex != null) { sawStylus = true; lastStylusTime = now; lastPenTouchAt = now }
         if (action == MotionEvent.ACTION_POINTER_DOWN) removeCallbacks(penEmptyPressRunnable)
         if (fingerGrabPointer != -1) {
@@ -1450,7 +1493,7 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         // --- pen
         if (stylusPointer == -1 && penIndex != null) {
             val landing = action == MotionEvent.ACTION_DOWN ||
-                (action == MotionEvent.ACTION_POINTER_DOWN && isPen(event.getToolType(event.actionIndex)))
+                (action == MotionEvent.ACTION_POINTER_DOWN && isStylusPointer(event, event.actionIndex))
             if (landing) {
                 // The hover preview must never stay behind as a ghost dot once the pen touches.
                 clearHover()
@@ -1567,12 +1610,12 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         if (settings.haptics) performHapticFeedback(kind)
     }
 
-    /** Legacy S Pen firmware reports button-held events with custom action codes 211-214. */
+    /** Legacy S Pen and older Wacom/EMR firmware report button-held & hover events with custom action codes 211-218. */
     private fun normalizeStylusAction(e: MotionEvent): Int = when (e.actionMasked) {
-        211 -> MotionEvent.ACTION_DOWN
-        212 -> MotionEvent.ACTION_UP
-        213 -> MotionEvent.ACTION_MOVE
-        214 -> MotionEvent.ACTION_CANCEL
+        211, 215 -> MotionEvent.ACTION_DOWN
+        212, 216 -> MotionEvent.ACTION_UP
+        213, 217 -> MotionEvent.ACTION_MOVE
+        214, 218 -> MotionEvent.ACTION_CANCEL
         else -> e.actionMasked
     }
 
@@ -2417,7 +2460,11 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         val coords = if (count == remapCoordsPool.size) remapCoordsPool else Array(count) { remapCoordsPool[it] }
         for (i in 0 until count) e.getPointerProperties(i, props[i])
 
-        val isStylus = isPen(props[idx].toolType)
+        val isStylus = isStylusPointer(e, idx)
+        if (isStylus && props[idx].toolType != MotionEvent.TOOL_TYPE_ERASER) {
+            // Normalize legacy TOOL_TYPE_UNKNOWN / OTG tablet tool types so Jetpack Ink applies full stylus fidelity
+            props[idx].toolType = MotionEvent.TOOL_TYPE_STYLUS
+        }
         val isPressureTool = strokeTool == Tool.PEN || strokeTool == Tool.CRAYON || strokeTool == Tool.AUTO_TEXT
         val sens = td.pressureSensitivity.coerceIn(0.3f, 2.0f)
         val gamma = (1.0 / sens.toDouble()).coerceIn(0.45, 2.20)
@@ -2539,15 +2586,16 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                         curSawVarP = true
                     }
                     val baseTargetP = when {
-                        // Only treat as passive/capacitive stylus if it stays pinned strictly at 1.0f across moves (never on light S Pen touch-down!).
-                        !isDown && !curSawVarP && normRaw >= 0.999f && curFirstP >= 0.999f -> {
+                        // Older/passive/capacitive styluses reporting fixed pressure (e.g. 1.0f, 0.5f, or 0.0f across moves):
+                        // blend smooth velocity-responsive natural ink dynamics so strokes never draw invisible 0-width lines or flat blocks.
+                        (!isDown && !curSawVarP && (normRaw >= 0.995f || normRaw <= 0.005f)) -> {
                             val velFactor = (1f - (speedDpPerSec / 1400f).coerceIn(0f, 0.35f))
                             (0.42f + 0.24f * velFactor * (sens / 1.2f)).coerceIn(0.22f, 0.82f)
                         }
                         // Prevent abrupt 0-pressure drop spikes on final lift-off frame.
                         isUp && !curPressure.isNaN() && normRaw < 0.03f -> (curPressure * 0.72f).coerceIn(0.06f, 0.88f)
                         else -> {
-                            // Responsive full-range S Pen curve: light touch (0.04..0.18) stays genuinely thin, firm press (0.70..1.0) goes bold.
+                            // Responsive full-range S Pen / EMR / USI / AES curve: light touch stays thin, firm press goes bold.
                             val effRaw = normRaw.coerceIn(0.02f, 1.0f)
                             Math.pow(effRaw.toDouble(), gamma).toFloat().coerceIn(0.04f, 1.0f)
                         }
@@ -3462,7 +3510,7 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
     // Stylus hover: show the eraser ring when the side button is held over the page.
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
         val tt = event.getToolType(0)
-        if (tt == MotionEvent.TOOL_TYPE_STYLUS || tt == MotionEvent.TOOL_TYPE_ERASER) {
+        if (tt == MotionEvent.TOOL_TYPE_STYLUS || tt == MotionEvent.TOOL_TYPE_ERASER || isStylusPointer(event, 0)) {
             lastStylusTime = SystemClock.uptimeMillis(); sawStylus = true
             trackPenButton(event)
             when (event.actionMasked) {

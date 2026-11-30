@@ -374,6 +374,10 @@ object InkCodec {
         lineScale = page.lineScale,
         lineColor = page.lineColor,
         isWhiteboard = page.isWhiteboard,
+        extLeft = page.extLeft,
+        extRight = page.extRight,
+        extTop = page.extTop,
+        extBottom = page.extBottom,
         items = page.items.map { item ->
             when (item) {
                 is InkItem -> ItemDoc.Ink(
@@ -437,6 +441,10 @@ object InkCodec {
             lineScale = doc.lineScale,
             lineColor = doc.lineColor,
             isWhiteboard = doc.isWhiteboard,
+            extLeft = doc.extLeft,
+            extRight = doc.extRight,
+            extTop = doc.extTop,
+            extBottom = doc.extBottom,
             items = doc.items.mapNotNull { item ->
                 runCatching<PageItem> {
                     when (item) {

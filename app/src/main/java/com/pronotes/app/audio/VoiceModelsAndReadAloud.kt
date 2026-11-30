@@ -723,10 +723,11 @@ fun ReadAloudMiniPlayer(
     val st by ReadAloudEngine.state.collectAsStateWithLifecycle()
     var followAlongExpanded by remember { mutableStateOf(true) }
 
+    val reduceMotion = com.pronotes.app.ui.LocalReduceMotion.current
     AnimatedVisibility(
         visible = st.isActive,
-        enter = fadeIn(tween(180)) + expandVertically(),
-        exit = fadeOut(tween(140)) + shrinkVertically(),
+        enter = com.pronotes.app.ui.ProMotion.elementPopEnter(reduceMotion, fromBottom = true) + expandVertically(),
+        exit = com.pronotes.app.ui.ProMotion.elementPopExit(reduceMotion, fromBottom = true) + shrinkVertically(),
         modifier = modifier,
     ) {
         val scheme = MaterialTheme.colorScheme

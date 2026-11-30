@@ -378,7 +378,7 @@ internal fun NoteCanvasView.findStickyChecklistLine(item: StickyItem, wx: Float,
     val r = item.raw
     val barH = minOf(r.height(), 36f)
     if (wx > r.left + 64f || wy < r.top + barH || wy > r.bottom - StickyHitZones.FOOTER_HEIGHT) return null
-    val fSize = item.fontSize.coerceIn(10f, 72f)
+    val fSize = StickyPagination.adaptiveFontSize(activeText, r.width(), r.height(), item.fontSize, item.font)
     val lineStep = (fSize * 1.38f).coerceAtLeast(22f)
     var cy = r.top + barH + 7f
     activeText.split('\n').forEachIndexed { idx, line ->

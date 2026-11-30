@@ -56,20 +56,33 @@ internal object StudyTimerLiveAlert {
         val now = System.currentTimeMillis()
         val baseWhen = if (pomoMode) now + pomoRemainingMs.coerceAtLeast(0L) else now - sessionMs.coerceAtLeast(0L)
 
+        val shortChip = if (pomoMode) "Focus" else "Study"
+        val extras = android.os.Bundle().apply {
+            putBoolean("android.requestPromotedOngoing", true)
+            putBoolean("oplus_live_alert", true)
+            putString("oplus_live_title", if (pomoMode) "Pomodoro Focus" else "Study Session")
+            putString("oplus_live_sub_title", shortChip)
+            putString("live_alert_capsule_title", shortChip)
+            putInt("live_alert_capsule_bg_color", 0xFF0044EA.toInt())
+        }
+
         val builder = Notification.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle(if (pomoMode) "Pomodoro Focus" else "Study Session")
             .setContentText(notebookTitle.ifBlank { "Focused Study" })
+            .setColor(0xFF0044EA.toInt())
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setUsesChronometer(true)
             .setChronometerCountDown(pomoMode)
             .setWhen(baseWhen)
             .setCategory(Notification.CATEGORY_PROGRESS)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setContentIntent(pi)
+            .addExtras(extras)
 
         if (Build.VERSION.SDK_INT >= 36) {
-            Api36LiveAlertHelper.applyPromotedOngoing(builder, if (pomoMode) "Focus" else "Study")
+            Api36LiveAlertHelper.applyPromotedOngoing(builder, shortChip)
         }
 
         runCatching { nm.notify(NOTIF_ID, builder.build()) }

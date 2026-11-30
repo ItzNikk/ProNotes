@@ -253,6 +253,10 @@ data class PageDoc(
     val lineColor: Int? = null,
     val isWhiteboard: Boolean = false,
     val tags: List<String> = emptyList(),
+    val extLeft: Float = 0f,
+    val extRight: Float = 0f,
+    val extTop: Float = 0f,
+    val extBottom: Float = 0f,
 )
 
 @Immutable

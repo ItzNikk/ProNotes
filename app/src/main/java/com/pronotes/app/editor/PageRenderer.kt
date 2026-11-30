@@ -547,10 +547,39 @@ class PageRenderer(
         textAlign = Paint.Align.CENTER
     }
 
+    private val extensionSeamPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2.2f
+        pathEffect = android.graphics.DashPathEffect(floatArrayOf(12f, 8f), 0f)
+    }
+
+    private fun drawPageExtensionSeams(canvas: Canvas, page: Page) {
+        if (!page.hasExtension) return
+        extensionSeamPaint.color = if (isDark) 0x8860A5FA.toInt() else 0x883B82F6.toInt()
+        labelPaint.color = if (isDark) 0xAA93C5FD.toInt() else 0xAA2563EB.toInt()
+        labelPaint.textSize = 18f
+        val base = page.baseRect
+        if (page.extLeft > 1f) {
+            canvas.drawLine(base.left, 0f, base.left, page.height, extensionSeamPaint)
+            canvas.drawText("LEFT EXTENSION", 24f, 34f, labelPaint)
+        }
+        if (page.extRight > 1f) {
+            canvas.drawLine(base.right, 0f, base.right, page.height, extensionSeamPaint)
+            canvas.drawText("RIGHT EXTENSION", base.right + 24f, 34f, labelPaint)
+        }
+        if (page.extTop > 1f) {
+            canvas.drawLine(0f, base.top, page.width, base.top, extensionSeamPaint)
+        }
+        if (page.extBottom > 1f) {
+            canvas.drawLine(0f, base.bottom, page.width, base.bottom, extensionSeamPaint)
+        }
+    }
+
     fun drawPaper(canvas: Canvas, page: Page, pdf: Bitmap?, shadow: Boolean, loaderPhase: Float = -1f) {
         paperRectScratch.set(0f, 0f, page.width, page.height)
         val rect = paperRectScratch
-        val bg = if (page.pdfPage >= 0) Color.WHITE else page.paperColor ?: paperColor
+        val extBg = page.paperColor ?: paperColor
+        val bg = if (page.pdfPage >= 0 && !page.hasExtension) Color.WHITE else extBg
         currentBg = if (page.pdfPage >= 0 && darkPdf) Color.BLACK else bg
         if (shadow) {
             // A live blur shadow is redrawn every frame while scrolling; a few soft layers look alike and are far cheaper.
@@ -565,23 +594,43 @@ class PageRenderer(
         page.cover?.let { drawCover(canvas, rect, it); return }
         // Custom page: the user's own picture as the background (centre-cropped).
         page.bgImage?.let { name -> drawCover(canvas, rect, "image:$name"); return }
+        val line = page.lineColor ?: if (isDark) 0xFF3A3F48.toInt() else 0xFFD5DEEA.toInt()
+        val g = page.lineScale.coerceIn(0.5f, 2.5f)
+        if (page.pdfPage >= 0 && page.hasExtension) {
+            val extStyle = if (page.paper == PaperStyle.BLANK) PaperStyle.DOTTED else page.paper
+            drawPaperPattern(canvas, extStyle, page.width, page.height, line, g)
+        }
+        val targetPdfRect = if (page.hasExtension) page.baseRect else rect
         if (pdf != null) {
+            if (page.hasExtension) {
+                pagePaint.color = if (darkPdf) Color.BLACK else Color.WHITE
+                canvas.drawRect(targetPdfRect, pagePaint)
+            }
             // Dark PDF pages (light text on a dark slide) need highlights blended the other way.
             currentBg = if (isDarkBitmap(pdf) != darkPdf) Color.BLACK else Color.WHITE
-            canvas.drawBitmap(pdf, null, rect, if (darkPdf) invertPaint else bitmapPaint)
+            canvas.drawBitmap(pdf, null, targetPdfRect, if (darkPdf) invertPaint else bitmapPaint)
+            if (page.hasExtension) drawPageExtensionSeams(canvas, page)
             return
         }
         if (page.pdfPage >= 0) {
-            drawPdfLoaderPreview(canvas, page, loaderPhase)
+            canvas.save()
+            canvas.translate(targetPdfRect.left, targetPdfRect.top)
+            drawPdfLoaderPreview(
+                canvas,
+                page.copy(width = targetPdfRect.width(), height = targetPdfRect.height(), extLeft = 0f, extRight = 0f, extTop = 0f, extBottom = 0f),
+                loaderPhase,
+            )
+            canvas.restore()
+            if (page.hasExtension) drawPageExtensionSeams(canvas, page)
             return
         }
         currentBg = bg
-        if (page.paper == PaperStyle.BLANK) return
-        val line = page.lineColor ?: if (isDark) 0xFF3A3F48.toInt() else 0xFFD5DEEA.toInt()
-        /** Spacing multiplier chosen in the template sheet. */
-        val g = page.lineScale.coerceIn(0.5f, 2.5f)
+        if (page.paper == PaperStyle.BLANK) {
+            if (page.hasExtension) drawPageExtensionSeams(canvas, page)
+            return
+        }
         val w = page.width; val h = page.height
-        if (android.os.Build.VERSION.SDK_INT >= 29 && canvas.isHardwareAccelerated && paperNodeCache != null) {
+        if (!page.hasExtension && android.os.Build.VERSION.SDK_INT >= 29 && canvas.isHardwareAccelerated && paperNodeCache != null) {
             val key = "${page.paper.ordinal}:${w.toInt()}x${h.toInt()}:$bg:$line:${(g * 100f).toInt()}"
             Api29PageRendererHelper.drawCachedPaperNode(
                 canvas = canvas,
@@ -593,6 +642,7 @@ class PageRenderer(
             return
         }
         drawPaperPattern(canvas, page.paper, w, h, line, g)
+        if (page.hasExtension) drawPageExtensionSeams(canvas, page)
     }
 
     private fun drawPaperPattern(canvas: Canvas, paperStyle: PaperStyle, w: Float, h: Float, line: Int, g: Float) {
@@ -2185,7 +2235,7 @@ class PageRenderer(
 
             if (activeText.isNotEmpty()) {
                 stickyText.typeface = resolveStickyTypeface(item.font)
-                val fSize = item.fontSize.coerceIn(10f, 72f)
+                val fSize = StickyPagination.adaptiveFontSize(activeText, r.width(), r.height(), item.fontSize, item.font)
                     stickyText.textSize = fSize
                     val availW = (r.width() - 24f).toInt().coerceAtLeast(16)
                     val lines = activeText.split('\n')

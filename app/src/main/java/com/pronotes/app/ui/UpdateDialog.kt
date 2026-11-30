@@ -400,21 +400,32 @@ fun ChangelogContent(text: String) {
 
 /** Built-in summary of the latest release highlights for the Settings -> What's New dialog. */
 internal const val BUILT_IN_CHANGELOG_MD: String = """
+## v18.2.0 — Live Activities, Page Extensions & Motion
+
+### Pages & Canvas
+- **Both-Sides Page Extension:** Extend any notebook or PDF page to the Left, Right, Both sides, or Bottom with ruled/grid writing wings while keeping existing ink and PDFs aligned.
+- **Insert Pages on Both Sides:** Quickly insert new pages before, after, or on both sides of your current page from the Insert menu, Pages panel, or quick Extend capsule.
+- **Adaptive Sticky Note Text:** Text inside sticky notes now auto-fits font size and smoothly reflows across pages as you type or resize the note.
+
+### Stylus & Input
+- **Universal & Legacy Stylus Support:** Added broader support for older EMR/AES/USI/MPP styluses, legacy S Pen action codes, OTG drawing tablets (Huion, XP-Pen, Wacom), and passive capacitive styluses with velocity-responsive ink dynamics.
+
+### Live Activities & Motion
+- **Live Activities (Now Bar & Live Alerts):** Optional setting that activates a quick-resume live pill in Samsung Now Bar, OnePlus Live Alerts, and Android 16 Live Updates after leaving the app.
+- **Opening & Closing Animations:** Added cohesive spring opening and closing animations across dialogs, floating banners, focus controls, voice recording pills, zoom badges, extend menus, split view, and selection bars.
+- **Cleaner Tabs & Visual Fixes:** Removed accidental rename-on-tap from active notebook tabs, fixed light-mode toast text contrast, and made the page extend bar horizontally scrollable on smaller screens.
+
 ## v18.1.0 — Polish & Precision
 
 ### Editor & Stylus
 - **Lasso Pen Button Transform:** Hold the stylus side button inside a lasso selection to scale and rotate freely; release to lock in place.
-- **Dynamic Sticky Note Text:** Resizing a sticky note scales its text proportionally, with smoother editing, working copy, and smart multi-page splitting.
-- **Underlined Links:** Web and page links now appear as clean colored underlines with a subtle inline link marker.
+- **Underlined Links:** Web and page links appear as clean colored underlines with a subtle inline link marker.
 - **Automatic Sticker Cutout:** Saving a lasso selection as a sticker separates clean backgrounds automatically with feathered edges.
 - **Responsive Embedded Web Views:** Resizing an embedded web card updates the live WebView viewport so websites genuinely reflow.
 
-### Reading & Audio
+### Reading & Interface
 - **On-Screen Read Aloud Highlight:** Active lines and spoken words animate directly on the note page and book reader canvas.
-
-### Interface & Visuals
-- **Bottom-Stacked Menus:** Every dropdown menu uses frosted blur and smooth bottom-only card stacking.
-- **Ambient Multi-Color Glow:** Subtle multi-color ambient lighting flows across the deep obsidian workspace.
-- **Refined Changelog:** Release notes are grouped into clean, scannable categories.
+- **Bottom-Stacked Menus & Ambient Glow:** Frosted blur menus with bottom-only card stacking and subtle multi-color obsidian workspace glow.
 """
+
 

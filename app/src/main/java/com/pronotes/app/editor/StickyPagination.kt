@@ -62,6 +62,81 @@ object StickyPagination {
         else -> Typeface.SANS_SERIF
     }
 
+    /**
+     * Computes an adaptive font size for [text] inside a sticky note of size ([stickyW], [stickyH]).
+     * Automatically adapts [baseFontSize] so text fits the sticky note box comfortably without clipping
+     * when a note is resized smaller/larger or contains dense lines, while keeping pagination stable.
+     */
+    fun adaptiveFontSize(
+        text: String,
+        stickyW: Float,
+        stickyH: Float,
+        baseFontSize: Float,
+        font: String,
+    ): Float {
+        val clampedBase = baseFontSize.coerceIn(10f, 72f)
+        if (text.isBlank()) return clampedBase
+        val barH = minOf(stickyH, 36f)
+        val footerH = 30f
+        val availW = (stickyW - 24f).toInt().coerceAtLeast(64)
+        val availH = (stickyH - barH - footerH - 12f).coerceAtLeast(44f)
+        val paint = TextPaint(TextPaint.ANTI_ALIAS_FLAG).apply {
+            typeface = resolveTypeface(font)
+            textSize = clampedBase
+        }
+        val initialLayout = StaticLayout.Builder
+            .obtain(text, 0, text.length, paint, availW)
+            .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+            .setLineSpacing(1f, 1.08f)
+            .build()
+        if (initialLayout.height <= availH) {
+            return clampedBase
+        }
+        // Step down smoothly so text adapts to fit inside the sticky note box down to a readable floor
+        val minAdaptive = (clampedBase * 0.58f).coerceIn(10f, 18f)
+        var lo = minAdaptive
+        var hi = clampedBase
+        var best = minAdaptive
+        repeat(6) {
+            val mid = (lo + hi) * 0.5f
+            paint.textSize = mid
+            val lay = StaticLayout.Builder
+                .obtain(text, 0, text.length, paint, availW)
+                .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                .setLineSpacing(1f, 1.08f)
+                .build()
+            if (lay.height <= availH) {
+                best = mid
+                lo = mid
+            } else {
+                hi = mid
+            }
+        }
+        return best.coerceIn(10f, 72f)
+    }
+
+    /**
+     * Re-adapts and re-paginates a sticky note's pages when the sticky note is resized to ([newW], [newH])
+     * with [newFontSize], so text split across pages automatically merges when expanded or splits when shrunk.
+     */
+    fun reflowPagesForResize(
+        item: StickyItem,
+        newW: Float,
+        newH: Float,
+        newFontSize: Float,
+    ): Pair<List<String>, Int> {
+        val currentPages = item.resolvedPages()
+        if (currentPages.isEmpty()) return listOf("") to 0
+        val nonBlank = currentPages.filter { it.isNotBlank() }
+        if (nonBlank.isEmpty()) return currentPages to item.activePageIndex()
+        val combined = nonBlank.joinToString("\n\n")
+        val adaptedFont = adaptiveFontSize(combined, newW, newH, newFontSize, item.font)
+        val reflowed = paginateText(combined, newW, newH, adaptedFont, item.font)
+        val ratio = if (currentPages.size <= 1) 0f else item.activePageIndex().toFloat() / currentPages.lastIndex.toFloat()
+        val nextIdx = (ratio * reflowed.lastIndex).toInt().coerceIn(0, reflowed.lastIndex.coerceAtLeast(0))
+        return reflowed to nextIdx
+    }
+
     private fun buildLayout(
         text: String,
         stickyW: Float,

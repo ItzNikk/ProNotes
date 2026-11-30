@@ -389,12 +389,31 @@ fun AppDialog(
     val reduceMotion = LocalReduceMotion.current
     val perfMode = LocalPerformanceMode.current
     val motionStyle = LocalMotionStyle.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val enterProgress = remember { androidx.compose.animation.core.Animatable(if (reduceMotion) 1f else 0f) }
+    var dismissing by remember { mutableStateOf(false) }
+
+    fun dismissAnimated() {
+        if (dismissing) return
+        if (reduceMotion) {
+            onDismissRequest()
+            return
+        }
+        dismissing = true
+        scope.launch {
+            enterProgress.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(durationMillis = 135, easing = androidx.compose.animation.core.FastOutLinearInEasing),
+            )
+            onDismissRequest()
+        }
+    }
+
     Dialog(
-        onDismissRequest = onDismissRequest,
+        onDismissRequest = ::dismissAnimated,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         ForceHighRefreshDialogWindow()
-        val enterProgress = remember { androidx.compose.animation.core.Animatable(if (reduceMotion) 1f else 0f) }
         LaunchedEffect(reduceMotion) {
             if (reduceMotion) enterProgress.snapTo(1f)
             else enterProgress.animateTo(1f, ProMotion.sheetSpring(false, perfMode, motionStyle))
@@ -412,7 +431,7 @@ fun AppDialog(
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                    onClick = onDismissRequest,
+                    onClick = ::dismissAnimated,
                 )
                 .padding(horizontal = 24.dp, vertical = 32.dp),
             contentAlignment = Alignment.Center,
@@ -424,10 +443,10 @@ fun AppDialog(
                     .graphicsLayer {
                         val p = enterProgress.value.coerceIn(0f, 1.04f)
                         alpha = p.coerceIn(0f, 1f)
-                        val s = 0.94f + 0.06f * p
+                        val s = 0.93f + 0.07f * p
                         scaleX = s
                         scaleY = s
-                        translationY = (1f - p) * 18f
+                        translationY = (1f - p) * 22f
                     }
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },

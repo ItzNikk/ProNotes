@@ -133,21 +133,43 @@ data class PenProfile(
     fun displayName(): String = alias.ifBlank { brand.ifBlank { name } }
 }
 
-/** Recognises the pen maker from the Android input device name. */
+/** Recognises the pen maker from the Android input device name (including older EMR/AES/USI/OTG & capacitive styluses). */
 object PenBrands {
-    val manual = listOf("Samsung S Pen", "Wacom", "Lenovo Precision Pen", "Xiaomi Smart Pen", "USI pen", "Microsoft Pen", "Huawei M-Pencil", "OnePlus Stylo", "Other stylus")
+    val manual = listOf(
+        "Samsung S Pen",
+        "Wacom (EMR / AES / One)",
+        "Lenovo Precision / Active Pen",
+        "Xiaomi Smart / Focus Pen",
+        "USI 1.0 / 2.0 Stylus",
+        "Microsoft Surface / MPP Pen",
+        "Huawei M-Pencil / M-Pen",
+        "OnePlus Stylo / OPPO Pencil",
+        "Motorola Moto Stylus",
+        "LG Stylo / AES Pen",
+        "ASUS Pen",
+        "Adonit / Fine-Tip Capacitive",
+        "Huion / XP-Pen / OTG Tablet",
+        "Passive / Universal Capacitive Stylus",
+        "Other / Legacy Stylus",
+    )
 
     fun detect(deviceName: String?): String? {
         val n = (deviceName ?: return null).lowercase()
         return when {
-            "s pen" in n || "spen" in n || "sec_e-pen" in n || "e-pen" in n || "samsung" in n -> "Samsung S Pen"
-            "wacom" in n -> "Wacom"
-            "lenovo" in n -> "Lenovo Precision Pen"
-            "xiaomi" in n || "mi pen" in n || "smart pen" in n -> "Xiaomi Smart Pen"
-            "usi" in n -> "USI pen"
-            "microsoft" in n || "mpp" in n || "surface" in n -> "Microsoft Pen"
-            "huawei" in n || "m-pencil" in n || "honor" in n -> "Huawei M-Pencil"
-            "oneplus" in n || "stylo" in n -> "OnePlus Stylo"
+            "s pen" in n || "spen" in n || "sec_e-pen" in n || "e-pen" in n || "epen" in n || "samsung" in n -> "Samsung S Pen"
+            "wacom" in n || "emr" in n || "bamboo" in n -> "Wacom (EMR / AES / One)"
+            "lenovo" in n -> "Lenovo Precision / Active Pen"
+            "xiaomi" in n || "mi pen" in n || "smart pen" in n || "focus pen" in n -> "Xiaomi Smart / Focus Pen"
+            "usi" in n -> "USI 1.0 / 2.0 Stylus"
+            "microsoft" in n || "mpp" in n || "surface" in n || "ntrig" in n -> "Microsoft Surface / MPP Pen"
+            "huawei" in n || "m-pencil" in n || "m-pen" in n || "honor" in n -> "Huawei M-Pencil / M-Pen"
+            "oneplus" in n || "oppo" in n || "vivo" in n || "realme" in n -> "OnePlus Stylo / OPPO Pencil"
+            "moto" in n || "motorola" in n -> "Motorola Moto Stylus"
+            "lg" in n || "stylo" in n -> "LG Stylo / AES Pen"
+            "asus" in n -> "ASUS Pen"
+            "adonit" in n -> "Adonit / Fine-Tip Capacitive"
+            "huion" in n || "xp-pen" in n || "xppen" in n || "gaomon" in n || "ugee" in n -> "Huion / XP-Pen / OTG Tablet"
+            "elan" in n || "goodix" in n || "synaptics" in n || "novatek" in n || "ilitek" in n || "himax" in n || "focaltech" in n -> "Stylus"
             "stylus" in n || "pen" in n || "touch" in n || "digitizer" in n -> "Stylus"
             else -> null
         }
@@ -312,6 +334,8 @@ data class AppSettings(
     val hideToolsWhenRecording: Boolean = false,
     /** Study stopwatch in the editor. */
     val studyTimer: Boolean = true,
+    /** Optional Live Activities pill (Samsung Now Bar, OnePlus Live Alerts, Android Live Updates) after leaving the app. */
+    val liveActivities: Boolean = false,
     /** Start counting as soon as a notebook opens (off: tap to start). */
     val studyAutoStart: Boolean = true,
     val studySeconds: Boolean = true,
@@ -615,6 +639,7 @@ class SettingsStore private constructor(context: Context, file: String = "settin
             ),
             hideToolsWhenRecording = b("hideRec", d.hideToolsWhenRecording),
             studyTimer = b("studyTimer", d.studyTimer),
+            liveActivities = b("liveActivities", d.liveActivities),
             studyAutoStart = b("studyAuto", d.studyAutoStart),
             studySeconds = b("studySec", d.studySeconds),
             studyIdleMinutes = prefs.getInt("studyIdle", d.studyIdleMinutes),
@@ -768,6 +793,7 @@ class SettingsStore private constructor(context: Context, file: String = "settin
 
         putB("hideRec", prev.hideToolsWhenRecording, s.hideToolsWhenRecording)
         putB("studyTimer", prev.studyTimer, s.studyTimer)
+        putB("liveActivities", prev.liveActivities, s.liveActivities)
         putB("studyAuto", prev.studyAutoStart, s.studyAutoStart)
         putB("studySec", prev.studySeconds, s.studySeconds)
         putI("studyIdle", prev.studyIdleMinutes, s.studyIdleMinutes)

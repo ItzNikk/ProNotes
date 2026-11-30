@@ -107,6 +107,7 @@ import com.pronotes.app.data.SettingsStore
 import com.pronotes.app.data.UiColorScheme
 import com.pronotes.app.library.PdfSkeletonPreviewBox
 import com.pronotes.app.ui.AppCard
+import com.pronotes.app.ui.AppChip
 import com.pronotes.app.ui.AppDialog
 import com.pronotes.app.ui.AppMenuButton
 import com.pronotes.app.ui.AppMenuItem
@@ -195,9 +196,9 @@ internal fun TabStrip(
                         .clip(shape)
                         .background(bg)
                         .focusable()
-                        .clickable {
-                            if (sel) onRenameCurrent() else onSelect(id)
-                        }
+                        .then(
+                            if (!sel) Modifier.clickable { onSelect(id) } else Modifier,
+                        )
                         .padding(start = 14.dp, end = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -211,15 +212,6 @@ internal fun TabStrip(
                         ),
                         color = labelColor,
                     )
-                    if (sel) {
-                        Spacer(Modifier.width(4.dp))
-                        Icon(
-                            Icons.Filled.KeyboardArrowDown,
-                            contentDescription = "Rename",
-                            tint = fgColor.copy(alpha = 0.85f),
-                            modifier = Modifier.size(15.dp),
-                        )
-                    }
                     Spacer(Modifier.width(6.dp))
                     Box(
                         Modifier
@@ -451,18 +443,29 @@ internal fun TopBar(
         }
         Spacer(Modifier.width(3.dp))
 
-        val insertItems = remember(vm, onImportFiles, onAddWebLink, onVideo, onTemplates) {
-            listOf(
-                AppMenuItem("New page after this") { vm.addPage() },
-                AppMenuItem("New page at the end") { vm.addPage(atEnd = true) },
-                AppMenuItem("Add table") { vm.openAddTable() },
-                AppMenuItem("Add web page (live)") { onAddWebLink() },
-                AppMenuItem("Add write box") { vm.addWriteBox() },
-                AppMenuItem("Import file") { onImportFiles() },
-                AppMenuItem("Floating video") { onVideo() },
-                AppMenuItem("Infinite whiteboard page") { vm.addPage(paper = PaperStyle.DOTTED, isWhiteboard = true) },
-                AppMenuItem("Choose a template…") { onTemplates() },
-            )
+        val hasPageExtension = vm.currentPage?.hasExtension == true
+        val insertItems = remember(vm, onImportFiles, onAddWebLink, onVideo, onTemplates, hasPageExtension) {
+            buildList {
+                add(AppMenuItem("New page after (Right / Below)") { vm.addPage() })
+                add(AppMenuItem("New page before (Left / Above)") { vm.addPage(before = true) })
+                add(AppMenuItem("Add pages on both sides (Before & After)") { vm.addPagesBothSides() })
+                add(AppMenuItem("New page at the end") { vm.addPage(atEnd = true) })
+                add(AppMenuItem("Extend page: Both sides (+1 page each)") { vm.extendPage(leftFactor = 1f, rightFactor = 1f) })
+                add(AppMenuItem("Extend page: Both sides (+½ page each)") { vm.extendPage(leftFactor = 0.5f, rightFactor = 0.5f) })
+                add(AppMenuItem("Extend page: Left side (+1 page)") { vm.extendPage(leftFactor = 1f) })
+                add(AppMenuItem("Extend page: Right side (+1 page)") { vm.extendPage(rightFactor = 1f) })
+                add(AppMenuItem("Extend page: Bottom (+1 page)") { vm.extendPage(bottomFactor = 1f) })
+                if (hasPageExtension) {
+                    add(AppMenuItem("Reset page extensions") { vm.resetPageExtensions() })
+                }
+                add(AppMenuItem("Add table") { vm.openAddTable() })
+                add(AppMenuItem("Add web page (live)") { onAddWebLink() })
+                add(AppMenuItem("Add write box") { vm.addWriteBox() })
+                add(AppMenuItem("Import file") { onImportFiles() })
+                add(AppMenuItem("Floating video") { onVideo() })
+                add(AppMenuItem("Infinite whiteboard page") { vm.addPage(paper = PaperStyle.DOTTED, isWhiteboard = true) })
+                add(AppMenuItem("Choose a template…") { onTemplates() })
+            }
         }
         AppMenuButton(
             contentDescription = "Insert into notebook",
@@ -1038,6 +1041,21 @@ internal fun PagesPanel(vm: EditorViewModel, onJump: (Int) -> Unit, onClose: () 
                 onSelect = { tab = it },
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
             )
+            if (!vm.readOnly) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 10.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AppChip(selected = false, onClick = { vm.addPage(before = true) }, label = "+ Left")
+                    AppChip(selected = false, onClick = { vm.addPagesBothSides() }, label = "+ Both Sides")
+                    AppChip(selected = false, onClick = { vm.addPage() }, label = "+ Right")
+                    AppChip(selected = false, onClick = { vm.extendPage(leftFactor = 1f, rightFactor = 1f) }, label = "Extend ⇄")
+                }
+            }
             if (tab == 0 && !vm.readOnly) {
                 androidx.compose.material3.TextButton(onClick = {
                     selecting = !selecting
@@ -1323,108 +1341,115 @@ internal fun VoiceRecordingFloatingPill(
     modifier: Modifier = Modifier,
 ) {
     val rec by vm.voiceRecorder.state.collectAsState()
-    if (!rec.isRecording) return
+    val reduceMotion = LocalReduceMotion.current
 
-    val pulse = rememberInfiniteTransition(label = "voiceRecPulse").animateFloat(
-        initialValue = 0.45f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(650), RepeatMode.Reverse),
-        label = "recDot",
-    ).value
-
-    AppSurface(
-        role = SurfaceRole.Popover,
-        containerColor = Color(0xFF141720).copy(alpha = 0.94f),
-        contentColor = Color.White,
-        shape = RoundedCornerShape(20.dp),
-        borderColor = Color(0xFFEF4444).copy(alpha = 0.55f),
-        shadowElevation = 12.dp,
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-        modifier = modifier.widthIn(max = 520.dp),
+    androidx.compose.animation.AnimatedVisibility(
+        visible = rec.isRecording,
+        enter = com.pronotes.app.ui.ProMotion.elementPopEnter(reduceMotion, fromBottom = true),
+        exit = com.pronotes.app.ui.ProMotion.elementPopExit(reduceMotion, fromBottom = true),
+        modifier = modifier,
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Box(
-                    Modifier
-                        .size(10.dp)
-                        .clip(CircleShape)
-                        .background(if (rec.isPaused) Color(0xFFF59E0B) else Color(0xFFEF4444).copy(alpha = pulse)),
-                )
-                Text(
-                    if (rec.isPaused) "Paused · ${formatDurationMs(rec.elapsedMs)}" else formatDurationMs(rec.elapsedMs),
-                    style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                )
-                // Lightweight live RMS level bars
+        val pulse = rememberInfiniteTransition(label = "voiceRecPulse").animateFloat(
+            initialValue = 0.45f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(650), RepeatMode.Reverse),
+            label = "recDot",
+        ).value
+
+        AppSurface(
+            role = SurfaceRole.Popover,
+            containerColor = Color(0xFF141720).copy(alpha = 0.94f),
+            contentColor = Color.White,
+            shape = RoundedCornerShape(20.dp),
+            borderColor = Color(0xFFEF4444).copy(alpha = 0.55f),
+            shadowElevation = 12.dp,
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+            modifier = Modifier.widthIn(max = 520.dp),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    val lvl = rec.amplitude
-                    listOf(0.35f, 0.7f, 1.0f, 0.8f, 0.45f).forEach { factor ->
-                        val h = (4f + 12f * (lvl * factor).coerceIn(0.05f, 1f)).dp
-                        Box(
-                            Modifier
-                                .width(3.dp)
-                                .height(h)
-                                .clip(CircleShape)
-                                .background(Color(0xFFF87171)),
+                    Box(
+                        Modifier
+                            .size(10.dp)
+                            .clip(CircleShape)
+                            .background(if (rec.isPaused) Color(0xFFF59E0B) else Color(0xFFEF4444).copy(alpha = pulse)),
+                    )
+                    Text(
+                        if (rec.isPaused) "Paused · ${formatDurationMs(rec.elapsedMs)}" else formatDurationMs(rec.elapsedMs),
+                        style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                    )
+                    // Lightweight live RMS level bars
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        val lvl = rec.amplitude
+                        listOf(0.35f, 0.7f, 1.0f, 0.8f, 0.45f).forEach { factor ->
+                            val h = (4f + 12f * (lvl * factor).coerceIn(0.05f, 1f)).dp
+                            Box(
+                                Modifier
+                                    .width(3.dp)
+                                    .height(h)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFFF87171)),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    IconButton(
+                        onClick = { vm.bookmarkVoiceRecording() },
+                        modifier = Modifier.size(32.dp),
+                    ) {
+                        Icon(
+                            Icons.Outlined.BookmarkAdd,
+                            contentDescription = "Bookmark current page timestamp",
+                            tint = Color(0xFF93C5FD),
+                            modifier = Modifier.size(18.dp),
                         )
                     }
+                    IconButton(
+                        onClick = { vm.toggleVoiceRecordingPause() },
+                        modifier = Modifier.size(32.dp),
+                    ) {
+                        Icon(
+                            if (rec.isPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
+                            contentDescription = if (rec.isPaused) "Resume recording" else "Pause recording",
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    AppPill(
+                        selected = true,
+                        tint = Color(0xFFDC2626),
+                        onClick = { vm.stopVoiceRecordingAndSave() },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
+                    ) {
+                        Icon(Icons.Filled.Stop, null, Modifier.size(14.dp), tint = Color.White)
+                        Spacer(Modifier.width(4.dp))
+                        Text("Save", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = Color.White)
+                    }
+                    IconButton(
+                        onClick = { vm.cancelVoiceRecording() },
+                        modifier = Modifier.size(28.dp),
+                    ) {
+                        Icon(Icons.Filled.Close, contentDescription = "Discard recording", tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(16.dp))
+                    }
                 }
-                Spacer(Modifier.weight(1f))
-                IconButton(
-                    onClick = { vm.bookmarkVoiceRecording() },
-                    modifier = Modifier.size(32.dp),
-                ) {
-                    Icon(
-                        Icons.Outlined.BookmarkAdd,
-                        contentDescription = "Bookmark current page timestamp",
-                        tint = Color(0xFF93C5FD),
-                        modifier = Modifier.size(18.dp),
+                val liveText = rec.livePartial.ifBlank { rec.segments.lastOrNull()?.text.orEmpty() }
+                if (liveText.isNotBlank()) {
+                    Text(
+                        liveText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFFCBD5E1),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-                IconButton(
-                    onClick = { vm.toggleVoiceRecordingPause() },
-                    modifier = Modifier.size(32.dp),
-                ) {
-                    Icon(
-                        if (rec.isPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
-                        contentDescription = if (rec.isPaused) "Resume recording" else "Pause recording",
-                        tint = Color.White,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-                AppPill(
-                    selected = true,
-                    tint = Color(0xFFDC2626),
-                    onClick = { vm.stopVoiceRecordingAndSave() },
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
-                ) {
-                    Icon(Icons.Filled.Stop, null, Modifier.size(14.dp), tint = Color.White)
-                    Spacer(Modifier.width(4.dp))
-                    Text("Save", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = Color.White)
-                }
-                IconButton(
-                    onClick = { vm.cancelVoiceRecording() },
-                    modifier = Modifier.size(28.dp),
-                ) {
-                    Icon(Icons.Filled.Close, contentDescription = "Discard recording", tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(16.dp))
-                }
-            }
-            val liveText = rec.livePartial.ifBlank { rec.segments.lastOrNull()?.text.orEmpty() }
-            if (liveText.isNotBlank()) {
-                Text(
-                    liveText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFFCBD5E1),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
             }
         }
     }

@@ -326,7 +326,23 @@ data class Page(
     val lineScale: Float = 1f,
     val lineColor: Int? = null,
     val isWhiteboard: Boolean = false,
-)
+    val extLeft: Float = 0f,
+    val extRight: Float = 0f,
+    val extTop: Float = 0f,
+    val extBottom: Float = 0f,
+) {
+    val baseWidth: Float get() = (width - extLeft - extRight).coerceAtLeast(200f)
+    val baseHeight: Float get() = (height - extTop - extBottom).coerceAtLeast(200f)
+    val baseRect: RectF
+        get() = RectF(
+            extLeft,
+            extTop,
+            (width - extRight).coerceAtLeast(extLeft + 200f),
+            (height - extBottom).coerceAtLeast(extTop + 200f),
+        )
+    val hasExtension: Boolean
+        get() = extLeft > 1f || extRight > 1f || extTop > 1f || extBottom > 1f
+}
 
 fun strokeBounds(stroke: Stroke): RectF {
     val inputs = stroke.inputs
@@ -406,12 +422,17 @@ fun PageItem.transformed(m: android.graphics.Matrix, s: Float, deg: Float): Page
                 val nw = (w * s).coerceIn(140f, 1400f)
                 val nh = (h * s).coerceIn(120f, 1400f)
                 val actualS = kotlin.math.sqrt(((nw / w.coerceAtLeast(1f)) * (nh / h.coerceAtLeast(1f))).toDouble()).toFloat()
+                val nextFont = (fontSize * actualS).coerceIn(10f, 72f)
+                val (reflowedPages, nextIdx) = StickyPagination.reflowPagesForResize(this, nw, nh, nextFont)
                 copy(
                     x = cx - nw / 2f,
                     y = cy - nh / 2f,
                     w = nw,
                     h = nh,
-                    fontSize = (fontSize * actualS).coerceIn(10f, 72f),
+                    fontSize = nextFont,
+                    text = reflowedPages.getOrElse(nextIdx) { text },
+                    pages = reflowedPages,
+                    currentPage = nextIdx,
                     rot = (rot + deg) % 360f,
                 )
             }
@@ -483,12 +504,17 @@ fun PageItem.stretched(oldBox: RectF, newBox: RectF): PageItem {
                 val nw = (w * sx).coerceIn(140f, 1400f)
                 val nh = (h * sy).coerceIn(120f, 1400f)
                 val actualS = kotlin.math.sqrt(((nw / w.coerceAtLeast(1f)) * (nh / h.coerceAtLeast(1f))).toDouble()).toFloat()
+                val nextFont = (fontSize * actualS).coerceIn(10f, 72f)
+                val (reflowedPages, nextIdx) = StickyPagination.reflowPagesForResize(this, nw, nh, nextFont)
                 copy(
                     x = cx - nw / 2f,
                     y = cy - nh / 2f,
                     w = nw,
                     h = nh,
-                    fontSize = (fontSize * actualS).coerceIn(10f, 72f),
+                    fontSize = nextFont,
+                    text = reflowedPages.getOrElse(nextIdx) { text },
+                    pages = reflowedPages,
+                    currentPage = nextIdx,
                 )
             }
         }

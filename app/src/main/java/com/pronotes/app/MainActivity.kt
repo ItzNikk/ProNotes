@@ -208,7 +208,15 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         enableHighRefreshRate()
+        com.pronotes.app.data.LiveActivityManager.onAppForeground(this)
         com.pronotes.app.data.Updater.resumeIfWaiting(this)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) {
+            com.pronotes.app.data.LiveActivityManager.onAppBackground(this)
+        }
     }
 
     override fun onDestroy() {

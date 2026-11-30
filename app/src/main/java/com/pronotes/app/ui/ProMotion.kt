@@ -183,6 +183,48 @@ object ProMotion {
         return fadeOut(tween(160, easing = FastOutLinearInEasing)) +
             slideOutVertically(animationSpec = tween(180, easing = FastOutLinearInEasing)) { if (fromTop) -(it / 2) else (it / 2) }
     }
+
+    /** Crisp GPU scale + fade opening animation for floating pills, banners, badges, and contextual toolbars. */
+    fun elementPopEnter(
+        reduceMotion: Boolean,
+        mode: PerformanceMode = PerformanceMode.BALANCED,
+        style: MotionStyle = MotionStyle.SPRING,
+        fromBottom: Boolean = false,
+        fromTop: Boolean = false,
+    ): EnterTransition {
+        if (reduceMotion) return fadeIn(snap())
+        var t = fadeIn(tween(170, easing = FastOutSlowInEasing)) +
+            scaleIn(
+                initialScale = 0.90f,
+                animationSpec = snappySpring(false, mode, style),
+            )
+        if (fromBottom) {
+            t += slideInVertically(animationSpec = navOffsetSpring(false, mode, style)) { (it * 0.35f).toInt() }
+        } else if (fromTop) {
+            t += slideInVertically(animationSpec = navOffsetSpring(false, mode, style)) { -(it * 0.35f).toInt() }
+        }
+        return t
+    }
+
+    /** Crisp GPU scale + fade closing animation for floating pills, banners, badges, and contextual toolbars. */
+    fun elementPopExit(
+        reduceMotion: Boolean,
+        fromBottom: Boolean = false,
+        fromTop: Boolean = false,
+    ): ExitTransition {
+        if (reduceMotion) return fadeOut(snap())
+        var t = fadeOut(tween(130, easing = FastOutLinearInEasing)) +
+            scaleOut(
+                targetScale = 0.91f,
+                animationSpec = tween(135, easing = FastOutLinearInEasing),
+            )
+        if (fromBottom) {
+            t += slideOutVertically(animationSpec = tween(135, easing = FastOutLinearInEasing)) { (it * 0.30f).toInt() }
+        } else if (fromTop) {
+            t += slideOutVertically(animationSpec = tween(135, easing = FastOutLinearInEasing)) { -(it * 0.30f).toInt() }
+        }
+        return t
+    }
 }
 
 /** GPU-only tactile press scale micro-interaction (zero layout invalidation or per-frame recomposition). */
