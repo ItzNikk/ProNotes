@@ -114,6 +114,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -123,6 +124,8 @@ import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
@@ -139,6 +142,12 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.zIndex
+import com.kyant.shapes.Capsule
+import io.github.neoruaa.glasmio.glass.GlassEmphasis
+import io.github.neoruaa.glasmio.glass.GlassSurface
+import io.github.neoruaa.glasmio.glass.LocalGlassBackdrop
+import io.github.neoruaa.glasmio.ui.GlasmioButton
+import io.github.neoruaa.glasmio.ui.GlasmioButtonSize
 import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.cos
@@ -246,7 +255,28 @@ fun AppSurface(
     val scheme = MaterialTheme.colorScheme
     val classic = LocalClassicAppearance.current
     val reduceEffects = LocalReduceEffects.current
+    val useGlasmio = LocalLiquidGlassExperimental.current &&
+        (role == SurfaceRole.Control || role == SurfaceRole.Capsule || role == SurfaceRole.Chrome)
     val (bg, fg) = resolveSurfaceColors(role, scheme, classic, containerColor, contentColor)
+
+    if (useGlasmio) {
+        GlassSurface(
+            modifier = modifier,
+            backdrop = LocalGlassBackdrop.current,
+            shape = shape,
+            navigationSurfaceColor = containerColor,
+            emphasis = GlassEmphasis.Regular,
+            enabled = enabled,
+            sampleBackdrop = !LocalInDialogWindow.current,
+            onClick = onClick,
+        ) {
+            CompositionLocalProvider(LocalContentColor provides fg) {
+                Box(Modifier.padding(contentPadding), content = content)
+            }
+        }
+        return
+    }
+
     val baseElevation = if (shadowElevation > 0.dp) shadowElevation else when (role) {
         SurfaceRole.Popover -> 12.dp
         SurfaceRole.Sheet -> 8.dp
@@ -255,46 +285,13 @@ fun AppSurface(
         else -> 0.dp
     }
     val effectiveElevation = if (reduceEffects) 0.dp else baseElevation
-    val isGlassRole = !classic && !reduceEffects && (
-        role == SurfaceRole.Control || role == SurfaceRole.Capsule || role == SurfaceRole.Chrome || role == SurfaceRole.Popover
-    )
-    val darkSurface = scheme.background.luminance() < 0.45f
-    val glassFill = when {
-        !isGlassRole -> bg
-        containerColor != null -> if (bg.alpha > 0.86f) bg.copy(alpha = if (darkSurface) 0.72f else 0.82f) else bg
-        role == SurfaceRole.Control || role == SurfaceRole.Capsule ->
-            if (darkSurface) Color.White.copy(alpha = 0.085f) else Color.White.copy(alpha = 0.68f)
-        else -> bg
-    }
     val resolvedBorderColor = when {
         borderColor != null -> borderColor
-        role == SurfaceRole.Chrome || role == SurfaceRole.Popover || role == SurfaceRole.Sheet || isGlassRole ->
-            if (darkSurface) Color.White.copy(alpha = 0.16f) else scheme.outlineVariant.copy(alpha = 0.75f)
+        role == SurfaceRole.Chrome || role == SurfaceRole.Popover || role == SurfaceRole.Sheet ->
+            scheme.outlineVariant.copy(alpha = 0.72f)
         else -> null
     }
-    val stroke = when {
-        isGlassRole && borderColor == null -> BorderStroke(
-            width = 0.9.dp,
-            brush = Brush.verticalGradient(
-                colors = if (darkSurface) {
-                    listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.06f))
-                } else {
-                    listOf(Color.White.copy(alpha = 0.85f), scheme.outlineVariant.copy(alpha = 0.50f))
-                },
-            ),
-        )
-        resolvedBorderColor != null -> BorderStroke(0.85.dp, resolvedBorderColor)
-        else -> null
-    }
-    val sheenBrush = if (isGlassRole) {
-        Brush.verticalGradient(
-            colors = if (darkSurface) {
-                listOf(Color.White.copy(alpha = 0.11f), Color.Transparent, Color.Black.copy(alpha = 0.12f))
-            } else {
-                listOf(Color.White.copy(alpha = 0.45f), Color.Transparent, Color.Black.copy(alpha = 0.03f))
-            },
-        )
-    } else null
+    val stroke = resolvedBorderColor?.let { BorderStroke(0.85.dp, it) }
 
     val interactionSource = remember { MutableInteractionSource() }
     val pressModifier = if (onClick != null) {
@@ -318,16 +315,12 @@ fun AppSurface(
             .clip(shape)
             .then(clickModifier),
         shape = shape,
-        color = glassFill,
+        color = bg,
         contentColor = fg,
         border = stroke,
     ) {
         CompositionLocalProvider(LocalContentColor provides fg) {
-            Box(
-                modifier = if (sheenBrush != null) Modifier.background(sheenBrush) else Modifier,
-            ) {
-                Box(Modifier.padding(contentPadding), content = content)
-            }
+            Box(Modifier.padding(contentPadding), content = content)
         }
     }
 }
@@ -430,6 +423,21 @@ fun AppDialog(
     val enterProgress = remember { androidx.compose.animation.core.Animatable(if (reduceMotion) 1f else 0f) }
     var dismissing by remember { mutableStateOf(false) }
 
+    // Capture the tap coordinates at open time so the dialog springs out of & returns back into the trigger.
+    val anchorSnapshot = remember {
+        val tap = WindowAnchorTracker.lastTapWindow
+        val win = WindowAnchorTracker.windowSize
+        if (tap != null && win.width > 0 && win.height > 0) {
+            val px = (tap.x / win.width.toFloat()).coerceIn(0.08f, 0.92f)
+            val py = (tap.y / win.height.toFloat()).coerceIn(0.08f, 0.92f)
+            val dx = tap.x - win.width * 0.5f
+            val dy = tap.y - win.height * 0.5f
+            Triple(TransformOrigin(px, py), dx, dy)
+        } else {
+            Triple(TransformOrigin.Center, 0f, 36f)
+        }
+    }
+
     fun dismissAnimated() {
         if (dismissing) return
         if (reduceMotion) {
@@ -440,7 +448,7 @@ fun AppDialog(
         scope.launch {
             enterProgress.animateTo(
                 targetValue = 0f,
-                animationSpec = tween(durationMillis = 135, easing = androidx.compose.animation.core.FastOutLinearInEasing),
+                animationSpec = tween(durationMillis = 155, easing = androidx.compose.animation.core.FastOutLinearInEasing),
             )
             onDismissRequest()
         }
@@ -455,70 +463,74 @@ fun AppDialog(
             if (reduceMotion) enterProgress.snapTo(1f)
             else enterProgress.animateTo(1f, ProMotion.sheetSpring(false, perfMode, motionStyle))
         }
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer { alpha = enterProgress.value.coerceIn(0f, 1f) },
-        ) {
-            LiveDialogBackdrop()
-        }
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = ::dismissAnimated,
-                )
-                .padding(horizontal = 24.dp, vertical = 32.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            AppDialogSurface(
-                modifier = modifier
-                    .widthIn(max = 600.dp)
-                    .fillMaxWidth()
-                    .graphicsLayer {
-                        val p = enterProgress.value.coerceIn(0f, 1.04f)
-                        alpha = p.coerceIn(0f, 1f)
-                        val s = 0.93f + 0.07f * p
-                        scaleX = s
-                        scaleY = s
-                        translationY = (1f - p) * 22f
-                    }
+        CompositionLocalProvider(LocalInDialogWindow provides true) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = enterProgress.value.coerceIn(0f, 1f) },
+            ) {
+                LiveDialogBackdrop()
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                        onClick = {},
-                    ),
+                        onClick = ::dismissAnimated,
+                    )
+                    .padding(horizontal = 24.dp, vertical = 32.dp),
+                contentAlignment = Alignment.Center,
             ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 22.dp, vertical = 20.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                AppDialogSurface(
+                    modifier = modifier
+                        .widthIn(max = 600.dp)
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            val p = enterProgress.value.coerceIn(0f, 1.04f)
+                            alpha = (p / 0.72f).coerceIn(0f, 1f)
+                            val s = 0.28f + 0.72f * p
+                            scaleX = s
+                            scaleY = s
+                            transformOrigin = anchorSnapshot.first
+                            translationX = (1f - p) * anchorSnapshot.second * 0.34f
+                            translationY = (1f - p) * anchorSnapshot.third * 0.34f
+                        }
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {},
+                        ),
                 ) {
-                    if (title != null) {
-                        CompositionLocalProvider(
-                            LocalContentColor provides MaterialTheme.colorScheme.onSurface,
-                        ) {
-                            Box(Modifier.fillMaxWidth()) { title() }
-                        }
-                    }
-                    if (text != null) {
-                        Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .weight(1f, fill = false)
-                                .heightIn(max = 520.dp),
-                        ) {
-                            text()
-                        }
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
-                        verticalAlignment = Alignment.CenterVertically,
+                    Column(
+                        modifier = Modifier.padding(horizontal = 22.dp, vertical = 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        dismissButton?.invoke()
-                        confirmButton()
+                        if (title != null) {
+                            CompositionLocalProvider(
+                                LocalContentColor provides MaterialTheme.colorScheme.onSurface,
+                            ) {
+                                Box(Modifier.fillMaxWidth()) { title() }
+                            }
+                        }
+                        if (text != null) {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f, fill = false)
+                                    .heightIn(max = 520.dp),
+                            ) {
+                                text()
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            dismissButton?.invoke()
+                            confirmButton()
+                        }
                     }
                 }
             }
@@ -526,6 +538,10 @@ fun AppDialog(
     }
 }
 
+/**
+ * Primary rounded pill button. When experimental Liquid Glass is enabled in Settings, delegates
+ * directly to prebuilt [GlasmioButton] / [GlassSurface]; otherwise uses clean Material 3 styling.
+ */
 @Composable
 fun AppPill(
     modifier: Modifier = Modifier,
@@ -540,27 +556,69 @@ fun AppPill(
     val reduceMotion = LocalReduceMotion.current
     val perfMode = LocalPerformanceMode.current
     val motionStyle = LocalMotionStyle.current
-    val classic = LocalClassicAppearance.current
     val reduceEffects = LocalReduceEffects.current
-    val glassEnabled = !classic && !reduceEffects
+    val useGlasmio = LocalLiquidGlassExperimental.current
     val activeTint = tint ?: scheme.primary
-    val bg by animateColorAsState(
-        targetValue = when {
-            selected && glassEnabled -> activeTint.copy(alpha = if (dark) 0.88f else 0.92f)
-            selected -> activeTint
-            tint != null -> tint.copy(alpha = if (dark) 0.22f else 0.14f)
-            glassEnabled -> if (dark) Color.White.copy(alpha = 0.085f) else Color.White.copy(alpha = 0.66f)
-            else -> scheme.surfaceVariant
-        },
-        animationSpec = ProMotion.quickTween(reduceMotion, 150),
-        label = "pillBg",
-    )
     val fg = when {
         selected -> if (contrastRatio(activeTint, Color(0xFF0F172A)) > contrastRatio(activeTint, Color.White)) Color(0xFF0F172A) else Color.White
         tint != null && !dark -> lerp(tint, scheme.onSurface, 0.35f)
         tint != null && dark -> lerp(tint, Color.White, 0.52f)
         else -> scheme.onSurface
     }
+
+    if (useGlasmio) {
+        val navColor = when {
+            selected -> activeTint
+            tint != null -> tint.copy(alpha = if (dark) 0.28f else 0.18f)
+            else -> null
+        }
+        val sample = !LocalInDialogWindow.current
+        if (onClick != null) {
+            GlasmioButton(
+                onClick = onClick,
+                modifier = modifier,
+                backdrop = LocalGlassBackdrop.current,
+                navigationSurfaceColor = navColor,
+                emphasis = if (selected) GlassEmphasis.Prominent else GlassEmphasis.Regular,
+                sampleBackdrop = sample,
+                size = GlasmioButtonSize.Medium,
+            ) {
+                CompositionLocalProvider(LocalContentColor provides fg) {
+                    content()
+                }
+            }
+        } else {
+            GlassSurface(
+                modifier = modifier,
+                backdrop = LocalGlassBackdrop.current,
+                shape = Capsule(),
+                navigationSurfaceColor = navColor,
+                emphasis = if (selected) GlassEmphasis.Prominent else GlassEmphasis.Regular,
+                sampleBackdrop = sample,
+            ) {
+                Row(
+                    modifier = Modifier.padding(contentPadding),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    CompositionLocalProvider(LocalContentColor provides fg) {
+                        content()
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    val bg by animateColorAsState(
+        targetValue = when {
+            selected -> activeTint
+            tint != null -> tint.copy(alpha = if (dark) 0.22f else 0.14f)
+            else -> scheme.surfaceVariant
+        },
+        animationSpec = ProMotion.quickTween(reduceMotion, 150),
+        label = "pillBg",
+    )
     val shape = appPillShape()
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
@@ -569,35 +627,15 @@ fun AppPill(
         animationSpec = ProMotion.snappySpring(reduceMotion, perfMode, motionStyle),
         label = "pillScale",
     )
-    val borderTop by animateColorAsState(
+    val borderCol by animateColorAsState(
         targetValue = when {
-            selected -> Color.White.copy(alpha = if (dark) 0.44f else 0.50f)
-            tint != null -> tint.copy(alpha = if (dark) 0.46f else 0.34f)
-            glassEnabled -> if (dark) Color.White.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.88f)
-            else -> scheme.outlineVariant.copy(alpha = if (dark) 0.55f else 0.72f)
+            selected -> activeTint
+            tint != null -> tint.copy(alpha = 0.40f)
+            else -> scheme.outlineVariant.copy(alpha = 0.65f)
         },
         animationSpec = ProMotion.quickTween(reduceMotion, 150),
-        label = "pillBorderTop",
+        label = "pillBorder",
     )
-    val borderBottom by animateColorAsState(
-        targetValue = when {
-            selected -> Color.White.copy(alpha = if (dark) 0.12f else 0.16f)
-            tint != null -> tint.copy(alpha = if (dark) 0.18f else 0.14f)
-            glassEnabled -> if (dark) Color.White.copy(alpha = 0.06f) else scheme.outlineVariant.copy(alpha = 0.45f)
-            else -> scheme.outlineVariant.copy(alpha = if (dark) 0.55f else 0.72f)
-        },
-        animationSpec = ProMotion.quickTween(reduceMotion, 150),
-        label = "pillBorderBottom",
-    )
-    val glassSheen = if (glassEnabled) {
-        Brush.verticalGradient(
-            colors = when {
-                selected -> listOf(Color.White.copy(alpha = 0.24f), Color.Transparent, Color.Black.copy(alpha = 0.14f))
-                dark -> listOf(Color.White.copy(alpha = 0.13f), Color.Transparent, Color.Black.copy(alpha = 0.10f))
-                else -> listOf(Color.White.copy(alpha = 0.55f), Color.Transparent, Color.Black.copy(alpha = 0.03f))
-            },
-        )
-    } else null
     Row(
         modifier = modifier
             .graphicsLayer {
@@ -608,21 +646,16 @@ fun AppPill(
             .then(
                 if (!reduceEffects) {
                     Modifier.shadow(
-                        elevation = if (selected) 5.dp else 2.dp,
+                        elevation = if (selected) 4.dp else 1.dp,
                         shape = shape,
-                        ambientColor = if (selected) activeTint.copy(alpha = 0.30f) else Color.Black.copy(alpha = 0.12f),
-                        spotColor = if (selected) activeTint.copy(alpha = 0.30f) else Color.Black.copy(alpha = 0.12f),
+                        ambientColor = if (selected) activeTint.copy(alpha = 0.28f) else Color.Black.copy(alpha = 0.10f),
+                        spotColor = if (selected) activeTint.copy(alpha = 0.28f) else Color.Black.copy(alpha = 0.10f),
                     )
                 } else Modifier,
             )
             .clip(shape)
             .background(bg)
-            .then(if (glassSheen != null) Modifier.background(glassSheen) else Modifier)
-            .border(
-                width = 0.95.dp,
-                brush = Brush.verticalGradient(listOf(borderTop, borderBottom)),
-                shape = shape,
-            )
+            .border(1.dp, borderCol, shape)
             .then(
                 if (onClick != null) {
                     Modifier.clickable(
@@ -640,6 +673,46 @@ fun AppPill(
         CompositionLocalProvider(LocalContentColor provides fg) {
             content()
         }
+    }
+}
+
+/** Shared button wrapper: uses prebuilt [GlasmioButton] when experimental Liquid Glass is enabled, else Material [androidx.compose.material3.Button]. */
+@Composable
+fun AppActionButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    outlined: Boolean = false,
+    destructive: Boolean = false,
+    content: @Composable RowScope.() -> Unit,
+) {
+    if (LocalLiquidGlassExperimental.current) {
+        GlasmioButton(
+            onClick = onClick,
+            modifier = modifier,
+            backdrop = LocalGlassBackdrop.current,
+            enabled = enabled,
+            emphasis = if (outlined) GlassEmphasis.Regular else GlassEmphasis.Prominent,
+            sampleBackdrop = !LocalInDialogWindow.current,
+            destructive = destructive,
+            content = content,
+        )
+    } else if (outlined) {
+        androidx.compose.material3.OutlinedButton(
+            onClick = onClick,
+            modifier = modifier,
+            enabled = enabled,
+            shape = CircleShape,
+            content = content,
+        )
+    } else {
+        androidx.compose.material3.Button(
+            onClick = onClick,
+            modifier = modifier,
+            enabled = enabled,
+            shape = CircleShape,
+            content = content,
+        )
     }
 }
 
@@ -1392,6 +1465,7 @@ fun AppContextMenu(
     modifier: Modifier = Modifier,
     showCaret: Boolean = true,
     caretEndPadding: Dp = 14.dp,
+    anchorBoundsInWindow: Rect? = null,
 ) {
     var mounted by remember { mutableStateOf(expanded) }
     val reduceMotion = LocalReduceMotion.current
@@ -1408,8 +1482,8 @@ fun AppContextMenu(
                 progress.animateTo(
                     targetValue = 1f,
                     animationSpec = spring(
-                        dampingRatio = 0.84f,
-                        stiffness = 780f,
+                        dampingRatio = 0.82f,
+                        stiffness = 620f,
                     ),
                 )
             }
@@ -1419,7 +1493,7 @@ fun AppContextMenu(
             } else {
                 progress.animateTo(
                     targetValue = 0f,
-                    animationSpec = tween(115, easing = FastOutSlowInEasing),
+                    animationSpec = tween(145, easing = FastOutSlowInEasing),
                 )
             }
             mounted = false
@@ -1467,19 +1541,36 @@ fun AppContextMenu(
         val canScrollDown by remember(listState) { derivedStateOf { listState.canScrollForward } }
         var actionFired by remember(expanded) { mutableStateOf(false) }
         val stackEnabled = scrollStacking && items.size >= 2
+        var menuBounds by remember { mutableStateOf<Rect?>(null) }
+
+        val originPivot = remember(anchorBoundsInWindow, menuBounds) {
+            val a = anchorBoundsInWindow
+            val m = menuBounds
+            if (a != null && m != null && m.width > 1f && m.height > 1f) {
+                val px = ((a.center.x - m.left) / m.width).coerceIn(0.04f, 0.96f)
+                val py = ((a.center.y - m.top) / m.height).coerceIn(0f, 1f)
+                val dx = (a.center.x - m.center.x) * 0.22f
+                val dy = (a.center.y - m.center.y) * 0.22f
+                Triple(TransformOrigin(px, py), dx, dy)
+            } else {
+                Triple(TransformOrigin(0.92f, 0f), 0f, -22f)
+            }
+        }
 
         Column(
             horizontalAlignment = Alignment.End,
             modifier = modifier
                 .width(238.dp)
+                .onGloballyPositioned { coords -> menuBounds = coords.boundsInWindow() }
                 .graphicsLayer {
                     val p = progress.value.coerceIn(0f, 1f)
-                    alpha = p
-                    val sc = 0.92f + 0.08f * p
+                    alpha = (p / 0.65f).coerceIn(0f, 1f)
+                    val sc = 0.22f + 0.78f * p
                     scaleX = sc
                     scaleY = sc
-                    translationY = (1f - p) * -10f
-                    transformOrigin = TransformOrigin(0.92f, 0f)
+                    translationX = (1f - p) * originPivot.second
+                    translationY = (1f - p) * originPivot.third
+                    transformOrigin = originPivot.first
                     compositingStrategy = CompositingStrategy.Offscreen
                 },
         ) {
@@ -1677,6 +1768,7 @@ fun AppMenuButton(
 ) {
     var expanded by remember { mutableStateOf(false) }
     var lastDismissMs by remember { mutableStateOf(0L) }
+    var anchorBounds by remember { mutableStateOf<Rect?>(null) }
     val reduceMotion = LocalReduceMotion.current
     val openScale by animateFloatAsState(
         targetValue = if (expanded) 0.94f else 1f,
@@ -1690,7 +1782,9 @@ fun AppMenuButton(
             containerColor = containerColor,
             borderColor = if (expanded) ProButtonPalette.ElectricBlue.copy(alpha = 0.65f) else null,
             contentPadding = contentPadding,
-            modifier = Modifier.graphicsLayer { scaleX = openScale; scaleY = openScale },
+            modifier = Modifier
+                .onGloballyPositioned { anchorBounds = it.boundsInWindow() }
+                .graphicsLayer { scaleX = openScale; scaleY = openScale },
             onClick = {
                 val now = android.os.SystemClock.uptimeMillis()
                 if (expanded) {
@@ -1711,6 +1805,7 @@ fun AppMenuButton(
             },
             items = items,
             caretEndPadding = 12.dp,
+            anchorBoundsInWindow = anchorBounds,
         )
     }
 }
@@ -1725,6 +1820,7 @@ fun AppChoiceRow(
     subtitle: String? = null,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    var anchorBounds by remember { mutableStateOf<Rect?>(null) }
     val reduceMotion = LocalReduceMotion.current
     val chevronRot by animateFloatAsState(
         targetValue = if (expanded) 90f else 0f,
@@ -1740,6 +1836,7 @@ fun AppChoiceRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .onGloballyPositioned { anchorBounds = it.boundsInWindow() }
                 .clip(RoundedCornerShape(12.dp))
                 .background(rowBg)
                 .clickable { expanded = !expanded }
@@ -1788,6 +1885,7 @@ fun AppChoiceRow(
             expanded = expanded,
             onDismissRequest = { expanded = false },
             caretEndPadding = 16.dp,
+            anchorBoundsInWindow = anchorBounds,
             items = options.mapIndexed { idx, opt ->
                 AppMenuItem(
                     label = opt,

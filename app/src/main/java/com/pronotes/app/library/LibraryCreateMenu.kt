@@ -52,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -59,6 +60,8 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -138,6 +141,7 @@ internal fun LibraryCreateMenu(
     val scheme = MaterialTheme.colorScheme
     val density = LocalDensity.current
     val yOffsetPx = remember(density) { with(density) { 46.dp.roundToPx() } }
+    var anchorBounds by remember { mutableStateOf<Rect?>(null) }
 
     Box {
         Surface(
@@ -150,6 +154,7 @@ internal fun LibraryCreateMenu(
             ),
             shadowElevation = if (expanded) 6.dp else 4.dp,
             modifier = Modifier
+                .onGloballyPositioned { anchorBounds = it.boundsInWindow() }
                 .graphicsLayer { scaleX = btnScale; scaleY = btnScale }
                 .tactilePressScale(interactionSource, pressedScale = 0.93f)
                 .clip(cardShape)
@@ -220,28 +225,41 @@ internal fun LibraryCreateMenu(
                     androidx.compose.runtime.derivedStateOf { listState.canScrollForward }
                 }
                 val stackEnabled = scrollStacking && !reduceMotion && items.size >= 2
+                var menuBounds by remember { mutableStateOf<Rect?>(null) }
+                val originPivot = remember(anchorBounds, menuBounds) {
+                    val a = anchorBounds
+                    val m = menuBounds
+                    if (a != null && m != null && m.width > 1f && m.height > 1f) {
+                        val px = ((a.center.x - m.left) / m.width).coerceIn(0.04f, 0.96f)
+                        val py = ((a.center.y - m.top) / m.height).coerceIn(0f, 1f)
+                        Triple(px, py, (a.center.y - m.center.y) / m.height)
+                    } else {
+                        Triple(0.92f, 0f, -0.18f)
+                    }
+                }
 
                 AnimatedVisibility(
                     visibleState = expandedState,
                     enter = com.pronotes.app.ui.ProMotion.anchoredPopEnter(
                         reduceMotion = reduceMotion,
-                        pivotX = 0.92f,
-                        pivotY = 0f,
-                        shiftYFraction = -0.07f,
-                        initialScale = 0.82f,
+                        pivotX = originPivot.first,
+                        pivotY = originPivot.second,
+                        shiftYFraction = originPivot.third.coerceIn(-0.35f, 0.35f),
+                        initialScale = 0.22f,
                     ),
                     exit = com.pronotes.app.ui.ProMotion.anchoredPopExit(
                         reduceMotion = reduceMotion,
-                        pivotX = 0.92f,
-                        pivotY = 0f,
-                        shiftYFraction = -0.07f,
-                        targetScale = 0.82f,
+                        pivotX = originPivot.first,
+                        pivotY = originPivot.second,
+                        shiftYFraction = originPivot.third.coerceIn(-0.35f, 0.35f),
+                        targetScale = 0.22f,
                     ),
                 ) {
                     Column(
                         horizontalAlignment = Alignment.End,
                         modifier = Modifier
                             .width(296.dp)
+                            .onGloballyPositioned { menuBounds = it.boundsInWindow() }
                             .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha },
                     ) {
                         // Connected caret aligned directly under the center of the 48.dp + button

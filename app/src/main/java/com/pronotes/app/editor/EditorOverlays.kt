@@ -1,8 +1,10 @@
 package com.pronotes.app.editor
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -529,6 +531,7 @@ fun QuickActionsOverlay(
     vm: EditorViewModel,
     at: Offset,
     areaSize: IntSize,
+    visible: Boolean = true,
     onOpenToolSettings: (Tool) -> Unit,
     onAddTable: () -> Unit = {},
     onAddWebPage: () -> Unit = {},
@@ -543,12 +546,17 @@ fun QuickActionsOverlay(
     var outerMode by remember { mutableStateOf(QuickArcMode.ACTIONS) }
     var openCustomColor by remember { mutableStateOf(false) }
 
-    val appear = remember { Animatable(if (reduceMotion) 1f else 0.78f) }
-    LaunchedEffect(reduceMotion) {
+    var entered by remember(at) { mutableStateOf(false) }
+    LaunchedEffect(at) { entered = true }
+    val showing = entered && visible
+    val appear = remember { Animatable(if (reduceMotion) 1f else 0.20f) }
+    LaunchedEffect(showing, reduceMotion) {
         if (reduceMotion) {
-            appear.snapTo(1f)
+            appear.snapTo(if (showing) 1f else 0f)
+        } else if (showing) {
+            appear.animateTo(1f, spring(dampingRatio = 0.74f, stiffness = 560f))
         } else {
-            appear.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = 560f))
+            appear.animateTo(0.20f, tween(durationMillis = 155, easing = FastOutSlowInEasing))
         }
     }
 
@@ -702,13 +710,22 @@ fun QuickActionsOverlay(
             modifier = Modifier
                 .size(canvasW, canvasH)
                 .graphicsLayer {
-                    val s = appear.value
-                    scaleX = s
-                    scaleY = s
-                    alpha = ((s - 0.72f) / 0.28f).coerceIn(0f, 1f)
+                    val s = appear.value.coerceIn(0f, 1.06f)
+                    val norm = ((s - 0.20f) / 0.80f).coerceIn(0f, 1f)
+                    val relX = at.x - popupOffset.x
+                    val relY = at.y - popupOffset.y
+                    val ox = (relX / canvasWPx.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    val oy = (relY / canvasHPx.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    val dx = relX - ox * canvasWPx
+                    val dy = relY - oy * canvasHPx
+                    scaleX = if (reduceMotion) 1f else s
+                    scaleY = if (reduceMotion) 1f else s
+                    alpha = if (reduceMotion) appear.value.coerceIn(0f, 1f) else norm
+                    translationX = if (reduceMotion) 0f else (1f - norm) * dx
+                    translationY = if (reduceMotion) 0f else (1f - norm) * dy
                     transformOrigin = androidx.compose.ui.graphics.TransformOrigin(
-                        pivotFractionX = (pivotX / canvasWPx).coerceIn(0f, 1f),
-                        pivotFractionY = (pivotY / canvasHPx).coerceIn(0f, 1f),
+                        pivotFractionX = ox,
+                        pivotFractionY = oy,
                     )
                 }
                 .onPreviewKeyEvent { ev ->
@@ -1333,6 +1350,7 @@ fun QuickInsertOverlay(
     request: QuickInsertRequest,
     areaSize: IntSize,
     hasClipboard: Boolean,
+    visible: Boolean = true,
     onDismiss: () -> Unit,
     onWriteBox: () -> Unit,
     onTextBox: () -> Unit,
@@ -1345,6 +1363,7 @@ fun QuickInsertOverlay(
     onPaste: () -> Unit,
 ) {
     val density = LocalDensity.current.density
+    val reduceMotion = LocalReduceMotion.current
     val reduceEffects = LocalReduceEffects.current
     var menuSize by remember { mutableStateOf(IntSize.Zero) }
     val estW = if (menuSize.width > 0) menuSize.width else (232f * density).roundToInt()
@@ -1358,6 +1377,20 @@ fun QuickInsertOverlay(
             areaSize = areaSize,
             marginPx = marginPx,
         )
+    }
+
+    var entered by remember(request) { mutableStateOf(false) }
+    LaunchedEffect(request) { entered = true }
+    val showing = entered && visible
+    val appear = remember { Animatable(if (reduceMotion) 1f else 0.20f) }
+    LaunchedEffect(showing, reduceMotion) {
+        if (reduceMotion) {
+            appear.snapTo(if (showing) 1f else 0f)
+        } else if (showing) {
+            appear.animateTo(1f, spring(dampingRatio = 0.76f, stiffness = 560f))
+        } else {
+            appear.animateTo(0.20f, tween(durationMillis = 155, easing = FastOutSlowInEasing))
+        }
     }
 
     Box(
@@ -1379,7 +1412,23 @@ fun QuickInsertOverlay(
             modifier = Modifier
                 .offset { clamped }
                 .width(232.dp)
-                .onSizeChanged { menuSize = it },
+                .onSizeChanged { menuSize = it }
+                .graphicsLayer {
+                    val s = appear.value.coerceIn(0f, 1.06f)
+                    val norm = ((s - 0.20f) / 0.80f).coerceIn(0f, 1f)
+                    val relX = request.screenX - clamped.x
+                    val relY = request.screenY - clamped.y
+                    val ox = (relX / estW.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    val oy = (relY / estH.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    val dx = (relX - ox * estW).coerceIn(-estW * 0.65f, estW * 0.65f)
+                    val dy = (relY - oy * estH).coerceIn(-estH * 0.65f, estH * 0.65f)
+                    scaleX = if (reduceMotion) 1f else s
+                    scaleY = if (reduceMotion) 1f else s
+                    alpha = if (reduceMotion) appear.value.coerceIn(0f, 1f) else norm
+                    translationX = if (reduceMotion) 0f else (1f - norm) * dx
+                    translationY = if (reduceMotion) 0f else (1f - norm) * dy
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(ox, oy)
+                },
         ) {
             Column(Modifier.fillMaxWidth()) {
                 Text(

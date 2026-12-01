@@ -130,6 +130,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -145,6 +146,7 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -157,7 +159,9 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -714,6 +718,8 @@ fun EditorScreen(
         if (darkUi && !reduceEffects) {
             com.pronotes.app.ui.WorkspaceGlow(intensity = 0.94f, paused = false)
         }
+    val toolAnchors = remember { mutableStateMapOf<Tool, androidx.compose.ui.geometry.Rect>() }
+    androidx.compose.runtime.CompositionLocalProvider(LocalToolAnchorRegistry provides toolAnchors) {
         Column(Modifier.fillMaxSize()) {
             AnimatedVisibility(
                 visible = !focus,
@@ -884,11 +890,15 @@ fun EditorScreen(
                 }
 
                 var areaSize by remember { mutableStateOf(IntSize.Zero) }
+                var editorOriginInWindow by remember { mutableStateOf(Offset.Unspecified) }
                 val viewportTickState = remember { mutableIntStateOf(0) }
                 Box(
                     Modifier
                         .weight(1f)
                         .fillMaxHeight()
+                        .onGloballyPositioned { coords ->
+                            if (coords.isAttached) editorOriginInWindow = coords.positionInWindow()
+                        }
                         .onSizeChanged { areaSize = it },
                 ) {
                     if (vm.loaded) {
@@ -1223,12 +1233,12 @@ fun EditorScreen(
                         )
                     }
 
-                    // Anchored Caret Tool Settings Sheet (anchors cleanly from Fixed Bar OR Floating Pill)
+                    // Anchored Caret Tool Settings Sheet (anchors cleanly from Fixed Bar OR Floating Pill & returns straight to clicked button)
                     var displayedPopover by remember { mutableStateOf<Tool?>(null) }
                     LaunchedEffect(activePopoverTool) {
                         if (activePopoverTool != null) displayedPopover = activePopoverTool
-                        else {
-                            kotlinx.coroutines.delay(if (reduceMotion) 0L else 240L)
+                        else if (displayedPopover != null) {
+                            kotlinx.coroutines.delay(if (reduceMotion) 0L else 190L)
                             displayedPopover = null
                         }
                     }
@@ -1237,20 +1247,40 @@ fun EditorScreen(
                         val popW = if (popoverSize.width > 0) popoverSize.width else (340f * density).roundToInt()
                         val popH = if (popoverSize.height > 0) popoverSize.height else (420f * density).roundToInt()
                         val gapPx = (8f * density).roundToInt()
+                        val toolAnchorRect = toolAnchors[popoverTool]
+                        val anchorInArea = if (toolAnchorRect != null && editorOriginInWindow != Offset.Unspecified) {
+                            toolAnchorRect.center - editorOriginInWindow
+                        } else null
 
                         val (caretSide, desiredPopX, desiredPopY) = if (isFixedBar) {
                             when (settings.toolbarDock) {
-                                ToolbarDock.LEFT -> Triple(PopoverCaretSide.LEFT, marginPx, (areaSize.height - popH) / 2)
-                                ToolbarDock.RIGHT -> Triple(PopoverCaretSide.RIGHT, areaSize.width - popW - marginPx, (areaSize.height - popH) / 2)
-                                ToolbarDock.BOTTOM -> Triple(PopoverCaretSide.BOTTOM, (areaSize.width - popW) / 2, areaSize.height - popH - marginPx)
-                                else -> Triple(PopoverCaretSide.TOP, (areaSize.width - popW) / 2, marginPx)
+                                ToolbarDock.LEFT -> Triple(
+                                    PopoverCaretSide.LEFT,
+                                    marginPx,
+                                    ((anchorInArea?.y?.roundToInt() ?: (areaSize.height / 2)) - popH / 2),
+                                )
+                                ToolbarDock.RIGHT -> Triple(
+                                    PopoverCaretSide.RIGHT,
+                                    areaSize.width - popW - marginPx,
+                                    ((anchorInArea?.y?.roundToInt() ?: (areaSize.height / 2)) - popH / 2),
+                                )
+                                ToolbarDock.BOTTOM -> Triple(
+                                    PopoverCaretSide.BOTTOM,
+                                    ((anchorInArea?.x?.roundToInt() ?: (areaSize.width / 2)) - popW / 2),
+                                    areaSize.height - popH - marginPx,
+                                )
+                                else -> Triple(
+                                    PopoverCaretSide.TOP,
+                                    ((anchorInArea?.x?.roundToInt() ?: (areaSize.width / 2)) - popW / 2),
+                                    marginPx,
+                                )
                             }
                         } else {
-                            val dockCenterX = activeDockOffset.x + dockSize.width / 2
-                            val dockCenterY = activeDockOffset.y + dockSize.height / 2
+                            val dockCenterX = anchorInArea?.x?.roundToInt() ?: (activeDockOffset.x + dockSize.width / 2)
+                            val dockCenterY = anchorInArea?.y?.roundToInt() ?: (activeDockOffset.y + dockSize.height / 2)
                             val placeRight = isVerticalDock && activeDockOffset.x < areaSize.width / 2
                             val placeLeft = isVerticalDock && !placeRight
-                            val placeAbove = !isVerticalDock && dockCenterY > areaSize.height / 2
+                            val placeAbove = !isVerticalDock && (activeDockOffset.y + dockSize.height / 2) > areaSize.height / 2
                             when {
                                 placeRight -> Triple(PopoverCaretSide.LEFT, activeDockOffset.x + dockSize.width + gapPx, dockCenterY - popH / 2)
                                 placeLeft -> Triple(PopoverCaretSide.RIGHT, activeDockOffset.x - popW - gapPx, dockCenterY - popH / 2)
@@ -1268,6 +1298,9 @@ fun EditorScreen(
                             topSafePx = marginPx,
                             bottomSafePx = bottomSafePx,
                         )
+                        val anchorInPopup = anchorInArea?.let {
+                            Offset(it.x - popOffset.x.toFloat(), it.y - popOffset.y.toFloat())
+                        }
 
                         Popup(
                             alignment = Alignment.TopStart,
@@ -1282,6 +1315,7 @@ fun EditorScreen(
                                     vm = vm,
                                     darkUi = darkUi,
                                     caretSide = caretSide,
+                                    anchorInPopup = anchorInPopup,
                                     onBrowseStickers = { showStickers = true },
                                     onPickImage = { pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                                     onSelectionConverted = { newId ->
@@ -1356,18 +1390,21 @@ fun EditorScreen(
                         }
                     }
 
-                    // Long-press on PDF text: copy, highlight, underline, strike, search, share (animated open & close)
+                    // Long-press on PDF text: copy, highlight, underline, strike, search, share (anchored open & close)
                     var lastTextMenu by remember { mutableStateOf<android.graphics.RectF?>(null) }
                     if (vm.textMenu != null) lastTextMenu = vm.textMenu
+                    val textAbove = (lastTextMenu?.top ?: 0f) - 64f * density >= 8f
                     androidx.compose.animation.AnimatedVisibility(
                         visible = vm.textMenu != null,
                         enter = if (reduceMotion) fadeIn(androidx.compose.animation.core.snap()) else fadeIn(tween(150)) + scaleIn(
-                            initialScale = 0.88f,
+                            initialScale = 0.35f,
+                            transformOrigin = TransformOrigin(0.5f, if (textAbove) 1f else 0f),
                             animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.78f, stiffness = 520f),
                         ),
-                        exit = if (reduceMotion) fadeOut(androidx.compose.animation.core.snap()) else fadeOut(tween(130)) + scaleOut(
-                            targetScale = 0.90f,
-                            animationSpec = tween(130),
+                        exit = if (reduceMotion) fadeOut(androidx.compose.animation.core.snap()) else fadeOut(tween(145)) + scaleOut(
+                            targetScale = 0.35f,
+                            transformOrigin = TransformOrigin(0.5f, if (textAbove) 1f else 0f),
+                            animationSpec = tween(145),
                         ),
                     ) {
                         val r = vm.textMenu ?: lastTextMenu ?: return@AnimatedVisibility
@@ -1430,18 +1467,28 @@ fun EditorScreen(
                         }
                     }
 
-                    // Empty-region lasso overlay for both notebooks & PDFs (animated open & close)
+                    // Empty-region lasso overlay for both notebooks & PDFs (anchored open & close)
                     var lastPdfRegionSel by remember { mutableStateOf<EditorViewModel.PdfRegionSelection?>(null) }
                     if (vm.pdfRegionSel != null) lastPdfRegionSel = vm.pdfRegionSel
+                    val pdfRegionOrigin = lastPdfRegionSel?.screenBounds?.let { b ->
+                        if (areaSize.width > 0 && areaSize.height > 0) {
+                            TransformOrigin(
+                                (b.centerX() / areaSize.width).coerceIn(0f, 1f),
+                                (b.centerY() / areaSize.height).coerceIn(0f, 1f),
+                            )
+                        } else TransformOrigin.Center
+                    } ?: TransformOrigin.Center
                     androidx.compose.animation.AnimatedVisibility(
                         visible = vm.pdfRegionSel != null,
                         enter = if (reduceMotion) fadeIn(androidx.compose.animation.core.snap()) else fadeIn(tween(155)) + scaleIn(
-                            initialScale = 0.92f,
+                            initialScale = 0.35f,
+                            transformOrigin = pdfRegionOrigin,
                             animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.78f, stiffness = 500f),
                         ),
-                        exit = if (reduceMotion) fadeOut(androidx.compose.animation.core.snap()) else fadeOut(tween(130)) + scaleOut(
-                            targetScale = 0.92f,
-                            animationSpec = tween(130),
+                        exit = if (reduceMotion) fadeOut(androidx.compose.animation.core.snap()) else fadeOut(tween(145)) + scaleOut(
+                            targetScale = 0.35f,
+                            transformOrigin = pdfRegionOrigin,
+                            animationSpec = tween(145),
                         ),
                     ) {
                         val sel = vm.pdfRegionSel ?: lastPdfRegionSel ?: return@AnimatedVisibility
@@ -1733,25 +1780,22 @@ fun EditorScreen(
                             }
                         }
                     }
-                    // Quick Insert (long-press on empty page) — smooth animated open & close
-                    var lastQuickInsert by remember { mutableStateOf<QuickInsertRequest?>(null) }
-                    if (quickInsert != null) lastQuickInsert = quickInsert
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = quickInsert != null,
-                        enter = if (reduceMotion) fadeIn(androidx.compose.animation.core.snap()) else fadeIn(tween(155)) + scaleIn(
-                            initialScale = 0.90f,
-                            animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.78f, stiffness = 520f),
-                        ),
-                        exit = if (reduceMotion) fadeOut(androidx.compose.animation.core.snap()) else fadeOut(tween(135)) + scaleOut(
-                            targetScale = 0.90f,
-                            animationSpec = tween(135),
-                        ),
-                    ) {
-                        val req = quickInsert ?: lastQuickInsert ?: return@AnimatedVisibility
+                    // Quick Insert (long-press on empty page) — opens out of & returns straight back to touch point
+                    var mountedQuickInsert by remember { mutableStateOf<QuickInsertRequest?>(null) }
+                    LaunchedEffect(quickInsert) {
+                        if (quickInsert != null) {
+                            mountedQuickInsert = quickInsert
+                        } else if (mountedQuickInsert != null) {
+                            kotlinx.coroutines.delay(if (reduceMotion) 0L else 170L)
+                            mountedQuickInsert = null
+                        }
+                    }
+                    mountedQuickInsert?.let { req ->
                         QuickInsertOverlay(
                             request = req,
                             areaSize = areaSize,
                             hasClipboard = vm.hasAnyClipboardContent(),
+                            visible = quickInsert != null,
                             onDismiss = { quickInsert = null },
                             onWriteBox = {
                                 quickInsert = null
@@ -1793,25 +1837,22 @@ fun EditorScreen(
                             },
                         )
                     }
-                    // Curved dual-arc Quick Actions (stylus side button) — smooth animated open & close
-                    var lastWheelAt by remember { mutableStateOf<Offset?>(null) }
-                    if (wheelAt != null) lastWheelAt = wheelAt
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = wheelAt != null,
-                        enter = if (reduceMotion) fadeIn(androidx.compose.animation.core.snap()) else fadeIn(tween(150)) + scaleIn(
-                            initialScale = 0.88f,
-                            animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.78f, stiffness = 540f),
-                        ),
-                        exit = if (reduceMotion) fadeOut(androidx.compose.animation.core.snap()) else fadeOut(tween(130)) + scaleOut(
-                            targetScale = 0.88f,
-                            animationSpec = tween(130),
-                        ),
-                    ) {
-                        val at = wheelAt ?: lastWheelAt ?: return@AnimatedVisibility
+                    // Curved dual-arc Quick Actions (stylus side button) — opens out of & returns straight back to stylus tip
+                    var mountedWheelAt by remember { mutableStateOf<Offset?>(null) }
+                    LaunchedEffect(wheelAt) {
+                        if (wheelAt != null) {
+                            mountedWheelAt = wheelAt
+                        } else if (mountedWheelAt != null) {
+                            kotlinx.coroutines.delay(if (reduceMotion) 0L else 170L)
+                            mountedWheelAt = null
+                        }
+                    }
+                    mountedWheelAt?.let { at ->
                         QuickActionsOverlay(
                             vm = vm,
                             at = at,
                             areaSize = areaSize,
+                            visible = wheelAt != null,
                             onOpenToolSettings = { t ->
                                 vm.tool = t
                                 activePopoverTool = t
@@ -1947,6 +1988,7 @@ fun EditorScreen(
                 )
             }
         }
+    }
     }
 
     // ------------------------------------------------------------------ dialogs & sheets
@@ -2152,22 +2194,31 @@ private fun EditorSelectionMenuOverlay(
     val visible by remember(vm) {
         androidx.compose.runtime.derivedStateOf { vm.selection.isNotEmpty() && vm.selectionBounds != null }
     }
+    var lastSelectionBounds by remember { mutableStateOf<android.graphics.RectF?>(null) }
+    vm.selectionBounds?.let { lastSelectionBounds = android.graphics.RectF(it) }
     var selMenuSize by remember { mutableStateOf(IntSize.Zero) }
+    val activeSelBounds = vm.selectionBounds ?: lastSelectionBounds
+    val placedAbove = activeSelBounds?.let { b ->
+        val mh = if (selMenuSize.height > 0) selMenuSize.height else (64 * density).roundToInt()
+        (b.bottom + 18 * density + mh) >= areaSize.height - 8f
+    } ?: false
     androidx.compose.animation.AnimatedVisibility(
         visible = visible,
         enter = if (reduceMotion) fadeIn(androidx.compose.animation.core.snap()) else fadeIn(androidx.compose.animation.core.tween(160)) + scaleIn(
-            initialScale = 0.86f,
+            initialScale = 0.34f,
+            transformOrigin = TransformOrigin(0.5f, if (placedAbove) 1f else 0f),
             animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.76f, stiffness = 480f),
         ),
-        exit = if (reduceMotion) fadeOut(androidx.compose.animation.core.snap()) else fadeOut(androidx.compose.animation.core.tween(130)) + scaleOut(
-            targetScale = 0.88f,
-            animationSpec = androidx.compose.animation.core.tween(130),
+        exit = if (reduceMotion) fadeOut(androidx.compose.animation.core.snap()) else fadeOut(androidx.compose.animation.core.tween(145)) + scaleOut(
+            targetScale = 0.34f,
+            transformOrigin = TransformOrigin(0.5f, if (placedAbove) 1f else 0f),
+            animationSpec = androidx.compose.animation.core.tween(145),
         ),
         modifier = Modifier
             .onSizeChanged { selMenuSize = it }
             .offset {
                 // Read vm.selectionBounds strictly in placement phase so scrolling/moving never recomposes!
-                val b = vm.selectionBounds ?: android.graphics.RectF()
+                val b = vm.selectionBounds ?: lastSelectionBounds ?: android.graphics.RectF()
                 val mw = if (selMenuSize.width > 0) selMenuSize.width else (420 * density).roundToInt()
                 val mh = if (selMenuSize.height > 0) selMenuSize.height else (64 * density).roundToInt()
                 val below = b.bottom + 18 * density
@@ -2565,9 +2616,19 @@ private fun EditorPageIndicatorPill(
             AnimatedVisibility(
                 visible = showExtendMenu,
                 enter = androidx.compose.animation.expandHorizontally(
+                    expandFrom = Alignment.Start,
+                    animationSpec = com.pronotes.app.ui.ProMotion.snappySpring(reduceMotion),
+                ) + scaleIn(
+                    initialScale = 0.6f,
+                    transformOrigin = TransformOrigin(0f, 0.5f),
                     animationSpec = com.pronotes.app.ui.ProMotion.snappySpring(reduceMotion),
                 ) + fadeIn(com.pronotes.app.ui.ProMotion.quickTween(reduceMotion, 150)),
                 exit = androidx.compose.animation.shrinkHorizontally(
+                    shrinkTowards = Alignment.Start,
+                    animationSpec = com.pronotes.app.ui.ProMotion.quickTween(reduceMotion, 140),
+                ) + scaleOut(
+                    targetScale = 0.6f,
+                    transformOrigin = TransformOrigin(0f, 0.5f),
                     animationSpec = com.pronotes.app.ui.ProMotion.quickTween(reduceMotion, 130),
                 ) + fadeOut(com.pronotes.app.ui.ProMotion.quickTween(reduceMotion, 110)),
             ) {

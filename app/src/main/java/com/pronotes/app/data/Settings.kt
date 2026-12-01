@@ -400,6 +400,7 @@ data class AppSettings(
     val scrollStacking: Boolean = true,
     val classicAppearance: Boolean = false,
     val reduceEffects: Boolean = false,
+    val liquidGlassExperimental: Boolean = false,
     val showHoverTooltips: Boolean = true,
     // library
     val thumbCovers: Boolean = false,
@@ -700,6 +701,7 @@ class SettingsStore private constructor(context: Context, file: String = "settin
             scrollStacking = b("scrollStacking", d.scrollStacking),
             classicAppearance = b("classicAppearance", d.classicAppearance),
             reduceEffects = b("reduceEffects", d.reduceEffects),
+            liquidGlassExperimental = b("liquidGlassExperimental", d.liquidGlassExperimental),
             showHoverTooltips = b("showHoverTooltips", d.showHoverTooltips),
             thumbCovers = b("thumbCovers", d.thumbCovers),
             pomodoroMinutes = prefs.getInt("pomodoroMinutes", d.pomodoroMinutes),
@@ -857,6 +859,7 @@ class SettingsStore private constructor(context: Context, file: String = "settin
         putB("scrollStacking", prev.scrollStacking, s.scrollStacking)
         putB("classicAppearance", prev.classicAppearance, s.classicAppearance)
         putB("reduceEffects", prev.reduceEffects, s.reduceEffects)
+        putB("liquidGlassExperimental", prev.liquidGlassExperimental, s.liquidGlassExperimental)
         putB("showHoverTooltips", prev.showHoverTooltips, s.showHoverTooltips)
         putB("thumbCovers", prev.thumbCovers, s.thumbCovers)
         putI("pomodoroMinutes", prev.pomodoroMinutes, s.pomodoroMinutes)

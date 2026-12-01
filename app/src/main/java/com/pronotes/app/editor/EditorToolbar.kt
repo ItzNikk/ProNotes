@@ -60,11 +60,13 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -72,6 +74,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -115,6 +119,8 @@ private val WorkbenchDarkBg = Color(0xFF131720)
 private val WorkbenchDarkElevated = Color(0xFF1E2534)
 private val WorkbenchLightBg = Color(0xFFFAF9F6)
 private val WorkbenchLightElevated = Color(0xFFFFFFFF)
+
+val LocalToolAnchorRegistry = staticCompositionLocalOf<MutableMap<Tool, Rect>?> { null }
 
 @Composable
 fun toolDisplayName(t: Tool): String = when (t) {
@@ -1074,10 +1080,16 @@ fun ToolButton(
     )
     val pedestalShape = RoundedCornerShape(14.dp)
     val buttonInteraction = remember { MutableInteractionSource() }
+    val toolAnchorRegistry = LocalToolAnchorRegistry.current
 
     Box(
         modifier = Modifier
             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .onGloballyPositioned { coords ->
+                if (coords.isAttached) {
+                    toolAnchorRegistry?.put(t, coords.boundsInWindow())
+                }
+            }
             .tactilePressScale(buttonInteraction, pressedScale = 0.91f)
             .clip(pedestalShape)
             .semantics { contentDescription = name }

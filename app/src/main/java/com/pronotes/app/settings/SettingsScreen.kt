@@ -1403,6 +1403,13 @@ private fun Detail(
                             stringResource(R.string.setting_reduce_effects_sub),
                             s.reduceEffects,
                         ) { v -> up { it.copy(reduceEffects = v) } }
+                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                            Toggle(
+                                "Liquid Glass (Experimental)",
+                                "Use prebuilt Glasmio real-time optical glass buttons & refractions (off by default — enable at your own risk)",
+                                s.liquidGlassExperimental,
+                            ) { v -> up { it.copy(liquidGlassExperimental = v) } }
+                        }
                         Toggle("Colorful gradient text", "Vibrant multi-color gradients on titles, headers, and sections", s.colorfulUiText) { v ->
                             up { it.copy(colorfulUiText = v, gradientTitles = v) }
                         }

@@ -78,6 +78,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -90,6 +91,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -98,6 +100,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -153,6 +156,7 @@ fun ToolPopoverCard(
     vm: EditorViewModel,
     darkUi: Boolean,
     caretSide: PopoverCaretSide = PopoverCaretSide.TOP,
+    anchorInPopup: Offset? = null,
     onBrowseStickers: () -> Unit,
     onPickImage: () -> Unit,
     onSelectionConverted: (Long) -> Unit = {},
@@ -168,7 +172,7 @@ fun ToolPopoverCard(
         animationSpec = when {
             reduceMotion -> snap()
             showing -> spring(dampingRatio = 0.78f, stiffness = 560f)
-            else -> androidx.compose.animation.core.tween(durationMillis = 165, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+            else -> tween(durationMillis = 165, easing = androidx.compose.animation.core.FastOutSlowInEasing)
         },
         label = "Tool menu",
     )
@@ -179,33 +183,54 @@ fun ToolPopoverCard(
     val cardFg = if (darkUi) Color.White else Color(0xFF181A1F)
     val borderTint = if (darkUi) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.12f)
     val reduceEffects = LocalReduceEffects.current
-    val slideShiftPx = with(androidx.compose.ui.platform.LocalDensity.current) { 12.dp.toPx() }
-    val origin = when (caretSide) {
-        PopoverCaretSide.TOP -> TransformOrigin(0.5f, 0f)
-        PopoverCaretSide.BOTTOM -> TransformOrigin(0.5f, 1f)
-        PopoverCaretSide.LEFT -> TransformOrigin(0f, 0.5f)
-        PopoverCaretSide.RIGHT -> TransformOrigin(1f, 0.5f)
+    val slideShiftPx = with(LocalDensity.current) { 18.dp.toPx() }
+    var cardSize by remember { mutableStateOf(IntSize.Zero) }
+    val origin = remember(caretSide, anchorInPopup, cardSize) {
+        if (anchorInPopup != null && cardSize.width > 0 && cardSize.height > 0) {
+            TransformOrigin(
+                pivotFractionX = (anchorInPopup.x / cardSize.width.toFloat()).coerceIn(0f, 1f),
+                pivotFractionY = (anchorInPopup.y / cardSize.height.toFloat()).coerceIn(0f, 1f),
+            )
+        } else {
+            when (caretSide) {
+                PopoverCaretSide.TOP -> TransformOrigin(0.5f, 0f)
+                PopoverCaretSide.BOTTOM -> TransformOrigin(0.5f, 1f)
+                PopoverCaretSide.LEFT -> TransformOrigin(0f, 0.5f)
+                PopoverCaretSide.RIGHT -> TransformOrigin(1f, 0.5f)
+            }
+        }
     }
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .widthIn(min = 260.dp, max = 360.dp)
+            .onSizeChanged { cardSize = it }
             .graphicsLayer {
                 val p = progress.coerceIn(0f, 1.05f)
                 alpha = progress.coerceIn(0f, 1f)
                 transformOrigin = origin
-                scaleX = 0.82f + p * 0.18f
-                scaleY = 0.82f + p * 0.18f
-                translationX = (1f - progress) * when (caretSide) {
-                    PopoverCaretSide.LEFT -> -slideShiftPx
-                    PopoverCaretSide.RIGHT -> slideShiftPx
-                    else -> 0f
-                }
-                translationY = (1f - progress) * when (caretSide) {
-                    PopoverCaretSide.TOP -> -slideShiftPx
-                    PopoverCaretSide.BOTTOM -> slideShiftPx
-                    else -> 0f
+                val s = 0.22f + p * 0.78f
+                scaleX = s
+                scaleY = s
+                if (anchorInPopup != null && cardSize.width > 0 && cardSize.height > 0) {
+                    val px = origin.pivotFractionX * cardSize.width.toFloat()
+                    val py = origin.pivotFractionY * cardSize.height.toFloat()
+                    val dx = (anchorInPopup.x - px).coerceIn(-cardSize.width * 0.65f, cardSize.width * 0.65f)
+                    val dy = (anchorInPopup.y - py).coerceIn(-cardSize.height * 0.65f, cardSize.height * 0.65f)
+                    translationX = (1f - progress) * dx
+                    translationY = (1f - progress) * dy
+                } else {
+                    translationX = (1f - progress) * when (caretSide) {
+                        PopoverCaretSide.LEFT -> -slideShiftPx
+                        PopoverCaretSide.RIGHT -> slideShiftPx
+                        else -> 0f
+                    }
+                    translationY = (1f - progress) * when (caretSide) {
+                        PopoverCaretSide.TOP -> -slideShiftPx
+                        PopoverCaretSide.BOTTOM -> slideShiftPx
+                        else -> 0f
+                    }
                 }
             }
             .onPreviewKeyEvent { ev ->

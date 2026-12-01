@@ -9,10 +9,15 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import com.pronotes.app.data.SettingsStore
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -124,83 +129,123 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             ProNotesTheme {
-              // A Surface gives every screen the right text colour in light and dark mode.
-              androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.background) {
-                com.pronotes.app.ui.UpdateDialogHost()
-                com.pronotes.app.data.CloudSignInDialogHost()
-                val nav = rememberNavController()
-                val reduceMotion = com.pronotes.app.ui.LocalReduceMotion.current
-                val perfMode = com.pronotes.app.ui.LocalPerformanceMode.current
-                val motionStyle = com.pronotes.app.ui.LocalMotionStyle.current
-                val openSettings: () -> Unit = {
-                    if (nav.currentDestination?.route != "settings") nav.navigate("settings") { launchSingleTop = true }
-                }
-                androidx.compose.runtime.LaunchedEffect(widgetAction) {
-                    if (widgetAction.isNotEmpty()) {
-                        val repo = com.pronotes.app.data.Repository.get(this@MainActivity)
-                        val id = when (widgetAction) {
-                            "resume_notebook" -> repo.library.value.notebooks.filter { it.deletedAt == null }.maxByOrNull { it.opened }?.id
-                            "quick_note" -> repo.createNotebook("Quick note", null, 0xFF007C79.toInt(),
-                                SettingsStore.get(this@MainActivity).settings.value.defaultPaper)
-                            else -> repo.library.value.notebooks.firstOrNull {
-                                widgetAction == "notebook/" + it.id && it.deletedAt == null
-                            }?.id
+                val useGlasmio = com.pronotes.app.ui.LocalLiquidGlassExperimental.current
+                val rootTrackerMod = androidx.compose.ui.Modifier
+                    .fillMaxSize()
+                    .onSizeChanged { com.pronotes.app.ui.WindowAnchorTracker.windowSize = it }
+                    .pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                                if (event.type == androidx.compose.ui.input.pointer.PointerEventType.Press) {
+                                    event.changes.firstOrNull()?.position?.let { pos ->
+                                        com.pronotes.app.ui.WindowAnchorTracker.lastTapWindow = pos
+                                    }
+                                }
+                            }
                         }
-                        nav.popBackStack("library", false)
-                        if (id != null) nav.navigate("editor/$id")
-                        widgetAction = ""
+                    }
+
+                val appContent: @Composable () -> Unit = {
+                    com.pronotes.app.ui.UpdateDialogHost()
+                    com.pronotes.app.data.CloudSignInDialogHost()
+                    val nav = rememberNavController()
+                    val reduceMotion = com.pronotes.app.ui.LocalReduceMotion.current
+                    val perfMode = com.pronotes.app.ui.LocalPerformanceMode.current
+                    val motionStyle = com.pronotes.app.ui.LocalMotionStyle.current
+                    val openSettings: () -> Unit = {
+                        if (nav.currentDestination?.route != "settings") nav.navigate("settings") { launchSingleTop = true }
+                    }
+                    androidx.compose.runtime.LaunchedEffect(widgetAction) {
+                        if (widgetAction.isNotEmpty()) {
+                            val repo = com.pronotes.app.data.Repository.get(this@MainActivity)
+                            val id = when (widgetAction) {
+                                "resume_notebook" -> repo.library.value.notebooks.filter { it.deletedAt == null }.maxByOrNull { it.opened }?.id
+                                "quick_note" -> repo.createNotebook("Quick note", null, 0xFF007C79.toInt(),
+                                    SettingsStore.get(this@MainActivity).settings.value.defaultPaper)
+                                else -> repo.library.value.notebooks.firstOrNull {
+                                    widgetAction == "notebook/" + it.id && it.deletedAt == null
+                                }?.id
+                            }
+                            nav.popBackStack("library", false)
+                            if (id != null) nav.navigate("editor/$id")
+                            widgetAction = ""
+                        }
+                    }
+                    NavHost(
+                        navController = nav,
+                        startDestination = "library",
+                        enterTransition = { com.pronotes.app.ui.ProMotion.screenEnter(reduceMotion, perfMode, motionStyle) },
+                        exitTransition = { com.pronotes.app.ui.ProMotion.screenExit(reduceMotion, perfMode, motionStyle) },
+                        popEnterTransition = { com.pronotes.app.ui.ProMotion.screenPopEnter(reduceMotion, perfMode, motionStyle) },
+                        popExitTransition = { com.pronotes.app.ui.ProMotion.screenPopExit(reduceMotion, perfMode, motionStyle) },
+                    ) {
+                        composable("support") { com.pronotes.app.support.SupportScreen(onBack = { nav.popBackStack() }) }
+                        composable("library") {
+                            LibraryScreen(
+                                onOpen = { id -> nav.navigate("editor/$id") },
+                                onSettings = openSettings,
+                                pendingImport = pendingImport,
+                                onImportConsumed = { pendingImport = null },
+                                onSupport = { nav.navigate("support") },
+                                onOpenBookReader = { nav.navigate("books") { launchSingleTop = true } },
+                            )
+                        }
+                        composable("books") {
+                            BookReaderHubScreen(
+                                onOpenBook = { id -> nav.navigate("reader/$id") },
+                                onBackToLibrary = { nav.popBackStack("library", inclusive = false) },
+                                onSettings = openSettings,
+                            )
+                        }
+                        composable("reader/{id}") { entry ->
+                            val id = entry.arguments?.getString("id") ?: return@composable
+                            BookReaderScreen(
+                                bookId = id,
+                                onBack = { nav.popBackStack() },
+                            )
+                        }
+                        composable("editor/{id}") { entry ->
+                            val id = entry.arguments?.getString("id") ?: return@composable
+                            EditorScreen(
+                                noteId = id,
+                                onBack = { nav.popBackStack("library", inclusive = false) },
+                                onOpenSettings = openSettings,
+                                onSwitchNote = { other -> nav.navigate("editor/$other") { popUpTo("library") } },
+                            )
+                        }
+                        composable("settings") {
+                            SettingsScreen(
+                                onBack = { nav.popBackStack() },
+                                onSupport = { nav.navigate("support") },
+                            )
+                        }
                     }
                 }
-                NavHost(
-                    navController = nav,
-                    startDestination = "library",
-                    enterTransition = { com.pronotes.app.ui.ProMotion.screenEnter(reduceMotion, perfMode, motionStyle) },
-                    exitTransition = { com.pronotes.app.ui.ProMotion.screenExit(reduceMotion, perfMode, motionStyle) },
-                    popEnterTransition = { com.pronotes.app.ui.ProMotion.screenPopEnter(reduceMotion, perfMode, motionStyle) },
-                    popExitTransition = { com.pronotes.app.ui.ProMotion.screenPopExit(reduceMotion, perfMode, motionStyle) },
+
+                // A Surface gives every screen the right text colour in light and dark mode.
+                androidx.compose.material3.Surface(
+                    color = androidx.compose.material3.MaterialTheme.colorScheme.background,
+                    modifier = rootTrackerMod,
                 ) {
-                    composable("support") { com.pronotes.app.support.SupportScreen(onBack = { nav.popBackStack() }) }
-                    composable("library") {
-                        LibraryScreen(
-                            onOpen = { id -> nav.navigate("editor/$id") },
-                            onSettings = openSettings,
-                            pendingImport = pendingImport,
-                            onImportConsumed = { pendingImport = null },
-                            onSupport = { nav.navigate("support") },
-                            onOpenBookReader = { nav.navigate("books") { launchSingleTop = true } },
+                    if (useGlasmio) {
+                        io.github.neoruaa.glasmio.glass.GlasmioBackdropHost(
+                            modifier = androidx.compose.ui.Modifier.fillMaxSize(),
+                            sampledContent = {
+                                androidx.compose.foundation.layout.Box(
+                                    androidx.compose.ui.Modifier
+                                        .fillMaxSize()
+                                        .background(com.pronotes.app.ui.workspaceBackground()),
+                                )
+                            },
+                            overlayContent = {
+                                appContent()
+                            },
                         )
-                    }
-                    composable("books") {
-                        BookReaderHubScreen(
-                            onOpenBook = { id -> nav.navigate("reader/$id") },
-                            onBackToLibrary = { nav.popBackStack("library", inclusive = false) },
-                            onSettings = openSettings,
-                        )
-                    }
-                    composable("reader/{id}") { entry ->
-                        val id = entry.arguments?.getString("id") ?: return@composable
-                        BookReaderScreen(
-                            bookId = id,
-                            onBack = { nav.popBackStack() },
-                        )
-                    }
-                    composable("editor/{id}") { entry ->
-                        val id = entry.arguments?.getString("id") ?: return@composable
-                        EditorScreen(
-                            noteId = id,
-                            onBack = { nav.popBackStack("library", inclusive = false) },
-                            onOpenSettings = openSettings,
-                            onSwitchNote = { other -> nav.navigate("editor/$other") { popUpTo("library") } },
-                        )
-                    }
-                    composable("settings") {
-                        SettingsScreen(
-                            onBack = { nav.popBackStack() },
-                            onSupport = { nav.navigate("support") },
-                        )
+                    } else {
+                        appContent()
                     }
                 }
-              }
             }
         }
     }

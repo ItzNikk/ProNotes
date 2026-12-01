@@ -57,6 +57,14 @@ val LocalClassicAppearance = compositionLocalOf { false }
 internal val LocalWorkspaceDarkScheme = compositionLocalOf { darkColorScheme() }
 val LocalReduceEffects = compositionLocalOf { false }
 val LocalReduceMotion = compositionLocalOf { false }
+val LocalLiquidGlassExperimental = compositionLocalOf { false }
+val LocalInDialogWindow = compositionLocalOf { false }
+
+/** Tracks the latest pointer tap in root-window coordinates so dialogs & popovers open from and return to their trigger. */
+object WindowAnchorTracker {
+    var lastTapWindow: androidx.compose.ui.geometry.Offset? = null
+    var windowSize: androidx.compose.ui.unit.IntSize = androidx.compose.ui.unit.IntSize.Zero
+}
 
 fun contrastRatio(fg: Color, bg: Color): Float {
     val l1 = fg.luminance()
@@ -113,6 +121,7 @@ private data class ThemeSlice(
     val scrollStacking: Boolean,
     val classicAppearance: Boolean,
     val reduceEffects: Boolean,
+    val liquidGlassExperimental: Boolean,
     val appLanguage: String,
 )
 
@@ -130,6 +139,7 @@ private fun com.pronotes.app.data.AppSettings.toThemeSlice() = ThemeSlice(
     scrollStacking = scrollStacking,
     classicAppearance = classicAppearance,
     reduceEffects = reduceEffects,
+    liquidGlassExperimental = liquidGlassExperimental,
     appLanguage = appLanguage,
 )
 
@@ -300,6 +310,11 @@ fun ProNotesTheme(content: @Composable () -> Unit) {
             com.pronotes.app.data.LanguagePackManager.isInstalled(context, settings.appLanguage)
         if (rtlReady) LayoutDirection.Rtl else LayoutDirection.Ltr
     }
+    val useGlasmio = settings.liquidGlassExperimental &&
+        !settings.classicAppearance &&
+        !settings.reduceEffects &&
+        android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+    val activeScheme = if (dark) darkScheme else light
     CompositionLocalProvider(
         LocalTitleGradient provides gradient,
         LocalColorfulUiText provides settings.colorfulUiText,
@@ -313,16 +328,30 @@ fun ProNotesTheme(content: @Composable () -> Unit) {
         LocalWorkspaceDarkScheme provides darkScheme,
         LocalReduceEffects provides settings.reduceEffects,
         LocalReduceMotion provides reduceMotion,
+        LocalLiquidGlassExperimental provides useGlasmio,
         LocalAppStrings provides appStrings,
         LocalAppLanguage provides appLanguageOpt,
         LocalLayoutDirection provides layoutDirection,
     ) {
-        MaterialTheme(
-            colorScheme = if (dark) darkScheme else light,
-            typography = typography,
-            shapes = shapes,
-            content = content,
-        )
+        if (useGlasmio) {
+            io.github.neoruaa.glasmio.core.GlasmioTheme(
+                isDark = dark,
+                colorScheme = activeScheme,
+                typography = typography,
+                appearance = io.github.neoruaa.glasmio.core.GlassAppearance(
+                    liquidGlassEnabled = true,
+                    reduceTransparency = false,
+                ),
+                content = content,
+            )
+        } else {
+            MaterialTheme(
+                colorScheme = activeScheme,
+                typography = typography,
+                shapes = shapes,
+                content = content,
+            )
+        }
     }
 }
 
