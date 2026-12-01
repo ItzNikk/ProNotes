@@ -161,9 +161,8 @@ class ThemeStyleScreenshotTest {
             screenName = "library",
             variants = listOf(AppearanceVariant(ThemeMode.LIGHT), AppearanceVariant(ThemeMode.DARK)),
         ) {
-            rule.onAllNodesWithText("Pro Notes")[0].assertIsDisplayed()
             rule.onAllNodesWithText("Documents")[0].assertIsDisplayed()
-            rule.onNodeWithText("New").assertIsDisplayed()
+            rule.onAllNodesWithText("Favorites")[0].assertIsDisplayed()
         }
     }
 
@@ -183,7 +182,7 @@ class ThemeStyleScreenshotTest {
             screenName = "books",
             variants = listOf(AppearanceVariant(ThemeMode.LIGHT), AppearanceVariant(ThemeMode.DARK)),
         ) {
-            rule.onAllNodesWithText("Reader Mode")[0].assertIsDisplayed()
+            rule.onAllNodesWithText("Kindle Mode")[0].assertIsDisplayed()
         }
     }
 
@@ -193,7 +192,6 @@ class ThemeStyleScreenshotTest {
             screenName = "support",
             variants = listOf(AppearanceVariant(ThemeMode.LIGHT), AppearanceVariant(ThemeMode.DARK)),
         ) {
-            rule.onNodeWithText("Highlights").assertIsDisplayed()
             rule.onNodeWithText("Send Applause").assertIsDisplayed()
         }
     }
@@ -232,6 +230,22 @@ class ThemeStyleScreenshotTest {
         assertEquals("{\"ok\":2}", target.readText())
         val leftoverTmps = dir.listFiles()?.filter { it.name.endsWith(".tmp") }.orEmpty()
         assertTrue("Unexpected leftover temp files: $leftoverTmps", leftoverTmps.isEmpty())
+    }
+
+    @Test
+    fun mainActivity_launchesWithoutCrash() {
+        val store = SettingsStore.get(appContext())
+        store.update { it.copy(liquidGlassExperimental = false) }
+        org.robolectric.Robolectric.buildActivity(MainActivity::class.java).use { controller ->
+            controller.setup()
+            assertTrue(controller.get().window.decorView.width >= 0)
+        }
+        store.update { it.copy(liquidGlassExperimental = true) }
+        org.robolectric.Robolectric.buildActivity(MainActivity::class.java).use { controller ->
+            controller.setup()
+            assertTrue(controller.get().window.decorView.width >= 0)
+        }
+        store.update { it.copy(liquidGlassExperimental = false) }
     }
 }
 

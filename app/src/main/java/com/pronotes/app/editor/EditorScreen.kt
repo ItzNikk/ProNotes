@@ -897,7 +897,15 @@ fun EditorScreen(
                         .weight(1f)
                         .fillMaxHeight()
                         .onGloballyPositioned { coords ->
-                            if (coords.isAttached) editorOriginInWindow = coords.positionInWindow()
+                            if (coords.isAttached) {
+                                val next = coords.positionInWindow()
+                                if (editorOriginInWindow == Offset.Unspecified ||
+                                    kotlin.math.abs(editorOriginInWindow.x - next.x) > 0.5f ||
+                                    kotlin.math.abs(editorOriginInWindow.y - next.y) > 0.5f
+                                ) {
+                                    editorOriginInWindow = next
+                                }
+                            }
                         }
                         .onSizeChanged { areaSize = it },
                 ) {

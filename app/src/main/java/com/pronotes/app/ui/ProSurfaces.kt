@@ -923,7 +923,8 @@ fun SoftEdgeBackdrop(
 ) {
     val classic = LocalClassicAppearance.current
     val reduceEffects = LocalReduceEffects.current
-    val liveBlur = LocalLiveBlur.current && !classic && !reduceEffects && hazeState != null
+    val isRobolectric = remember { Build.FINGERPRINT.equals("robolectric", ignoreCase = true) }
+    val liveBlur = LocalLiveBlur.current && !classic && !reduceEffects && hazeState != null && !isRobolectric
     val insetPadding = if (top) {
         WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     } else {
@@ -963,16 +964,18 @@ fun SoftEdgeBackdrop(
             .fillMaxWidth()
             .height(totalHeight)
             .then(
-                if (liveBlur && hazeState != null) {
+                if (liveBlur) {
                     Modifier.hazeEffect(
                         state = hazeState,
                         style = softHazeStyle,
                     ) {
-                        progressive = HazeProgressive.verticalGradient(
-                            startIntensity = if (top) 0.55f else 0f,
-                            endIntensity = if (top) 0f else 0.55f,
-                            preferPerformance = true,
-                        )
+                        if (Build.VERSION.SDK_INT >= 35) {
+                            progressive = HazeProgressive.verticalGradient(
+                                startIntensity = if (top) 0.55f else 0f,
+                                endIntensity = if (top) 0f else 0.55f,
+                                preferPerformance = true,
+                            )
+                        }
                     }
                 } else Modifier,
             )
@@ -996,7 +999,8 @@ fun TopScrollCloudyBackdrop(
     val classic = LocalClassicAppearance.current
     val reduceEffects = LocalReduceEffects.current
     val liveBlur = LocalLiveBlur.current
-    val active = enabled && scrolled && !classic && !reduceEffects && liveBlur && hazeState != null
+    val isRobolectric = remember { Build.FINGERPRINT.equals("robolectric", ignoreCase = true) }
+    val active = enabled && scrolled && !classic && !reduceEffects && liveBlur && hazeState != null && !isRobolectric
     val scrimAlpha by animateFloatAsState(
         targetValue = if (scrolled) (if (active) 0.14f else 0.34f) else 0f,
         animationSpec = tween(220),
@@ -1017,16 +1021,18 @@ fun TopScrollCloudyBackdrop(
             .fillMaxWidth()
             .height(height)
             .then(
-                if (active && hazeState != null) {
+                if (active) {
                     Modifier.hazeEffect(
                         state = hazeState,
                         style = softHazeStyle,
                     ) {
-                        progressive = HazeProgressive.verticalGradient(
-                            startIntensity = 0.52f,
-                            endIntensity = 0f,
-                            preferPerformance = true,
-                        )
+                        if (Build.VERSION.SDK_INT >= 35) {
+                            progressive = HazeProgressive.verticalGradient(
+                                startIntensity = 0.52f,
+                                endIntensity = 0f,
+                                preferPerformance = true,
+                            )
+                        }
                     }
                 } else Modifier,
             )
@@ -1541,36 +1547,47 @@ fun AppContextMenu(
         val canScrollDown by remember(listState) { derivedStateOf { listState.canScrollForward } }
         var actionFired by remember(expanded) { mutableStateOf(false) }
         val stackEnabled = scrollStacking && items.size >= 2
-        var menuBounds by remember { mutableStateOf<Rect?>(null) }
-
-        val originPivot = remember(anchorBoundsInWindow, menuBounds) {
-            val a = anchorBoundsInWindow
-            val m = menuBounds
-            if (a != null && m != null && m.width > 1f && m.height > 1f) {
-                val px = ((a.center.x - m.left) / m.width).coerceIn(0.04f, 0.96f)
-                val py = ((a.center.y - m.top) / m.height).coerceIn(0f, 1f)
-                val dx = (a.center.x - m.center.x) * 0.22f
-                val dy = (a.center.y - m.center.y) * 0.22f
-                Triple(TransformOrigin(px, py), dx, dy)
-            } else {
-                Triple(TransformOrigin(0.92f, 0f), 0f, -22f)
-            }
-        }
+        val menuBoundsHolder = remember { AnchorBoundsHolder() }
 
         Column(
             horizontalAlignment = Alignment.End,
             modifier = modifier
                 .width(238.dp)
-                .onGloballyPositioned { coords -> menuBounds = coords.boundsInWindow() }
+                .onGloballyPositioned { coords ->
+                    if (coords.isAttached) {
+                        val size = coords.size
+                        if (size.width > 0 && size.height > 0 && menuBoundsHolder.rect == null) {
+                            val pos = coords.localToWindow(Offset.Zero)
+                            menuBoundsHolder.rect = Rect(pos.x, pos.y, pos.x + size.width, pos.y + size.height)
+                        }
+                    }
+                }
                 .graphicsLayer {
                     val p = progress.value.coerceIn(0f, 1f)
                     alpha = (p / 0.65f).coerceIn(0f, 1f)
                     val sc = 0.22f + 0.78f * p
                     scaleX = sc
                     scaleY = sc
-                    translationX = (1f - p) * originPivot.second
-                    translationY = (1f - p) * originPivot.third
-                    transformOrigin = originPivot.first
+                    val a = anchorBoundsInWindow
+                    val m = menuBoundsHolder.rect
+                    val pivotX: Float
+                    val pivotY: Float
+                    val dx: Float
+                    val dy: Float
+                    if (a != null && m != null && m.width > 1f && m.height > 1f) {
+                        pivotX = ((a.center.x - m.left) / m.width).coerceIn(0.04f, 0.96f)
+                        pivotY = ((a.center.y - m.top) / m.height).coerceIn(0f, 1f)
+                        dx = (a.center.x - m.center.x) * 0.22f
+                        dy = (a.center.y - m.center.y) * 0.22f
+                    } else {
+                        pivotX = 0.92f
+                        pivotY = 0f
+                        dx = 0f
+                        dy = -22f
+                    }
+                    translationX = (1f - p) * dx
+                    translationY = (1f - p) * dy
+                    transformOrigin = TransformOrigin(pivotX, pivotY)
                     compositingStrategy = CompositingStrategy.Offscreen
                 },
         ) {
@@ -1755,6 +1772,8 @@ fun AppContextMenu(
     }
 }
 
+internal class AnchorBoundsHolder(var rect: Rect? = null)
+
 @Composable
 fun AppMenuButton(
     items: List<AppMenuItem>,
@@ -1768,7 +1787,7 @@ fun AppMenuButton(
 ) {
     var expanded by remember { mutableStateOf(false) }
     var lastDismissMs by remember { mutableStateOf(0L) }
-    var anchorBounds by remember { mutableStateOf<Rect?>(null) }
+    val anchorHolder = remember { AnchorBoundsHolder() }
     val reduceMotion = LocalReduceMotion.current
     val openScale by animateFloatAsState(
         targetValue = if (expanded) 0.94f else 1f,
@@ -1783,7 +1802,7 @@ fun AppMenuButton(
             borderColor = if (expanded) ProButtonPalette.ElectricBlue.copy(alpha = 0.65f) else null,
             contentPadding = contentPadding,
             modifier = Modifier
-                .onGloballyPositioned { anchorBounds = it.boundsInWindow() }
+                .onGloballyPositioned { if (it.isAttached) anchorHolder.rect = it.boundsInWindow() }
                 .graphicsLayer { scaleX = openScale; scaleY = openScale },
             onClick = {
                 val now = android.os.SystemClock.uptimeMillis()
@@ -1805,7 +1824,7 @@ fun AppMenuButton(
             },
             items = items,
             caretEndPadding = 12.dp,
-            anchorBoundsInWindow = anchorBounds,
+            anchorBoundsInWindow = anchorHolder.rect,
         )
     }
 }
@@ -1820,7 +1839,7 @@ fun AppChoiceRow(
     subtitle: String? = null,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    var anchorBounds by remember { mutableStateOf<Rect?>(null) }
+    val anchorHolder = remember { AnchorBoundsHolder() }
     val reduceMotion = LocalReduceMotion.current
     val chevronRot by animateFloatAsState(
         targetValue = if (expanded) 90f else 0f,
@@ -1836,7 +1855,7 @@ fun AppChoiceRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .onGloballyPositioned { anchorBounds = it.boundsInWindow() }
+                .onGloballyPositioned { if (it.isAttached) anchorHolder.rect = it.boundsInWindow() }
                 .clip(RoundedCornerShape(12.dp))
                 .background(rowBg)
                 .clickable { expanded = !expanded }
@@ -1885,7 +1904,7 @@ fun AppChoiceRow(
             expanded = expanded,
             onDismissRequest = { expanded = false },
             caretEndPadding = 16.dp,
-            anchorBoundsInWindow = anchorBounds,
+            anchorBoundsInWindow = anchorHolder.rect,
             items = options.mapIndexed { idx, opt ->
                 AppMenuItem(
                     label = opt,

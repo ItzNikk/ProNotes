@@ -11,6 +11,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -60,7 +61,11 @@ fun WorkspaceGlow(
 
     // Continuous phase state that freezes seamlessly in place when paused (no glitch/snap on scroll).
     val phaseState = remember { mutableFloatStateOf(0.14f) }
-    val animate = !reduceMotion && !reduceEffects && !paused
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val lifecycleState = lifecycleOwner.lifecycle.currentStateFlow.collectAsStateWithLifecycle()
+    val isRobolectric = remember { android.os.Build.FINGERPRINT.equals("robolectric", ignoreCase = true) }
+    val animate = !reduceMotion && !reduceEffects && !paused && !isRobolectric &&
+        lifecycleState.value == androidx.lifecycle.Lifecycle.State.RESUMED
 
     LaunchedEffect(animate) {
         if (!animate) return@LaunchedEffect

@@ -7,13 +7,23 @@ const ROOT = '/app/applet';
 
 function findApkPath() {
   const candidates = [
-    path.join(ROOT, '.build-outputs', 'app-debug.apk'),
     path.join(ROOT, 'app', 'build', 'outputs', 'apk', 'debug', 'app-debug.apk'),
+    path.join(ROOT, '.build-outputs', 'app-debug.apk'),
   ];
+  let bestPath = null;
+  let bestMtime = -1;
   for (const p of candidates) {
-    if (fs.existsSync(p)) return p;
+    try {
+      const st = fs.statSync(p);
+      if (st.isFile() && st.size > 0 && st.mtimeMs > bestMtime) {
+        bestMtime = st.mtimeMs;
+        bestPath = p;
+      }
+    } catch (_) {
+      // ignore missing
+    }
   }
-  return null;
+  return bestPath;
 }
 
 const HTML = `<!DOCTYPE html>
