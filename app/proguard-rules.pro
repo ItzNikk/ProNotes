@@ -64,3 +64,9 @@
 -dontwarn dev.chrisbanes.haze.**
 -keep class dev.chrisbanes.haze.** { *; }
 -dontwarn sh.calvin.reorderable.**
+
+# WorkManager & Room (WorkDatabase_Impl is instantiated via reflection)
+-keep class * extends androidx.room.RoomDatabase
+-keep class androidx.work.impl.WorkDatabase_Impl { *; }
+-keep class * extends androidx.work.Worker
+-keep class * extends androidx.work.ListenableWorker
