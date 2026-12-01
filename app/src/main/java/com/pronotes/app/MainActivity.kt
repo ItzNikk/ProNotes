@@ -271,23 +271,19 @@ class MainActivity : ComponentActivity() {
                     color = androidx.compose.material3.MaterialTheme.colorScheme.background,
                     modifier = rootTrackerMod,
                 ) {
-                    if (useGlasmio) {
-                        io.github.neoruaa.glasmio.glass.GlasmioBackdropHost(
-                            modifier = androidx.compose.ui.Modifier.fillMaxSize(),
-                            sampledContent = {
-                                androidx.compose.foundation.layout.Box(
-                                    androidx.compose.ui.Modifier
-                                        .fillMaxSize()
-                                        .background(com.pronotes.app.ui.workspaceBackground()),
-                                )
-                            },
-                            overlayContent = {
-                                appContent()
-                            },
-                        )
-                    } else {
-                        appContent()
-                    }
+                    io.github.neoruaa.glasmio.glass.GlasmioBackdropHost(
+                        modifier = androidx.compose.ui.Modifier.fillMaxSize(),
+                        sampledContent = {
+                            androidx.compose.foundation.layout.Box(
+                                androidx.compose.ui.Modifier
+                                    .fillMaxSize()
+                                    .background(com.pronotes.app.ui.workspaceBackground()),
+                            )
+                        },
+                        overlayContent = {
+                            appContent()
+                        },
+                    )
                 }
             }
         }
