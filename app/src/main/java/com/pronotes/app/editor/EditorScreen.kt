@@ -136,6 +136,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -2017,6 +2018,7 @@ fun EditorScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .zIndex(20f)
                         .navigationBarsPadding()
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                     contentAlignment = Alignment.Center,
@@ -2028,7 +2030,10 @@ fun EditorScreen(
                             selectedNavTab = tab
                             when (tab) {
                                 EditorBottomTab.PAGES -> showPages = !showPages
-                                EditorBottomTab.TOOLS -> focus = false
+                                EditorBottomTab.TOOLS -> {
+                                    focus = false
+                                    activePopoverTool = null
+                                }
                                 EditorBottomTab.SEARCH -> showSearch = !showSearch
                                 EditorBottomTab.MORE -> showNavMoreMenu = true
                             }
@@ -2041,6 +2046,7 @@ fun EditorScreen(
                                 EditorBottomTab.MORE -> showNavMoreMenu = !showNavMoreMenu
                             }
                         },
+                        modifier = Modifier.fillMaxWidth(),
                         compactProgress = collapseProgress,
                         compactSize = 64.dp,
                     )

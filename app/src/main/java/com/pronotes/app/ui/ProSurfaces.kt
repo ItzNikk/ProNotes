@@ -238,6 +238,29 @@ private fun resolveSurfaceColors(
     return bg to fg
 }
 
+private fun Modifier.liquidGlassGlow(
+    glow: Float,
+    shape: Shape,
+    color: Color,
+    reduceEffects: Boolean,
+    maxElevation: Dp = 10.dp,
+    borderWidth: Dp = 0.dp,
+): Modifier {
+    if (glow <= 0.01f || reduceEffects) return this
+    val withShadow = this.shadow(
+        elevation = maxElevation * glow,
+        shape = shape,
+        clip = false,
+        ambientColor = color.copy(alpha = 0.35f * glow),
+        spotColor = color.copy(alpha = 0.35f * glow),
+    )
+    return if (borderWidth > 0.dp) {
+        withShadow.border(borderWidth, color.copy(alpha = 0.28f * glow), shape)
+    } else {
+        withShadow
+    }
+}
+
 /**
  * Primary surface wrapper with crisp tonal layering and configurable shadow/blur policies.
  */
@@ -260,28 +283,24 @@ fun AppSurface(
     val classic = LocalClassicAppearance.current
     val reduceEffects = LocalReduceEffects.current
     val useGlasmio = LocalLiquidGlassExperimental.current &&
-        (role == SurfaceRole.Control || role == SurfaceRole.Capsule || role == SurfaceRole.Chrome)
+        (role == SurfaceRole.Control || role == SurfaceRole.Capsule || role == SurfaceRole.Chrome ||
+            role == SurfaceRole.Popover || role == SurfaceRole.Sheet)
     val (bg, fg) = resolveSurfaceColors(role, scheme, classic, containerColor, contentColor)
 
     if (useGlasmio) {
         val glassTransparency = LocalLiquidGlassTransparency.current.coerceIn(0.1f, 1.0f)
         val glassGlow = LocalLiquidGlassGlow.current.coerceIn(0.0f, 1.0f)
-        val tintedSurface = containerColor?.let {
+        val tintedSurface = (containerColor ?: bg).let {
             it.copy(alpha = (it.alpha * glassTransparency).coerceIn(0.08f, 1f))
         }
-        val glowMod = if (glassGlow > 0.01f && !reduceEffects) {
-            Modifier
-                .shadow(
-                    elevation = (10.dp * glassGlow),
-                    shape = shape,
-                    clip = false,
-                    ambientColor = scheme.primary.copy(alpha = 0.36f * glassGlow),
-                    spotColor = scheme.primary.copy(alpha = 0.36f * glassGlow),
-                )
-                .border(0.75.dp, scheme.primary.copy(alpha = 0.28f * glassGlow), shape)
-        } else {
-            Modifier
-        }
+        val glowMod = Modifier.liquidGlassGlow(
+            glow = glassGlow,
+            shape = shape,
+            color = scheme.primary,
+            reduceEffects = reduceEffects,
+            maxElevation = 10.dp,
+            borderWidth = 0.75.dp,
+        )
         GlassSurface(
             modifier = modifier.then(glowMod),
             backdrop = LocalGlassBackdrop.current,
@@ -365,22 +384,17 @@ fun AppCard(
     if (LocalLiquidGlassExperimental.current) {
         val glassTransparency = LocalLiquidGlassTransparency.current.coerceIn(0.1f, 1.0f)
         val glassGlow = LocalLiquidGlassGlow.current.coerceIn(0.0f, 1.0f)
-        val tintedCard = containerColor?.let {
+        val tintedCard = (containerColor ?: bg).let {
             it.copy(alpha = (it.alpha * glassTransparency).coerceIn(0.08f, 1f))
         }
-        val glowMod = if (glassGlow > 0.01f && !reduceEffects) {
-            Modifier
-                .shadow(
-                    elevation = (10.dp * glassGlow),
-                    shape = shape,
-                    clip = false,
-                    ambientColor = scheme.primary.copy(alpha = 0.34f * glassGlow),
-                    spotColor = scheme.primary.copy(alpha = 0.34f * glassGlow),
-                )
-                .border(0.75.dp, scheme.primary.copy(alpha = 0.26f * glassGlow), shape)
-        } else {
-            Modifier
-        }
+        val glowMod = Modifier.liquidGlassGlow(
+            glow = glassGlow,
+            shape = shape,
+            color = scheme.primary,
+            reduceEffects = reduceEffects,
+            maxElevation = 10.dp,
+            borderWidth = 0.75.dp,
+        )
         GlassSurface(
             modifier = modifier.then(glowMod),
             backdrop = LocalGlassBackdrop.current,
@@ -631,17 +645,13 @@ fun AppPill(
             tint != null -> tint.copy(alpha = ((if (dark) 0.28f else 0.18f) * glassTransparency).coerceIn(0.06f, 0.65f))
             else -> null
         }
-        val glowMod = if (glassGlow > 0.01f && !reduceEffects) {
-            Modifier.shadow(
-                elevation = (8.dp * glassGlow),
-                shape = Capsule(),
-                clip = false,
-                ambientColor = activeTint.copy(alpha = 0.35f * glassGlow),
-                spotColor = activeTint.copy(alpha = 0.35f * glassGlow),
-            )
-        } else {
-            Modifier
-        }
+        val glowMod = Modifier.liquidGlassGlow(
+            glow = glassGlow,
+            shape = Capsule(),
+            color = activeTint,
+            reduceEffects = reduceEffects,
+            maxElevation = 8.dp,
+        )
         val sample = !LocalInDialogWindow.current
         if (onClick != null) {
             GlasmioButton(
@@ -761,17 +771,13 @@ fun AppActionButton(
         val glassGlow = LocalLiquidGlassGlow.current.coerceIn(0.0f, 1.0f)
         val scheme = MaterialTheme.colorScheme
         val glowColor = if (destructive) scheme.error else scheme.primary
-        val glowMod = if (glassGlow > 0.01f && !LocalReduceEffects.current) {
-            Modifier.shadow(
-                elevation = (8.dp * glassGlow),
-                shape = CircleShape,
-                clip = false,
-                ambientColor = glowColor.copy(alpha = 0.35f * glassGlow),
-                spotColor = glowColor.copy(alpha = 0.35f * glassGlow),
-            )
-        } else {
-            Modifier
-        }
+        val glowMod = Modifier.liquidGlassGlow(
+            glow = glassGlow,
+            shape = CircleShape,
+            color = glowColor,
+            reduceEffects = LocalReduceEffects.current,
+            maxElevation = 8.dp,
+        )
         GlasmioButton(
             onClick = onClick,
             modifier = modifier
@@ -1172,10 +1178,26 @@ fun AppToggle(
     enabled: Boolean = true,
 ) {
     if (LocalLiquidGlassExperimental.current) {
+        val glassTransparency = LocalLiquidGlassTransparency.current.coerceIn(0.1f, 1.0f)
+        val glassGlow = LocalLiquidGlassGlow.current.coerceIn(0.0f, 1.0f)
+        val reduceEffects = LocalReduceEffects.current
+        val glowMod = if (checked && enabled) {
+            Modifier.liquidGlassGlow(
+                glow = glassGlow * 0.7f,
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primary,
+                reduceEffects = reduceEffects,
+                maxElevation = 8.dp,
+            )
+        } else {
+            Modifier
+        }
         GlasmioSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange,
-            modifier = modifier,
+            modifier = modifier
+                .then(glowMod)
+                .graphicsLayer { alpha = (0.72f + 0.28f * glassTransparency).coerceIn(0.72f, 1f) },
             enabled = enabled,
             backdrop = LocalGlassBackdrop.current,
         )
@@ -1278,10 +1300,25 @@ fun AppSlider(
     enabled: Boolean = true,
 ) {
     if (LocalLiquidGlassExperimental.current) {
+        val glassTransparency = LocalLiquidGlassTransparency.current.coerceIn(0.1f, 1.0f)
+        val glassGlow = LocalLiquidGlassGlow.current.coerceIn(0.0f, 1.0f)
+        val glowMod = if (enabled) {
+            Modifier.liquidGlassGlow(
+                glow = glassGlow * 0.55f,
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primary,
+                reduceEffects = LocalReduceEffects.current,
+                maxElevation = 6.dp,
+            )
+        } else {
+            Modifier
+        }
         GlasmioSlider(
             value = value,
             onValueChange = onValueChange,
-            modifier = modifier,
+            modifier = modifier
+                .then(glowMod)
+                .graphicsLayer { alpha = (0.75f + 0.25f * glassTransparency).coerceIn(0.75f, 1f) },
             valueRange = valueRange,
             enabled = enabled,
             backdrop = LocalGlassBackdrop.current,
@@ -1585,27 +1622,64 @@ fun AppContextMenu(
 ) {
     if (LocalLiquidGlassExperimental.current) {
         if (!expanded) return
+        val density = LocalDensity.current
+        val reduceEffects = LocalReduceEffects.current
+        val glassTransparency = LocalLiquidGlassTransparency.current.coerceIn(0.1f, 1.0f)
+        val glassGlow = LocalLiquidGlassGlow.current.coerceIn(0.0f, 1.0f)
+        val yOffsetPx = remember(density, showCaret) {
+            with(density) { (if (showCaret) 38.dp else 44.dp).roundToPx() }
+        }
+        val menuShape = remember { RoundedCornerShape(18.dp) }
+        val glowMod = Modifier.liquidGlassGlow(
+            glow = glassGlow * 0.85f,
+            shape = menuShape,
+            color = MaterialTheme.colorScheme.primary,
+            reduceEffects = reduceEffects,
+            maxElevation = 10.dp,
+            borderWidth = 0.5.dp,
+        )
         Popup(
+            alignment = Alignment.TopEnd,
+            offset = IntOffset(0, yOffsetPx),
             onDismissRequest = onDismissRequest,
             properties = PopupProperties(focusable = true),
         ) {
-            GlasmioContextMenu(
-                visible = expanded,
-                modifier = modifier,
-                backdrop = LocalGlassBackdrop.current,
-            ) { _ ->
-                items.forEach { item ->
-                    GlasmioMenuItem(
-                        title = item.label,
-                        onClick = {
-                            onDismissRequest()
-                            item.onClick()
-                        },
-                        destructive = item.destructive,
-                        backdrop = LocalGlassBackdrop.current,
-                        enabled = item.enabled,
-                        icon = item.icon,
-                    )
+            ApplySmoothBlurredPopupWindow(enableBlur = !reduceEffects)
+            var actionFired by remember(expanded) { mutableStateOf(false) }
+            Box(
+                modifier = modifier
+                    .widthIn(min = 210.dp, max = 256.dp)
+                    .heightIn(max = 320.dp)
+                    .then(glowMod)
+                    .graphicsLayer { alpha = (0.76f + 0.24f * glassTransparency).coerceIn(0.76f, 1f) },
+            ) {
+                GlasmioContextMenu(
+                    visible = expanded,
+                    modifier = Modifier.fillMaxWidth(),
+                    backdrop = LocalGlassBackdrop.current,
+                ) { _ ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                    ) {
+                        items.forEach { item ->
+                            GlasmioMenuItem(
+                                title = item.label,
+                                onClick = {
+                                    if (!actionFired) {
+                                        actionFired = true
+                                        onDismissRequest()
+                                        item.onClick()
+                                    }
+                                },
+                                destructive = item.destructive,
+                                backdrop = LocalGlassBackdrop.current,
+                                enabled = item.enabled,
+                                icon = item.icon,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1773,13 +1847,15 @@ fun AppContextMenu(
                         .clip(ContextMenuShape)
                         .background(glassBg)
                         .background(
-                            Brush.verticalGradient(
-                                colorStops = arrayOf(
-                                    0f to topHighlight,
-                                    0.18f to Color.Transparent,
-                                    1f to Color.Black.copy(alpha = if (isDark) 0.20f else 0.04f),
-                                ),
-                            ),
+                            remember(topHighlight, isDark) {
+                                Brush.verticalGradient(
+                                    colorStops = arrayOf(
+                                        0f to topHighlight,
+                                        0.18f to Color.Transparent,
+                                        1f to Color.Black.copy(alpha = if (isDark) 0.20f else 0.04f),
+                                    ),
+                                )
+                            },
                         )
                         .border(BorderStroke(1.dp, borderCol), ContextMenuShape),
                 ) {
@@ -2113,10 +2189,16 @@ fun AppSheet(
 ) {
     val scheme = MaterialTheme.colorScheme
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val containerColor = if (LocalLiquidGlassExperimental.current) {
+        val glassTransparency = LocalLiquidGlassTransparency.current.coerceIn(0.1f, 1.0f)
+        scheme.surface.copy(alpha = (0.78f + 0.20f * glassTransparency).coerceIn(0.75f, 0.98f))
+    } else {
+        scheme.surface
+    }
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         sheetState = sheetState,
-        containerColor = scheme.surface,
+        containerColor = containerColor,
         contentColor = scheme.onSurface,
         modifier = modifier,
         content = content,

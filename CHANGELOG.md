@@ -2,6 +2,21 @@
 
 All notable changes to Pro Notes are documented here.
 
+## v18.2.0 - 2026-12-01
+
+### Stability & Fixes
+- **Startup Crash Fix:** Added `WorkDatabase_Impl` ProGuard keep rules to prevent release-build crashes on launch.
+- **Dropdown & Menu Fixes:** Improved dropdown positioning, theming, and Liquid Glass adaptation across the library and editor.
+
+### Interface & Visuals
+- **Glasmio Liquid Glass UI:** Added Liquid Glass surface styling with customizable transparency and glow sliders in Settings.
+- **iOS-Like Bottom Nav Bar:** Redesigned the document screen bottom navigation bar with a floating, iOS-inspired glass pill layout.
+
+### Performance
+- **Library & Scrolling Polish:** Optimized list/grid keys and Liquid Glass surface rendering for smoother scrolling and reduced recomposition overhead.
+
+---
+
 ## v18.1.0 - 2026-11-29
 
 ### Editor & Stylus

@@ -195,6 +195,9 @@ import com.pronotes.app.ui.AppSegmentedControl
 import com.pronotes.app.ui.AppSurface
 import com.pronotes.app.ui.AppToggle
 import com.pronotes.app.ui.ColorEditorDialog
+import com.pronotes.app.ui.LocalLiquidGlassExperimental
+import com.pronotes.app.ui.LocalLiquidGlassGlow
+import com.pronotes.app.ui.LocalLiquidGlassTransparency
 import com.pronotes.app.ui.LocalReduceMotion
 import com.pronotes.app.ui.LocalScrollStacking
 import com.pronotes.app.ui.GlowingWorkspace
@@ -1447,12 +1450,28 @@ fun LibraryScreen(
                     val dragState = rememberDraggableState { delta ->
                         sidebarDragOffsetPx = (sidebarDragOffsetPx + delta).coerceIn(-drawerWidthPx, 0f)
                     }
+                    val useLiquidGlass = LocalLiquidGlassExperimental.current
+                    val glassTransparency = LocalLiquidGlassTransparency.current.coerceIn(0.1f, 1.0f)
+                    val glassGlow = LocalLiquidGlassGlow.current.coerceIn(0.0f, 1.0f)
+                    val drawerDark = barScheme.surface.luminance() < 0.4f
+                    val drawerBg = if (useLiquidGlass) {
+                        barScheme.surface.copy(alpha = (0.35f + glassTransparency * 0.55f).coerceIn(0.32f, 0.94f))
+                    } else {
+                        barScheme.surface
+                    }
+                    val drawerBorderAlpha = if (useLiquidGlass) {
+                        (0.18f + glassGlow * 0.36f).coerceIn(0.15f, 0.65f)
+                    } else if (drawerDark) {
+                        0.36f
+                    } else {
+                        0.28f
+                    }
                     Surface(
                         shape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp),
-                        color = barScheme.surface,
+                        color = drawerBg,
                         border = BorderStroke(
                             1.dp,
-                            barScheme.outlineVariant.copy(alpha = if (barScheme.surface.luminance() < 0.4f) 0.36f else 0.28f),
+                            barScheme.outlineVariant.copy(alpha = drawerBorderAlpha),
                         ),
                         shadowElevation = if (com.pronotes.app.ui.LocalReduceEffects.current) 0.dp else 18.dp,
                         modifier = Modifier
@@ -1690,7 +1709,7 @@ fun LibraryScreen(
             confirmButton = { TextButton(onClick = { bulkMoveOpen = false }) { Text("Cancel") } },
             text = {
                 LazyColumn(Modifier.heightIn(max = 360.dp)) {
-                    item { MoveRow("Documents", null) { bulkMoveOpen = false; dropInto("notes:"+selectedDocuments.joinToString(","), null) } }
+                    item(key = "root-documents") { MoveRow("Documents", null) { bulkMoveOpen = false; dropInto("notes:"+selectedDocuments.joinToString(","), null) } }
                     items(lib.folders, key = { it.id }) { folder ->
                         MoveRow(folder.name, folder) { bulkMoveOpen = false; dropInto("notes:"+selectedDocuments.joinToString(","), folder.id) }
                     }
@@ -1707,7 +1726,7 @@ fun LibraryScreen(
             title = { Text("Move to") },
             text = {
                 LazyColumn(Modifier.heightIn(max = 360.dp)) {
-                    item {
+                    item(key = "root-documents") {
                         MoveRow("Documents", null) {
                             moving = null
                             scope.launch { if (e is Entry.F) repo.moveFolder(e.folder.id, null) else repo.moveNotebook((e as Entry.N).note.id, null) }
@@ -2199,15 +2218,29 @@ private fun ListRow(e: Entry, repo: Repository, a: TileActions) {
         is Entry.N -> Color(e.note.coverColor)
     }
     // High-opacity frosted deck surface matching Settings iOS stack cards so overlapping cards stay crisp
-    val cardBg = if (selected) {
-        lerp(scheme.surfaceContainerHigh, scheme.primary, if (dark) 0.22f else 0.14f).copy(alpha = 0.98f)
+    val useLiquidGlass = LocalLiquidGlassExperimental.current
+    val glassTransparency = LocalLiquidGlassTransparency.current.coerceIn(0.1f, 1.0f)
+    val glassGlow = LocalLiquidGlassGlow.current.coerceIn(0.0f, 1.0f)
+    val cardAlpha = if (useLiquidGlass) {
+        (0.28f + glassTransparency * 0.62f).coerceIn(0.25f, 0.96f)
     } else if (dark) {
-        lerp(scheme.surfaceContainerHigh, accent, 0.05f).copy(alpha = 0.97f)
+        0.97f
     } else {
-        lerp(scheme.surfaceContainerLowest, scheme.surfaceContainerHigh, 0.42f).copy(alpha = 0.98f)
+        0.98f
+    }
+    val cardBg = if (selected) {
+        lerp(scheme.surfaceContainerHigh, scheme.primary, if (dark) 0.22f else 0.14f).copy(alpha = if (useLiquidGlass) (cardAlpha + 0.06f).coerceAtMost(0.98f) else 0.98f)
+    } else if (dark) {
+        lerp(scheme.surfaceContainerHigh, accent, 0.05f).copy(alpha = cardAlpha)
+    } else {
+        lerp(scheme.surfaceContainerLowest, scheme.surfaceContainerHigh, 0.42f).copy(alpha = cardAlpha)
     }
     val borderBrush = if (selected) {
         Brush.verticalGradient(listOf(scheme.primary.copy(alpha = 0.85f), scheme.primary.copy(alpha = 0.45f)))
+    } else if (useLiquidGlass) {
+        val topAlpha = (0.22f + glassGlow * 0.45f).coerceIn(0.18f, 0.78f)
+        val bottomAlpha = (0.06f + glassGlow * 0.22f).coerceIn(0.05f, 0.35f)
+        Brush.verticalGradient(listOf(Color.White.copy(alpha = topAlpha), Color.White.copy(alpha = bottomAlpha)))
     } else if (dark) {
         Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.06f)))
     } else {
