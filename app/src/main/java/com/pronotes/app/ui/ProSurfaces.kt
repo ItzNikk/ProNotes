@@ -308,7 +308,7 @@ fun AppSurface(
             navigationSurfaceColor = tintedSurface,
             emphasis = GlassEmphasis.Regular,
             enabled = enabled,
-            sampleBackdrop = !LocalInDialogWindow.current,
+            sampleBackdrop = (role == SurfaceRole.Chrome || role == SurfaceRole.Popover) && !LocalInDialogWindow.current,
             onClick = onClick,
         ) {
             CompositionLocalProvider(LocalContentColor provides fg) {
@@ -381,7 +381,8 @@ fun AppCard(
     val bg = containerColor ?: if (hero) scheme.surfaceContainerHigh else scheme.surface
     val fg = readableSurfaceText(bg, scheme.onSurface)
 
-    if (LocalLiquidGlassExperimental.current) {
+    val glassEnabled = LocalLiquidGlassExperimental.current
+    if (glassEnabled && hero) {
         val glassTransparency = LocalLiquidGlassTransparency.current.coerceIn(0.1f, 1.0f)
         val glassGlow = LocalLiquidGlassGlow.current.coerceIn(0.0f, 1.0f)
         val tintedCard = (containerColor ?: bg).let {
@@ -429,7 +430,7 @@ fun AppCard(
     Surface(
         modifier = cardMod,
         shape = shape,
-        color = bg,
+        color = if (glassEnabled) bg.copy(alpha = bg.alpha * LocalLiquidGlassTransparency.current) else bg,
         contentColor = fg,
         border = BorderStroke(1.dp, scheme.outlineVariant),
     ) {
@@ -652,7 +653,7 @@ fun AppPill(
             reduceEffects = reduceEffects,
             maxElevation = 8.dp,
         )
-        val sample = !LocalInDialogWindow.current
+        val sample = selected && !LocalInDialogWindow.current
         if (onClick != null) {
             GlasmioButton(
                 onClick = onClick,

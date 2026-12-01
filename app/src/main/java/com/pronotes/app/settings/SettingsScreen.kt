@@ -175,7 +175,7 @@ import com.pronotes.app.ui.AppToggle
 import com.pronotes.app.ui.GradientTitle
 import com.pronotes.app.ui.LocalLiquidGlassExperimental
 import com.pronotes.app.ui.ProButtonPalette
-import io.github.neoruaa.glasmio.ui.GlasmioSlider
+import androidx.compose.material3.Slider
 import io.github.neoruaa.glasmio.ui.GlasmioSwitch
 import com.pronotes.app.ui.ProIcon
 import com.pronotes.app.ui.ProIconView
@@ -1422,34 +1422,20 @@ private fun Detail(
                                     Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                                     verticalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text("Glass transparency", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                                        Text("${(s.liquidGlassTransparency.coerceIn(0.1f, 1.0f) * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
+                                    GlassAdjustment("Glass transparency", s.liquidGlassTransparency, 0.1f..1f) { value ->
+                                        up { it.copy(liquidGlassTransparency = value) }
                                     }
-                                    GlasmioSlider(
-                                        value = s.liquidGlassTransparency.coerceIn(0.1f, 1.0f),
-                                        onValueChange = { v -> up { it.copy(liquidGlassTransparency = v.coerceIn(0.1f, 1.0f)) } },
-                                        valueRange = 0.1f..1.0f,
-                                        modifier = Modifier.fillMaxWidth(),
-                                    )
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text("Glow effect", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                                        Text("${(s.liquidGlassGlow.coerceIn(0f, 1f) * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
+                                    GlassAdjustment("Glow effect", s.liquidGlassGlow, 0f..1f) { value ->
+                                        up { it.copy(liquidGlassGlow = value) }
                                     }
-                                    GlasmioSlider(
-                                        value = s.liquidGlassGlow.coerceIn(0f, 1f),
-                                        onValueChange = { v -> up { it.copy(liquidGlassGlow = v.coerceIn(0f, 1f)) } },
-                                        valueRange = 0f..1f,
-                                        modifier = Modifier.fillMaxWidth(),
-                                    )
                                 }
-                                Toggle(
-                                    "iOS-like bottom nav bar (Document screen)",
-                                    "Floating Liquid Glass pill navigation bar at the bottom of the Document screen",
-                                    s.iosBottomNavBarExperimental,
-                                ) { v -> up { it.copy(iosBottomNavBarExperimental = v) } }
                             }
                         }
+                        Toggle(
+                            "Library bottom navigation",
+                            "Show Documents, Recent, Favorites and Settings below the library",
+                            s.iosBottomNavBarExperimental,
+                        ) { enabled -> up { it.copy(iosBottomNavBarExperimental = enabled) } }
                         Toggle("Colorful gradient text", "Vibrant multi-color gradients on titles, headers, and sections", s.colorfulUiText) { v ->
                             up { it.copy(colorfulUiText = v, gradientTitles = v) }
                         }
@@ -2067,6 +2053,22 @@ private fun Section(title: String, content: @Composable () -> Unit) {
             Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) { content() }
         }
     }
+}
+
+@Composable
+private fun GlassAdjustment(label: String, value: Float, range: ClosedFloatingPointRange<Float>, onCommit: (Float) -> Unit) {
+    var draft by remember(value) { mutableStateOf(value.coerceIn(range)) }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+        Text("${(draft * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
+    }
+    Slider(
+        value = draft,
+        onValueChange = { draft = it },
+        onValueChangeFinished = { if (draft != value) onCommit(draft) },
+        valueRange = range,
+        modifier = Modifier.fillMaxWidth(),
+    )
 }
 
 @Composable

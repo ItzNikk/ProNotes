@@ -2,6 +2,14 @@
 
 All notable changes to Pro Notes are documented here.
 
+## Unreleased
+
+- The library dock now opens Documents, Recent, Favorites and Settings. Documents shows notebooks and folders together. The dock can be enabled independently of Liquid Glass.
+- The dock shares one glass surface across its tabs. Scrolling cards and inactive pills do less backdrop rendering.
+- Canceled pen and finger gestures now release editor input state. Pages can reuse cached artwork after a selection, and scrolling avoids repeatedly scanning unchanged page items for embedded web content.
+- Reader Mode prioritizes visible pages, limits bitmap size for tall PDFs, and serializes rendering and cleanup when closing a book.
+- Opening where you left off now keeps the library behind the restored editor or Settings screen, so Back can return to Documents. Toggling glass preserves the current navigation stack.
+
 ## v18.2.0 - 2026-12-01
 
 ### Stability & Fixes

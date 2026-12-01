@@ -1496,7 +1496,7 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         predictor.record(event)
         val action = normalizeStylusAction(event)
         val now = SystemClock.uptimeMillis()
-        when (event.actionMasked) {
+        when (action) {
             MotionEvent.ACTION_DOWN -> {
                 touchActive = true
                 // A swipe that starts while a page turn is still animating counts from its target page.
@@ -1580,7 +1580,8 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                 action == MotionEvent.ACTION_UP || (action == MotionEvent.ACTION_POINTER_UP && event.actionIndex == sIdx) -> {
                     touchActive = false
                     host.onPenActive(false)
-                    handleDraw(event, MotionEvent.ACTION_UP, stylusPointer)
+                    if ((event.flags and MotionEvent.FLAG_CANCELED) != 0) cancelCurrent(event)
+                    else handleDraw(event, MotionEvent.ACTION_UP, stylusPointer)
                     stylusPointer = -1
                     ignoreFingers = action == MotionEvent.ACTION_POINTER_UP
                 }
@@ -1596,9 +1597,10 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         if ((event.flags and MotionEvent.FLAG_CANCELED) != 0 &&
             (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP || action == MotionEvent.ACTION_CANCEL)
         ) {
-            cancelCurrent(event)
             if (mode == Mode.PAN) endPan()
-            ignoreFingers = true
+            cancelCurrent(event)
+            host.onPenActive(false)
+            ignoreFingers = action == MotionEvent.ACTION_POINTER_UP
             return true
         }
         val palmMs = (850L / settings.touchSensitivity.coerceIn(0.4f, 2.0f)).toLong()
@@ -2450,6 +2452,8 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
+        stopScrollAnimations()
+        removeCallbacks(detailRunnable)
         removeCallbacks(holdRunnable)
         removeCallbacks(circleHoldRunnable)
         removeCallbacks(stickyHoldRunnable)

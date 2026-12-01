@@ -673,7 +673,7 @@ internal class NoteCanvasDocLayer(
                 }
             }
             when {
-                i != owner.selectionPage -> r.drawPageItemsCached(canvas, p, p.items, m)
+                i != owner.selectionPage || owner.liveMatrix == null -> r.drawPageItemsCached(canvas, p, p.items, m)
                 sourceItems != null -> r.drawPageItemsCached(canvas, p, remainingItems, m)
                 else -> r.drawItems(canvas, p.items, m, transform = owner.liveMatrix, transformIds = owner.selection)
             }

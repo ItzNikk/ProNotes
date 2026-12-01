@@ -899,14 +899,19 @@ fun BookReaderScreen(
             override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
         }
     }
-    val readyTrigger = remember { mutableStateMapOf<String, Int>() }
+    val renderDispatcher = remember(bookId) { Dispatchers.Default.limitedParallelism(1) }
+    val disposed = remember(bookId) { java.util.concurrent.atomic.AtomicBoolean(false) }
+    val readyTrigger = remember(bookId) { mutableStateMapOf<String, Int>() }
 
     DisposableEffect(bookId) {
         onDispose {
             com.pronotes.app.audio.ReadAloudEngine.stop()
-            pdfPages.close()
-            bitmapCache.evictAll()
-            pageRenderer.evictCaches()
+            disposed.set(true)
+            kotlinx.coroutines.CoroutineScope(renderDispatcher).launch {
+                pdfPages.close()
+                bitmapCache.evictAll()
+                pageRenderer.evictCaches()
+            }
         }
     }
 
@@ -1073,18 +1078,30 @@ fun BookReaderScreen(
         }
     }
     // Helper to render/fetch bitmap into cache
-    suspend fun ensureRendered(pageIdx: Int, widthPx: Int, nightMode: Boolean): Bitmap? {
-        if (pageIdx !in pages.indices) return null
-        val key = "$pageIdx@$widthPx@$nightMode"
+    suspend fun ensureRendered(pageIdx: Int, widthPx: Int): Bitmap? {
+        val page = pages.getOrNull(pageIdx) ?: return null
+        val key = "$pageIdx@$widthPx"
         bitmapCache.get(key)?.let { return it }
-        return withContext(Dispatchers.Default) {
+        return withContext(renderDispatcher) {
+            if (disposed.get()) return@withContext null
             bitmapCache.get(key)?.let { return@withContext it }
-            val page = pages[pageIdx]
-            val scale = (widthPx.toFloat() / page.width.coerceAtLeast(1f)).coerceIn(0.25f, 2.5f)
+            if (!page.width.isFinite() || !page.height.isFinite() || page.width <= 0 || page.height <= 0) return@withContext null
+            val pixelBudget = bitmapCache.maxSize() / 16.0
+            val scale = minOf(
+                widthPx.toDouble() / page.width,
+                2.5,
+                4096.0 / maxOf(page.width, page.height),
+                kotlin.math.sqrt(pixelBudget / (page.width.toDouble() * page.height)),
+            ).toFloat()
             val w = (page.width * scale).roundToInt().coerceAtLeast(1)
             val h = (page.height * scale).roundToInt().coerceAtLeast(1)
             val pdfBmp = if (page.pdfPage >= 0 && pdfPages.exists) {
-                pdfPages.render(page.pdfPage, w, h, useCache = true)
+                try {
+                    pdfPages.render(page.pdfPage, w, h, useCache = false)
+                } catch (error: Exception) {
+                    android.util.Log.w("BookReader", "Unable to render PDF page ${page.pdfPage}", error)
+                    null
+                }
             } else null
             val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             out.eraseColor(android.graphics.Color.WHITE)
@@ -1193,7 +1210,7 @@ fun BookReaderScreen(
 
         // Prefetch current and adjacent pages scaled by PerformanceMode
         val prefetchDepth = appSettings.performanceMode.pdfPrefetchPages
-        LaunchedEffect(loaded, currentPage, effectiveSpread, renderWidthPx, theme.isDark, prefetchDepth) {
+        LaunchedEffect(loaded, currentPage, effectiveSpread, renderWidthPx, prefetchDepth, bookId) {
             if (!loaded || pages.isEmpty()) return@LaunchedEffect
             val order = buildList {
                 add(currentPage)
@@ -1210,14 +1227,18 @@ fun BookReaderScreen(
                 }
             }.distinct().filter { it in pages.indices }
 
+            var bytesInWorkingSet = 0
             for (idx in order) {
-                launch { ensureRendered(idx, renderWidthPx, theme.isDark) }
+                // Reserve room for the next page without evicting the visible spread.
+                if (bytesInWorkingSet > bitmapCache.maxSize() * 3 / 4) break
+                val bitmap = ensureRendered(idx, renderWidthPx) ?: continue
+                bytesInWorkingSet += bitmap.allocationByteCount
             }
         }
 
         fun cachedPageBmp(idx: Int): Bitmap? {
             if (idx !in pages.indices) return null
-            val key = "$idx@$renderWidthPx@${theme.isDark}"
+            val key = "$idx@$renderWidthPx"
             // Observing readyTrigger[key] ensures Compose recomposes once background render finishes
             @Suppress("UNUSED_VARIABLE")
             val v = readyTrigger[key]

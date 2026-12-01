@@ -146,7 +146,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
-                val appContent: @Composable () -> Unit = {
+                val appContent = androidx.compose.runtime.remember { androidx.compose.runtime.movableContentOf {
                     com.pronotes.app.ui.UpdateDialogHost()
                     com.pronotes.app.data.CloudSignInDialogHost()
                     val nav = rememberNavController()
@@ -190,7 +190,16 @@ class MainActivity : ComponentActivity() {
                     val openSettings: () -> Unit = {
                         if (nav.currentDestination?.route != "settings") nav.navigate("settings") { launchSingleTop = true }
                     }
+                    var resumePending by androidx.compose.runtime.saveable.rememberSaveable {
+                        androidx.compose.runtime.mutableStateOf(savedInstanceState == null)
+                    }
                     androidx.compose.runtime.LaunchedEffect(widgetAction) {
+                        if (resumePending) {
+                            resumePending = false
+                            if (widgetAction.isEmpty() && pendingImport == null && initialDestination != "library") {
+                                nav.navigate(initialDestination)
+                            }
+                        }
                         if (widgetAction.isNotEmpty()) {
                             val repo = com.pronotes.app.data.Repository.get(this@MainActivity)
                             val id = when (widgetAction) {
@@ -208,7 +217,7 @@ class MainActivity : ComponentActivity() {
                     }
                     NavHost(
                         navController = nav,
-                        startDestination = initialDestination,
+                        startDestination = "library",
                         enterTransition = { com.pronotes.app.ui.ProMotion.screenEnter(reduceMotion, perfMode, motionStyle) },
                         exitTransition = { com.pronotes.app.ui.ProMotion.screenExit(reduceMotion, perfMode, motionStyle) },
                         popEnterTransition = { com.pronotes.app.ui.ProMotion.screenPopEnter(reduceMotion, perfMode, motionStyle) },
@@ -255,7 +264,7 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                     }
-                }
+                } }
 
                 // A Surface gives every screen the right text colour in light and dark mode.
                 androidx.compose.material3.Surface(

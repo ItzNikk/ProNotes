@@ -21,6 +21,10 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -198,9 +202,6 @@ import com.pronotes.app.ui.ColorEditorDialog
 import androidx.compose.ui.zIndex
 import com.pronotes.app.ui.LocalIosBottomNavBarExperimental
 import com.pronotes.app.ui.LocalLiquidGlassExperimental
-import io.github.neoruaa.glasmio.icons.SfSymbol
-import io.github.neoruaa.glasmio.ui.GlasmioNavigationBar
-import io.github.neoruaa.glasmio.ui.GlasmioTabItem
 import com.pronotes.app.ui.LocalLiquidGlassGlow
 import com.pronotes.app.ui.LocalLiquidGlassTransparency
 import com.pronotes.app.ui.LocalReduceMotion
@@ -224,7 +225,6 @@ import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
 
-private enum class LibraryBottomTab { NOTES, FOLDERS }
 private enum class Section(val label: String) {
     DOCUMENTS("Documents"),
     FAVORITES("Favorites"),
@@ -239,6 +239,57 @@ private fun Section.localizedLabel(strings: com.pronotes.app.data.AppStrings): S
     Section.TRASH -> strings.trash
 }
 
+@Composable
+private fun LibraryDock(
+    section: Section,
+    onSection: (Section) -> Unit,
+    onSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val strings = com.pronotes.app.data.LocalAppStrings.current
+    AppSurface(
+        modifier = modifier,
+        role = SurfaceRole.Chrome,
+        shape = RoundedCornerShape(30.dp),
+        shadowElevation = 4.dp,
+        contentPadding = PaddingValues(4.dp),
+    ) {
+        Row(Modifier.fillMaxWidth().selectableGroup()) {
+            DockTab(strings.documents, Icons.Rounded.Folder, section == Section.DOCUMENTS,
+                Modifier.weight(1f)) { onSection(Section.DOCUMENTS) }
+            DockTab(strings.recent, Icons.Rounded.AccessTime, section == Section.RECENT,
+                Modifier.weight(1f)) { onSection(Section.RECENT) }
+            DockTab(strings.favorites, Icons.Rounded.StarBorder, section == Section.FAVORITES,
+                Modifier.weight(1f)) { onSection(Section.FAVORITES) }
+            DockTab(strings.settings, Icons.Rounded.Settings, false, Modifier.weight(1f), onSettings)
+        }
+    }
+}
+
+@Composable
+private fun DockTab(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    modifier: Modifier,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val tint = if (selected) scheme.onSecondaryContainer else scheme.onSurfaceVariant
+    Column(
+        modifier = modifier.clip(RoundedCornerShape(26.dp))
+            .background(if (selected) scheme.secondaryContainer else Color.Transparent)
+            .selectable(selected = selected, role = Role.Tab, onClick = onClick)
+            .heightIn(min = 52.dp)
+            .padding(horizontal = 2.dp, vertical = 3.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(19.dp))
+        Text(label, style = MaterialTheme.typography.labelSmall, color = tint,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
 private enum class SortBy(val label: String) {
     MODIFIED("Date modified"),
     CREATED("Date created"),
@@ -617,19 +668,7 @@ fun LibraryScreen(
         }.toImmutableList()
     }
 
-    val iosBottomNavEnabled = LocalLiquidGlassExperimental.current && LocalIosBottomNavBarExperimental.current
-    var selectedBottomTab by remember { mutableStateOf(LibraryBottomTab.NOTES) }
-    val displayedEntries: ImmutableList<Entry> = remember(entries, iosBottomNavEnabled, selectedBottomTab, section, folderId) {
-        if (!iosBottomNavEnabled || section != Section.DOCUMENTS || folderId != null) {
-            entries
-        } else {
-            when (selectedBottomTab) {
-                LibraryBottomTab.NOTES -> entries.filterIsInstance<Entry.N>().toImmutableList()
-                LibraryBottomTab.FOLDERS -> entries.filterIsInstance<Entry.F>().toImmutableList()
-            }
-        }
-    }
-
+    val showBottomNav = LocalIosBottomNavBarExperimental.current
     val appStrings = com.pronotes.app.data.LocalAppStrings.current
     val currentFolder = lib.folders.firstOrNull { it.id == folderId }
     val title = if (section == Section.DOCUMENTS && currentFolder != null) currentFolder.name else section.localizedLabel(appStrings)
@@ -1206,7 +1245,7 @@ fun LibraryScreen(
                                           libraryScrollHeader()
                                       }
                                       items(
-                                          displayedEntries,
+                                          entries,
                                           key = { keyOf(it) },
                                           contentType = { if (it is Entry.F) "folder_row" else "note_row" },
                                       ) { e ->
@@ -1248,7 +1287,7 @@ fun LibraryScreen(
                                           libraryScrollHeader()
                                       }
                                       items(
-                                          displayedEntries,
+                                          entries,
                                           key = { keyOf(it) },
                                           contentType = { if (it is Entry.F) "folder_tile" else "note_tile" },
                                       ) { e ->
@@ -1315,7 +1354,7 @@ fun LibraryScreen(
                           horizontalArrangement = Arrangement.spacedBy(6.dp),
                           verticalAlignment = Alignment.CenterVertically,
                       ) {
-                          Section.entries.forEach { dest ->
+                          if (!showBottomNav) Section.entries.forEach { dest ->
                               val isSel = section == dest
                               AppSurface(
                                   role = SurfaceRole.Control,
@@ -1397,7 +1436,7 @@ fun LibraryScreen(
                           ) {
                               ProIconView(ProIcon.SEARCH, if (searching) Color.White else ProButtonPalette.VibrantOrange, Modifier.size(18.dp))
                           }
-                          AppPill(
+                          if (!showBottomNav) AppPill(
                               tint = ProButtonPalette.MintTeal,
                               onClick = onSettings,
                               contentPadding = PaddingValues(8.dp),
@@ -1407,51 +1446,23 @@ fun LibraryScreen(
                       }
                   }
 
-                  // Feather-soft bottom edge blur (matching SettingsScreen)
-                  com.pronotes.app.ui.SoftEdgeBackdrop(
-                      top = false,
-                      hazeState = libraryHazeState,
-                      surfaceColor = barScheme.surface,
-                      extraHeight = 68.dp,
-                      modifier = Modifier.align(Alignment.BottomCenter),
-                  )
-
-                  if (iosBottomNavEnabled) {
-                      val navItems = remember {
-                          listOf(
-                              GlasmioTabItem(LibraryBottomTab.NOTES, "Notes", SfSymbol.Layers, "Notes"),
-                              GlasmioTabItem(LibraryBottomTab.FOLDERS, "Folders", SfSymbol.Sparkles, "Folders"),
-                          )
-                      }
-                      val collapseProgress = remember { mutableFloatStateOf(0f) }
-                      Box(
-                          modifier = Modifier
-                              .align(Alignment.BottomCenter)
-                              .fillMaxWidth()
-                              .zIndex(20f)
+                  if (showBottomNav && !supportCard && !sidebar) {
+                      LibraryDock(
+                          section = section,
+                          onSection = { destination ->
+                              section = destination
+                              folderId = null
+                              searching = false
+                              query = ""
+                          },
+                          onSettings = onSettings,
+                          modifier = Modifier.align(Alignment.BottomCenter)
                               .navigationBarsPadding()
-                              .padding(horizontal = 24.dp, vertical = 10.dp),
-                          contentAlignment = Alignment.Center,
-                      ) {
-                          GlasmioNavigationBar(
-                              items = navItems,
-                              selectedKey = selectedBottomTab,
-                              onSelected = { tab ->
-                                  selectedBottomTab = tab
-                                  section = Section.DOCUMENTS
-                                  folderId = null
-                              },
-                              onExpand = {
-                                  section = Section.DOCUMENTS
-                                  folderId = null
-                              },
-                              modifier = Modifier.fillMaxWidth(),
-                              compactProgress = collapseProgress,
-                              compactSize = 64.dp,
-                          )
-                      }
+                              .padding(horizontal = 12.dp, vertical = 8.dp)
+                              .widthIn(max = 460.dp)
+                              .fillMaxWidth(),
+                      )
                   }
-
                   if (supportCard) {
                       Box(
                           Modifier

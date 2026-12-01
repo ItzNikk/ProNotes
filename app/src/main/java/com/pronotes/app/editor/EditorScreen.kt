@@ -1022,8 +1022,15 @@ fun EditorScreen(
                                     it.renderer = vm.renderer()
                                     it.settings = settings
                                     it.tool = vm.tool
+                                    var lastViewportItems: List<PageItem>? = null
+                                    var hasEmbeddedWebPage = false
                                     it.onViewportChanged = {
-                                        if (vm.currentPage?.items?.any { item -> item is WebLinkItem && item.embedded } == true) {
+                                        val items = vm.currentPage?.items
+                                        if (items !== lastViewportItems) {
+                                            lastViewportItems = items
+                                            hasEmbeddedWebPage = items?.any { item -> item is WebLinkItem && item.embedded } == true
+                                        }
+                                        if (hasEmbeddedWebPage) {
                                             viewportTickState.intValue++
                                         }
                                     }

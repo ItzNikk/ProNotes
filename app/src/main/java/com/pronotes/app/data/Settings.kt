@@ -403,7 +403,7 @@ data class AppSettings(
     val liquidGlassExperimental: Boolean = false,
     val liquidGlassTransparency: Float = 0.7f,
     val liquidGlassGlow: Float = 0.5f,
-    val iosBottomNavBarExperimental: Boolean = false,
+    val iosBottomNavBarExperimental: Boolean = true,
     val showHoverTooltips: Boolean = true,
     // library
     val thumbCovers: Boolean = false,
@@ -708,6 +708,8 @@ class SettingsStore private constructor(context: Context, file: String = "settin
             classicAppearance = b("classicAppearance", d.classicAppearance),
             reduceEffects = b("reduceEffects", d.reduceEffects),
             liquidGlassExperimental = b("liquidGlassExperimental", d.liquidGlassExperimental),
+            liquidGlassTransparency = prefs.getFloat("liquidGlassTransparency", d.liquidGlassTransparency).coerceIn(0.1f, 1f),
+            liquidGlassGlow = prefs.getFloat("liquidGlassGlow", d.liquidGlassGlow).coerceIn(0f, 1f),
             showHoverTooltips = b("showHoverTooltips", d.showHoverTooltips),
             thumbCovers = b("thumbCovers", d.thumbCovers),
             pomodoroMinutes = prefs.getInt("pomodoroMinutes", d.pomodoroMinutes),
@@ -869,6 +871,8 @@ class SettingsStore private constructor(context: Context, file: String = "settin
         putB("classicAppearance", prev.classicAppearance, s.classicAppearance)
         putB("reduceEffects", prev.reduceEffects, s.reduceEffects)
         putB("liquidGlassExperimental", prev.liquidGlassExperimental, s.liquidGlassExperimental)
+        putF("liquidGlassTransparency", prev.liquidGlassTransparency, s.liquidGlassTransparency)
+        putF("liquidGlassGlow", prev.liquidGlassGlow, s.liquidGlassGlow)
         putB("showHoverTooltips", prev.showHoverTooltips, s.showHoverTooltips)
         putB("thumbCovers", prev.thumbCovers, s.thumbCovers)
         putI("pomodoroMinutes", prev.pomodoroMinutes, s.pomodoroMinutes)

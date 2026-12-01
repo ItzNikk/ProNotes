@@ -320,6 +320,7 @@ fun ProNotesTheme(content: @Composable () -> Unit) {
         if (rtlReady) LayoutDirection.Rtl else LayoutDirection.Ltr
     }
     val useGlasmio = settings.liquidGlassExperimental &&
+        perf != PerformanceMode.BATTERY_SAVER &&
         !settings.classicAppearance &&
         !settings.reduceEffects &&
         android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
@@ -340,7 +341,7 @@ fun ProNotesTheme(content: @Composable () -> Unit) {
         LocalLiquidGlassExperimental provides useGlasmio,
         LocalLiquidGlassTransparency provides settings.liquidGlassTransparency.coerceIn(0.1f, 1.0f),
         LocalLiquidGlassGlow provides settings.liquidGlassGlow.coerceIn(0f, 1f),
-        LocalIosBottomNavBarExperimental provides (useGlasmio && settings.iosBottomNavBarExperimental),
+        LocalIosBottomNavBarExperimental provides settings.iosBottomNavBarExperimental,
         LocalAppStrings provides appStrings,
         LocalAppLanguage provides appLanguageOpt,
         LocalLayoutDirection provides layoutDirection,
