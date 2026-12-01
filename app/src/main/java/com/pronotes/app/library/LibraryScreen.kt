@@ -242,11 +242,54 @@ private fun Section.localizedLabel(strings: com.pronotes.app.data.AppStrings): S
 @Composable
 private fun LibraryDock(
     section: Section,
+    searching: Boolean,
     onSection: (Section) -> Unit,
+    onSearch: () -> Unit,
     onSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val strings = com.pronotes.app.data.LocalAppStrings.current
+    val useGlasmioNav = LocalLiquidGlassExperimental.current &&
+        com.pronotes.app.ui.LocalIosBottomNavBarExperimental.current
+    if (useGlasmioNav) {
+        val selectedIndex = when {
+            searching -> 2
+            section == Section.DOCUMENTS -> 0
+            else -> 1
+        }
+        io.github.neoruaa.glasmio.ui.GlasmioNavigationBar(
+            selectedKey = selectedIndex,
+            onSelected = { idx ->
+                when (idx) {
+                    0 -> onSection(Section.DOCUMENTS)
+                    1 -> onSection(Section.RECENT)
+                    2 -> onSearch()
+                }
+            },
+            onExpand = {},
+            compactProgress = remember { mutableFloatStateOf(0f) },
+            compactSize = 64.dp,
+            items = listOf(
+                io.github.neoruaa.glasmio.ui.GlasmioTabItem(
+                    key = 0,
+                    label = strings.documents,
+                    symbol = io.github.neoruaa.glasmio.icons.SfSymbol.Layers,
+                ),
+                io.github.neoruaa.glasmio.ui.GlasmioTabItem(
+                    key = 1,
+                    label = strings.recent,
+                    symbol = io.github.neoruaa.glasmio.icons.SfSymbol.Sparkles,
+                ),
+                io.github.neoruaa.glasmio.ui.GlasmioTabItem(
+                    key = 2,
+                    label = "Search",
+                    symbol = io.github.neoruaa.glasmio.icons.SfSymbol.Search,
+                ),
+            ),
+            modifier = modifier,
+        )
+        return
+    }
     AppSurface(
         modifier = modifier,
         role = SurfaceRole.Chrome,
@@ -1449,11 +1492,16 @@ fun LibraryScreen(
                   if (showBottomNav && !supportCard && !sidebar) {
                       LibraryDock(
                           section = section,
+                          searching = searching,
                           onSection = { destination ->
                               section = destination
                               folderId = null
                               searching = false
                               query = ""
+                          },
+                          onSearch = {
+                              searching = !searching
+                              if (!searching) query = ""
                           },
                           onSettings = onSettings,
                           modifier = Modifier.align(Alignment.BottomCenter)
