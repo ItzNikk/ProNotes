@@ -250,16 +250,51 @@ fun AppSurface(
     val baseElevation = if (shadowElevation > 0.dp) shadowElevation else when (role) {
         SurfaceRole.Popover -> 12.dp
         SurfaceRole.Sheet -> 8.dp
-        SurfaceRole.Chrome -> 2.dp
+        SurfaceRole.Chrome -> 4.dp
+        SurfaceRole.Capsule, SurfaceRole.Control -> 2.dp
         else -> 0.dp
     }
     val effectiveElevation = if (reduceEffects) 0.dp else baseElevation
+    val isGlassRole = !classic && !reduceEffects && (
+        role == SurfaceRole.Control || role == SurfaceRole.Capsule || role == SurfaceRole.Chrome || role == SurfaceRole.Popover
+    )
+    val darkSurface = scheme.background.luminance() < 0.45f
+    val glassFill = when {
+        !isGlassRole -> bg
+        containerColor != null -> if (bg.alpha > 0.86f) bg.copy(alpha = if (darkSurface) 0.72f else 0.82f) else bg
+        role == SurfaceRole.Control || role == SurfaceRole.Capsule ->
+            if (darkSurface) Color.White.copy(alpha = 0.085f) else Color.White.copy(alpha = 0.68f)
+        else -> bg
+    }
     val resolvedBorderColor = when {
         borderColor != null -> borderColor
-        role == SurfaceRole.Chrome || role == SurfaceRole.Popover || role == SurfaceRole.Sheet -> scheme.outlineVariant
+        role == SurfaceRole.Chrome || role == SurfaceRole.Popover || role == SurfaceRole.Sheet || isGlassRole ->
+            if (darkSurface) Color.White.copy(alpha = 0.16f) else scheme.outlineVariant.copy(alpha = 0.75f)
         else -> null
     }
-    val stroke = resolvedBorderColor?.let { BorderStroke(0.85.dp, it) }
+    val stroke = when {
+        isGlassRole && borderColor == null -> BorderStroke(
+            width = 0.9.dp,
+            brush = Brush.verticalGradient(
+                colors = if (darkSurface) {
+                    listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.06f))
+                } else {
+                    listOf(Color.White.copy(alpha = 0.85f), scheme.outlineVariant.copy(alpha = 0.50f))
+                },
+            ),
+        )
+        resolvedBorderColor != null -> BorderStroke(0.85.dp, resolvedBorderColor)
+        else -> null
+    }
+    val sheenBrush = if (isGlassRole) {
+        Brush.verticalGradient(
+            colors = if (darkSurface) {
+                listOf(Color.White.copy(alpha = 0.11f), Color.Transparent, Color.Black.copy(alpha = 0.12f))
+            } else {
+                listOf(Color.White.copy(alpha = 0.45f), Color.Transparent, Color.Black.copy(alpha = 0.03f))
+            },
+        )
+    } else null
 
     val interactionSource = remember { MutableInteractionSource() }
     val pressModifier = if (onClick != null) {
@@ -283,12 +318,14 @@ fun AppSurface(
             .clip(shape)
             .then(clickModifier),
         shape = shape,
-        color = bg,
+        color = glassFill,
         contentColor = fg,
         border = stroke,
     ) {
         CompositionLocalProvider(LocalContentColor provides fg) {
-            Box {
+            Box(
+                modifier = if (sheenBrush != null) Modifier.background(sheenBrush) else Modifier,
+            ) {
                 Box(Modifier.padding(contentPadding), content = content)
             }
         }
@@ -503,11 +540,16 @@ fun AppPill(
     val reduceMotion = LocalReduceMotion.current
     val perfMode = LocalPerformanceMode.current
     val motionStyle = LocalMotionStyle.current
+    val classic = LocalClassicAppearance.current
+    val reduceEffects = LocalReduceEffects.current
+    val glassEnabled = !classic && !reduceEffects
     val activeTint = tint ?: scheme.primary
     val bg by animateColorAsState(
         targetValue = when {
+            selected && glassEnabled -> activeTint.copy(alpha = if (dark) 0.88f else 0.92f)
             selected -> activeTint
             tint != null -> tint.copy(alpha = if (dark) 0.22f else 0.14f)
+            glassEnabled -> if (dark) Color.White.copy(alpha = 0.085f) else Color.White.copy(alpha = 0.66f)
             else -> scheme.surfaceVariant
         },
         animationSpec = ProMotion.quickTween(reduceMotion, 150),
@@ -527,15 +569,35 @@ fun AppPill(
         animationSpec = ProMotion.snappySpring(reduceMotion, perfMode, motionStyle),
         label = "pillScale",
     )
-    val borderTint by animateColorAsState(
+    val borderTop by animateColorAsState(
         targetValue = when {
-            selected -> Color.White.copy(alpha = if (dark) 0.24f else 0.28f)
-            tint != null -> tint.copy(alpha = if (dark) 0.34f else 0.24f)
+            selected -> Color.White.copy(alpha = if (dark) 0.44f else 0.50f)
+            tint != null -> tint.copy(alpha = if (dark) 0.46f else 0.34f)
+            glassEnabled -> if (dark) Color.White.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.88f)
             else -> scheme.outlineVariant.copy(alpha = if (dark) 0.55f else 0.72f)
         },
         animationSpec = ProMotion.quickTween(reduceMotion, 150),
-        label = "pillBorder",
+        label = "pillBorderTop",
     )
+    val borderBottom by animateColorAsState(
+        targetValue = when {
+            selected -> Color.White.copy(alpha = if (dark) 0.12f else 0.16f)
+            tint != null -> tint.copy(alpha = if (dark) 0.18f else 0.14f)
+            glassEnabled -> if (dark) Color.White.copy(alpha = 0.06f) else scheme.outlineVariant.copy(alpha = 0.45f)
+            else -> scheme.outlineVariant.copy(alpha = if (dark) 0.55f else 0.72f)
+        },
+        animationSpec = ProMotion.quickTween(reduceMotion, 150),
+        label = "pillBorderBottom",
+    )
+    val glassSheen = if (glassEnabled) {
+        Brush.verticalGradient(
+            colors = when {
+                selected -> listOf(Color.White.copy(alpha = 0.24f), Color.Transparent, Color.Black.copy(alpha = 0.14f))
+                dark -> listOf(Color.White.copy(alpha = 0.13f), Color.Transparent, Color.Black.copy(alpha = 0.10f))
+                else -> listOf(Color.White.copy(alpha = 0.55f), Color.Transparent, Color.Black.copy(alpha = 0.03f))
+            },
+        )
+    } else null
     Row(
         modifier = modifier
             .graphicsLayer {
@@ -544,13 +606,23 @@ fun AppPill(
                 scaleY = s
             }
             .then(
-                if (selected && !LocalReduceEffects.current) {
-                    Modifier.shadow(3.dp, shape, ambientColor = activeTint.copy(alpha = 0.28f), spotColor = activeTint.copy(alpha = 0.28f))
+                if (!reduceEffects) {
+                    Modifier.shadow(
+                        elevation = if (selected) 5.dp else 2.dp,
+                        shape = shape,
+                        ambientColor = if (selected) activeTint.copy(alpha = 0.30f) else Color.Black.copy(alpha = 0.12f),
+                        spotColor = if (selected) activeTint.copy(alpha = 0.30f) else Color.Black.copy(alpha = 0.12f),
+                    )
                 } else Modifier,
             )
             .clip(shape)
             .background(bg)
-            .border(0.9.dp, borderTint, shape)
+            .then(if (glassSheen != null) Modifier.background(glassSheen) else Modifier)
+            .border(
+                width = 0.95.dp,
+                brush = Brush.verticalGradient(listOf(borderTop, borderBottom)),
+                shape = shape,
+            )
             .then(
                 if (onClick != null) {
                     Modifier.clickable(

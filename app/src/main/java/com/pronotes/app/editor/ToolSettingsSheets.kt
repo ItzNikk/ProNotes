@@ -179,8 +179,13 @@ fun ToolPopoverCard(
     val cardFg = if (darkUi) Color.White else Color(0xFF181A1F)
     val borderTint = if (darkUi) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.12f)
     val reduceEffects = LocalReduceEffects.current
-    val slideShiftPx = with(androidx.compose.ui.platform.LocalDensity.current) { 10.dp.toPx() }
-    val origin = if (caretSide == PopoverCaretSide.BOTTOM) TransformOrigin(0.5f, 1f) else TransformOrigin(0.5f, 0f)
+    val slideShiftPx = with(androidx.compose.ui.platform.LocalDensity.current) { 12.dp.toPx() }
+    val origin = when (caretSide) {
+        PopoverCaretSide.TOP -> TransformOrigin(0.5f, 0f)
+        PopoverCaretSide.BOTTOM -> TransformOrigin(0.5f, 1f)
+        PopoverCaretSide.LEFT -> TransformOrigin(0f, 0.5f)
+        PopoverCaretSide.RIGHT -> TransformOrigin(1f, 0.5f)
+    }
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -190,9 +195,18 @@ fun ToolPopoverCard(
                 val p = progress.coerceIn(0f, 1.05f)
                 alpha = progress.coerceIn(0f, 1f)
                 transformOrigin = origin
-                scaleX = 0.88f + p * 0.12f
-                scaleY = 0.88f + p * 0.12f
-                translationY = (1f - progress) * (if (caretSide == PopoverCaretSide.BOTTOM) slideShiftPx else -slideShiftPx)
+                scaleX = 0.82f + p * 0.18f
+                scaleY = 0.82f + p * 0.18f
+                translationX = (1f - progress) * when (caretSide) {
+                    PopoverCaretSide.LEFT -> -slideShiftPx
+                    PopoverCaretSide.RIGHT -> slideShiftPx
+                    else -> 0f
+                }
+                translationY = (1f - progress) * when (caretSide) {
+                    PopoverCaretSide.TOP -> -slideShiftPx
+                    PopoverCaretSide.BOTTOM -> slideShiftPx
+                    else -> 0f
+                }
             }
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown && ev.key == Key.Escape) {

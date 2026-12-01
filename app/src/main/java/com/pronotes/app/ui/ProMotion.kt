@@ -184,7 +184,7 @@ object ProMotion {
             slideOutVertically(animationSpec = tween(180, easing = FastOutLinearInEasing)) { if (fromTop) -(it / 2) else (it / 2) }
     }
 
-    /** Crisp GPU scale + fade opening animation for floating pills, banners, badges, and contextual toolbars. */
+    /** Crisp GPU scale + fade opening animation anchored to its edge so it opens from & returns to the same position. */
     fun elementPopEnter(
         reduceMotion: Boolean,
         mode: PerformanceMode = PerformanceMode.BALANCED,
@@ -192,36 +192,114 @@ object ProMotion {
         fromBottom: Boolean = false,
         fromTop: Boolean = false,
     ): EnterTransition {
-        if (reduceMotion) return fadeIn(snap())
-        var t = fadeIn(tween(170, easing = FastOutSlowInEasing)) +
-            scaleIn(
-                initialScale = 0.90f,
-                animationSpec = snappySpring(false, mode, style),
-            )
-        if (fromBottom) {
-            t += slideInVertically(animationSpec = navOffsetSpring(false, mode, style)) { (it * 0.35f).toInt() }
-        } else if (fromTop) {
-            t += slideInVertically(animationSpec = navOffsetSpring(false, mode, style)) { -(it * 0.35f).toInt() }
+        val py = when {
+            fromBottom -> 1f
+            fromTop -> 0f
+            else -> 0.5f
         }
-        return t
+        val sy = when {
+            fromBottom -> 0.28f
+            fromTop -> -0.28f
+            else -> 0f
+        }
+        return anchoredPopEnter(
+            reduceMotion = reduceMotion,
+            pivotX = 0.5f,
+            pivotY = py,
+            mode = mode,
+            style = style,
+            shiftYFraction = sy,
+            initialScale = 0.86f,
+        )
     }
 
-    /** Crisp GPU scale + fade closing animation for floating pills, banners, badges, and contextual toolbars. */
+    /** Crisp GPU scale + fade closing animation returning symmetrically to the exact opening origin. */
     fun elementPopExit(
         reduceMotion: Boolean,
         fromBottom: Boolean = false,
         fromTop: Boolean = false,
     ): ExitTransition {
+        val py = when {
+            fromBottom -> 1f
+            fromTop -> 0f
+            else -> 0.5f
+        }
+        val sy = when {
+            fromBottom -> 0.28f
+            fromTop -> -0.28f
+            else -> 0f
+        }
+        return anchoredPopExit(
+            reduceMotion = reduceMotion,
+            pivotX = 0.5f,
+            pivotY = py,
+            shiftYFraction = sy,
+            targetScale = 0.86f,
+        )
+    }
+
+    /**
+     * Origin-anchored opening animation: springs out directly from ([pivotX], [pivotY])
+     * and pairs with [anchoredPopExit] so closing collapses smoothly back into the same anchor.
+     */
+    fun anchoredPopEnter(
+        reduceMotion: Boolean,
+        pivotX: Float = 0.5f,
+        pivotY: Float = 0.5f,
+        mode: PerformanceMode = PerformanceMode.BALANCED,
+        style: MotionStyle = MotionStyle.SPRING,
+        shiftXFraction: Float = 0f,
+        shiftYFraction: Float = 0f,
+        initialScale: Float = 0.84f,
+    ): EnterTransition {
+        if (reduceMotion) return fadeIn(snap())
+        val origin = androidx.compose.ui.graphics.TransformOrigin(
+            pivotFractionX = pivotX.coerceIn(0f, 1f),
+            pivotFractionY = pivotY.coerceIn(0f, 1f),
+        )
+        var t = fadeIn(tween(165, easing = FastOutSlowInEasing)) +
+            scaleIn(
+                initialScale = initialScale,
+                transformOrigin = origin,
+                animationSpec = snappySpring(false, mode, style),
+            )
+        if (shiftXFraction != 0f) {
+            t += slideInHorizontally(animationSpec = navOffsetSpring(false, mode, style)) { (it * shiftXFraction).toInt() }
+        }
+        if (shiftYFraction != 0f) {
+            t += slideInVertically(animationSpec = navOffsetSpring(false, mode, style)) { (it * shiftYFraction).toInt() }
+        }
+        return t
+    }
+
+    /**
+     * Origin-anchored closing animation: collapses back toward ([pivotX], [pivotY])
+     * with matched scale & slide return into the triggering element.
+     */
+    fun anchoredPopExit(
+        reduceMotion: Boolean,
+        pivotX: Float = 0.5f,
+        pivotY: Float = 0.5f,
+        shiftXFraction: Float = 0f,
+        shiftYFraction: Float = 0f,
+        targetScale: Float = 0.84f,
+    ): ExitTransition {
         if (reduceMotion) return fadeOut(snap())
+        val origin = androidx.compose.ui.graphics.TransformOrigin(
+            pivotFractionX = pivotX.coerceIn(0f, 1f),
+            pivotFractionY = pivotY.coerceIn(0f, 1f),
+        )
         var t = fadeOut(tween(130, easing = FastOutLinearInEasing)) +
             scaleOut(
-                targetScale = 0.91f,
-                animationSpec = tween(135, easing = FastOutLinearInEasing),
+                targetScale = targetScale,
+                transformOrigin = origin,
+                animationSpec = tween(145, easing = FastOutLinearInEasing),
             )
-        if (fromBottom) {
-            t += slideOutVertically(animationSpec = tween(135, easing = FastOutLinearInEasing)) { (it * 0.30f).toInt() }
-        } else if (fromTop) {
-            t += slideOutVertically(animationSpec = tween(135, easing = FastOutLinearInEasing)) { -(it * 0.30f).toInt() }
+        if (shiftXFraction != 0f) {
+            t += slideOutHorizontally(animationSpec = tween(145, easing = FastOutLinearInEasing)) { (it * shiftXFraction).toInt() }
+        }
+        if (shiftYFraction != 0f) {
+            t += slideOutVertically(animationSpec = tween(145, easing = FastOutLinearInEasing)) { (it * shiftYFraction).toInt() }
         }
         return t
     }

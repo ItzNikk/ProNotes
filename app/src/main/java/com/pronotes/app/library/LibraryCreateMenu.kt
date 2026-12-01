@@ -223,22 +223,20 @@ internal fun LibraryCreateMenu(
 
                 AnimatedVisibility(
                     visibleState = expandedState,
-                    enter = if (reduceMotion) fadeIn(snap()) else {
-                        fadeIn(tween(95)) +
-                            scaleIn(
-                                initialScale = 0.94f,
-                                transformOrigin = TransformOrigin(0.92f, 0f),
-                                animationSpec = tween(125, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-                            )
-                    },
-                    exit = if (reduceMotion) fadeOut(snap()) else {
-                        fadeOut(tween(80)) +
-                            scaleOut(
-                                targetScale = 0.96f,
-                                transformOrigin = TransformOrigin(0.92f, 0f),
-                                animationSpec = tween(80),
-                            )
-                    },
+                    enter = com.pronotes.app.ui.ProMotion.anchoredPopEnter(
+                        reduceMotion = reduceMotion,
+                        pivotX = 0.92f,
+                        pivotY = 0f,
+                        shiftYFraction = -0.07f,
+                        initialScale = 0.82f,
+                    ),
+                    exit = com.pronotes.app.ui.ProMotion.anchoredPopExit(
+                        reduceMotion = reduceMotion,
+                        pivotX = 0.92f,
+                        pivotY = 0f,
+                        shiftYFraction = -0.07f,
+                        targetScale = 0.82f,
+                    ),
                 ) {
                     Column(
                         horizontalAlignment = Alignment.End,

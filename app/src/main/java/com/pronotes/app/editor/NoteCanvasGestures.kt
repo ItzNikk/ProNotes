@@ -71,6 +71,7 @@ internal fun NoteCanvasView.handleFingers(e: MotionEvent, action: Int) {
                 if (isResize) {
                     dragStickyResize = true
                     dragStickyActive = true
+                    captureStickyResizeSnapshot()
                     buzz(HapticFeedbackConstants.CLOCK_TICK)
                     host.beginEdit(pi)
                 } else {

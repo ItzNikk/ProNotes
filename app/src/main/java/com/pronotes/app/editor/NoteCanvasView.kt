@@ -604,6 +604,10 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                     a.extLeft != b.extLeft || a.extRight != b.extRight ||
                     a.extTop != b.extTop || a.extBottom != b.extBottom
             }
+        val oldIdx = currentIndex.coerceIn(0, (pages.size - 1).coerceAtLeast(0))
+        val oldPage = pages.getOrNull(oldIdx)
+        val oldBaseDocX = if (oldPage != null && origins.size > oldIdx * 2 + 1) ox(oldIdx) + oldPage.extLeft else Float.NaN
+        val oldBaseDocY = if (oldPage != null && origins.size > oldIdx * 2 + 1) oy(oldIdx) + oldPage.extTop else Float.NaN
         val keepSel = selectionPage in newPages.indices && pages.getOrNull(selectionPage)?.id == newPages[selectionPage].id
         pages = newPages
         if (newPages.isNotEmpty()) {
@@ -611,7 +615,20 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
             activePage = activePage.coerceIn(0, newPages.lastIndex)
             lastTarget = lastTarget.coerceIn(0, newPages.lastIndex)
         }
-        if (structural) layout(newPages)
+        if (structural) {
+            layout(newPages)
+            val newPage = newPages.getOrNull(oldIdx)
+            if (fitted && oldPage != null && newPage != null && newPage.id == oldPage.id &&
+                oldBaseDocX.isFinite() && oldBaseDocY.isFinite() && origins.size > oldIdx * 2 + 1 &&
+                (newPage.width != oldPage.width || newPage.height != oldPage.height ||
+                    newPage.extLeft != oldPage.extLeft || newPage.extTop != oldPage.extTop)
+            ) {
+                val newBaseDocX = ox(oldIdx) + newPage.extLeft
+                val newBaseDocY = oy(oldIdx) + newPage.extTop
+                transX -= (newBaseDocX - oldBaseDocX) * scale
+                transY -= (newBaseDocY - oldBaseDocY) * scale
+            }
+        }
         if (!fitted && width > 0 && newPages.isNotEmpty()) fit(startPage.coerceIn(0, (newPages.size - 1).coerceAtLeast(0)))
         if (keepSel) {
             val ids = newPages[selectionPage].items.map { it.id }.toSet()
@@ -967,16 +984,17 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         detailViewRect.set(0f, 0f, width.toFloat(), height.toFloat())
         for (i in vis) {
             val p = pages[i]
-            if (p.pdfPage < 0 || p.width * scale < 1700f) continue
+            val pdfRect = p.baseRect
+            if (p.pdfPage < 0 || pdfRect.width() * scale < 1700f) continue
             val pm = pageMatrix(i, detailPageMatrix)
-            detailPageRect.set(0f, 0f, p.width, p.height)
+            detailPageRect.set(pdfRect)
             pm.mapRect(detailPageRect)
             if (!RectF.intersects(detailPageRect, detailViewRect)) continue
             pm.invert(detailInvMatrix)
             val local = RectF(detailViewRect)
             detailInvMatrix.mapRect(local)
             local.inset(-local.width() * 0.08f, -local.height() * 0.08f)
-            if (!local.intersect(0f, 0f, p.width, p.height)) continue
+            if (!local.intersect(pdfRect)) continue
             wants += Triple(i, local, scale)
         }
         host.requestDetail(wants) { layer.postInvalidate() }
@@ -1115,6 +1133,8 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
     internal var dragStickyFromFinger = false
     internal var dragStickyWasExpanded = false
     internal var dragStickyAttachedIds: Set<Long> = emptySet()
+    internal var dragStickyOrigRect: RectF = RectF()
+    internal var dragStickyOrigItems: Map<Long, PageItem> = emptyMap()
     internal val stickyHoldRunnable = Runnable {
         val sticky = draggedSticky() ?: return@Runnable
         if (sticky.pinned) return@Runnable
@@ -1128,16 +1148,39 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
     private fun draggedSticky(): StickyItem? =
         pages.getOrNull(dragStickyPage)?.items?.firstOrNull { it.id == dragStickyId } as? StickyItem
 
+    private fun isItemAttachedToSticky(item: PageItem, stickyId: Long, paper: RectF): Boolean {
+        if (item.id == stickyId) return false
+        if (item !is InkItem && item !is TextItem && item !is FillItem) return false
+        val bounds = item.bounds
+        if (!RectF.intersects(bounds, paper)) return false
+        if (paper.contains(bounds.centerX(), bounds.centerY())) return true
+        val inter = RectF(bounds)
+        if (!inter.intersect(paper)) return false
+        val itemArea = (bounds.width() * bounds.height()).coerceAtLeast(1f)
+        return (inter.width() * inter.height()) / itemArea >= 0.45f
+    }
+
     private fun captureStickyAttachments() {
         val page = pages.getOrNull(dragStickyPage) ?: return
         val sticky = draggedSticky() ?: return
         val paper = sticky.paperBounds
-        dragStickyAttachedIds = page.items.filter { item ->
-            if (item !is InkItem && item !is TextItem) return@filter false
-            val bounds = item.bounds
-            paper.contains(bounds.centerX(), bounds.centerY())
-        }.map { it.id }.toSet()
+        dragStickyAttachedIds = page.items
+            .filter { isItemAttachedToSticky(it, sticky.id, paper) }
+            .map { it.id }
+            .toSet()
     }
+
+    internal fun captureStickyResizeSnapshot() {
+        val page = pages.getOrNull(dragStickyPage) ?: return
+        val sticky = draggedSticky() ?: return
+        val paper = RectF(sticky.paperBounds)
+        dragStickyOrigRect = RectF(paper)
+        dragStickyOrigItems = page.items
+            .filter { isItemAttachedToSticky(it, sticky.id, paper) }
+            .associateBy { it.id }
+        dragStickyAttachedIds = dragStickyOrigItems.keys
+    }
+
     internal fun moveDraggedSticky(screenX: Float, screenY: Float) {
         val p = pages.getOrNull(dragStickyPage) ?: return
         val sticky = draggedSticky() ?: return
@@ -1152,18 +1195,26 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                 ((nw / dragStickyOrigW.coerceAtLeast(1f)) * (nh / dragStickyOrigH.coerceAtLeast(1f))).toDouble(),
             ).toFloat()
             val scaledFont = (dragStickyOrigFontSize * scaleRatio).coerceIn(10f, 72f)
+            val newPaperRect = RectF(sticky.x, sticky.y, sticky.x + nw, sticky.y + nh)
+            val canStretchAttached = dragStickyOrigRect.width() > 1f && dragStickyOrigRect.height() > 1f && dragStickyOrigItems.isNotEmpty()
             val updated = p.items.map { item ->
-                if (item is StickyItem && item.id == dragStickyId) {
-                    val (reflowed, nextIdx) = StickyPagination.reflowPagesForResize(item, nw, nh, scaledFont)
-                    item.copy(
-                        w = nw,
-                        h = nh,
-                        fontSize = scaledFont,
-                        text = reflowed.getOrElse(nextIdx) { item.text },
-                        pages = reflowed,
-                        currentPage = nextIdx,
-                    )
-                } else item
+                when {
+                    item is StickyItem && item.id == dragStickyId -> {
+                        val (reflowed, nextIdx) = StickyPagination.reflowPagesForResize(item, nw, nh, scaledFont)
+                        item.copy(
+                            w = nw,
+                            h = nh,
+                            fontSize = scaledFont,
+                            text = reflowed.getOrElse(nextIdx) { item.text },
+                            pages = reflowed,
+                            currentPage = nextIdx,
+                        )
+                    }
+                    canStretchAttached && item.id in dragStickyOrigItems -> {
+                        dragStickyOrigItems[item.id]!!.stretched(dragStickyOrigRect, newPaperRect)
+                    }
+                    else -> item
+                }
             }
             pages = pages.toMutableList().also { it[dragStickyPage] = p.copy(items = updated) }
             layer.invalidate()
@@ -1193,6 +1244,8 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         dragStickyResize = false
         dragStickyFromFinger = false
         dragStickyAttachedIds = emptySet()
+        dragStickyOrigRect = RectF()
+        dragStickyOrigItems = emptyMap()
         dragStickyWasExpanded = false
     }
     private var holdFired = false
@@ -1748,6 +1801,7 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                 dragStickyResize = true
                 dragStickyFromFinger = false
                 dragStickyWasExpanded = true
+                captureStickyResizeSnapshot()
                 buzz(HapticFeedbackConstants.CLOCK_TICK)
                 host.beginEdit(activePage)
                 mode = Mode.STICKY_DRAG

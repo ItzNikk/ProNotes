@@ -592,15 +592,19 @@ class PageRenderer(
         pagePaint.color = bg
         canvas.drawRect(rect, pagePaint)
         page.cover?.let { drawCover(canvas, rect, it); return }
-        // Custom page: the user's own picture as the background (centre-cropped).
-        page.bgImage?.let { name -> drawCover(canvas, rect, "image:$name"); return }
+        val targetPdfRect = if (page.hasExtension) page.baseRect else rect
+        // Custom page: the user's own picture as the background (kept anchored to baseRect on extended pages).
+        page.bgImage?.let { name ->
+            drawCover(canvas, targetPdfRect, "image:$name")
+            if (page.hasExtension) drawPageExtensionSeams(canvas, page)
+            return
+        }
         val line = page.lineColor ?: if (isDark) 0xFF3A3F48.toInt() else 0xFFD5DEEA.toInt()
         val g = page.lineScale.coerceIn(0.5f, 2.5f)
         if (page.pdfPage >= 0 && page.hasExtension) {
             val extStyle = if (page.paper == PaperStyle.BLANK) PaperStyle.DOTTED else page.paper
-            drawPaperPattern(canvas, extStyle, page.width, page.height, line, g)
+            drawPaperPattern(canvas, extStyle, page.width, page.height, line, g, page.extLeft, page.extTop)
         }
-        val targetPdfRect = if (page.hasExtension) page.baseRect else rect
         if (pdf != null) {
             if (page.hasExtension) {
                 pagePaint.color = if (darkPdf) Color.BLACK else Color.WHITE
@@ -641,45 +645,63 @@ class PageRenderer(
             ) { rc -> drawPaperPattern(rc, page.paper, w, h, line, g) }
             return
         }
-        drawPaperPattern(canvas, page.paper, w, h, line, g)
+        drawPaperPattern(canvas, page.paper, w, h, line, g, page.extLeft, page.extTop)
         if (page.hasExtension) drawPageExtensionSeams(canvas, page)
     }
 
-    private fun drawPaperPattern(canvas: Canvas, paperStyle: PaperStyle, w: Float, h: Float, line: Int, g: Float) {
+    private fun drawPaperPattern(
+        canvas: Canvas,
+        paperStyle: PaperStyle,
+        w: Float,
+        h: Float,
+        line: Int,
+        g: Float,
+        offsetX: Float = 0f,
+        offsetY: Float = 0f,
+    ) {
         linePaint.color = line; boldLine.color = line; boxPaint.color = line
         dotPaint.color = if (isDark) 0xFF4A505A.toInt() else 0xFFC3CCD8.toInt()
         labelPaint.color = if (isDark) 0xFF8A93A3.toInt() else 0xFF9AA4B2.toInt()
+        fun alignedStart(origin: Float, step: Float, minEdge: Float = 0f): Float {
+            if (step <= 0.1f) return origin
+            var v = origin
+            while (v - step > minEdge) v -= step
+            while (v < minEdge) v += step
+            return v
+        }
         fun ruled(start: Float, gap: Float, left: Float = 0f, right: Float = w) {
-            var y = start
-            while (y < h - 40f) { canvas.drawLine(left, y, right, y, linePaint); y += gap * g }
+            val step = gap * g
+            var y = if (offsetY > 0.5f) alignedStart(offsetY + start, step, 36f) else start
+            while (y < h - 40f) { canvas.drawLine(left, y, right, y, linePaint); y += step }
         }
         fun grid(step0: Float, paint: Paint = linePaint) {
             val step = step0 * g
-            var x = step
+            var x = if (offsetX > 0.5f) alignedStart(offsetX, step, 0.5f) else step
             while (x < w) { canvas.drawLine(x, 0f, x, h, paint); x += step }
-            var y = step
+            var y = if (offsetY > 0.5f) alignedStart(offsetY, step, 0.5f) else step
             while (y < h) { canvas.drawLine(0f, y, w, y, paint); y += step }
         }
         when (paperStyle) {
             PaperStyle.BLANK -> Unit
-            PaperStyle.RULED -> { ruled(180f, 52f); canvas.drawLine(130f, 0f, 130f, h, marginPaint) }
-            PaperStyle.NARROW -> { ruled(160f, 38f); canvas.drawLine(110f, 0f, 110f, h, marginPaint) }
+            PaperStyle.RULED -> { ruled(180f, 52f); canvas.drawLine(offsetX + 130f, 0f, offsetX + 130f, h, marginPaint) }
+            PaperStyle.NARROW -> { ruled(160f, 38f); canvas.drawLine(offsetX + 110f, 0f, offsetX + 110f, h, marginPaint) }
             PaperStyle.GRID -> grid(40f)
             PaperStyle.DOTTED -> {
                 val st = 40f * g
-                var y = st
+                val startX = if (offsetX > 0.5f) alignedStart(offsetX, st, 0.5f) else st
+                var y = if (offsetY > 0.5f) alignedStart(offsetY, st, 0.5f) else st
                 while (y < h) {
-                    var x = st
+                    var x = startX
                     while (x < w) { canvas.drawCircle(x, y, 2.6f, dotPaint); x += st }
                     y += st
                 }
             }
-            PaperStyle.COLLEGE -> { ruled(170f, 42f); canvas.drawLine(120f, 0f, 120f, h, marginPaint) }
-            PaperStyle.WIDE -> { ruled(190f, 64f); canvas.drawLine(140f, 0f, 140f, h, marginPaint) }
+            PaperStyle.COLLEGE -> { ruled(170f, 42f); canvas.drawLine(offsetX + 120f, 0f, offsetX + 120f, h, marginPaint) }
+            PaperStyle.WIDE -> { ruled(190f, 64f); canvas.drawLine(offsetX + 140f, 0f, offsetX + 140f, h, marginPaint) }
             PaperStyle.LEGAL -> {
                 ruled(220f, 50f)
-                canvas.drawLine(150f, 0f, 150f, h, marginPaint); canvas.drawLine(158f, 0f, 158f, h, marginPaint)
-                canvas.drawLine(0f, 160f, w, 160f, marginPaint)
+                canvas.drawLine(offsetX + 150f, 0f, offsetX + 150f, h, marginPaint); canvas.drawLine(offsetX + 158f, 0f, offsetX + 158f, h, marginPaint)
+                canvas.drawLine(0f, offsetY + 160f, w, offsetY + 160f, marginPaint)
             }
             PaperStyle.HANDWRITING -> {
                 // Three-line penmanship: solid top, dashed middle, bold base line.

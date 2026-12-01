@@ -2488,38 +2488,119 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         val p = currentPage ?: return
         val baseW = p.baseWidth
         val baseH = p.baseHeight
-        val addL = (baseW * leftFactor.coerceIn(0f, 2f)).coerceAtLeast(0f)
-        val addR = (baseW * rightFactor.coerceIn(0f, 2f)).coerceAtLeast(0f)
-        val addT = (baseH * topFactor.coerceIn(0f, 2f)).coerceAtLeast(0f)
-        val addB = (baseH * bottomFactor.coerceIn(0f, 2f)).coerceAtLeast(0f)
-        if (addL <= 0f && addR <= 0f && addT <= 0f && addB <= 0f) return
-        beginEdit(pageIndex)
-        val shiftedItems = if (addL > 0f || addT > 0f) {
-            p.items.map { it.translated(addL, addT) }
-        } else {
-            p.items
+        val maxTotalExtW = baseW * 4f
+        val maxTotalExtH = baseH * 4f
+        val availW = (maxTotalExtW - (p.extLeft + p.extRight)).coerceAtLeast(0f)
+        val availH = (maxTotalExtH - (p.extTop + p.extBottom)).coerceAtLeast(0f)
+
+        var addL = (baseW * leftFactor.coerceIn(0f, 2f)).coerceAtLeast(0f)
+        var addR = (baseW * rightFactor.coerceIn(0f, 2f)).coerceAtLeast(0f)
+        if (addL + addR > availW && addL + addR > 0f) {
+            val ratio = availW / (addL + addR)
+            addL *= ratio
+            addR *= ratio
         }
-        val updated = p.copy(
-            width = (p.width + addL + addR).coerceAtMost(baseW * 5f),
-            height = (p.height + addT + addB).coerceAtMost(baseH * 5f),
+        var addT = (baseH * topFactor.coerceIn(0f, 2f)).coerceAtLeast(0f)
+        var addB = (baseH * bottomFactor.coerceIn(0f, 2f)).coerceAtLeast(0f)
+        if (addT + addB > availH && addT + addB > 0f) {
+            val ratio = availH / (addT + addB)
+            addT *= ratio
+            addB *= ratio
+        }
+        if (addL <= 0.5f && addR <= 0.5f && addT <= 0.5f && addB <= 0.5f) {
+            say("Page reached maximum extension limit")
+            return
+        }
+        setPageExtensions(
             extLeft = p.extLeft + addL,
             extRight = p.extRight + addR,
             extTop = p.extTop + addT,
             extBottom = p.extBottom + addB,
+            recordUndo = true,
+            announce = when {
+                addL > 0.5f && addR > 0.5f -> "Extended page on both sides"
+                addL > 0.5f -> "Extended page on left side"
+                addR > 0.5f -> "Extended page on right side"
+                addB > 0.5f -> "Extended page on bottom"
+                else -> "Extended page on top"
+            },
+        )
+    }
+
+    /**
+     * Sets exact manual Left / Right / Top / Bottom extension margins (in page-space units)
+     * while preserving strict invariants (`width == baseW + extLeft + extRight`,
+     * `height == baseH + extTop + extBottom`) and shifting items seamlessly.
+     */
+    fun setPageExtensions(
+        extLeft: Float,
+        extRight: Float,
+        extTop: Float,
+        extBottom: Float,
+        recordUndo: Boolean = true,
+        announce: String? = null,
+    ) {
+        if (readOnly) return
+        val p = currentPage ?: return
+        val baseW = p.baseWidth
+        val baseH = p.baseHeight
+        val maxSideW = baseW * 3f
+        val maxTotalW = baseW * 4f
+        val maxSideH = baseH * 3f
+        val maxTotalH = baseH * 4f
+
+        var nL = extLeft.coerceIn(0f, maxSideW)
+        var nR = extRight.coerceIn(0f, maxSideW)
+        if (nL + nR > maxTotalW) {
+            val ratio = maxTotalW / (nL + nR)
+            nL *= ratio
+            nR *= ratio
+        }
+        var nT = extTop.coerceIn(0f, maxSideH)
+        var nB = extBottom.coerceIn(0f, maxSideH)
+        if (nT + nB > maxTotalH) {
+            val ratio = maxTotalH / (nT + nB)
+            nT *= ratio
+            nB *= ratio
+        }
+        // Snap tiny dust values cleanly to 0
+        if (nL < 4f) nL = 0f
+        if (nR < 4f) nR = 0f
+        if (nT < 4f) nT = 0f
+        if (nB < 4f) nB = 0f
+
+        val dL = nL - p.extLeft
+        val dT = nT - p.extTop
+        val dR = nR - p.extRight
+        val dB = nB - p.extBottom
+        if (kotlin.math.abs(dL) < 0.25f && kotlin.math.abs(dR) < 0.25f &&
+            kotlin.math.abs(dT) < 0.25f && kotlin.math.abs(dB) < 0.25f
+        ) return
+
+        if (recordUndo) beginEdit(pageIndex)
+        val shiftedItems = if (kotlin.math.abs(dL) >= 0.25f || kotlin.math.abs(dT) >= 0.25f) {
+            p.items.map { item ->
+                // Even pinned stickies must stay aligned with the base paper coordinate frame!
+                if (item is StickyItem && item.pinned) item.copy(x = item.x + dL, y = item.y + dT)
+                else item.translated(dL, dT)
+            }
+        } else {
+            p.items
+        }
+        val updated = p.copy(
+            width = baseW + nL + nR,
+            height = baseH + nT + nB,
+            extLeft = nL,
+            extRight = nR,
+            extTop = nT,
+            extBottom = nB,
             items = shiftedItems,
         )
         pages[pageIndex] = updated
         dirtyPageIds += updated.id
         structureDirty = true
         scheduleSave(); onPagesChanged?.invoke()
-        val sideDesc = when {
-            addL > 0f && addR > 0f -> "both sides"
-            addL > 0f -> "left side"
-            addR > 0f -> "right side"
-            addB > 0f -> "bottom"
-            else -> "top"
-        }
-        say("Extended page on $sideDesc")
+        if (announce != null) say(announce)
     }
 
     /** Resets left/right/top/bottom page extensions back to the original base page dimensions. */
@@ -2527,24 +2608,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         if (readOnly) return
         val p = currentPage ?: return
         if (!p.hasExtension) return
-        beginEdit(pageIndex)
-        val baseW = p.baseWidth
-        val baseH = p.baseHeight
-        val shiftedItems = p.items.map { it.translated(-p.extLeft, -p.extTop) }
-        val updated = p.copy(
-            width = baseW,
-            height = baseH,
-            extLeft = 0f,
-            extRight = 0f,
-            extTop = 0f,
-            extBottom = 0f,
-            items = shiftedItems,
-        )
-        pages[pageIndex] = updated
-        dirtyPageIds += updated.id
-        structureDirty = true
-        scheduleSave(); onPagesChanged?.invoke()
-        say("Reset page extensions")
+        setPageExtensions(0f, 0f, 0f, 0f, recordUndo = true, announce = "Reset page extensions")
     }
 
     fun deletePage(pageId: String) {
