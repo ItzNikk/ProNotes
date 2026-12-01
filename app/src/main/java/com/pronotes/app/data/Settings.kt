@@ -401,6 +401,9 @@ data class AppSettings(
     val classicAppearance: Boolean = false,
     val reduceEffects: Boolean = false,
     val liquidGlassExperimental: Boolean = false,
+    val liquidGlassTransparency: Float = 0.7f,
+    val liquidGlassGlow: Float = 0.5f,
+    val iosBottomNavBarExperimental: Boolean = false,
     val showHoverTooltips: Boolean = true,
     // library
     val thumbCovers: Boolean = false,

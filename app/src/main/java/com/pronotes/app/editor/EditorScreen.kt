@@ -206,6 +206,11 @@ import com.pronotes.app.ui.AppContextMenu
 import com.pronotes.app.ui.AppDialog
 import com.pronotes.app.ui.AppMenuButton
 import com.pronotes.app.ui.AppMenuItem
+import com.pronotes.app.ui.LocalIosBottomNavBarExperimental
+import com.pronotes.app.ui.LocalLiquidGlassExperimental
+import io.github.neoruaa.glasmio.icons.SfSymbol
+import io.github.neoruaa.glasmio.ui.GlasmioNavigationBar
+import io.github.neoruaa.glasmio.ui.GlasmioTabItem
 import com.pronotes.app.ui.AppPill
 import com.pronotes.app.ui.AppSegmentedControl
 import com.pronotes.app.ui.AppSheet
@@ -263,6 +268,8 @@ private suspend fun shareBitmap(context: Context, bmp: Bitmap, name: String) {
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     context.startActivity(Intent.createChooser(send, "Share image"))
 }
+
+private enum class EditorBottomTab { PAGES, TOOLS, SEARCH, MORE }
 
 @Composable
 fun EditorScreen(
@@ -1994,6 +2001,65 @@ fun EditorScreen(
                     onResetPosition = resetToolbarPos,
                     onVideo = { videoUrl = "" },
                 )
+            }
+            if (LocalLiquidGlassExperimental.current && LocalIosBottomNavBarExperimental.current && !focus) {
+                var selectedNavTab by remember { mutableStateOf(EditorBottomTab.TOOLS) }
+                var showNavMoreMenu by remember { mutableStateOf(false) }
+                val navItems = remember {
+                    listOf(
+                        GlasmioTabItem(EditorBottomTab.PAGES, "Pages", SfSymbol.Layers, "Pages"),
+                        GlasmioTabItem(EditorBottomTab.TOOLS, "Tools", SfSymbol.Sparkles, "Tools"),
+                        GlasmioTabItem(EditorBottomTab.SEARCH, "Search", SfSymbol.Search, "Search"),
+                        GlasmioTabItem(EditorBottomTab.MORE, "More", SfSymbol.Ellipsis, "More"),
+                    )
+                }
+                val collapseProgress = remember { mutableFloatStateOf(0f) }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    GlasmioNavigationBar(
+                        items = navItems,
+                        selectedKey = selectedNavTab,
+                        onSelected = { tab ->
+                            selectedNavTab = tab
+                            when (tab) {
+                                EditorBottomTab.PAGES -> showPages = !showPages
+                                EditorBottomTab.TOOLS -> focus = false
+                                EditorBottomTab.SEARCH -> showSearch = !showSearch
+                                EditorBottomTab.MORE -> showNavMoreMenu = true
+                            }
+                        },
+                        onExpand = {
+                            when (selectedNavTab) {
+                                EditorBottomTab.PAGES -> showPages = !showPages
+                                EditorBottomTab.TOOLS -> activePopoverTool = null
+                                EditorBottomTab.SEARCH -> showSearch = !showSearch
+                                EditorBottomTab.MORE -> showNavMoreMenu = !showNavMoreMenu
+                            }
+                        },
+                        compactProgress = collapseProgress,
+                        compactSize = 64.dp,
+                    )
+                    AppContextMenu(
+                        expanded = showNavMoreMenu,
+                        onDismissRequest = { showNavMoreMenu = false },
+                        items = listOf(
+                            AppMenuItem(if (showPages) "Hide Pages" else "Show Pages") {
+                                showPages = !showPages
+                            },
+                            AppMenuItem("Focus Mode") {
+                                focus = true
+                            },
+                            AppMenuItem("Settings") {
+                                onOpenSettings()
+                            },
+                        ),
+                    )
+                }
             }
         }
     }

@@ -173,7 +173,10 @@ import com.pronotes.app.ui.AppSliderRow
 import com.pronotes.app.ui.AppSurface
 import com.pronotes.app.ui.AppToggle
 import com.pronotes.app.ui.GradientTitle
+import com.pronotes.app.ui.LocalLiquidGlassExperimental
 import com.pronotes.app.ui.ProButtonPalette
+import io.github.neoruaa.glasmio.ui.GlasmioSlider
+import io.github.neoruaa.glasmio.ui.GlasmioSwitch
 import com.pronotes.app.ui.ProIcon
 import com.pronotes.app.ui.ProIconView
 import com.pronotes.app.ui.SurfaceRole
@@ -1409,6 +1412,38 @@ private fun Detail(
                                 "Use prebuilt Glasmio real-time optical glass buttons & refractions (off by default — enable at your own risk)",
                                 s.liquidGlassExperimental,
                             ) { v -> up { it.copy(liquidGlassExperimental = v) } }
+                            if (s.liquidGlassExperimental) {
+                                Column(
+                                    Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text("Glass transparency", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                        Text("${(s.liquidGlassTransparency.coerceIn(0.1f, 1.0f) * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    GlasmioSlider(
+                                        value = s.liquidGlassTransparency.coerceIn(0.1f, 1.0f),
+                                        onValueChange = { v -> up { it.copy(liquidGlassTransparency = v.coerceIn(0.1f, 1.0f)) } },
+                                        valueRange = 0.1f..1.0f,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text("Glow effect", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                        Text("${(s.liquidGlassGlow.coerceIn(0f, 1f) * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    GlasmioSlider(
+                                        value = s.liquidGlassGlow.coerceIn(0f, 1f),
+                                        onValueChange = { v -> up { it.copy(liquidGlassGlow = v.coerceIn(0f, 1f)) } },
+                                        valueRange = 0f..1f,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                                Toggle(
+                                    "iOS-like bottom nav bar (Document screen)",
+                                    "Floating Liquid Glass pill navigation bar at the bottom of the Document screen",
+                                    s.iosBottomNavBarExperimental,
+                                ) { v -> up { it.copy(iosBottomNavBarExperimental = v) } }
+                            }
                         }
                         Toggle("Colorful gradient text", "Vibrant multi-color gradients on titles, headers, and sections", s.colorfulUiText) { v ->
                             up { it.copy(colorfulUiText = v, gradientTitles = v) }
@@ -2036,7 +2071,13 @@ private fun Toggle(title: String, sub: String, value: Boolean, onChange: (Boolea
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         headlineContent = { Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium) },
         supportingContent = { Text(sub, style = MaterialTheme.typography.bodySmall) },
-        trailingContent = { Switch(checked = value, onCheckedChange = null) },
+        trailingContent = {
+            if (LocalLiquidGlassExperimental.current) {
+                GlasmioSwitch(checked = value, onCheckedChange = onChange)
+            } else {
+                Switch(checked = value, onCheckedChange = null)
+            }
+        },
     )
 }
 @Composable

@@ -58,6 +58,9 @@ internal val LocalWorkspaceDarkScheme = compositionLocalOf { darkColorScheme() }
 val LocalReduceEffects = compositionLocalOf { false }
 val LocalReduceMotion = compositionLocalOf { false }
 val LocalLiquidGlassExperimental = compositionLocalOf { false }
+val LocalLiquidGlassTransparency = compositionLocalOf { 0.7f }
+val LocalLiquidGlassGlow = compositionLocalOf { 0.5f }
+val LocalIosBottomNavBarExperimental = compositionLocalOf { false }
 val LocalInDialogWindow = compositionLocalOf { false }
 
 /** Tracks the latest pointer tap in root-window coordinates so dialogs & popovers open from and return to their trigger. */
@@ -122,6 +125,9 @@ private data class ThemeSlice(
     val classicAppearance: Boolean,
     val reduceEffects: Boolean,
     val liquidGlassExperimental: Boolean,
+    val liquidGlassTransparency: Float,
+    val liquidGlassGlow: Float,
+    val iosBottomNavBarExperimental: Boolean,
     val appLanguage: String,
 )
 
@@ -140,6 +146,9 @@ private fun com.pronotes.app.data.AppSettings.toThemeSlice() = ThemeSlice(
     classicAppearance = classicAppearance,
     reduceEffects = reduceEffects,
     liquidGlassExperimental = liquidGlassExperimental,
+    liquidGlassTransparency = liquidGlassTransparency,
+    liquidGlassGlow = liquidGlassGlow,
+    iosBottomNavBarExperimental = iosBottomNavBarExperimental,
     appLanguage = appLanguage,
 )
 
@@ -329,6 +338,9 @@ fun ProNotesTheme(content: @Composable () -> Unit) {
         LocalReduceEffects provides settings.reduceEffects,
         LocalReduceMotion provides reduceMotion,
         LocalLiquidGlassExperimental provides useGlasmio,
+        LocalLiquidGlassTransparency provides settings.liquidGlassTransparency.coerceIn(0.1f, 1.0f),
+        LocalLiquidGlassGlow provides settings.liquidGlassGlow.coerceIn(0f, 1f),
+        LocalIosBottomNavBarExperimental provides (useGlasmio && settings.iosBottomNavBarExperimental),
         LocalAppStrings provides appStrings,
         LocalAppLanguage provides appLanguageOpt,
         LocalLayoutDirection provides layoutDirection,

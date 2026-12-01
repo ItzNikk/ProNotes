@@ -148,6 +148,10 @@ import io.github.neoruaa.glasmio.glass.GlassSurface
 import io.github.neoruaa.glasmio.glass.LocalGlassBackdrop
 import io.github.neoruaa.glasmio.ui.GlasmioButton
 import io.github.neoruaa.glasmio.ui.GlasmioButtonSize
+import io.github.neoruaa.glasmio.ui.GlasmioContextMenu
+import io.github.neoruaa.glasmio.ui.GlasmioMenuItem
+import io.github.neoruaa.glasmio.ui.GlasmioSlider
+import io.github.neoruaa.glasmio.ui.GlasmioSwitch
 import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.cos
@@ -260,11 +264,29 @@ fun AppSurface(
     val (bg, fg) = resolveSurfaceColors(role, scheme, classic, containerColor, contentColor)
 
     if (useGlasmio) {
+        val glassTransparency = LocalLiquidGlassTransparency.current.coerceIn(0.1f, 1.0f)
+        val glassGlow = LocalLiquidGlassGlow.current.coerceIn(0.0f, 1.0f)
+        val tintedSurface = containerColor?.let {
+            it.copy(alpha = (it.alpha * glassTransparency).coerceIn(0.08f, 1f))
+        }
+        val glowMod = if (glassGlow > 0.01f && !reduceEffects) {
+            Modifier
+                .shadow(
+                    elevation = (10.dp * glassGlow),
+                    shape = shape,
+                    clip = false,
+                    ambientColor = scheme.primary.copy(alpha = 0.36f * glassGlow),
+                    spotColor = scheme.primary.copy(alpha = 0.36f * glassGlow),
+                )
+                .border(0.75.dp, scheme.primary.copy(alpha = 0.28f * glassGlow), shape)
+        } else {
+            Modifier
+        }
         GlassSurface(
-            modifier = modifier,
+            modifier = modifier.then(glowMod),
             backdrop = LocalGlassBackdrop.current,
             shape = shape,
-            navigationSurfaceColor = containerColor,
+            navigationSurfaceColor = tintedSurface,
             emphasis = GlassEmphasis.Regular,
             enabled = enabled,
             sampleBackdrop = !LocalInDialogWindow.current,
@@ -339,6 +361,41 @@ fun AppCard(
     val reduceEffects = LocalReduceEffects.current
     val bg = containerColor ?: if (hero) scheme.surfaceContainerHigh else scheme.surface
     val fg = readableSurfaceText(bg, scheme.onSurface)
+
+    if (LocalLiquidGlassExperimental.current) {
+        val glassTransparency = LocalLiquidGlassTransparency.current.coerceIn(0.1f, 1.0f)
+        val glassGlow = LocalLiquidGlassGlow.current.coerceIn(0.0f, 1.0f)
+        val tintedCard = containerColor?.let {
+            it.copy(alpha = (it.alpha * glassTransparency).coerceIn(0.08f, 1f))
+        }
+        val glowMod = if (glassGlow > 0.01f && !reduceEffects) {
+            Modifier
+                .shadow(
+                    elevation = (10.dp * glassGlow),
+                    shape = shape,
+                    clip = false,
+                    ambientColor = scheme.primary.copy(alpha = 0.34f * glassGlow),
+                    spotColor = scheme.primary.copy(alpha = 0.34f * glassGlow),
+                )
+                .border(0.75.dp, scheme.primary.copy(alpha = 0.26f * glassGlow), shape)
+        } else {
+            Modifier
+        }
+        GlassSurface(
+            modifier = modifier.then(glowMod),
+            backdrop = LocalGlassBackdrop.current,
+            shape = shape,
+            navigationSurfaceColor = tintedCard,
+            emphasis = if (hero) GlassEmphasis.Prominent else GlassEmphasis.Regular,
+            sampleBackdrop = !LocalInDialogWindow.current,
+            onClick = onClick,
+        ) {
+            CompositionLocalProvider(LocalContentColor provides fg) {
+                Column(Modifier.padding(contentPadding), content = content)
+            }
+        }
+        return
+    }
     val interactionSource = remember { MutableInteractionSource() }
     val cardMod = modifier
         .then(if (onClick != null) Modifier.tactilePressScale(interactionSource, pressedScale = 0.985f) else Modifier)
@@ -567,16 +624,29 @@ fun AppPill(
     }
 
     if (useGlasmio) {
+        val glassTransparency = LocalLiquidGlassTransparency.current.coerceIn(0.1f, 1.0f)
+        val glassGlow = LocalLiquidGlassGlow.current.coerceIn(0.0f, 1.0f)
         val navColor = when {
-            selected -> activeTint
-            tint != null -> tint.copy(alpha = if (dark) 0.28f else 0.18f)
+            selected -> activeTint.copy(alpha = (0.55f + 0.45f * glassTransparency).coerceIn(0.25f, 1f))
+            tint != null -> tint.copy(alpha = ((if (dark) 0.28f else 0.18f) * glassTransparency).coerceIn(0.06f, 0.65f))
             else -> null
+        }
+        val glowMod = if (glassGlow > 0.01f && !reduceEffects) {
+            Modifier.shadow(
+                elevation = (8.dp * glassGlow),
+                shape = Capsule(),
+                clip = false,
+                ambientColor = activeTint.copy(alpha = 0.35f * glassGlow),
+                spotColor = activeTint.copy(alpha = 0.35f * glassGlow),
+            )
+        } else {
+            Modifier
         }
         val sample = !LocalInDialogWindow.current
         if (onClick != null) {
             GlasmioButton(
                 onClick = onClick,
-                modifier = modifier,
+                modifier = modifier.then(glowMod),
                 backdrop = LocalGlassBackdrop.current,
                 navigationSurfaceColor = navColor,
                 emphasis = if (selected) GlassEmphasis.Prominent else GlassEmphasis.Regular,
@@ -589,7 +659,7 @@ fun AppPill(
             }
         } else {
             GlassSurface(
-                modifier = modifier,
+                modifier = modifier.then(glowMod),
                 backdrop = LocalGlassBackdrop.current,
                 shape = Capsule(),
                 navigationSurfaceColor = navColor,
@@ -687,9 +757,26 @@ fun AppActionButton(
     content: @Composable RowScope.() -> Unit,
 ) {
     if (LocalLiquidGlassExperimental.current) {
+        val glassTransparency = LocalLiquidGlassTransparency.current.coerceIn(0.1f, 1.0f)
+        val glassGlow = LocalLiquidGlassGlow.current.coerceIn(0.0f, 1.0f)
+        val scheme = MaterialTheme.colorScheme
+        val glowColor = if (destructive) scheme.error else scheme.primary
+        val glowMod = if (glassGlow > 0.01f && !LocalReduceEffects.current) {
+            Modifier.shadow(
+                elevation = (8.dp * glassGlow),
+                shape = CircleShape,
+                clip = false,
+                ambientColor = glowColor.copy(alpha = 0.35f * glassGlow),
+                spotColor = glowColor.copy(alpha = 0.35f * glassGlow),
+            )
+        } else {
+            Modifier
+        }
         GlasmioButton(
             onClick = onClick,
-            modifier = modifier,
+            modifier = modifier
+                .then(glowMod)
+                .graphicsLayer { alpha = (0.65f + 0.35f * glassTransparency).coerceIn(0.65f, 1f) },
             backdrop = LocalGlassBackdrop.current,
             enabled = enabled,
             emphasis = if (outlined) GlassEmphasis.Regular else GlassEmphasis.Prominent,
@@ -1084,6 +1171,17 @@ fun AppToggle(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
+    if (LocalLiquidGlassExperimental.current) {
+        GlasmioSwitch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = modifier,
+            enabled = enabled,
+            backdrop = LocalGlassBackdrop.current,
+        )
+        return
+    }
+
     val scheme = MaterialTheme.colorScheme
     val reduceMotion = LocalReduceMotion.current
     val perfMode = LocalPerformanceMode.current
@@ -1179,6 +1277,18 @@ fun AppSlider(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
+    if (LocalLiquidGlassExperimental.current) {
+        GlasmioSlider(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = modifier,
+            valueRange = valueRange,
+            enabled = enabled,
+            backdrop = LocalGlassBackdrop.current,
+        )
+        return
+    }
+
     val scheme = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
     val dragged by interaction.collectIsDraggedAsState()
@@ -1473,6 +1583,35 @@ fun AppContextMenu(
     caretEndPadding: Dp = 14.dp,
     anchorBoundsInWindow: Rect? = null,
 ) {
+    if (LocalLiquidGlassExperimental.current) {
+        if (!expanded) return
+        Popup(
+            onDismissRequest = onDismissRequest,
+            properties = PopupProperties(focusable = true),
+        ) {
+            GlasmioContextMenu(
+                visible = expanded,
+                modifier = modifier,
+                backdrop = LocalGlassBackdrop.current,
+            ) { _ ->
+                items.forEach { item ->
+                    GlasmioMenuItem(
+                        title = item.label,
+                        onClick = {
+                            onDismissRequest()
+                            item.onClick()
+                        },
+                        destructive = item.destructive,
+                        backdrop = LocalGlassBackdrop.current,
+                        enabled = item.enabled,
+                        icon = item.icon,
+                    )
+                }
+            }
+        }
+        return
+    }
+
     var mounted by remember { mutableStateOf(expanded) }
     val reduceMotion = LocalReduceMotion.current
     val reduceEffects = LocalReduceEffects.current
