@@ -426,6 +426,9 @@ data class AppSettings(
     val selectedVoiceModelId: String = "system",
     val readAloudSpeed: Float = 1.0f,
     val stickyAutoPaginate: Boolean = true,
+    val openWhereYouLeft: Boolean = false,
+    val lastScreenRoute: String = "library",
+    val lastNotebookId: String = "",
 ) {
     fun toolbarState(): ToolbarState {
         val parts = toolbarPos.split(',')
@@ -721,6 +724,9 @@ class SettingsStore private constructor(context: Context, file: String = "settin
             selectedVoiceModelId = prefs.getString("selectedVoiceModelId", d.selectedVoiceModelId) ?: d.selectedVoiceModelId,
             readAloudSpeed = prefs.getFloat("readAloudSpeed", d.readAloudSpeed).coerceIn(0.75f, 2.0f),
             stickyAutoPaginate = b("stickyAutoPaginate", d.stickyAutoPaginate),
+            openWhereYouLeft = b("openWhereYouLeft", d.openWhereYouLeft),
+            lastScreenRoute = prefs.getString("lastScreenRoute", d.lastScreenRoute) ?: d.lastScreenRoute,
+            lastNotebookId = prefs.getString("lastNotebookId", d.lastNotebookId) ?: d.lastNotebookId,
         )
     }
 
@@ -878,6 +884,10 @@ class SettingsStore private constructor(context: Context, file: String = "settin
         putB("encryptLocalData", prev.encryptLocalData, s.encryptLocalData)
         putS("selectedVoiceModelId", prev.selectedVoiceModelId, s.selectedVoiceModelId)
         putF("readAloudSpeed", prev.readAloudSpeed.coerceIn(0.75f, 2.0f), s.readAloudSpeed.coerceIn(0.75f, 2.0f))
+        putB("stickyAutoPaginate", prev.stickyAutoPaginate, s.stickyAutoPaginate)
+        putB("openWhereYouLeft", prev.openWhereYouLeft, s.openWhereYouLeft)
+        putS("lastScreenRoute", prev.lastScreenRoute, s.lastScreenRoute)
+        putS("lastNotebookId", prev.lastNotebookId, s.lastNotebookId)
         putB("stickyAutoPaginate", prev.stickyAutoPaginate, s.stickyAutoPaginate)
 
         if (dirty) ed.apply()

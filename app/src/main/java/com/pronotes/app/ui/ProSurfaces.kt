@@ -238,7 +238,7 @@ private fun resolveSurfaceColors(
     return bg to fg
 }
 
-private fun Modifier.liquidGlassGlow(
+internal fun Modifier.liquidGlassGlow(
     glow: Float,
     shape: Shape,
     color: Color,
@@ -1620,72 +1620,6 @@ fun AppContextMenu(
     caretEndPadding: Dp = 14.dp,
     anchorBoundsInWindow: Rect? = null,
 ) {
-    if (LocalLiquidGlassExperimental.current) {
-        if (!expanded) return
-        val density = LocalDensity.current
-        val reduceEffects = LocalReduceEffects.current
-        val glassTransparency = LocalLiquidGlassTransparency.current.coerceIn(0.1f, 1.0f)
-        val glassGlow = LocalLiquidGlassGlow.current.coerceIn(0.0f, 1.0f)
-        val yOffsetPx = remember(density, showCaret) {
-            with(density) { (if (showCaret) 38.dp else 44.dp).roundToPx() }
-        }
-        val menuShape = remember { RoundedCornerShape(18.dp) }
-        val glowMod = Modifier.liquidGlassGlow(
-            glow = glassGlow * 0.85f,
-            shape = menuShape,
-            color = MaterialTheme.colorScheme.primary,
-            reduceEffects = reduceEffects,
-            maxElevation = 10.dp,
-            borderWidth = 0.5.dp,
-        )
-        Popup(
-            alignment = Alignment.TopEnd,
-            offset = IntOffset(0, yOffsetPx),
-            onDismissRequest = onDismissRequest,
-            properties = PopupProperties(focusable = true),
-        ) {
-            ApplySmoothBlurredPopupWindow(enableBlur = !reduceEffects)
-            var actionFired by remember(expanded) { mutableStateOf(false) }
-            Box(
-                modifier = modifier
-                    .widthIn(min = 210.dp, max = 256.dp)
-                    .heightIn(max = 320.dp)
-                    .then(glowMod)
-                    .graphicsLayer { alpha = (0.76f + 0.24f * glassTransparency).coerceIn(0.76f, 1f) },
-            ) {
-                GlasmioContextMenu(
-                    visible = expanded,
-                    modifier = Modifier.fillMaxWidth(),
-                    backdrop = LocalGlassBackdrop.current,
-                ) { _ ->
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .verticalScroll(rememberScrollState()),
-                    ) {
-                        items.forEach { item ->
-                            GlasmioMenuItem(
-                                title = item.label,
-                                onClick = {
-                                    if (!actionFired) {
-                                        actionFired = true
-                                        onDismissRequest()
-                                        item.onClick()
-                                    }
-                                },
-                                destructive = item.destructive,
-                                backdrop = LocalGlassBackdrop.current,
-                                enabled = item.enabled,
-                                icon = item.icon,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        return
-    }
-
     var mounted by remember { mutableStateOf(expanded) }
     val reduceMotion = LocalReduceMotion.current
     val reduceEffects = LocalReduceEffects.current
@@ -1720,6 +1654,153 @@ fun AppContextMenu(
     }
 
     if (!mounted && !expanded) return
+
+    if (LocalLiquidGlassExperimental.current) {
+        val density = LocalDensity.current
+        val scheme = MaterialTheme.colorScheme
+        val isDark = scheme.background.luminance() < 0.45f
+        val glassTransparency = LocalLiquidGlassTransparency.current.coerceIn(0.1f, 1.0f)
+        val glassGlow = LocalLiquidGlassGlow.current.coerceIn(0.0f, 1.0f)
+        val yOffsetPx = remember(density, showCaret) {
+            with(density) { (if (showCaret) 38.dp else 44.dp).roundToPx() }
+        }
+        val menuShape = remember { RoundedCornerShape(18.dp) }
+        val glassBg = remember(isDark, reduceEffects, glassTransparency, scheme.surfaceContainerHigh) {
+            when {
+                reduceEffects -> scheme.surfaceContainerHigh
+                isDark -> Color(0xFF0E1320).copy(alpha = (0.72f + 0.22f * glassTransparency).coerceIn(0.72f, 0.94f))
+                else -> Color(0xFFF8FAFF).copy(alpha = (0.76f + 0.20f * glassTransparency).coerceIn(0.76f, 0.96f))
+            }
+        }
+        val borderCol = remember(isDark, glassGlow) {
+            if (isDark) Color.White.copy(alpha = (0.16f + 0.14f * glassGlow).coerceIn(0.16f, 0.30f))
+            else Color.White.copy(alpha = (0.55f + 0.25f * glassGlow).coerceIn(0.55f, 0.80f))
+        }
+        val glowMod = Modifier.liquidGlassGlow(
+            glow = glassGlow * 0.85f,
+            shape = menuShape,
+            color = scheme.primary,
+            reduceEffects = reduceEffects,
+            maxElevation = 10.dp,
+            borderWidth = 0.75.dp,
+        )
+        Popup(
+            alignment = Alignment.TopEnd,
+            offset = IntOffset(0, yOffsetPx),
+            onDismissRequest = onDismissRequest,
+            properties = PopupProperties(focusable = true),
+        ) {
+            ApplySmoothBlurredPopupWindow(enableBlur = !reduceEffects)
+            var actionFired by remember(expanded) { mutableStateOf(false) }
+            val menuBoundsHolder = remember { AnchorBoundsHolder() }
+            Surface(
+                shape = menuShape,
+                color = glassBg,
+                border = BorderStroke(0.75.dp, borderCol),
+                shadowElevation = if (reduceEffects) 6.dp else 12.dp,
+                modifier = modifier
+                    .widthIn(min = 216.dp, max = 264.dp)
+                    .heightIn(max = 360.dp)
+                    .onGloballyPositioned { coords ->
+                        if (coords.isAttached) {
+                            val size = coords.size
+                            if (size.width > 0 && size.height > 0 && menuBoundsHolder.rect == null) {
+                                val pos = coords.localToWindow(Offset.Zero)
+                                menuBoundsHolder.rect = Rect(pos.x, pos.y, pos.x + size.width, pos.y + size.height)
+                            }
+                        }
+                    }
+                    .then(glowMod)
+                    .graphicsLayer {
+                        val p = progress.value.coerceIn(0f, 1f)
+                        alpha = (p / 0.65f).coerceIn(0f, 1f)
+                        val sc = 0.22f + 0.78f * p
+                        scaleX = sc
+                        scaleY = sc
+                        val a = anchorBoundsInWindow
+                        val m = menuBoundsHolder.rect
+                        val pivotX: Float
+                        val pivotY: Float
+                        val dx: Float
+                        val dy: Float
+                        if (a != null && m != null && m.width > 1f && m.height > 1f) {
+                            pivotX = ((a.center.x - m.left) / m.width).coerceIn(0.04f, 0.96f)
+                            pivotY = ((a.center.y - m.top) / m.height).coerceIn(0f, 1f)
+                            dx = (a.center.x - m.center.x) * 0.22f
+                            dy = (a.center.y - m.center.y) * 0.22f
+                        } else {
+                            pivotX = 0.92f
+                            pivotY = 0f
+                            dx = 0f
+                            dy = -22f
+                        }
+                        translationX = (1f - p) * dx
+                        translationY = (1f - p) * dy
+                        transformOrigin = TransformOrigin(pivotX, pivotY)
+                        compositingStrategy = CompositingStrategy.Offscreen
+                    },
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(vertical = 6.dp),
+                ) {
+                    items.forEach { item ->
+                        val itemColor = when {
+                            !item.enabled -> scheme.onSurface.copy(alpha = 0.38f)
+                            item.destructive -> scheme.error
+                            item.selected -> scheme.primary
+                            else -> scheme.onSurface
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(enabled = item.enabled) {
+                                    if (!actionFired) {
+                                        actionFired = true
+                                        onDismissRequest()
+                                        item.onClick()
+                                    }
+                                }
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            if (item.icon != null) {
+                                Box(
+                                    modifier = Modifier.size(18.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    CompositionLocalProvider(LocalContentColor provides itemColor) {
+                                        item.icon.invoke()
+                                    }
+                                }
+                            }
+                            Text(
+                                text = item.label,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (item.selected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = itemColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (item.selected) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Check,
+                                    contentDescription = null,
+                                    tint = scheme.primary,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
 
     val scheme = MaterialTheme.colorScheme
     val isDark = scheme.background.luminance() < 0.45f

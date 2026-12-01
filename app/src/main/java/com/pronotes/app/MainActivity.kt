@@ -150,6 +150,40 @@ class MainActivity : ComponentActivity() {
                     com.pronotes.app.ui.UpdateDialogHost()
                     com.pronotes.app.data.CloudSignInDialogHost()
                     val nav = rememberNavController()
+                    val settingsStore = androidx.compose.runtime.remember { SettingsStore.get(this@MainActivity) }
+                    val initialDestination = androidx.compose.runtime.remember {
+                        val s = settingsStore.settings.value
+                        if (!s.openWhereYouLeft) {
+                            "library"
+                        } else {
+                            when (s.lastScreenRoute) {
+                                "settings" -> "settings"
+                                "editor" -> {
+                                    val id = s.lastNotebookId
+                                    val exists = id.isNotBlank() && com.pronotes.app.data.Repository.get(this@MainActivity)
+                                        .library.value.notebooks.any { it.id == id && it.deletedAt == null }
+                                    if (exists) "editor/$id" else "library"
+                                }
+                                else -> "library"
+                            }
+                        }
+                    }
+                    androidx.compose.runtime.DisposableEffect(nav) {
+                        val listener = androidx.navigation.NavController.OnDestinationChangedListener { _, destination, arguments ->
+                            when (destination.route) {
+                                "library" -> settingsStore.update { it.copy(lastScreenRoute = "library", lastNotebookId = "") }
+                                "settings" -> settingsStore.update { it.copy(lastScreenRoute = "settings") }
+                                "editor/{id}" -> {
+                                    val id = arguments?.getString("id").orEmpty()
+                                    if (id.isNotBlank()) {
+                                        settingsStore.update { it.copy(lastScreenRoute = "editor", lastNotebookId = id) }
+                                    }
+                                }
+                            }
+                        }
+                        nav.addOnDestinationChangedListener(listener)
+                        onDispose { nav.removeOnDestinationChangedListener(listener) }
+                    }
                     val reduceMotion = com.pronotes.app.ui.LocalReduceMotion.current
                     val perfMode = com.pronotes.app.ui.LocalPerformanceMode.current
                     val motionStyle = com.pronotes.app.ui.LocalMotionStyle.current
@@ -174,7 +208,7 @@ class MainActivity : ComponentActivity() {
                     }
                     NavHost(
                         navController = nav,
-                        startDestination = "library",
+                        startDestination = initialDestination,
                         enterTransition = { com.pronotes.app.ui.ProMotion.screenEnter(reduceMotion, perfMode, motionStyle) },
                         exitTransition = { com.pronotes.app.ui.ProMotion.screenExit(reduceMotion, perfMode, motionStyle) },
                         popEnterTransition = { com.pronotes.app.ui.ProMotion.screenPopEnter(reduceMotion, perfMode, motionStyle) },

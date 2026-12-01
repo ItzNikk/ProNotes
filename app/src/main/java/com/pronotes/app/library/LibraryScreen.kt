@@ -195,7 +195,12 @@ import com.pronotes.app.ui.AppSegmentedControl
 import com.pronotes.app.ui.AppSurface
 import com.pronotes.app.ui.AppToggle
 import com.pronotes.app.ui.ColorEditorDialog
+import androidx.compose.ui.zIndex
+import com.pronotes.app.ui.LocalIosBottomNavBarExperimental
 import com.pronotes.app.ui.LocalLiquidGlassExperimental
+import io.github.neoruaa.glasmio.icons.SfSymbol
+import io.github.neoruaa.glasmio.ui.GlasmioNavigationBar
+import io.github.neoruaa.glasmio.ui.GlasmioTabItem
 import com.pronotes.app.ui.LocalLiquidGlassGlow
 import com.pronotes.app.ui.LocalLiquidGlassTransparency
 import com.pronotes.app.ui.LocalReduceMotion
@@ -219,6 +224,7 @@ import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
 
+private enum class LibraryBottomTab { NOTES, FOLDERS }
 private enum class Section(val label: String) {
     DOCUMENTS("Documents"),
     FAVORITES("Favorites"),
@@ -609,6 +615,19 @@ fun LibraryScreen(
                 if (sort == SortBy.NAME) fs.sortedBy { it.name.lowercase() } else fs.sortedByDescending { it.modified }
             }.map(::folderEntry) + sortNotes(live.filter { it.folderId == folderId }).map { Entry.N(it) }
         }.toImmutableList()
+    }
+
+    val iosBottomNavEnabled = LocalLiquidGlassExperimental.current && LocalIosBottomNavBarExperimental.current
+    var selectedBottomTab by remember { mutableStateOf(LibraryBottomTab.NOTES) }
+    val displayedEntries: ImmutableList<Entry> = remember(entries, iosBottomNavEnabled, selectedBottomTab, section, folderId) {
+        if (!iosBottomNavEnabled || section != Section.DOCUMENTS || folderId != null) {
+            entries
+        } else {
+            when (selectedBottomTab) {
+                LibraryBottomTab.NOTES -> entries.filterIsInstance<Entry.N>().toImmutableList()
+                LibraryBottomTab.FOLDERS -> entries.filterIsInstance<Entry.F>().toImmutableList()
+            }
+        }
     }
 
     val appStrings = com.pronotes.app.data.LocalAppStrings.current
@@ -1187,7 +1206,7 @@ fun LibraryScreen(
                                           libraryScrollHeader()
                                       }
                                       items(
-                                          entries,
+                                          displayedEntries,
                                           key = { keyOf(it) },
                                           contentType = { if (it is Entry.F) "folder_row" else "note_row" },
                                       ) { e ->
@@ -1229,7 +1248,7 @@ fun LibraryScreen(
                                           libraryScrollHeader()
                                       }
                                       items(
-                                          entries,
+                                          displayedEntries,
                                           key = { keyOf(it) },
                                           contentType = { if (it is Entry.F) "folder_tile" else "note_tile" },
                                       ) { e ->
@@ -1396,6 +1415,42 @@ fun LibraryScreen(
                       extraHeight = 68.dp,
                       modifier = Modifier.align(Alignment.BottomCenter),
                   )
+
+                  if (iosBottomNavEnabled) {
+                      val navItems = remember {
+                          listOf(
+                              GlasmioTabItem(LibraryBottomTab.NOTES, "Notes", SfSymbol.Layers, "Notes"),
+                              GlasmioTabItem(LibraryBottomTab.FOLDERS, "Folders", SfSymbol.Sparkles, "Folders"),
+                          )
+                      }
+                      val collapseProgress = remember { mutableFloatStateOf(0f) }
+                      Box(
+                          modifier = Modifier
+                              .align(Alignment.BottomCenter)
+                              .fillMaxWidth()
+                              .zIndex(20f)
+                              .navigationBarsPadding()
+                              .padding(horizontal = 24.dp, vertical = 10.dp),
+                          contentAlignment = Alignment.Center,
+                      ) {
+                          GlasmioNavigationBar(
+                              items = navItems,
+                              selectedKey = selectedBottomTab,
+                              onSelected = { tab ->
+                                  selectedBottomTab = tab
+                                  section = Section.DOCUMENTS
+                                  folderId = null
+                              },
+                              onExpand = {
+                                  section = Section.DOCUMENTS
+                                  folderId = null
+                              },
+                              modifier = Modifier.fillMaxWidth(),
+                              compactProgress = collapseProgress,
+                              compactSize = 64.dp,
+                          )
+                      }
+                  }
 
                   if (supportCard) {
                       Box(

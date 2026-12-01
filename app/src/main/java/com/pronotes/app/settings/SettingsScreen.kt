@@ -1348,6 +1348,11 @@ private fun Detail(
                         Info("Drag the toolbar handle inside the editor to reposition it anywhere, or reorder tools above.")
                     }
                     Section("Workspace & Study Timer") {
+                        Toggle(
+                            "Open where you left off",
+                            "Reopen the last visited note or Settings screen on launch",
+                            s.openWhereYouLeft,
+                        ) { v -> up { it.copy(openWhereYouLeft = v) } }
                         Toggle("Notebook tabs", "Keep several notebooks open and switch between them", s.showTabs) { v -> up { it.copy(showTabs = v) } }
                         Toggle("Study timer", "Track focused study sessions in the top bar", s.studyTimer) { v -> up { it.copy(studyTimer = v) } }
                         if (s.studyTimer) {
