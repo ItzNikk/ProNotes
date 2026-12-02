@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#121119">
+<meta name="description" content="Pro Notes is a handwriting, PDF annotation, and study workspace for Android tablets and phones.">
+<title>Pro Notes — Make it yours, by hand.</title>
+<style>
+:root{color-scheme:dark;--bg:#121119;--surface:#1c1a25;--text:#f6f3ff;--muted:#bbb5cc;--accent:#d9ff9b;--line:#ffffff25}
+*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.55 system-ui,sans-serif}a{color:inherit;text-decoration:none}button{font:inherit}a:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:5px}h1,h2,p{margin:0}h1,h2{line-height:.99;letter-spacing:-.075em}h1{font-size:clamp(4rem,10vw,9rem);font-weight:740}h2{font-size:clamp(2.9rem,6vw,5.6rem)}img{display:block;width:100%;height:auto}section[id]{scroll-margin-top:110px}
+.wrap{width:min(1180px,calc(100% - 48px));margin-inline:auto}.skip{position:absolute;left:12px;top:-70px;z-index:20;background:var(--accent);color:#161917;padding:10px}.skip:focus{top:10px}
+header{position:sticky;top:12px;z-index:5;padding-top:12px}.nav{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:10px 12px 10px 18px;border:1px solid var(--line);border-radius:20px;background:#17151fed;backdrop-filter:blur(12px)}.brand{display:flex;align-items:center;gap:10px;white-space:nowrap;font-weight:720}.mark{display:grid;place-items:center;width:31px;height:31px;border-radius:10px;background:var(--accent);color:#192019;font-size:21px}.nav-links{display:flex;gap:28px;color:var(--muted)}.nav-links a:hover,.quiet:hover{color:var(--accent)}
+.button{display:inline-flex;align-items:center;justify-content:center;gap:10px;border-radius:100px;padding:13px 20px;font-weight:710;background:var(--accent);color:#191e13;transition:transform .2s,background .2s}.button:hover{transform:translateY(-3px);background:#edffd0}.nav .button{padding:8px 15px}.actions{display:flex;align-items:center;justify-content:center;gap:24px;flex-wrap:wrap}.quiet{color:var(--muted)}
+.hero{text-align:center;position:relative;isolation:isolate;overflow:hidden;padding:100px 0 70px}.hero::before{content:"";position:absolute;z-index:-1;inset:0;background:radial-gradient(ellipse at 50% 50%,#6450a257,transparent 61%),radial-gradient(ellipse at 70% 60%,#57589e52,transparent 48%);animation:aurora 9s ease-in-out infinite alternate;pointer-events:none}.hero p,.sub{color:var(--muted);max-width:54ch}.hero p{margin:23px auto 26px;font-size:clamp(1rem,2.5vw,1.26rem)}.hero em{color:#c9b8ff;font-weight:500;font-family:Georgia,serif}.platform{font-size:.83rem;color:var(--muted);display:block;margin-bottom:18px;letter-spacing:.1em;text-transform:uppercase}.device{width:min(980px,100%);position:relative;margin:54px auto 0;padding:10px;border:1px solid #c8b6ff60;border-radius:26px;background:#211c30;box-shadow:0 30px 90px #06050cb3;animation:arrive .95s ease both}.device img,.gallery img{aspect-ratio:16/10;object-fit:contain;background:#100f18;border-radius:17px}.note{position:absolute;bottom:12%;right:-13px;background:var(--accent);color:#192216;padding:9px 14px;border-radius:7px;transform:rotate(-7deg);font-weight:700;box-shadow:0 7px 24px #0006;animation:note 4s ease-in-out infinite alternate}
+.section{padding:90px 0;border-top:1px solid var(--line)}.intro{display:grid;grid-template-columns:1fr .65fr;align-items:end;gap:24px;margin-bottom:35px}.sub{font-size:1.08rem}.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}.card{padding:27px;border:1px solid var(--line);border-radius:22px;background:var(--surface);transition:transform .25s,border-color .25s}.card:hover{transform:translateY(-4px);border-color:#baabed}.card i{display:grid;place-items:center;width:49px;height:49px;border-radius:15px;background:#33294d;color:#dbccff;font:25px Georgia,serif}.card:nth-child(2) i{background:#28362a;color:var(--accent)}.card:nth-child(3) i{background:#3d2938;color:#ffcbe9}.card h3{font-size:1.3rem;margin:26px 0 7px}.card p,.caption{color:var(--muted)}.gallery{border:1px solid var(--line);border-radius:25px;background:var(--surface);padding:14px}.gallery details{padding:0 3px}.gallery details+details{border-top:1px solid var(--line)}summary{cursor:pointer;padding:13px 8px;font-weight:680}details[open] summary{color:var(--accent)}.gallery figure{margin:0;padding:3px 0 14px}.caption{padding:10px 6px 0}.gallery details[open] figure{animation:arrive .36s ease both}
+.download{text-align:center;background:radial-gradient(ellipse at bottom,#433558,transparent 75%)}.download .sub{margin:18px auto 24px}.steps{max-width:530px;text-align:left;margin:28px auto 0;padding:0 20px;color:var(--muted)}.steps summary{color:var(--text)}.steps li+li{margin-top:7px}footer{border-top:1px solid var(--line);padding:26px 0;color:var(--muted)}footer .wrap{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}footer a:hover{color:var(--accent)}
+@keyframes aurora{to{transform:translate3d(-5%,7%,0) scale(1.15)}}@keyframes arrive{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:translateY(0)}}@keyframes note{to{transform:translateY(-9px) rotate(-3deg)}}
+@media(max-width:720px){.wrap{width:calc(100% - 32px)}.nav-links{display:none}.hero{padding:72px 0 50px}.section{padding:60px 0}.intro,.cards{grid-template-columns:1fr}.device{margin-top:34px;padding:6px}.note{right:-5px;font-size:.75rem}.actions{gap:15px}.intro{gap:15px}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body id="top">
+<a class="skip" href="#main">Skip to content</a>
+<header><nav class="nav wrap" aria-label="Main navigation">
+<a class="brand" href="#top"><span class="mark" aria-hidden="true">✎</span> Pro Notes</a>
+<div class="nav-links"><a href="#features">Features</a><a href="#preview">Screenshots</a></div>
+<a class="button" href="#download">Get the app <span aria-hidden="true">↘</span></a>
+</nav></header>
+<main id="main">
+<section class="hero" aria-labelledby="hero-title"><div class="wrap">
+<span class="platform">For Android tablets and phones</span>
+<h1 id="hero-title">Make it yours,<br><em>by hand.</em></h1>
+<p>Write naturally, mark up PDFs, and keep your study notes together in one Android workspace.</p>
+<div class="actions"><a class="button" href="https://github.com/ItzNikk/ProNotes/releases/latest/download/ProNotes.apk">Download APK <span aria-hidden="true">↓</span></a><a class="quiet" href="#preview">See it in action <span aria-hidden="true">↘</span></a></div>
+<div class="device"><img src="screenshots/IMG_0571.jpeg" alt="Pro Notes notebook with ruled paper and a docked pen toolbar" fetchpriority="high"><span class="note" aria-hidden="true">✦ Stylus-ready ink</span></div>
+</div></section>
+<section class="section" id="features"><div class="wrap">
+<div class="intro"><h2>From first sketch<br>to final notes.</h2><p class="sub">Switch between handwriting, annotations, and organized notebooks as you work.</p></div>
+<div class="cards">
+<article class="card"><i aria-hidden="true">✎</i><h3>Write naturally</h3><p>Use pressure- and tilt-aware ink, tune your pens and highlighters, and rest your hand with palm rejection.</p></article>
+<article class="card"><i aria-hidden="true">▤</i><h3>Mark up PDFs</h3><p>Import lecture slides or reading material and add handwritten notes, highlights, and sticky notes directly on the page.</p></article>
+<article class="card"><i aria-hidden="true">⌘</i><h3>Move ideas around</h3><p>Circle to select, drag ink across pages, and organize notebooks and imported documents in folders.</p></article>
+</div></div></section>
+<section class="section" id="preview"><div class="wrap">
+<div class="intro"><h2>Inside Pro Notes.</h2><p class="sub">Explore the document library and the gestures you can use on a page.</p></div>
+<div class="gallery">
+<details name="preview" open><summary>Document library</summary><figure><img loading="lazy" src="screenshots/IMG_0562.jpeg" alt="Pro Notes document library with folders and notebook covers"><figcaption class="caption">Keep notebooks, folders, and imported files in the same library.</figcaption></figure></details>
+<details name="preview"><summary>Circle to select</summary><figure><img loading="lazy" src="screenshots/IMG_0564.jpeg" alt="A closed loop drawn around content with the lasso tool"><figcaption class="caption">Draw a loop around ink to select it and move it where you need it.</figcaption></figure></details>
+<details name="preview"><summary>Scribble to erase</summary><figure><img loading="lazy" src="screenshots/IMG_0565.jpeg" alt="A zigzag gesture drawn over handwriting to erase strokes"><figcaption class="caption">Scribble across the strokes you want to remove.</figcaption></figure></details>
+</div></div></section>
+<section class="section download" id="download"><div class="wrap">
+<h2>Open a fresh page.</h2><p class="sub">Get the latest Pro Notes release for Android 8.0 and newer.</p>
+<div class="actions"><a class="button" href="https://github.com/ItzNikk/ProNotes/releases/latest/download/ProNotes.apk">Download APK <span aria-hidden="true">↓</span></a><a class="quiet" href="https://github.com/ItzNikk/ProNotes/releases/latest">Release notes ↗</a></div>
+<details class="steps"><summary>How do I install it?</summary><ol><li>Download the APK on your Android device.</li><li>Open the file and follow Android’s installation prompts.</li><li>For future updates, open Settings → About in Pro Notes.</li></ol></details>
+</div></section>
+</main>
+<footer><div class="wrap"><a href="#top">Pro Notes ↑</a><a href="https://github.com/ItzNikk/ProNotes">Source on GitHub ↗</a><a href="https://github.com/ItzNikk/ProNotes/blob/main/LICENSE">Apache 2.0 license ↗</a></div></footer>
+</body>
+</html>
