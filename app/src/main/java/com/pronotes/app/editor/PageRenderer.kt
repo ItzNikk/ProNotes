@@ -101,7 +101,7 @@ class PdfPages(private val file: File) {
         if (index !in 0 until r.pageCount) return null
         return runCatching {
             r.openPage(index).use { page ->
-                val bmp = Bitmap.createBitmap(width.coerceAtLeast(1), height.coerceAtLeast(1), Bitmap.Config.RGB_565)
+                val bmp = Bitmap.createBitmap(width.coerceAtLeast(1), height.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
                 bmp.eraseColor(Color.WHITE)
                 page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                 if (useCache && !closed) {
@@ -131,7 +131,7 @@ class PdfPages(private val file: File) {
                     setTranslate(-region.left * u2p, -region.top * u2p)
                     postScale(s, s)
                 }
-                val bmp = Bitmap.createBitmap(outW, outH, Bitmap.Config.RGB_565)
+                val bmp = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
                 bmp.eraseColor(Color.WHITE)
                 page.render(bmp, null, m, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                 bmp.prepareToDraw()
@@ -239,6 +239,9 @@ class PageRenderer(
         val gradient: android.graphics.LinearGradient?,
         val styleHash: Int,
     )
+
+    /** Optional per-item visible character cap used during quick letter-by-letter Auto-Text reveal. */
+    internal val textRevealLimits = HashMap<Long, Int>()
 
     fun evictCaches() {
         synchronized(cacheLock) {
@@ -2750,7 +2753,9 @@ class PageRenderer(
         val widths = cached.widths
         val boldStyle = if (item.style.bold) item.style else item.style.copy(bold = true)
         val regularStyle = if (!item.style.bold) item.style else item.style.copy(bold = false)
+        var remainingChars = textRevealLimits[item.id] ?: Int.MAX_VALUE
         for (i in lines.indices) {
+            if (remainingChars <= 0) break
             val w = widths[i]
             var curX = when (align) {
                 TextAlign.LEFT -> b.left
@@ -2761,14 +2766,18 @@ class PageRenderer(
             val lineSpans = lines[i]
             val sw = spanWidths[i]
             for (sIdx in lineSpans.indices) {
+                if (remainingChars <= 0) break
                 val sp = lineSpans[sIdx]
                 if (sp.text.isEmpty()) continue
+                val drawStr = if (remainingChars >= sp.text.length) sp.text else sp.text.substring(0, remainingChars)
+                remainingChars -= sp.text.length
                 applyTextStyle(textPaint, item.size, if (sp.bold) boldStyle else regularStyle)
                 textPaint.color = item.color
                 textPaint.shader = cached.gradient
-                canvas.drawText(sp.text, curX, baselineY, textPaint)
+                canvas.drawText(drawStr, curX, baselineY, textPaint)
                 curX += sw[sIdx]
             }
+            if (remainingChars > 0 && remainingChars != Int.MAX_VALUE) remainingChars -= 1
         }
         textPaint.shader = null
     }

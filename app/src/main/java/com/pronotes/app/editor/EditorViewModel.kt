@@ -1452,6 +1452,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
     var handwritingBusy by mutableStateOf(false)
         private set
     var handwritingGlow by mutableStateOf<Pair<String, RectF>?>(null)
+    var lastConvertedTextReveal by mutableStateOf<Pair<Long, Int>?>(null)
         private set
     internal var animateHandwritingConversion = false
 
@@ -1837,6 +1838,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
                     .filter { it.isNotBlank() && it != item.text }.distinct().take(4)
                 handwritingReview = HandwritingReview(page.id, item, selectedInk, alternatives)
             }
+            if (showGlow) lastConvertedTextReveal = item.id to item.text.length
             onConverted(item.id)
         } catch (t: Throwable) {
             if (t is kotlinx.coroutines.CancellationException) throw t

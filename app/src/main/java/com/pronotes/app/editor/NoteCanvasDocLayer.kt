@@ -533,6 +533,36 @@ internal class NoteCanvasDocLayer(
      * Unified line-appear animation for both Circle-to-Lasso (dot hold) and regular Lasso selection:
      * progressively traces the dashed contour around the loop with a subtle accent sweep, then settles cleanly.
      */
+    private var textRevealAnimator: ValueAnimator? = null
+
+    /** Quickly reveals newly converted Auto-Text letter-by-letter right as handwriting fades. */
+    fun playTextReveal(itemId: Long, totalChars: Int) {
+        if (totalChars <= 0) return
+        textRevealAnimator?.cancel()
+        renderer.textRevealLimits[itemId] = 0
+        invalidate()
+        textRevealAnimator = ValueAnimator.ofInt(0, totalChars).apply {
+            duration = (totalChars * 12L).coerceIn(140L, 260L)
+            interpolator = DecelerateInterpolator(1.25f)
+            addUpdateListener { anim ->
+                renderer.textRevealLimits[itemId] = anim.animatedValue as Int
+                invalidate()
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    renderer.textRevealLimits.remove(itemId)
+                    textRevealAnimator = null
+                    invalidate()
+                }
+                override fun onAnimationCancel(animation: Animator) {
+                    renderer.textRevealLimits.remove(itemId)
+                    textRevealAnimator = null
+                }
+            })
+            start()
+        }
+    }
+
     fun playLassoMorph(screen: List<Pt>, onDone: () -> Unit) {
         morphAnimator?.cancel()
         morph = screen

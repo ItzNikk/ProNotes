@@ -907,30 +907,28 @@ fun SoftEdgeBackdrop(
         WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     }
     val totalHeight = insetPadding + extraHeight
-    val softHazeStyle = remember {
+    val softHazeStyle = remember(surfaceColor) {
         HazeStyle(
-            backgroundColor = Color.Transparent,
+            backgroundColor = surfaceColor.copy(alpha = 0.01f),
             tints = emptyList(),
-            blurRadius = 8.dp,
+            blurRadius = 12.dp,
             noiseFactor = 0f,
         )
     }
-    val peakAlpha = if (liveBlur) 0.24f else 0.56f
+    val peakAlpha = if (liveBlur) 0.34f else 0.72f
     val gradient = remember(surfaceColor, top, peakAlpha) {
         if (top) {
             Brush.verticalGradient(
                 0.00f to surfaceColor.copy(alpha = peakAlpha),
-                0.28f to surfaceColor.copy(alpha = peakAlpha * 0.68f),
-                0.56f to surfaceColor.copy(alpha = peakAlpha * 0.30f),
-                0.82f to surfaceColor.copy(alpha = peakAlpha * 0.08f),
+                0.35f to surfaceColor.copy(alpha = peakAlpha * 0.65f),
+                0.68f to surfaceColor.copy(alpha = peakAlpha * 0.24f),
                 1.00f to Color.Transparent,
             )
         } else {
             Brush.verticalGradient(
                 0.00f to Color.Transparent,
-                0.22f to surfaceColor.copy(alpha = peakAlpha * 0.08f),
-                0.50f to surfaceColor.copy(alpha = peakAlpha * 0.30f),
-                0.78f to surfaceColor.copy(alpha = peakAlpha * 0.68f),
+                0.32f to surfaceColor.copy(alpha = peakAlpha * 0.24f),
+                0.65f to surfaceColor.copy(alpha = peakAlpha * 0.65f),
                 1.00f to surfaceColor.copy(alpha = peakAlpha),
             )
         }
@@ -940,18 +938,16 @@ fun SoftEdgeBackdrop(
             .fillMaxWidth()
             .height(totalHeight)
             .then(
-                if (liveBlur) {
+                if (liveBlur && Build.VERSION.SDK_INT >= 31) {
                     Modifier.hazeEffect(
                         state = hazeState,
                         style = softHazeStyle,
                     ) {
-                        if (Build.VERSION.SDK_INT >= 35) {
-                            progressive = HazeProgressive.verticalGradient(
-                                startIntensity = if (top) 0.55f else 0f,
-                                endIntensity = if (top) 0f else 0.55f,
-                                preferPerformance = true,
-                            )
-                        }
+                        progressive = HazeProgressive.verticalGradient(
+                            startIntensity = if (top) 0.72f else 0f,
+                            endIntensity = if (top) 0f else 0.72f,
+                            preferPerformance = true,
+                        )
                     }
                 } else Modifier,
             )

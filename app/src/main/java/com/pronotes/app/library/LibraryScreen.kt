@@ -1532,20 +1532,17 @@ fun LibraryScreen(
                       Spacer(Modifier.width(4.dp))
                       UpdatePill()
 
+                      val minimalMonoTop = com.pronotes.app.ui.LocalUiColorScheme.current == com.pronotes.app.data.UiColorScheme.MINIMAL_DARK
                       Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                           AppPill(
-                              tint = ProButtonPalette.VibrantOrange,
+                              tint = if (minimalMonoTop) barScheme.primary else ProButtonPalette.VibrantOrange,
                               onClick = onOpenBookReader,
-                              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp),
+                              contentPadding = PaddingValues(8.dp),
                           ) {
-                              Icon(Icons.AutoMirrored.Outlined.MenuBook, appStrings.readerMode, Modifier.size(17.dp))
-                              if (wide) {
-                                  Spacer(Modifier.width(5.dp))
-                                  Text(appStrings.readerMode, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
-                              }
+                              Icon(Icons.AutoMirrored.Outlined.MenuBook, appStrings.readerMode, Modifier.size(18.dp))
                           }
                           AppPill(
-                              tint = ProButtonPalette.SkyCyan,
+                              tint = if (minimalMonoTop) barScheme.secondary else ProButtonPalette.SkyCyan,
                               onClick = { collabOpen = true },
                               contentPadding = PaddingValues(8.dp),
                           ) {
@@ -1553,14 +1550,22 @@ fun LibraryScreen(
                           }
                           AppPill(
                               selected = searching,
-                              tint = ProButtonPalette.VibrantOrange,
+                              tint = if (minimalMonoTop) barScheme.primary else ProButtonPalette.VibrantOrange,
                               onClick = { searching = !searching; if (!searching) query = "" },
                               contentPadding = PaddingValues(8.dp),
                           ) {
-                              ProIconView(ProIcon.SEARCH, if (searching) Color.White else ProButtonPalette.VibrantOrange, Modifier.size(18.dp))
+                              ProIconView(
+                                  ProIcon.SEARCH,
+                                  when {
+                                      searching -> Color.White
+                                      minimalMonoTop -> barScheme.primary
+                                      else -> ProButtonPalette.VibrantOrange
+                                  },
+                                  Modifier.size(18.dp),
+                              )
                           }
                           if (!showBottomNav) AppPill(
-                              tint = ProButtonPalette.MintTeal,
+                              tint = if (minimalMonoTop) barScheme.onSurface else ProButtonPalette.MintTeal,
                               onClick = onSettings,
                               contentPadding = PaddingValues(8.dp),
                           ) {

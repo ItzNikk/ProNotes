@@ -1058,7 +1058,49 @@ fun ToolButton(
         label = "lift",
     )
 
-    val dragReorderMod = Modifier
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val latestReorder by androidx.compose.runtime.rememberUpdatedState(onReorderStep)
+    val dragReorderMod = if (onReorderStep == null) Modifier else Modifier.pointerInput(t, verticalBar, density) {
+        val stepPx = 36f * density
+        androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress(
+            onDragStart = {
+                dragging = true
+                dragAccum = 0f
+                stretchDx = 0f
+                stretchDy = 0f
+                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+            },
+            onDragEnd = {
+                dragging = false
+                dragAccum = 0f
+                stretchDx = 0f
+                stretchDy = 0f
+            },
+            onDragCancel = {
+                dragging = false
+                dragAccum = 0f
+                stretchDx = 0f
+                stretchDy = 0f
+            },
+            onDrag = { change, dragAmount ->
+                change.consume()
+                val primaryDelta = if (verticalBar) dragAmount.y else dragAmount.x
+                dragAccum += primaryDelta
+                stretchDx = (stretchDx + dragAmount.x * 0.65f).coerceIn(-20f * density, 20f * density)
+                stretchDy = (stretchDy + dragAmount.y * 0.65f).coerceIn(-20f * density, 20f * density)
+                while (dragAccum >= stepPx) {
+                    dragAccum -= stepPx
+                    latestReorder?.invoke(t, 1)
+                    haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                }
+                while (dragAccum <= -stepPx) {
+                    dragAccum += stepPx
+                    latestReorder?.invoke(t, -1)
+                    haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                }
+            },
+        )
+    }
 
     val expressive = com.pronotes.app.ui.LocalMaterial3Expressive.current
     val minimalMono = com.pronotes.app.ui.LocalUiColorScheme.current == com.pronotes.app.data.UiColorScheme.MINIMAL_DARK
@@ -1095,6 +1137,7 @@ fun ToolButton(
                 }
             }
             .tactilePressScale(buttonInteraction, pressedScale = 0.91f)
+            .then(dragReorderMod)
             .clip(pedestalShape)
             .semantics { contentDescription = name }
             .focusable()

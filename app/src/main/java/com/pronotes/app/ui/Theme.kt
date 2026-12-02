@@ -318,8 +318,8 @@ fun ProNotesTheme(content: @Composable () -> Unit) {
     val primary = schemeBundle.third.first
     val darkPrimary = schemeBundle.third.second
 
-    // Vibrant multi-stop colorful UI gradient for headings & expressive titles (disabled in Minimal Monochrome Dark).
-    val enableGradients = !minimalMono && (settings.gradientTitles || settings.colorfulUiText || colorful || expressive)
+    // Vibrant multi-stop colorful UI gradient for headings & expressive titles (strictly follows settings & disabled in Minimal Dark).
+    val enableGradients = !minimalMono && settings.gradientTitles
     val gradient = remember(enableGradients, dark, primary, darkPrimary) {
         if (enableGradients) {
             if (dark) {

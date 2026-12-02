@@ -9,7 +9,7 @@ import com.pronotes.app.data.AppIconStyle
  * Safely switches between Android launcher `<activity-alias>` icons without killing the app.
  */
 object AppIconManager {
-    fun apply(context: Context, style: AppIconStyle) {
+    fun apply(context: Context, style: AppIconStyle, allowLauncherRefresh: Boolean = false) {
         val appCtx = context.applicationContext
         val pm = appCtx.packageManager
         val pkg = appCtx.packageName
@@ -26,6 +26,7 @@ object AppIconManager {
                 )
             }
         }
+        val disableFlag = if (allowLauncherRefresh) 0 else PackageManager.DONT_KILL_APP
         AppIconStyle.entries.forEach { entry ->
             if (entry != style) {
                 val other = ComponentName(pkg, entry.aliasClassName)
@@ -35,7 +36,7 @@ object AppIconManager {
                         pm.setComponentEnabledSetting(
                             other,
                             PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-                            PackageManager.DONT_KILL_APP,
+                            disableFlag,
                         )
                     }
                 }
@@ -47,6 +48,6 @@ object AppIconManager {
         val style = runCatching {
             com.pronotes.app.data.SettingsStore.get(context.applicationContext).settings.value.appIcon
         }.getOrDefault(AppIconStyle.AUTO)
-        apply(context, style)
+        apply(context, style, allowLauncherRefresh = false)
     }
 }

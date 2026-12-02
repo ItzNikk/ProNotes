@@ -2317,6 +2317,10 @@ private fun EditorHandwritingGlowOverlay(
     reduceEffects: Boolean,
 ) {
     val inkGlow = vm.handwritingGlow
+    LaunchedEffect(vm.lastConvertedTextReveal, canvas) {
+        val reveal = vm.lastConvertedTextReveal ?: return@LaunchedEffect
+        canvas?.layer?.playTextReveal(reveal.first, reveal.second)
+    }
     if (inkGlow == null || reduceMotion || reduceEffects) return
     val sweep = remember(inkGlow) { androidx.compose.animation.core.Animatable(0f) }
     LaunchedEffect(inkGlow) {

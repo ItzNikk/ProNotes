@@ -1619,8 +1619,8 @@ private fun Detail(
                                             interactionSource = iconInteraction,
                                             indication = androidx.compose.foundation.LocalIndication.current,
                                         ) {
-                                            com.pronotes.app.ui.AppIconManager.apply(context, iconStyle)
                                             up { it.copy(appIcon = iconStyle) }
+                                            com.pronotes.app.ui.AppIconManager.apply(context, iconStyle, allowLauncherRefresh = true)
                                             Toast.makeText(context, "Launcher icon: ${iconStyle.label}", Toast.LENGTH_SHORT).show()
                                         }
                                         .padding(horizontal = 12.dp, vertical = 10.dp),

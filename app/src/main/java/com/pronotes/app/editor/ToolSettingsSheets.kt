@@ -179,9 +179,20 @@ fun ToolPopoverCard(
     val pickTape = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) vm.useTapeImage(uri)
     }
-    val cardBg = if (darkUi) PopoverDarkBg else PopoverLightBg
-    val cardFg = if (darkUi) Color.White else Color(0xFF181A1F)
-    val borderTint = if (darkUi) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.12f)
+    val minimalMono = com.pronotes.app.ui.LocalUiColorScheme.current == com.pronotes.app.data.UiColorScheme.MINIMAL_DARK
+    val scheme = MaterialTheme.colorScheme
+    val cardBg = when {
+        minimalMono && darkUi -> scheme.surfaceContainerLow
+        darkUi -> Color(0xFF14171F)
+        else -> Color(0xFFFDFDFE)
+    }
+    val cardFg = if (darkUi) Color.White else Color(0xFF14171F)
+    val borderTint = when {
+        minimalMono -> scheme.outlineVariant
+        darkUi -> Color.White.copy(alpha = 0.14f)
+        else -> Color.Black.copy(alpha = 0.10f)
+    }
+    val accentTint = if (minimalMono) scheme.primary else ProButtonPalette.ElectricBlue
     val reduceEffects = LocalReduceEffects.current
     val slideShiftPx = with(LocalDensity.current) { 18.dp.toPx() }
     var cardSize by remember { mutableStateOf(IntSize.Zero) }
@@ -261,53 +272,66 @@ fun ToolPopoverCard(
             role = SurfaceRole.Popover,
             containerColor = cardBg,
             contentColor = cardFg,
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(22.dp),
             borderColor = borderTint,
-            shadowElevation = if (reduceEffects) 0.dp else 16.dp,
-            contentPadding = PaddingValues(12.dp),
+            shadowElevation = if (reduceEffects) 0.dp else 18.dp,
+            contentPadding = PaddingValues(14.dp),
             modifier = Modifier.fillMaxWidth(),
         ) {
             CompositionLocalProvider(LocalContentColor provides cardFg) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 440.dp)
+                        .heightIn(max = 460.dp)
                         .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(cardFg.copy(alpha = if (darkUi) 0.045f else 0.035f))
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                    ) {
                         Box(
                             modifier = Modifier
-                                .size(34.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(ProButtonPalette.ElectricBlue.copy(alpha = if (darkUi) 0.22f else 0.12f))
-                                .border(1.dp, ProButtonPalette.ElectricBlue.copy(alpha = 0.35f), RoundedCornerShape(10.dp)),
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(accentTint.copy(alpha = if (darkUi) 0.22f else 0.13f))
+                                .border(1.dp, accentTint.copy(alpha = 0.42f), RoundedCornerShape(12.dp)),
                             contentAlignment = Alignment.Center,
                         ) {
                             ProIconView(
                                 com.pronotes.app.ui.iconFor(tool),
-                                ProButtonPalette.ElectricBlue,
-                                Modifier.size(18.dp),
+                                accentTint,
+                                Modifier.size(19.dp),
                                 ink = Color(vm.styleFor(tool)?.color ?: vm.penStyle.color),
                             )
                         }
                         Spacer(Modifier.width(10.dp))
-                        ScaleInAnimatedText(
-                            text = if (tool == Tool.PEN) vm.penType.label else toolDisplayName(tool),
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = cardFg,
-                            modifier = Modifier.weight(1f),
-                        )
+                        Column(Modifier.weight(1f)) {
+                            ScaleInAnimatedText(
+                                text = if (tool == Tool.PEN) vm.penType.label else toolDisplayName(tool),
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = cardFg,
+                            )
+                            Text(
+                                text = "Tool preset & behavior",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = cardFg.copy(alpha = 0.58f),
+                            )
+                        }
                         Box(
                             modifier = Modifier
-                                .defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
+                                .size(34.dp)
                                 .clip(CircleShape)
-                                .background(cardFg.copy(alpha = 0.06f))
+                                .background(cardFg.copy(alpha = 0.07f))
                                 .focusable()
                                 .clickable(role = Role.Button, onClickLabel = "Close settings sheet", onClick = onDismiss),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(Icons.Filled.Close, contentDescription = "Close", tint = cardFg.copy(alpha = 0.78f), modifier = Modifier.size(18.dp))
+                            Icon(Icons.Filled.Close, contentDescription = "Close", tint = cardFg.copy(alpha = 0.80f), modifier = Modifier.size(16.dp))
                         }
                     }
 
@@ -403,15 +427,32 @@ private fun SheetSegments(options: List<String>, selected: Int, onPick: (Int) ->
 
 @Composable
 private fun StrokePreview(color: Color, width: Float, taper: Boolean, darkUi: Boolean) {
-    val boxBg = if (darkUi) Color(0xFF242424) else Color(0xFFECE9E0)
+    val minimalMono = com.pronotes.app.ui.LocalUiColorScheme.current == com.pronotes.app.data.UiColorScheme.MINIMAL_DARK
+    val boxBg = when {
+        minimalMono && darkUi -> Color(0xFF141418)
+        darkUi -> Color(0xFF1D202A)
+        else -> Color(0xFFF2F3F7)
+    }
+    val gridDot = if (darkUi) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.07f)
     Box(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(16.dp))
             .background(boxBg)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .border(1.dp, if (darkUi) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f), RoundedCornerShape(16.dp))
+            .padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
-        Canvas(Modifier.fillMaxWidth().height(64.dp)) {
+        Canvas(Modifier.fillMaxWidth().height(60.dp)) {
+            val step = 14.dp.toPx()
+            var gx = step * 0.5f
+            while (gx < size.width) {
+                var gy = step * 0.5f
+                while (gy < size.height) {
+                    drawCircle(gridDot, radius = 1.dp.toPx(), center = Offset(gx, gy))
+                    gy += step
+                }
+                gx += step
+            }
             val path = Path().apply {
                 moveTo(size.width * 0.08f, size.height * 0.62f)
                 cubicTo(size.width * 0.3f, size.height * 1.05f, size.width * 0.45f, size.height * 0.05f, size.width * 0.92f, size.height * 0.45f)
