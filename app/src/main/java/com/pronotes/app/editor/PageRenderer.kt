@@ -584,25 +584,7 @@ class PageRenderer(
     }
 
     private fun drawPageExtensionSeams(canvas: Canvas, page: Page) {
-        if (!page.hasExtension) return
-        extensionSeamPaint.color = if (isDark) 0x8860A5FA.toInt() else 0x883B82F6.toInt()
-        labelPaint.color = if (isDark) 0xAA93C5FD.toInt() else 0xAA2563EB.toInt()
-        labelPaint.textSize = 18f
-        val base = page.baseRect
-        if (page.extLeft > 1f) {
-            canvas.drawLine(base.left, 0f, base.left, page.height, extensionSeamPaint)
-            canvas.drawText("LEFT EXTENSION", 24f, 34f, labelPaint)
-        }
-        if (page.extRight > 1f) {
-            canvas.drawLine(base.right, 0f, base.right, page.height, extensionSeamPaint)
-            canvas.drawText("RIGHT EXTENSION", base.right + 24f, 34f, labelPaint)
-        }
-        if (page.extTop > 1f) {
-            canvas.drawLine(0f, base.top, page.width, base.top, extensionSeamPaint)
-        }
-        if (page.extBottom > 1f) {
-            canvas.drawLine(0f, base.bottom, page.width, base.bottom, extensionSeamPaint)
-        }
+        // Extended wings blend seamlessly with the page without extension labels or borders.
     }
 
     fun drawPaper(canvas: Canvas, page: Page, pdf: Bitmap?, shadow: Boolean, loaderPhase: Float = -1f) {

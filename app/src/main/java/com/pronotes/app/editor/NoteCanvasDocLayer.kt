@@ -1187,15 +1187,50 @@ internal class NoteCanvasDocLayer(
                     mapped += pt[0] to pt[1]
                 }
                 buildSmoothContourPath(mapped, outlinePath, closeLoop = true)
+                outlinePath.computeBounds(lassoBounds, true)
+                val sweepRot = Matrix().apply { setRotate(antsPhase * 8f, lassoBounds.centerX(), lassoBounds.centerY()) }
+                val selAuraGrad = android.graphics.SweepGradient(
+                    lassoBounds.centerX(),
+                    lassoBounds.centerY(),
+                    intArrayOf(0x4438BDF8, 0x44818CF8, 0x44C084FC, 0x44F472B6, 0x4438BDF8),
+                    null,
+                ).apply { setLocalMatrix(sweepRot) }
+                val selCoreGrad = android.graphics.SweepGradient(
+                    lassoBounds.centerX(),
+                    lassoBounds.centerY(),
+                    intArrayOf(0xFF38BDF8.toInt(), 0xFF818CF8.toInt(), 0xFFC084FC.toInt(), 0xFFF472B6.toInt(), 0xFF38BDF8.toInt()),
+                    null,
+                ).apply { setLocalMatrix(sweepRot) }
                 canvas.drawPath(outlinePath, lassoFill)
+                lassoAuraPaint.shader = selAuraGrad
+                canvas.drawPath(outlinePath, lassoAuraPaint)
+                lassoCoreGlowPaint.shader = selCoreGrad
+                canvas.drawPath(outlinePath, lassoCoreGlowPaint)
                 drawDashedLasso(canvas, outlinePath)
+                postInvalidateOnAnimation()
             } else {
                 val bounds = owner.selectionPageBounds() ?: return
                 owner.pageMatrix(owner.selectionPage, m).mapRect(bounds)
                 outlinePath.reset()
                 outlinePath.addRoundRect(bounds, 12f * density, 12f * density, Path.Direction.CW)
+                val sweepRot = Matrix().apply { setRotate(antsPhase * 8f, bounds.centerX(), bounds.centerY()) }
+                lassoAuraPaint.shader = android.graphics.SweepGradient(
+                    bounds.centerX(),
+                    bounds.centerY(),
+                    intArrayOf(0x4438BDF8, 0x44818CF8, 0x44C084FC, 0x44F472B6, 0x4438BDF8),
+                    null,
+                ).apply { setLocalMatrix(sweepRot) }
+                lassoCoreGlowPaint.shader = android.graphics.SweepGradient(
+                    bounds.centerX(),
+                    bounds.centerY(),
+                    intArrayOf(0xFF38BDF8.toInt(), 0xFF818CF8.toInt(), 0xFFC084FC.toInt(), 0xFFF472B6.toInt(), 0xFF38BDF8.toInt()),
+                    null,
+                ).apply { setLocalMatrix(sweepRot) }
                 canvas.drawPath(outlinePath, lassoFill)
+                canvas.drawPath(outlinePath, lassoAuraPaint)
+                canvas.drawPath(outlinePath, lassoCoreGlowPaint)
                 drawDashedLasso(canvas, outlinePath)
+                postInvalidateOnAnimation()
             }
         }
         if (!owner.selectionTransformEnabled) return

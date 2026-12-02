@@ -35,8 +35,11 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -249,21 +252,114 @@ private fun LibraryDock(
     modifier: Modifier = Modifier,
 ) {
     val strings = com.pronotes.app.data.LocalAppStrings.current
+    val scheme = MaterialTheme.colorScheme
+    val expressive = com.pronotes.app.ui.LocalMaterial3Expressive.current
+    val minimalMono = com.pronotes.app.ui.LocalUiColorScheme.current == com.pronotes.app.data.UiColorScheme.MINIMAL_DARK
+    val reduceMotion = com.pronotes.app.ui.LocalReduceMotion.current
+
+    val activeIndex = when {
+        searching -> 3
+        section == Section.DOCUMENTS -> 0
+        section == Section.RECENT -> 1
+        section == Section.FAVORITES -> 2
+        else -> 0
+    }
+    var rowWidthPx by remember { mutableFloatStateOf(0f) }
+    var dragX by remember { mutableFloatStateOf(-1f) }
+    val tabCount = 5
+    val tabWidthPx = if (rowWidthPx > 0f) rowWidthPx / tabCount else 0f
+    val targetPillX = if (dragX >= 0f && tabWidthPx > 0f) {
+        dragX.coerceIn(0f, (rowWidthPx - tabWidthPx).coerceAtLeast(0f))
+    } else {
+        activeIndex * tabWidthPx
+    }
+    val pillOffsetPx by animateFloatAsState(
+        targetValue = targetPillX,
+        animationSpec = if (reduceMotion || dragX >= 0f) snap() else spring(dampingRatio = 0.78f, stiffness = 520f),
+        label = "dockPill",
+    )
+    val pillBg = when {
+        minimalMono -> scheme.primary.copy(alpha = 0.18f)
+        expressive -> scheme.primaryContainer
+        else -> scheme.secondaryContainer
+    }
+    val pillBorder = when {
+        minimalMono -> scheme.primary.copy(alpha = 0.42f)
+        expressive -> scheme.primary.copy(alpha = 0.35f)
+        else -> scheme.outlineVariant.copy(alpha = 0.45f)
+    }
+
+    fun selectByIndex(idx: Int) {
+        when (idx.coerceIn(0, tabCount - 1)) {
+            0 -> onSection(Section.DOCUMENTS)
+            1 -> onSection(Section.RECENT)
+            2 -> onSection(Section.FAVORITES)
+            3 -> onSearch()
+            4 -> onSettings()
+        }
+    }
+
     AppSurface(
         modifier = modifier,
         role = SurfaceRole.Chrome,
         shape = RoundedCornerShape(30.dp),
-        shadowElevation = 4.dp,
+        containerColor = if (minimalMono) scheme.surfaceContainerLow else scheme.surfaceContainerHigh,
+        borderColor = if (minimalMono) scheme.outlineVariant else scheme.outlineVariant.copy(alpha = 0.55f),
+        shadowElevation = 6.dp,
         contentPadding = PaddingValues(4.dp),
     ) {
-        Row(Modifier.fillMaxWidth().selectableGroup()) {
-            DockTab(strings.documents, Icons.Rounded.Folder, section == Section.DOCUMENTS,
-                Modifier.weight(1f)) { onSection(Section.DOCUMENTS) }
-            DockTab(strings.recent, Icons.Rounded.AccessTime, section == Section.RECENT,
-                Modifier.weight(1f)) { onSection(Section.RECENT) }
-            DockTab(strings.favorites, Icons.Rounded.StarBorder, section == Section.FAVORITES,
-                Modifier.weight(1f)) { onSection(Section.FAVORITES) }
-            DockTab(strings.settings, Icons.Rounded.Settings, false, Modifier.weight(1f), onSettings)
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .onSizeChanged { rowWidthPx = it.width.toFloat() }
+                .pointerInput(tabCount, tabWidthPx) {
+                    if (tabWidthPx <= 0f) return@pointerInput
+                    detectHorizontalDragGestures(
+                        onDragStart = { offset ->
+                            dragX = (offset.x - tabWidthPx * 0.5f).coerceIn(0f, (rowWidthPx - tabWidthPx).coerceAtLeast(0f))
+                        },
+                        onHorizontalDrag = { change, dragAmount ->
+                            change.consume()
+                            val base = if (dragX >= 0f) dragX else activeIndex * tabWidthPx
+                            dragX = (base + dragAmount).coerceIn(0f, (rowWidthPx - tabWidthPx).coerceAtLeast(0f))
+                        },
+                        onDragEnd = {
+                            if (dragX >= 0f && tabWidthPx > 0f) {
+                                val landed = ((dragX + tabWidthPx * 0.5f) / tabWidthPx).toInt().coerceIn(0, tabCount - 1)
+                                dragX = -1f
+                                selectByIndex(landed)
+                            } else {
+                                dragX = -1f
+                            }
+                        },
+                        onDragCancel = { dragX = -1f },
+                    )
+                },
+        ) {
+            if (tabWidthPx > 0f) {
+                val pillWidthDp = with(LocalDensity.current) { tabWidthPx.toDp() }
+                val pillHeightDp = if (expressive) 56.dp else 52.dp
+                Box(
+                    Modifier
+                        .offset { IntOffset(pillOffsetPx.roundToInt(), 0) }
+                        .width(pillWidthDp)
+                        .height(pillHeightDp)
+                        .clip(if (expressive) CircleShape else RoundedCornerShape(26.dp))
+                        .background(pillBg)
+                        .border(1.dp, pillBorder, if (expressive) CircleShape else RoundedCornerShape(26.dp)),
+                )
+            }
+            Row(Modifier.fillMaxWidth().selectableGroup()) {
+                DockTab(strings.documents, Icons.Rounded.Folder, !searching && section == Section.DOCUMENTS,
+                    Modifier.weight(1f)) { onSection(Section.DOCUMENTS) }
+                DockTab(strings.recent, Icons.Rounded.AccessTime, !searching && section == Section.RECENT,
+                    Modifier.weight(1f)) { onSection(Section.RECENT) }
+                DockTab(strings.favorites, Icons.Rounded.StarBorder, !searching && section == Section.FAVORITES,
+                    Modifier.weight(1f)) { onSection(Section.FAVORITES) }
+                DockTab(strings.search, Icons.Rounded.Search, searching,
+                    Modifier.weight(1f), onSearch)
+                DockTab(strings.settings, Icons.Rounded.Settings, false, Modifier.weight(1f), onSettings)
+            }
         }
     }
 }
@@ -286,12 +382,7 @@ private fun DockTab(
         selected -> scheme.onSecondaryContainer
         else -> scheme.onSurfaceVariant
     }
-    val pillBg = when {
-        selected && minimalMono -> scheme.primary.copy(alpha = 0.16f)
-        selected && expressive -> scheme.primaryContainer
-        selected -> scheme.secondaryContainer
-        else -> Color.Transparent
-    }
+    val pillBg = Color.Transparent
     val tabShape = if (expressive) CircleShape else RoundedCornerShape(26.dp)
     Column(
         modifier = modifier

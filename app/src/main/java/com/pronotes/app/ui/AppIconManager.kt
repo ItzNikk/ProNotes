@@ -10,26 +10,43 @@ import com.pronotes.app.data.AppIconStyle
  */
 object AppIconManager {
     fun apply(context: Context, style: AppIconStyle) {
-        val pm = context.packageManager
-        val pkg = context.packageName
-        // Enable the newly chosen launcher alias FIRST so the app always has an active launcher entry.
-        runCatching {
-            pm.setComponentEnabledSetting(
-                ComponentName(pkg, style.aliasClassName),
-                PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
-                PackageManager.DONT_KILL_APP,
-            )
+        val appCtx = context.applicationContext
+        val pm = appCtx.packageManager
+        val pkg = appCtx.packageName
+        val target = ComponentName(pkg, style.aliasClassName)
+        val currentTargetState = runCatching { pm.getComponentEnabledSetting(target) }.getOrNull()
+        val targetAlreadyActive = currentTargetState == PackageManager.COMPONENT_ENABLED_STATE_ENABLED ||
+            (style == AppIconStyle.AUTO && currentTargetState == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT)
+        if (!targetAlreadyActive) {
+            runCatching {
+                pm.setComponentEnabledSetting(
+                    target,
+                    PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                    PackageManager.DONT_KILL_APP,
+                )
+            }
         }
         AppIconStyle.entries.forEach { entry ->
             if (entry != style) {
-                runCatching {
-                    pm.setComponentEnabledSetting(
-                        ComponentName(pkg, entry.aliasClassName),
-                        PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-                        PackageManager.DONT_KILL_APP,
-                    )
+                val other = ComponentName(pkg, entry.aliasClassName)
+                val otherState = runCatching { pm.getComponentEnabledSetting(other) }.getOrNull()
+                if (otherState != PackageManager.COMPONENT_ENABLED_STATE_DISABLED) {
+                    runCatching {
+                        pm.setComponentEnabledSetting(
+                            other,
+                            PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                            PackageManager.DONT_KILL_APP,
+                        )
+                    }
                 }
             }
         }
+    }
+
+    fun syncFromSettings(context: Context) {
+        val style = runCatching {
+            com.pronotes.app.data.SettingsStore.get(context.applicationContext).settings.value.appIcon
+        }.getOrDefault(AppIconStyle.AUTO)
+        apply(context, style)
     }
 }

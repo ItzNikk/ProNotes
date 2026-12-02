@@ -397,8 +397,8 @@ fun ProNotesTheme(content: @Composable () -> Unit) {
     }
     val activeScheme = if (dark) darkScheme else light
     CompositionLocalProvider(
-        LocalTitleGradient provides gradient,
-        LocalColorfulUiText provides settings.colorfulUiText,
+        LocalTitleGradient provides (if (minimalMono) null else gradient),
+        LocalColorfulUiText provides (if (minimalMono) false else settings.colorfulUiText),
         LocalMotionStyle provides effectiveMotion,
         LocalCornerRoundness provides cornerDp,
         LocalPerformanceMode provides perf,

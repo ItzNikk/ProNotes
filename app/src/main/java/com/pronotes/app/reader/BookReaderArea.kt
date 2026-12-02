@@ -654,12 +654,11 @@ fun BookReaderHubScreen(
                 )
             }
             Column(Modifier.weight(1f)) {
-                com.pronotes.app.ui.GradientTitle("Kindle Mode",
-                    MaterialTheme.typography.titleLarge.copy(fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold))
                 Text(
                     "${pdfBooks.size} PDF books · ${noteBooks.size} notebooks",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = readerScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = readerScheme.onSurface,
                 )
             }
             AppPill(

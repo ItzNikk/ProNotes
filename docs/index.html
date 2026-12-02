@@ -9,6 +9,8 @@
     content="ProNotes is a native Jetpack Ink note-taking, PDF annotation, e-book reading, and handwritten math & OCR studio built for Android tablets and foldables."
   />
   <meta name="theme-color" content="#030407" />
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+  <link rel="icon" href="data:," />
   <meta property="og:title" content="ProNotes — Precision Stylus Studio for Android" />
   <meta
     property="og:description"
@@ -1390,8 +1392,9 @@
       window.addEventListener("scroll", onScroll, { passive: true });
       onScroll();
 
-      // Intersection reveal observer
+      // Intersection reveal observer + guaranteed fallback so sections never remain hidden
       const reveals = document.querySelectorAll(".reveal");
+      const showAllReveals = () => reveals.forEach((el) => el.classList.add("in"));
       if ("IntersectionObserver" in window) {
         const io = new IntersectionObserver(
           (entries) => {
@@ -1402,11 +1405,12 @@
               }
             }
           },
-          { threshold: 0.08, rootMargin: "0px 0px -30px 0px" }
+          { threshold: 0.04, rootMargin: "0px 0px -10px 0px" }
         );
         reveals.forEach((el) => io.observe(el));
+        setTimeout(showAllReveals, 900);
       } else {
-        reveals.forEach((el) => el.classList.add("in"));
+        showAllReveals();
       }
 
       // Spotlight pointer hover tracking

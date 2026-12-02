@@ -1239,12 +1239,18 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         to: ArrayDeque<Map<Int, List<PageItem>>>,
         showDestination: Boolean,
     ) {
-        val changes = from.removeLastOrNull() ?: return
-        if (changes.keys.any { it !in pages.indices }) {
+        val rawChanges = from.removeLastOrNull() ?: return
+        val changes = rawChanges.filterKeys { it in pages.indices }
+        if (changes.isEmpty()) {
             refreshUndo()
             return
         }
+        onSelection(pageIndex, emptySet(), null)
         to.addLast(changes.keys.associateWith { pages[it].items })
+        if (to.size > 80) to.removeFirstOrNull()
+        changes.keys.forEach { idx ->
+            pages.getOrNull(idx)?.let { dirtyPageIds += it.id }
+        }
         replacePageItems(changes)
         refreshUndo(); scheduleSave(); onPagesChanged?.invoke()
         val idx = if (showDestination) changes.keys.last() else changes.keys.first()
@@ -1620,7 +1626,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
                 return
             }
             if (showGlow && result.text.isNotBlank()) {
-                val remaining = 100L - (android.os.SystemClock.uptimeMillis() - started)
+                val remaining = 220L - (android.os.SystemClock.uptimeMillis() - started)
                 if (remaining > 0L) delay(remaining)
             }
             val options = settingsFlow.value.toolDefaults

@@ -2,6 +2,16 @@
 
 All notable changes to Pro Notes are documented here.
 
+## v20.0.0 - 2026-12-02
+
+- **Fixed hold-to-erase not working on some devices**: Improved stylus/touch hold-to-erase and eraser-on-hold gesture detection so scribble/hold-erase triggers reliably across all Android tablets and OEM touch drivers.
+- **Minimal Dark & Extreme Dark Adaptation**: Added true Minimal Dark mode (monochrome black/charcoal with crimson accents, zero rainbow gradients across buttons/titles/toolbars) while keeping note pages and ink untouched.
+- **Material 3 Expressive Wavy Sliders & Motion**: Added zig-zag/wavy Material 3 Expressive sliders, tactile press reactions, and synchronized popover open/close animations.
+- **Draggable Bottom Nav Pill + Search**: Added iOS 26-style horizontal draggable pill switching (without Liquid Glass) and integrated Search directly into the bottom navigation bar.
+- **Circle-to-Lasso & Animated Lasso Borders**: Added hold-anywhere raw loop selection, unified animated gradient borders for both Circle-to-Lasso and the Lasso tool, and removed the guided blue dot.
+- **Seamless Extend Page & Auto-Text Glow**: Moved Extend Page into a compact TopBar icon, removed extension seam labels/borders, reworked Auto-Text conversion into a fast left-to-right glow with old ink fade and new text pop-out, and improved undo/redo state integrity.
+- **Sticky Notes, Reader Mode & Custom Icons**: Auto-collapse unpinned sticky notes on outside tap, removed Reading Mode page loader & title clutter (leaving only the icon), added custom screen wallpapers, per-tool default settings, drag-to-reorder toolbar editor, switchable launcher icons + dark mode icon, and auto crash diagnostics with 1-tap GitHub Issue creation.
+
 ## Unreleased
 
 - **Minimal Dark & Material 3 Expressive Themes**: Added true Minimal Dark mode (obsidian monochrome black/charcoal chrome with crimson accents while leaving note paper/ink untouched) and upgraded Material 3 Expressive typography, dynamic shapes, switches, navigation dock, and tactile touch scaling across the entire UI.

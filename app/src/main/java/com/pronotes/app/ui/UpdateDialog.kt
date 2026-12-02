@@ -418,6 +418,24 @@ fun ChangelogContent(text: String) {
 
 /** Built-in summary of the latest release highlights for the Settings -> What's New dialog. */
 internal const val BUILT_IN_CHANGELOG_MD: String = """
+## v20.0.0 — Minimal Dark, Expressive Wavy UI & Lasso Polish
+
+### Fixes & Reliability
+- **Fixed hold-to-erase not working on some devices:** Improved stylus and touch hold detection for eraser gestures across Android tablets and OEM drivers.
+- **Improved Undo / Redo Logic:** Clears stale selection handles, preserves valid page states across edits, and marks restored pages dirty cleanly for instant saving.
+- **Crash-Hardened Handwriting & GitHub Issue Reporting:** Serialized ML Kit Digital Ink recognition prevents crashes and uncaught crashes can be filed as pre-filled GitHub Issues in one tap.
+
+### Appearance, Navigation & Controls
+- **Minimal Dark Mode (No Gradients):** Monochrome black & charcoal chrome with crisp crimson accents around untouched document canvases — adapting every button, card, and toolbar.
+- **Material 3 Expressive Wavy Sliders:** Active slider tracks now animate with an expressive zig-zag wave alongside unified spring motion and synchronized menu open/close transitions.
+- **Draggable Bottom Nav Pill + Search:** Slide smoothly across the bottom dock pill to switch between Documents, Recent, Favorites, Search, and Settings without requiring Liquid Glass.
+- **Custom App Icons, Wallpapers & Drag Reorder:** Switch among 5 launcher icons (with Dark Mode adaptive support), set custom screen backgrounds, customize per-tool defaults, and drag-reorder toolbar buttons.
+
+### Ink, Lasso & Reading
+- **Animated Lasso & Circle-to-Lasso Borders:** Both the Lasso tool and hold-anywhere Circle-to-Lasso now share the luminous animated gradient border (with guided blue dots removed).
+- **Reworked Auto-Text Conversion:** Fast left-to-right glow sweep that fades out handwritten strokes as crisp typed text pops into place.
+- **Seamless Page Extensions & Reading Mode:** Removed extension seam labels/borders, moved Extend Page to the top bar, auto-collapsed sticky notes on outside tap, and removed Reading Mode page-loading indicators.
+
 ## v18.3.0 — Minimal Dark, Circle-to-Lasso & Studio Polish
 
 ### Appearance & Customization

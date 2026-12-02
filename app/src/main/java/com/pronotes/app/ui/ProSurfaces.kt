@@ -1138,7 +1138,21 @@ fun AppSlider(
     enabled: Boolean = true,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val expressive = LocalMaterial3Expressive.current
     val interaction = remember { MutableInteractionSource() }
+    val dragged by interaction.collectIsDraggedAsState()
+    val pressed by interaction.collectIsPressedAsState()
+    val wavePhase = remember { Animatable(0f) }
+    LaunchedEffect(expressive, dragged, pressed) {
+        if (expressive && (dragged || pressed)) {
+            while (true) {
+                wavePhase.animateTo(
+                    targetValue = wavePhase.value + (Math.PI * 2.0).toFloat(),
+                    animationSpec = tween(durationMillis = 900, easing = LinearEasing),
+                )
+            }
+        }
+    }
     val colors = SliderDefaults.colors(
         thumbColor = scheme.primary,
         activeTrackColor = scheme.primary,
@@ -1155,18 +1169,75 @@ fun AppSlider(
         interactionSource = interaction,
         colors = colors,
         thumb = {
-            SliderDefaults.Thumb(
-                interactionSource = interaction,
-                colors = colors,
-                enabled = enabled,
-            )
+            if (expressive) {
+                Box(
+                    Modifier
+                        .size(width = 6.dp, height = 28.dp)
+                        .clip(CircleShape)
+                        .background(if (enabled) scheme.primary else scheme.onSurface.copy(alpha = 0.38f)),
+                )
+            } else {
+                SliderDefaults.Thumb(
+                    interactionSource = interaction,
+                    colors = colors,
+                    enabled = enabled,
+                )
+            }
         },
         track = { sliderState ->
-            SliderDefaults.Track(
-                sliderState = sliderState,
-                colors = colors,
-                enabled = enabled,
-            )
+            if (expressive) {
+                val span = (sliderState.valueRange.endInclusive - sliderState.valueRange.start).takeIf { it > 0f } ?: 1f
+                val fraction = ((sliderState.value - sliderState.valueRange.start) / span).coerceIn(0f, 1f)
+                androidx.compose.foundation.Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(22.dp),
+                ) {
+                    val cy = size.height * 0.5f
+                    val gap = 8.dp.toPx()
+                    val thumbX = (size.width * fraction).coerceIn(0f, size.width)
+                    val activeEnd = (thumbX - gap).coerceAtLeast(0f)
+                    val inactiveStart = (thumbX + gap).coerceAtMost(size.width)
+                    val trackStroke = 4.5.dp.toPx()
+                    val activeColor = if (enabled) scheme.primary else scheme.onSurface.copy(alpha = 0.38f)
+                    val inactiveColor = if (enabled) scheme.surfaceContainerHighest else scheme.onSurface.copy(alpha = 0.14f)
+
+                    if (inactiveStart < size.width - 2f) {
+                        drawLine(
+                            color = inactiveColor,
+                            start = Offset(inactiveStart, cy),
+                            end = Offset(size.width, cy),
+                            strokeWidth = trackStroke,
+                            cap = StrokeCap.Round,
+                        )
+                    }
+                    if (activeEnd > 2f) {
+                        val amp = 4.2.dp.toPx()
+                        val wavelength = 18.dp.toPx()
+                        val path = androidx.compose.ui.graphics.Path()
+                        val step = 3.dp.toPx()
+                        var x = 0f
+                        val startY = cy + kotlin.math.sin(wavePhase.value) * amp
+                        path.moveTo(0f, startY)
+                        while (x < activeEnd) {
+                            x = (x + step).coerceAtMost(activeEnd)
+                            val y = cy + kotlin.math.sin((x / wavelength) * (Math.PI * 2.0).toFloat() + wavePhase.value) * amp
+                            path.lineTo(x, y)
+                        }
+                        drawPath(
+                            path = path,
+                            color = activeColor,
+                            style = Stroke(width = trackStroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                        )
+                    }
+                }
+            } else {
+                SliderDefaults.Track(
+                    sliderState = sliderState,
+                    colors = colors,
+                    enabled = enabled,
+                )
+            }
         },
     )
 }

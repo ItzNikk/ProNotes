@@ -8,6 +8,7 @@ class ProNotesApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         com.pronotes.app.support.CrashReporter.install(this)
+        com.pronotes.app.ui.AppIconManager.syncFromSettings(this)
     }
 
     override fun onTrimMemory(level: Int) {
