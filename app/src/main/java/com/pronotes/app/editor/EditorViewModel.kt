@@ -331,7 +331,16 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
             val preopenedPdf = if (pdfFile.exists()) runCatching { PdfPages(pdfFile) }.getOrNull() else null
             val loadedPages = withContext(Dispatchers.IO) {
                 runCatching { repo.loadPages(noteId) }.getOrElse { emptyList() }
-            }.ifEmpty { listOf(Page(id = UUID.randomUUID().toString())) }
+            }.ifEmpty {
+                listOf(
+                    Page(
+                        id = UUID.randomUUID().toString(),
+                        width = com.pronotes.app.data.PageSize.WIDTH,
+                        height = com.pronotes.app.data.PageSize.HEIGHT,
+                        paper = com.pronotes.app.data.PaperStyle.RULED,
+                    )
+                )
+            }
             startPage = savedStartPage.coerceIn(0, (loadedPages.size - 1).coerceAtLeast(0))
             pageIndex = startPage
             pages.clear(); pages.addAll(loadedPages)
