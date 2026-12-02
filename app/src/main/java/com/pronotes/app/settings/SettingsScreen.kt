@@ -282,6 +282,7 @@ fun SettingsScreen(onBack: () -> Unit, onSupport: () -> Unit = {}) {
     var selected by rememberSaveable { mutableStateOf<Category?>(null) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var backProgress by remember { mutableStateOf(0f) }
+    var scrollToTopTick by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     val reduceMotion = com.pronotes.app.ui.LocalReduceMotion.current
     val perfMode = com.pronotes.app.ui.LocalPerformanceMode.current
     val motionStyle = com.pronotes.app.ui.LocalMotionStyle.current
@@ -349,7 +350,7 @@ fun SettingsScreen(onBack: () -> Unit, onSupport: () -> Unit = {}) {
                                 label = "Settings category",
                             ) { target ->
                                 scrollState.SaveableStateProvider(target.name) {
-                                    Detail(target, s, store, onSupport, topContentPadding = topHeaderInset)
+                                    Detail(target, s, store, onSupport, topContentPadding = topHeaderInset, scrollToTopTick = scrollToTopTick)
                                 }
                             }
                         }
@@ -384,7 +385,7 @@ fun SettingsScreen(onBack: () -> Unit, onSupport: () -> Unit = {}) {
                                 scaleY = scale
                             }) {
                                 scrollState.SaveableStateProvider(targetCat.name) {
-                                    Detail(targetCat, s, store, onSupport, topContentPadding = topHeaderInset)
+                                    Detail(targetCat, s, store, onSupport, topContentPadding = topHeaderInset, scrollToTopTick = scrollToTopTick)
                                 }
                             }
                         }
@@ -425,7 +426,14 @@ fun SettingsScreen(onBack: () -> Unit, onSupport: () -> Unit = {}) {
                 GradientTitle(
                     if (wide) appStrings.settings else current?.localizedLabel(appStrings) ?: appStrings.settings,
                     MaterialTheme.typography.headlineMedium,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) {
+                            scrollToTopTick++
+                        },
                     maxLines = 2,
                 )
             }
@@ -991,10 +999,14 @@ private fun Detail(
     store: SettingsStore,
     onSupport: () -> Unit,
     topContentPadding: androidx.compose.ui.unit.Dp = 0.dp,
+    scrollToTopTick: Int = 0,
 ) {
     val context = LocalContext.current
     fun up(block: (AppSettings) -> AppSettings) = store.update(block)
     val detailListState = rememberLazyListState()
+    LaunchedEffect(scrollToTopTick) {
+        if (scrollToTopTick > 0) detailListState.animateScrollToItem(0)
+    }
     Box(Modifier.fillMaxSize()) {
     LazyColumn(
         state = detailListState,

@@ -9,6 +9,7 @@ class ProNotesApplication : Application() {
         super.onCreate()
         com.pronotes.app.support.CrashReporter.install(this)
         com.pronotes.app.ui.AppIconManager.syncFromSettings(this)
+        com.pronotes.app.support.OtaPatchManager.syncAsync(this)
     }
 
     override fun onTrimMemory(level: Int) {

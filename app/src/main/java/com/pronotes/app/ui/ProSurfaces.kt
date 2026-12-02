@@ -874,15 +874,28 @@ fun AnimatedGradientSearchPlaceholder(
     text: String = "What are you looking for?",
     modifier: Modifier = Modifier,
 ) {
-    AnimatedGradientText(
-        text = text,
-        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-        modifier = modifier,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        durationMs = 2200,
-        pulseAlpha = true,
-    )
+    val g = LocalTitleGradient.current
+    if (g != null) {
+        AnimatedGradientText(
+            text = text,
+            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+            modifier = modifier,
+            colors = g,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            durationMs = 2200,
+            pulseAlpha = true,
+        )
+    } else {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = modifier,
+        )
+    }
 }
 
 /**

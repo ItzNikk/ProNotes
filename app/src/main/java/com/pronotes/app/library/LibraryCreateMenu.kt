@@ -132,15 +132,27 @@ internal fun LibraryCreateMenu(
         animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.80f, stiffness = 540f),
         label = "createBtnScale",
     )
-    val targetBtnBg = if (expanded) Color(0xFF3464E0) else Color(0xFF254DB5)
+    val scheme = MaterialTheme.colorScheme
+    val minimalMono = com.pronotes.app.ui.LocalUiColorScheme.current == com.pronotes.app.data.UiColorScheme.MINIMAL_DARK
+    val expressive = com.pronotes.app.ui.LocalMaterial3Expressive.current
+    val baseBg = when {
+        minimalMono -> scheme.primary
+        expressive -> scheme.primaryContainer
+        else -> scheme.primary
+    }
+    val contentFg = when {
+        minimalMono -> scheme.onPrimary
+        expressive -> scheme.onPrimaryContainer
+        else -> scheme.onPrimary
+    }
+    val targetBtnBg = if (expanded) baseBg.copy(alpha = 0.88f) else baseBg
     val btnBg by animateColorAsState(
         targetValue = targetBtnBg,
         animationSpec = if (reduceMotion) snap() else tween(140),
         label = "createBtnBg",
     )
-    val cardShape = appCardShape()
+    val cardShape = if (expressive) CircleShape else appCardShape()
     val glowModifier = Modifier
-    val scheme = MaterialTheme.colorScheme
     val density = LocalDensity.current
     val yOffsetPx = remember(density) { with(density) { 46.dp.roundToPx() } }
     val anchorHolder = remember { com.pronotes.app.ui.AnchorBoundsHolder() }
@@ -149,14 +161,10 @@ internal fun LibraryCreateMenu(
         Surface(
             shape = cardShape,
             color = btnBg,
-            contentColor = Color.White,
+            contentColor = contentFg,
             border = BorderStroke(
                 1.dp,
-                if (expanded) {
-                    Color(0xFFA5C2FF).copy(alpha = 0.85f)
-                } else {
-                    Color(0xFF749AF0).copy(alpha = 0.55f)
-                },
+                if (expanded) scheme.primary.copy(alpha = 0.85f) else scheme.outlineVariant.copy(alpha = 0.55f),
             ),
             shadowElevation = if (expanded) 6.dp else 4.dp,
             modifier = Modifier

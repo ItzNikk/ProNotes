@@ -418,6 +418,14 @@ fun ChangelogContent(text: String) {
 
 /** Built-in summary of the latest release highlights for the Settings -> What's New dialog. */
 internal const val BUILT_IN_CHANGELOG_MD: String = """
+## v20.1.0 — Faster PDFs, Cleaner Dark UI & Quick Auto-Text
+
+- **PDFs load reliably again:** Fixed an issue where PDF pages could get stuck loading by restoring `ARGB_8888` rendering for Android's PDF engine.
+- **True Minimal Dark & Material 3 polish:** Updated the `+` button, search placeholder, and Documents toolbar buttons to adapt cleanly to Minimal Dark and respect your gradient text toggle.
+- **Letter-by-letter Auto-Text:** Handwriting-to-text now sweeps quickly left-to-right and reveals converted letters smoothly without an outline box.
+- **Tap top to scroll up & Reading Mode dock:** Tap the top header in Documents or Settings to jump back to the top, and enjoy the draggable bottom bar (with Search) inside Reading Mode too.
+- **Smoother toolbar hold-to-move & redesigned tool popovers:** Upgraded the tool settings card layout and long-press drag reordering, plus added lightweight OTA micro-patching for quick fixes between updates.
+
 ## v20.0.0 — Minimal Dark, Expressive Wavy UI & Lasso Polish
 
 ### Fixes & Reliability

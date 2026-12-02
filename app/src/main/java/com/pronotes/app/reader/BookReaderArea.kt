@@ -685,6 +685,22 @@ fun BookReaderHubScreen(
             modifier = Modifier.align(Alignment.BottomCenter),
         )
 
+        if (com.pronotes.app.ui.LocalIosBottomNavBarExperimental.current) {
+            com.pronotes.app.library.LibraryDock(
+                section = com.pronotes.app.library.Section.DOCUMENTS,
+                searching = showSearchSheet,
+                onSection = { onBackToLibrary() },
+                onSearch = { showSearchSheet = !showSearchSheet },
+                onSettings = onSettings,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .widthIn(max = 520.dp)
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .navigationBarsPadding(),
+            )
+        }
+
         pdfImportProgress?.let { (title, page, total) ->
             PdfImportLoaderOverlay(title = title, page = page, total = total)
         }

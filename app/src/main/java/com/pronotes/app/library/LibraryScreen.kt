@@ -229,7 +229,7 @@ import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
 
-private enum class Section(val label: String) {
+internal enum class Section(val label: String) {
     DOCUMENTS("Documents"),
     FAVORITES("Favorites"),
     RECENT("Recent"),
@@ -244,7 +244,7 @@ private fun Section.localizedLabel(strings: com.pronotes.app.data.AppStrings): S
 }
 
 @Composable
-private fun LibraryDock(
+internal fun LibraryDock(
     section: Section,
     searching: Boolean,
     onSection: (Section) -> Unit,
@@ -1023,11 +1023,22 @@ fun LibraryScreen(
                             }
                             val perfMode = com.pronotes.app.ui.LocalPerformanceMode.current
                             val motionStyle = com.pronotes.app.ui.LocalMotionStyle.current
+                            val minimalMonoHeader = com.pronotes.app.ui.LocalUiColorScheme.current == com.pronotes.app.data.UiColorScheme.MINIMAL_DARK
                             AnimatedContent(
                                 targetState = title,
                                 transitionSpec = { com.pronotes.app.ui.ProMotion.contentSwap(reduceMotion, perfMode, motionStyle, 0.03f) },
                                 label = "title",
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                    ) {
+                                        scope.launch {
+                                            if (listView) listScrollState.animateScrollToItem(0)
+                                            else gridScrollState.animateScrollToItem(0)
+                                        }
+                                    },
                             ) { t ->
                                 com.pronotes.app.ui.GradientTitle(t, MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold))
                             }
@@ -1035,7 +1046,7 @@ fun LibraryScreen(
                             if (section == Section.TRASH) {
                                 AppPill(
                                     selected = true,
-                                    tint = ProButtonPalette.CoralRose,
+                                    tint = if (minimalMonoHeader) MaterialTheme.colorScheme.error else ProButtonPalette.CoralRose,
                                     onClick = { if (entries.isNotEmpty()) emptyTrash = true },
                                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                                 ) {
@@ -1045,7 +1056,7 @@ fun LibraryScreen(
                                 if (section == Section.DOCUMENTS) {
                                     AppPill(
                                         selected = false,
-                                        tint = ProButtonPalette.Violet,
+                                        tint = if (minimalMonoHeader) MaterialTheme.colorScheme.primary else ProButtonPalette.Violet,
                                         onClick = { newFolder = true },
                                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                                     ) {
@@ -1113,10 +1124,11 @@ fun LibraryScreen(
                             }
 
                             Spacer(Modifier.width(6.dp))
+                            val minimalMonoTools = com.pronotes.app.ui.LocalUiColorScheme.current == com.pronotes.app.data.UiColorScheme.MINIMAL_DARK
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                                 AppPill(
                                     selected = !listView,
-                                    tint = ProButtonPalette.Emerald,
+                                    tint = if (minimalMonoTools) MaterialTheme.colorScheme.primary else ProButtonPalette.Emerald,
                                     onClick = { listView = false },
                                     contentPadding = PaddingValues(8.dp),
                                 ) {
@@ -1124,7 +1136,7 @@ fun LibraryScreen(
                                 }
                                 AppPill(
                                     selected = listView,
-                                    tint = ProButtonPalette.SkyCyan,
+                                    tint = if (minimalMonoTools) MaterialTheme.colorScheme.primary else ProButtonPalette.SkyCyan,
                                     onClick = { listView = true },
                                     contentPadding = PaddingValues(8.dp),
                                 ) {
@@ -2210,10 +2222,14 @@ private fun EmptyState(section: Section, inFolder: Boolean, onNew: () -> Unit) {
         } else {
             Text("Create a notebook or import a PDF to start.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(18.dp))
+            val minimalMonoEmpty = com.pronotes.app.ui.LocalUiColorScheme.current == com.pronotes.app.data.UiColorScheme.MINIMAL_DARK
             Button(
                 onClick = onNew,
                 shape = CircleShape,
-                colors = ButtonDefaults.buttonColors(containerColor = ProButtonPalette.ElectricBlue, contentColor = Color.White),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (minimalMonoEmpty) MaterialTheme.colorScheme.primary else ProButtonPalette.ElectricBlue,
+                    contentColor = if (minimalMonoEmpty) MaterialTheme.colorScheme.onPrimary else Color.White,
+                ),
             ) {
                 Icon(Icons.Filled.Add, null)
                 Spacer(Modifier.width(6.dp))

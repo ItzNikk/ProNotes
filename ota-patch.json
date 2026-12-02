@@ -1,0 +1,6 @@
+{
+  "patchVersion": 1,
+  "note": "Initial OTA micro-patch channel ready for v20.1.0",
+  "circleHoldDelayMs": 680,
+  "holdToEraseMs": 320
+}

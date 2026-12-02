@@ -2,6 +2,17 @@
 
 All notable changes to Pro Notes are documented here.
 
+## v20.1.0 - 2026-12-02
+
+Here's what's new in this update:
+- **PDFs load reliably again:** Fixed an issue where PDF pages could stay stuck on the loading screen by restoring the proper `ARGB_8888` bitmap format for Android's PDF renderer.
+- **Cleaner Minimal Dark & Material 3 look:** The `+` button, search placeholder, empty-state actions, and top bar controls on the Documents screen now adapt properly to Extreme/Minimal Dark mode and respect your Gradient Titles toggle.
+- **Quick letter-by-letter Auto-Text:** Handwriting conversion now sweeps cleanly from left to right and reveals your converted text letter by letter without any distracting box around it.
+- **Tap the top bar to scroll up:** Just like iOS, tapping the title header in Documents and Settings smoothly scrolls you back to the top.
+- **Bottom navigation bar in Reading Mode:** The draggable bottom pill bar (including Search) is now available inside Reading Mode too, with the old "Kindle Mode" label removed.
+- **Smoother tool reordering & redesigned tool popovers:** Long-pressing and dragging tools on the floating toolbar feels much smoother, and the tool settings popover has a cleaner, more modern layout.
+- **Faster builds & tiny OTA patches:** Added build caching improvements and a lightweight OTA patch channel (`ota-patch.json`) so small tuning fixes can arrive without waiting for a full APK release.
+
 ## v20.0.0 - 2026-12-02
 
 - **Fixed hold-to-erase not working on some devices**: Improved stylus/touch hold-to-erase and eraser-on-hold gesture detection so scribble/hold-erase triggers reliably across all Android tablets and OEM touch drivers.

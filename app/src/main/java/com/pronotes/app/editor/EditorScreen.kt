@@ -2342,52 +2342,19 @@ private fun EditorHandwritingGlowOverlay(
         val width = (bounds.width() + pad * 2f).coerceAtLeast(24f)
         val height = (bounds.height() + pad * 2f).coerceAtLeast(18f)
         // Phase 1 (0..0.55): Left-to-right glow sweep; Phase 2 (0.45..1.0): Previous fades while new text pops out
-        val sweepT = (t / 0.58f).coerceIn(0f, 1f)
-        val popT = ((t - 0.42f) / 0.58f).coerceIn(0f, 1f)
-        val oldFade = (1f - ((t - 0.35f) / 0.45f).coerceIn(0f, 1f))
-        val popScale = 1f + 0.04f * kotlin.math.sin(popT * Math.PI).toFloat()
-        val popAlpha = kotlin.math.sin(popT * Math.PI).toFloat().coerceIn(0f, 1f)
-
-        val revealW = (width * sweepT).coerceAtLeast(1f)
-        val corner = androidx.compose.ui.geometry.CornerRadius(10.dp.toPx(), 10.dp.toPx())
+        val sweepT = (t / 0.65f).coerceIn(0f, 1f)
+        val oldFade = (1f - ((t - 0.35f) / 0.50f).coerceIn(0f, 1f))
         if (oldFade > 0.02f) {
-            drawRoundRect(
-                brush = Brush.horizontalGradient(
-                    colorStops = arrayOf(
-                        0f to glowColor.copy(alpha = 0.08f * oldFade),
-                        0.72f to cyanAccent.copy(alpha = 0.24f * oldFade),
-                        1f to Color.Transparent,
-                    ),
-                    startX = left,
-                    endX = left + revealW,
-                ),
-                topLeft = Offset(left, top),
-                size = androidx.compose.ui.geometry.Size(revealW, height),
-                cornerRadius = corner,
-            )
             val beamX = left + width * sweepT
-            val beamHalf = 20.dp.toPx()
+            val beamHalf = 22.dp.toPx()
             drawRect(
                 brush = Brush.horizontalGradient(
-                    listOf(Color.Transparent, glowColor.copy(alpha = 0.48f * oldFade), cyanAccent.copy(alpha = 0.84f * oldFade), Color.Transparent),
+                    listOf(Color.Transparent, glowColor.copy(alpha = 0.48f * oldFade), cyanAccent.copy(alpha = 0.86f * oldFade), Color.Transparent),
                     startX = beamX - beamHalf,
                     endX = beamX + beamHalf,
                 ),
                 topLeft = Offset(beamX - beamHalf, top - 2.dp.toPx()),
                 size = androidx.compose.ui.geometry.Size(beamHalf * 2f, height + 4.dp.toPx()),
-            )
-        }
-        if (popAlpha > 0.02f) {
-            val pw = width * popScale
-            val ph = height * popScale
-            val px = left - (pw - width) * 0.5f
-            val py = top - (ph - height) * 0.5f
-            drawRoundRect(
-                color = cyanAccent.copy(alpha = 0.36f * popAlpha),
-                topLeft = Offset(px, py),
-                size = androidx.compose.ui.geometry.Size(pw, ph),
-                cornerRadius = corner,
-                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx()),
             )
         }
     }
