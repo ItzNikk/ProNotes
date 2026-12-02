@@ -1264,7 +1264,7 @@ private fun Detail(
                             )
                         }
                     }
-                    PerToolDefaultsSection(s, up)
+                    PerToolDefaultsSection(s, { up(it) })
                     PensSection(store)
                 }
                 Category.GESTURES -> {
@@ -2360,8 +2360,8 @@ private fun PerToolDefaultsSection(
                 }
             }
             1 -> { // Highlighter
-                Segmented(HighlighterMode.entries.map { it.label }, s.highlighterMode.ordinal) { i ->
-                    up { it.copy(highlighterMode = HighlighterMode.entries[i]) }
+                Segmented(com.pronotes.app.data.HighlighterMode.entries.map { it.label }, s.highlighterMode.ordinal) { i ->
+                    up { it.copy(highlighterMode = com.pronotes.app.data.HighlighterMode.entries[i]) }
                 }
                 Toggle("Highlight behind ink", "Keep ink crisp above highlighter strokes", s.highlighterBehind) { v ->
                     up { it.copy(highlighterBehind = v) }
@@ -2405,8 +2405,8 @@ private fun PerToolDefaultsSection(
                 }
             }
             4 -> { // Lasso
-                Segmented(LassoMode.entries.map { it.label }, s.lassoMode.ordinal) { i ->
-                    up { it.copy(lassoMode = LassoMode.entries[i]) }
+                Segmented(com.pronotes.app.data.LassoMode.entries.map { it.label }, s.lassoMode.ordinal) { i ->
+                    up { it.copy(lassoMode = com.pronotes.app.data.LassoMode.entries[i]) }
                 }
                 Toggle("Select anything touched", "Grab items even if only touched by the lasso loop", s.lassoTouching) { v ->
                     up { it.copy(lassoTouching = v) }
@@ -2444,8 +2444,11 @@ private fun PerToolDefaultsSection(
                 }
             }
             7 -> { // Tape
-                Toggle("Freehand tape default", "Start Masking Tape in freehand path mode", s.tapeFreehand) { v ->
-                    up { it.copy(tapeFreehand = v) }
+                Toggle("Tap-to-select items", "Tap strokes or study tape strips directly to adjust", td.tapSelect) { v ->
+                    up { it.copy(toolDefaults = it.toolDefaults.copy(tapSelect = v)) }
+                }
+                Toggle("Hover stylus cursor", "Preview tool size and position while hovering above the page", s.hoverCursor) { v ->
+                    up { it.copy(hoverCursor = v) }
                 }
             }
             8 -> { // Image & Sticker

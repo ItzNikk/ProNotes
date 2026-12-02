@@ -16,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
@@ -537,7 +538,7 @@ fun WorkspaceBackdropWallpaper(
                     inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
                 }
                 android.graphics.BitmapFactory.decodeFile(f.absolutePath, opts)?.let {
-                    androidx.compose.ui.graphics.asImageBitmap(it)
+                    it.asImageBitmap()
                 }
             }.getOrNull()
         }
