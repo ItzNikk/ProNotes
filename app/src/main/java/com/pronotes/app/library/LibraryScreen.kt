@@ -2277,7 +2277,7 @@ private fun ListRow(e: Entry, repo: Repository, a: TileActions) {
     // High-opacity frosted deck surface matching Settings iOS stack cards so overlapping cards stay crisp
     val cardAlpha = if (dark) 0.97f else 0.98f
     val cardBg = if (selected) {
-        lerp(scheme.surfaceContainerHigh, scheme.primary, if (dark) 0.22f else 0.14f).copy(alpha = if (useLiquidGlass) (cardAlpha + 0.06f).coerceAtMost(0.98f) else 0.98f)
+        lerp(scheme.surfaceContainerHigh, scheme.primary, if (dark) 0.22f else 0.14f).copy(alpha = 0.98f)
     } else if (dark) {
         lerp(scheme.surfaceContainerHigh, accent, 0.05f).copy(alpha = cardAlpha)
     } else {
@@ -2285,10 +2285,6 @@ private fun ListRow(e: Entry, repo: Repository, a: TileActions) {
     }
     val borderBrush = if (selected) {
         Brush.verticalGradient(listOf(scheme.primary.copy(alpha = 0.85f), scheme.primary.copy(alpha = 0.45f)))
-    } else if (useLiquidGlass) {
-        val topAlpha = (0.22f + glassGlow * 0.45f).coerceIn(0.18f, 0.78f)
-        val bottomAlpha = (0.06f + glassGlow * 0.22f).coerceIn(0.05f, 0.35f)
-        Brush.verticalGradient(listOf(Color.White.copy(alpha = topAlpha), Color.White.copy(alpha = bottomAlpha)))
     } else if (dark) {
         Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.06f)))
     } else {

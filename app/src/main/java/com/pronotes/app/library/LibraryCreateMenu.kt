@@ -151,10 +151,8 @@ internal fun LibraryCreateMenu(
             color = btnBg,
             contentColor = Color.White,
             border = BorderStroke(
-                if (liquidGlass) 0.75.dp else 1.dp,
-                if (liquidGlass) {
-                    Color.White.copy(alpha = (0.35f + 0.35f * glassGlow).coerceIn(0.35f, 0.70f))
-                } else if (expanded) {
+                1.dp,
+                if (expanded) {
                     Color(0xFFA5C2FF).copy(alpha = 0.85f)
                 } else {
                     Color(0xFF749AF0).copy(alpha = 0.55f)
