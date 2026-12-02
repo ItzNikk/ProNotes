@@ -57,51 +57,61 @@ private object Api29PageRendererHelper {
 /** Renders PDF backgrounds with the platform PdfRenderer and keeps a small bitmap cache. */
 class PdfPages(private val file: File) {
     private var renderer: PdfRenderer? = null
+    @Volatile private var closed = false
     // Limited by memory, not by page count, so large pages still stay cached.
     private val cache = object : LruCache<Int, Bitmap>(
         (Runtime.getRuntime().maxMemory() / 6).coerceIn(32L * 1024 * 1024, 160L * 1024 * 1024).toInt(),
     ) {
         override fun sizeOf(key: Int, value: Bitmap) = value.allocationByteCount
     }
+    private val memoryTrimListener = com.pronotes.app.data.MemoryTrimRegistry.Listener { level ->
+        if (com.pronotes.app.data.MemoryTrimRegistry.isCriticalLevel(level)) {
+            cache.evictAll()
+        } else {
+            cache.trimToSize(cache.maxSize() / 2)
+        }
+    }
 
     init {
-        com.pronotes.app.data.MemoryTrimRegistry.register { level ->
-            if (com.pronotes.app.data.MemoryTrimRegistry.isCriticalLevel(level)) {
-                cache.evictAll()
-            } else {
-                cache.trimToSize(cache.maxSize() / 2)
-            }
-        }
+        com.pronotes.app.data.MemoryTrimRegistry.register(memoryTrimListener)
     }
 
     val exists: Boolean get() = file.exists()
 
     @Synchronized
     private fun open(): PdfRenderer? {
+        if (closed) return null
         if (renderer == null && file.exists()) {
-            renderer = PdfRenderer(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY))
+            renderer = runCatching {
+                PdfRenderer(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY))
+            }.getOrNull()
         }
         return renderer
     }
 
-    fun cached(index: Int): Bitmap? = cache.get(index)
+    fun cached(index: Int): Bitmap? = cache.get(index)?.takeUnless { it.isRecycled }
 
     /** Blocking; call from a background thread. */
     @Synchronized
     fun render(index: Int, width: Int, height: Int, useCache: Boolean = true): Bitmap? {
+        if (closed) return null
         // Reuse a cached page when it is already sharp enough for this size.
-        if (useCache) cache.get(index)?.let { if (it.width >= width * 0.85f) return it }
+        if (useCache) cache.get(index)?.let { if (!it.isRecycled && it.width >= width * 0.85f) return it }
         val r = open() ?: return null
         if (index !in 0 until r.pageCount) return null
-        return r.openPage(index).use { page ->
-            val bmp = Bitmap.createBitmap(width.coerceAtLeast(1), height.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
-            bmp.eraseColor(Color.WHITE)
-            page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-            if (useCache) cache.put(index, bmp)
-            // Upload to the GPU now, off the UI thread, so the first frame with this page does not stutter.
-            if (useCache) bmp.prepareToDraw()
-            bmp
-        }
+        return runCatching {
+            r.openPage(index).use { page ->
+                val bmp = Bitmap.createBitmap(width.coerceAtLeast(1), height.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+                bmp.eraseColor(Color.WHITE)
+                page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                if (useCache && !closed) {
+                    cache.put(index, bmp)
+                    // Upload to the GPU now, off the UI thread, so the first frame with this page does not stutter.
+                    bmp.prepareToDraw()
+                }
+                bmp
+            }
+        }.getOrNull()
     }
 
     /**
@@ -110,26 +120,30 @@ class PdfPages(private val file: File) {
      */
     @Synchronized
     fun renderRegion(index: Int, pageW: Float, region: RectF, outW: Int, outH: Int): Bitmap? {
+        if (closed) return null
         val r = open() ?: return null
         if (index !in 0 until r.pageCount || outW <= 0 || outH <= 0) return null
-        return r.openPage(index).use { page ->
-            val u2p = page.width / pageW                    // page units -> PDF points
-            val s = outW / (region.width() * u2p)           // PDF points -> bitmap pixels
-            val m = android.graphics.Matrix().apply {
-                setTranslate(-region.left * u2p, -region.top * u2p)
-                postScale(s, s)
+        return runCatching {
+            r.openPage(index).use { page ->
+                val u2p = page.width / pageW                    // page units -> PDF points
+                val s = outW / (region.width() * u2p)           // PDF points -> bitmap pixels
+                val m = android.graphics.Matrix().apply {
+                    setTranslate(-region.left * u2p, -region.top * u2p)
+                    postScale(s, s)
+                }
+                val bmp = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+                bmp.eraseColor(Color.WHITE)
+                page.render(bmp, null, m, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                bmp.prepareToDraw()
+                bmp
             }
-            val bmp = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
-            bmp.eraseColor(Color.WHITE)
-            page.render(bmp, null, m, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-            bmp.prepareToDraw()
-            bmp
-        }
+        }.getOrNull()
     }
 
     @Synchronized
     fun close() {
-        renderer?.close()
+        closed = true
+        runCatching { renderer?.close() }
         renderer = null
         cache.evictAll()
     }
@@ -160,10 +174,13 @@ class PageRenderer(
     private val bgRenderer: PageRenderer by lazy { PageRenderer(noteDir, isBackgroundRenderer = true) }
     private val cacheMatrixVals = FloatArray(9)
 
+    private val cacheLock = Any()
     private val visibilityCache = java.util.IdentityHashMap<List<PageItem>, Pair<Set<Long>, List<RectF>>>()
 
     private fun visibilityMetadata(items: List<PageItem>): Pair<Set<Long>, List<RectF>> {
-        visibilityCache[items]?.let { return it }
+        synchronized(cacheLock) {
+            visibilityCache[items]?.let { return it }
+        }
         val converted = HashSet<Long>()
         val collapsed = ArrayList<RectF>()
         for (item in items) when (item) {
@@ -171,17 +188,22 @@ class PageRenderer(
             is StickyItem -> if (item.collapsed) collapsed.add(item.paperBounds)
             else -> Unit
         }
-        if (visibilityCache.size >= 8) visibilityCache.clear()
-        return (converted to collapsed).also { visibilityCache[items] = it }
+        val res = converted to collapsed
+        synchronized(cacheLock) {
+            if (visibilityCache.size >= 8) visibilityCache.clear()
+            visibilityCache[items] = res
+        }
+        return res
+    }
+    private val memoryTrimListener = com.pronotes.app.data.MemoryTrimRegistry.Listener { level ->
+        if (com.pronotes.app.data.MemoryTrimRegistry.isCriticalLevel(level)) {
+            evictCaches()
+        } else {
+            images.trimToSize(images.maxSize() / 2)
+        }
     }
     init {
-        com.pronotes.app.data.MemoryTrimRegistry.register { level ->
-            if (com.pronotes.app.data.MemoryTrimRegistry.isCriticalLevel(level)) {
-                evictCaches()
-            } else {
-                images.trimToSize(images.maxSize() / 2)
-            }
-        }
+        com.pronotes.app.data.MemoryTrimRegistry.register(memoryTrimListener)
     }
 
     private val paperNodeCache: LruCache<String, Any>? = if (android.os.Build.VERSION.SDK_INT >= 29) {
@@ -219,19 +241,21 @@ class PageRenderer(
     )
 
     fun evictCaches() {
-        images.evictAll()
-        tapeTiles.clear()
-        partsCache.clear()
-        visibilityCache.clear()
-        hiddenMindCache.clear()
-        spatialCache.clear()
+        synchronized(cacheLock) {
+            images.evictAll()
+            tapeTiles.clear()
+            partsCache.clear()
+            visibilityCache.clear()
+            hiddenMindCache.clear()
+            spatialCache.clear()
+            texturedStrokeCache.clear()
+            textLineCache.clear()
+        }
         paperNodeCache?.evictAll()
         synchronized(pageBitmapCache) { pageBitmapCache.evictAll() }
         pageCacheInFlight.clear()
         stickyLayoutCache.evictAll()
         mindLayoutCache.evictAll()
-        texturedStrokeCache.clear()
-        textLineCache.clear()
     }
     private val strokeRendererOrNull: CanvasStrokeRenderer? by lazy {
         runCatching { CanvasStrokeRenderer.create() }.getOrNull()
@@ -361,7 +385,9 @@ class PageRenderer(
 
     /** Sharp zoomed-in part of a PDF page, drawn over the base page bitmap. */
     fun drawPdfDetail(canvas: Canvas, bmp: Bitmap, region: RectF) {
-        canvas.drawBitmap(bmp, null, region, if (darkPdf) invertPaint else bitmapPaint)
+        if (!bmp.isRecycled) {
+            canvas.drawBitmap(bmp, null, region, if (darkPdf) invertPaint else bitmapPaint)
+        }
     }
 
     /** A notebook cover drawn as a full page, so it can be written on. */
@@ -369,7 +395,7 @@ class PageRenderer(
         val parts = spec.split(':')
         if (parts.firstOrNull() == "image") {
             val bmp = image(parts.drop(1).joinToString(":"))
-            if (bmp != null) {
+            if (bmp != null && !bmp.isRecycled) {
                 // Centre-crop the photo to the page.
                 val s = maxOf(r.width() / bmp.width, r.height() / bmp.height)
                 val w = r.width() / s; val h = r.height() / s
@@ -1276,11 +1302,14 @@ class PageRenderer(
         scratchList: ArrayList<PageItem> = culledScratch,
     ): List<PageItem> {
         if (items.size < 48 || visible.width() > 1e6f) return items
-        var grid = spatialCache[items]
+        var grid = synchronized(cacheLock) { spatialCache[items] }
         if (grid == null) {
-            if (spatialCache.size > 24) spatialCache.clear()
-            grid = SpatialGrid(items)
-            spatialCache[items] = grid
+            val built = SpatialGrid(items)
+            synchronized(cacheLock) {
+                if (spatialCache.size > 24) spatialCache.clear()
+                spatialCache[items] = built
+            }
+            grid = built
         }
         grid.queryVisible(visible, transformIds, scratchList)
         return scratchList
@@ -1589,24 +1618,31 @@ class PageRenderer(
     private val partsCache = java.util.IdentityHashMap<List<PageItem>, Parts>()
 
     private fun partsOf(items: List<PageItem>): Parts {
-        partsCache[items]?.let { return it }
-        if (partsCache.size > 16) partsCache.clear()
+        synchronized(cacheLock) {
+            partsCache[items]?.let { return it }
+        }
         val hasMind = items.any { it is MindNodeItem }
-        if (!highlighterBehind) {
-            return Parts(emptyList(), emptyList(), items, hasMind).also { partsCache[items] = it }
-        }
-        val expandedStickies = items.filterIsInstance<StickyItem>().filter { !it.collapsed }
-        val fills = ArrayList<PageItem>(); val hl = ArrayList<PageItem>(); val rest = ArrayList<PageItem>()
-        for (it in items) when {
-            it is FillItem || it is TableItem -> fills += it
-            it is InkItem && it.isHighlighter -> {
-                // Highlighters drawn on top of an expanded sticky note stay in `rest` so they appear above the sticky paper.
-                val onSticky = expandedStickies.any { s -> s.paperBounds.contains(it.bounds.centerX(), it.bounds.centerY()) }
-                if (onSticky) rest += it else hl += it
+        val built = if (!highlighterBehind) {
+            Parts(emptyList(), emptyList(), items, hasMind)
+        } else {
+            val expandedStickies = items.filterIsInstance<StickyItem>().filter { !it.collapsed }
+            val fills = ArrayList<PageItem>(); val hl = ArrayList<PageItem>(); val rest = ArrayList<PageItem>()
+            for (it in items) when {
+                it is FillItem || it is TableItem -> fills += it
+                it is InkItem && it.isHighlighter -> {
+                    // Highlighters drawn on top of an expanded sticky note stay in `rest` so they appear above the sticky paper.
+                    val onSticky = expandedStickies.any { s -> s.paperBounds.contains(it.bounds.centerX(), it.bounds.centerY()) }
+                    if (onSticky) rest += it else hl += it
+                }
+                else -> rest += it
             }
-            else -> rest += it
+            Parts(fills, hl, rest, hasMind)
         }
-        return Parts(fills, hl, rest, hasMind).also { partsCache[items] = it }
+        synchronized(cacheLock) {
+            if (partsCache.size > 16) partsCache.clear()
+            partsCache[items] = built
+        }
+        return built
     }
 
     private fun onScreen(item: PageItem): Boolean {
@@ -1697,7 +1733,7 @@ class PageRenderer(
                 }
                 is ImageItem -> {
                     val bmp = image(item.file, maxOf(item.w, item.h).toInt().coerceIn(256, 2048))
-                    if (bmp != null) rotated(canvas, item.raw, item.rot) { canvas.drawBitmap(bmp, null, item.raw, bitmapPaint) }
+                    if (bmp != null && !bmp.isRecycled) rotated(canvas, item.raw, item.rot) { canvas.drawBitmap(bmp, null, item.raw, bitmapPaint) }
                 }
                 is TapeItem -> {
                     tapePaint.color = if (item.revealed) (item.color and 0x00FFFFFF) or (0x40 shl 24) else item.color
@@ -2075,17 +2111,6 @@ class PageRenderer(
                     stickyStroke.strokeWidth = 2f
                     canvas.drawCircle(r.right - 9f, r.top + 9f, 7.5f, stickyStroke)
                 }
-                if (item.pageCount() > 1) {
-                    stickyBtnRect.set(stickyTmpRect.left + 4f, stickyTmpRect.bottom - 19f, stickyTmpRect.left + 32f, stickyTmpRect.bottom - 4f)
-                    fillPaint.color = 0x33000000
-                    canvas.drawRoundRect(stickyBtnRect, 5f, 5f, fillPaint)
-                    stickyText.color = Color.WHITE
-                    stickyText.textSize = 10f
-                    stickyText.isFakeBoldText = true
-                    val lbl = "${item.pageCount()}p"
-                    canvas.drawText(lbl, stickyBtnRect.centerX() - stickyText.measureText(lbl) / 2f, stickyBtnRect.centerY() + 3.5f, stickyText)
-                    stickyText.isFakeBoldText = false
-                }
             }
             return
         }
@@ -2249,15 +2274,12 @@ class PageRenderer(
                 }
             }
 
-            val activeText = item.activePageText()
-            val pageCount = item.pageCount()
-            val activePageIdx = item.activePageIndex()
-            val showFooter = pageCount > 1 || StickyHitZones.addPageHitRect(r) != null
-            val bodyBottom = if (showFooter) (r.bottom - StickyHitZones.FOOTER_HEIGHT - 4f) else (r.bottom - 8f)
+            val activeText = item.allText().ifBlank { item.text }
+            val bodyBottom = r.bottom - 10f
 
             if (activeText.isNotEmpty()) {
                 stickyText.typeface = resolveStickyTypeface(item.font)
-                val fSize = StickyPagination.adaptiveFontSize(activeText, r.width(), r.height(), item.fontSize, item.font)
+                val fSize = StickyPagination.optimalFontSize(activeText, r.width(), r.height(), item.font)
                     stickyText.textSize = fSize
                     val availW = (r.width() - 24f).toInt().coerceAtLeast(16)
                     val lines = activeText.split('\n')
@@ -2270,15 +2292,15 @@ class PageRenderer(
                     if (!hasChecklist) {
                         stickyText.color = fg
                         stickyText.isStrikeThruText = false
-                        val cacheKey = "${item.id}:$activePageIdx:${activeText.hashCode()}:${item.font}:${(fSize * 10f).toInt()}:$availW:$fg"
+                        val cacheKey = "${item.id}:${activeText.hashCode()}:${item.font}:${(fSize * 10f).toInt()}:$availW:$fg"
                         val layout = stickyLayoutCache.get(cacheKey) ?: StaticLayout.Builder
                             .obtain(activeText, 0, activeText.length, TextPaint(stickyText), availW)
                             .setAlignment(Layout.Alignment.ALIGN_NORMAL)
-                            .setLineSpacing(1f, 1.08f)
-                            .setMaxLines(40)
+                            .setLineSpacing(1f, 1.10f)
+                            .setMaxLines(60)
                             .build()
                             .also { stickyLayoutCache.put(cacheKey, it) }
-                        canvas.translate(r.left + 12f, r.top + barH + 7f)
+                        canvas.translate(r.left + 12f, r.top + barH + 8f)
                         layout.draw(canvas)
                     } else {
                         var cy = r.top + barH + 7f
@@ -2338,43 +2360,6 @@ class PageRenderer(
                         stickyText.isStrikeThruText = false
                     }
                     canvas.restore()
-            }
-
-            if (showFooter) {
-                val fyTop = r.bottom - StickyHitZones.FOOTER_HEIGHT + 2f
-                val fyBot = r.bottom - 5f
-                stickyText.typeface = android.graphics.Typeface.SANS_SERIF
-                stickyText.textSize = 11.5f
-                stickyText.isFakeBoldText = true
-                if (pageCount > 1 && r.width() >= 180f) {
-                    // Prev pill
-                    stickyBtnRect.set(r.left + 8f, fyTop, r.left + 40f, fyBot)
-                    fillPaint.color = if (activePageIdx > 0) 0x1A000000 else 0x0A000000
-                    canvas.drawRoundRect(stickyBtnRect, 8f, 8f, fillPaint)
-                    stickyText.color = if (activePageIdx > 0) fg else fgMuted
-                    canvas.drawText("<", stickyBtnRect.centerX() - stickyText.measureText("<") / 2f, stickyBtnRect.centerY() + 4f, stickyText)
-
-                    // Page label "1/N"
-                    val pgLabel = "${activePageIdx + 1}/$pageCount"
-                    stickyText.color = fgMuted
-                    canvas.drawText(pgLabel, r.left + 64f - stickyText.measureText(pgLabel) / 2f, stickyBtnRect.centerY() + 4f, stickyText)
-
-                    // Next pill
-                    stickyBtnRect.set(r.left + 88f, fyTop, r.left + 120f, fyBot)
-                    fillPaint.color = if (activePageIdx + 1 < pageCount) 0x1A000000 else 0x0A000000
-                    canvas.drawRoundRect(stickyBtnRect, 8f, 8f, fillPaint)
-                    stickyText.color = if (activePageIdx + 1 < pageCount) fg else fgMuted
-                    canvas.drawText(">", stickyBtnRect.centerX() - stickyText.measureText(">") / 2f, stickyBtnRect.centerY() + 4f, stickyText)
-                }
-                if (StickyHitZones.addPageHitRect(r) != null) {
-                    stickyBtnRect.set(r.right - 98f, fyTop, r.right - 36f, fyBot)
-                    fillPaint.color = 0x16000000
-                    canvas.drawRoundRect(stickyBtnRect, 8f, 8f, fillPaint)
-                    stickyText.color = fgMuted
-                    val plusLbl = "+Page"
-                    canvas.drawText(plusLbl, stickyBtnRect.centerX() - stickyText.measureText(plusLbl) / 2f, stickyBtnRect.centerY() + 4f, stickyText)
-                }
-                stickyText.isFakeBoldText = false
             }
             canvas.restore()
         }

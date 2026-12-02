@@ -267,7 +267,7 @@ fun StickyBoard(vm: EditorViewModel, onDismiss: () -> Unit) {
                                     }
                                 }
                                 Spacer(Modifier.height(4.dp))
-                                val preview = sticky.activePageText().ifBlank { sticky.allText() }
+                                val preview = sticky.allText().ifBlank { sticky.text }
                                 Text(
                                     preview.ifBlank {
                                         if (entry.inkCount > 0) "Handwritten sticky" else "Empty note"
@@ -290,21 +290,6 @@ fun StickyBoard(vm: EditorViewModel, onDismiss: () -> Unit) {
                                         color = fgMuted,
                                     )
                                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        if (sticky.pageCount() > 1) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .clip(RoundedCornerShape(5.dp))
-                                                    .background(fg.copy(alpha = 0.14f))
-                                                    .padding(horizontal = 5.dp, vertical = 1.dp),
-                                            ) {
-                                                Text(
-                                                    "${sticky.activePageIndex() + 1}/${sticky.pageCount()}p",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = fg,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                )
-                                            }
-                                        }
                                         if (entry.inkCount > 0) {
                                             Box(
                                                 modifier = Modifier

@@ -1088,7 +1088,14 @@ fun ToolButton(
                 role = Role.Button,
                 onClickLabel = name,
             ) {
-                if (!selected) vm.tool = t else onOpenPopover()
+                if (!selected) {
+                    vm.tool = t
+                    if (t == Tool.STICKY && !vm.stickyModeChosen) {
+                        onOpenPopover()
+                    }
+                } else {
+                    onOpenPopover()
+                }
             },
         contentAlignment = Alignment.Center,
     ) {
@@ -1444,7 +1451,7 @@ fun ToolOptions(
                             darkDock = darkDock,
                         ) { vm.updateStickyInputMode(0) }
                         StudioQuickChip(
-                            label = "Handwrite",
+                            label = "Write",
                             active = vm.stickyInputMode == 1,
                             accent = ProButtonPalette.Emerald,
                             fg = dockFg,

@@ -312,10 +312,13 @@ object Updater {
     fun hasReadyApk(context: Context, expectedTag: String? = release?.tag): Boolean =
         findBestReadyApk(context, expectedTag) != null
 
-    suspend fun check(context: Context, quiet: Boolean = false) {
+    suspend fun check(context: Context, quiet: Boolean = false, openDialogOnUpdate: Boolean = false) {
         if (quiet && checkedThisLaunch) return
         checkedThisLaunch = true
-        if (phase == Phase.DOWNLOADING || phase == Phase.INSTALLING || phase == Phase.PAUSED) return
+        if (phase == Phase.DOWNLOADING || phase == Phase.INSTALLING || phase == Phase.PAUSED) {
+            if (openDialogOnUpdate) showDialog = true
+            return
+        }
         phase = Phase.CHECKING
         error = null
         val app = context.applicationContext
@@ -350,6 +353,7 @@ object Updater {
                 } else {
                     phase = Phase.AVAILABLE
                 }
+                if (openDialogOnUpdate) showDialog = true
             } else {
                 phase = Phase.UP_TO_DATE
             }
@@ -361,6 +365,7 @@ object Updater {
                 totalBytes = cachedFile.length()
                 progress = 1f
                 phase = Phase.READY
+                if (openDialogOnUpdate) showDialog = true
             } else {
                 error = err.message ?: "Could not check for updates."
                 phase = if (quiet) Phase.IDLE else Phase.FAILED
@@ -407,16 +412,45 @@ object Updater {
     }
 
     private fun fetchLatest(): Release? {
-        val (code, body) = openGitHubJson(API_LATEST)
-        if (code in 200..299) {
-            return parseRelease(Json.parseToJsonElement(body).jsonObject)
+        val apiLatest = runCatching {
+            val (code, body) = openGitHubJson(API_LATEST)
+            if (code in 200..299) parseRelease(Json.parseToJsonElement(body).jsonObject) else null
+        }.getOrNull()
+        if (apiLatest != null) return apiLatest
+
+        val apiList = runCatching {
+            val (listCode, listBody) = openGitHubJson(API_LIST)
+            if (listCode in 200..299) {
+                val arr: JsonArray = Json.parseToJsonElement(listBody).jsonArray
+                arr.asSequence().mapNotNull { parseRelease(it.jsonObject) }.firstOrNull()
+            } else null
+        }.getOrNull()
+        if (apiList != null) return apiList
+
+        // Rate-limit-free fallback via public GitHub release redirect
+        val conn = (URL("https://github.com/ItzNikk/ProNotes/releases/latest").openConnection() as HttpURLConnection).apply {
+            instanceFollowRedirects = false
+            connectTimeout = 10000
+            readTimeout = 15000
+            setRequestProperty("User-Agent", USER_AGENT)
         }
-        val (listCode, listBody) = openGitHubJson(API_LIST)
-        if (listCode !in 200..299) {
-            throw IllegalStateException("GitHub check failed (HTTP $listCode)")
+        return try {
+            val code = conn.responseCode
+            val loc = conn.getHeaderField("Location").orEmpty()
+            val tag = loc.substringAfter("/releases/tag/", "").substringBefore('?').substringBefore('#').trim()
+            if (code in 300..399 && tag.isNotBlank()) {
+                Release(
+                    tag = tag,
+                    apkUrl = "https://github.com/ItzNikk/ProNotes/releases/download/$tag/ProNotes.apk",
+                    notes = "",
+                    size = 0L,
+                )
+            } else {
+                throw IllegalStateException("GitHub check failed (HTTP $code)")
+            }
+        } finally {
+            conn.disconnect()
         }
-        val arr: JsonArray = Json.parseToJsonElement(listBody).jsonArray
-        return arr.asSequence().mapNotNull { parseRelease(it.jsonObject) }.firstOrNull()
     }
 
     private fun JsonObject.str(key: String): String? = this[key]?.jsonPrimitive?.content
@@ -543,6 +577,7 @@ object Updater {
         val windowBytes = AtomicLong(0L)
         val windowStartMs = AtomicLong(SystemClock.uptimeMillis())
         val lastUiMs = AtomicLong(0L)
+        val lastNotifMs = AtomicLong(0L)
         val lastSegSaveMs = AtomicLong(SystemClock.uptimeMillis())
         val workerError = AtomicReference<Throwable?>(null)
 
@@ -576,7 +611,10 @@ object Updater {
                 speedBytesPerSec = spd
                 etaSeconds = eta
             }
-            UpdateDownloadService.notifyProgress(app, rel.tag, pct, done, total, spd, eta)
+            val prevNotif = lastNotifMs.get()
+            if (force || (now - prevNotif >= 350L && lastNotifMs.compareAndSet(prevNotif, now))) {
+                UpdateDownloadService.notifyProgress(app, rel.tag, pct, done, total, spd, eta)
+            }
 
             val prevSave = lastSegSaveMs.get()
             if (now - prevSave >= 600L && lastSegSaveMs.compareAndSet(prevSave, now)) {
@@ -587,32 +625,34 @@ object Updater {
         val jobs = segments.map { seg ->
             async(Dispatchers.IO) {
                 if (seg.cursor > seg.end) return@async
-                var url = probe.resolvedUrl
-                var conn: HttpURLConnection
-                var hops = 0
-                while (true) {
-                    conn = (url.openConnection() as HttpURLConnection).apply {
-                        instanceFollowRedirects = false
-                        connectTimeout = 15000
-                        readTimeout = 30000
-                        setRequestProperty("User-Agent", USER_AGENT)
-                        setRequestProperty("Range", "bytes=${seg.cursor}-${seg.end}")
-                    }
-                    val code = conn.responseCode
-                    if (code in 300..399 && hops++ < 6) {
-                        val next = conn.getHeaderField("Location") ?: throw IllegalStateException("Redirect missing Location")
-                        url = URL(url, next)
-                        conn.disconnect()
-                        continue
-                    }
-                    if (code != HttpURLConnection.HTTP_PARTIAL) {
-                        conn.disconnect()
-                        throw IllegalStateException("Parallel range rejected (HTTP $code)")
-                    }
-                    break
-                }
+                var conn: HttpURLConnection? = null
                 try {
-                    conn.inputStream.use { input ->
+                    var url = probe.resolvedUrl
+                    var hops = 0
+                    while (true) {
+                        val c = (url.openConnection() as HttpURLConnection).apply {
+                            instanceFollowRedirects = false
+                            connectTimeout = 15000
+                            readTimeout = 30000
+                            setRequestProperty("User-Agent", USER_AGENT)
+                            setRequestProperty("Range", "bytes=${seg.cursor}-${seg.end}")
+                        }
+                        val code = c.responseCode
+                        if (code in 300..399 && hops++ < 6) {
+                            val next = c.getHeaderField("Location") ?: throw IllegalStateException("Redirect missing Location")
+                            url = URL(url, next)
+                            c.disconnect()
+                            continue
+                        }
+                        if (code != HttpURLConnection.HTTP_PARTIAL) {
+                            c.disconnect()
+                            throw IllegalStateException("Parallel range rejected (HTTP $code)")
+                        }
+                        conn = c
+                        break
+                    }
+                    val activeConn = conn ?: return@async
+                    activeConn.inputStream.use { input ->
                         RandomAccessFile(part, "rw").use { raf ->
                             val channel = raf.channel
                             val buf = ByteArray(IO_BUFFER_BYTES)
@@ -635,10 +675,9 @@ object Updater {
                         }
                     }
                 } catch (t: Throwable) {
-                    workerError.compareAndSet(null, t)
-                    throw t
+                    if (t !is CancellationException) workerError.compareAndSet(null, t)
                 } finally {
-                    conn.disconnect()
+                    conn?.disconnect()
                 }
             }
         }
@@ -1054,7 +1093,7 @@ object Updater {
                         setAppPackageName(app.packageName)
                         setSize(file.length())
                         if (Build.VERSION.SDK_INT >= 31) {
-                            setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+                            setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
                         }
                     }
                     val id = installer.createSession(params)

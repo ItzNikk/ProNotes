@@ -154,126 +154,6 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
-                val appContent = androidx.compose.runtime.remember { androidx.compose.runtime.movableContentOf {
-                    com.pronotes.app.ui.UpdateDialogHost()
-                    com.pronotes.app.data.CloudSignInDialogHost()
-                    val nav = rememberNavController()
-                    val settingsStore = androidx.compose.runtime.remember { SettingsStore.get(this@MainActivity) }
-                    val initialDestination = androidx.compose.runtime.remember {
-                        val s = settingsStore.settings.value
-                        if (!s.openWhereYouLeft) {
-                            "library"
-                        } else {
-                            when (s.lastScreenRoute) {
-                                "settings" -> "settings"
-                                "editor" -> {
-                                    val id = s.lastNotebookId
-                                    val exists = id.isNotBlank() && com.pronotes.app.data.Repository.get(this@MainActivity)
-                                        .library.value.notebooks.any { it.id == id && it.deletedAt == null }
-                                    if (exists) "editor/$id" else "library"
-                                }
-                                else -> "library"
-                            }
-                        }
-                    }
-                    androidx.compose.runtime.DisposableEffect(nav) {
-                        val listener = androidx.navigation.NavController.OnDestinationChangedListener { _, destination, arguments ->
-                            when (destination.route) {
-                                "library" -> settingsStore.update { it.copy(lastScreenRoute = "library", lastNotebookId = "") }
-                                "settings" -> settingsStore.update { it.copy(lastScreenRoute = "settings") }
-                                "editor/{id}" -> {
-                                    val id = arguments?.getString("id").orEmpty()
-                                    if (id.isNotBlank()) {
-                                        settingsStore.update { it.copy(lastScreenRoute = "editor", lastNotebookId = id) }
-                                    }
-                                }
-                            }
-                        }
-                        nav.addOnDestinationChangedListener(listener)
-                        onDispose { nav.removeOnDestinationChangedListener(listener) }
-                    }
-                    val reduceMotion = com.pronotes.app.ui.LocalReduceMotion.current
-                    val perfMode = com.pronotes.app.ui.LocalPerformanceMode.current
-                    val motionStyle = com.pronotes.app.ui.LocalMotionStyle.current
-                    val openSettings: () -> Unit = {
-                        if (nav.currentDestination?.route != "settings") nav.navigate("settings") { launchSingleTop = true }
-                    }
-                    var resumePending by androidx.compose.runtime.saveable.rememberSaveable {
-                        androidx.compose.runtime.mutableStateOf(savedInstanceState == null)
-                    }
-                    androidx.compose.runtime.LaunchedEffect(widgetAction) {
-                        if (resumePending) {
-                            resumePending = false
-                            if (widgetAction.isEmpty() && pendingImport == null && initialDestination != "library") {
-                                nav.navigate(initialDestination)
-                            }
-                        }
-                        if (widgetAction.isNotEmpty()) {
-                            val repo = com.pronotes.app.data.Repository.get(this@MainActivity)
-                            val id = when (widgetAction) {
-                                "resume_notebook" -> repo.library.value.notebooks.filter { it.deletedAt == null }.maxByOrNull { it.opened }?.id
-                                "quick_note" -> repo.createNotebook("Quick note", null, 0xFF007C79.toInt(),
-                                    SettingsStore.get(this@MainActivity).settings.value.defaultPaper)
-                                else -> repo.library.value.notebooks.firstOrNull {
-                                    widgetAction == "notebook/" + it.id && it.deletedAt == null
-                                }?.id
-                            }
-                            nav.popBackStack("library", false)
-                            if (id != null) nav.navigate("editor/$id")
-                            widgetAction = ""
-                        }
-                    }
-                    NavHost(
-                        navController = nav,
-                        startDestination = "library",
-                        enterTransition = { com.pronotes.app.ui.ProMotion.screenEnter(reduceMotion, perfMode, motionStyle) },
-                        exitTransition = { com.pronotes.app.ui.ProMotion.screenExit(reduceMotion, perfMode, motionStyle) },
-                        popEnterTransition = { com.pronotes.app.ui.ProMotion.screenPopEnter(reduceMotion, perfMode, motionStyle) },
-                        popExitTransition = { com.pronotes.app.ui.ProMotion.screenPopExit(reduceMotion, perfMode, motionStyle) },
-                    ) {
-                        composable("support") { com.pronotes.app.support.SupportScreen(onBack = { nav.popBackStack() }) }
-                        composable("library") {
-                            LibraryScreen(
-                                onOpen = { id -> nav.navigate("editor/$id") },
-                                onSettings = openSettings,
-                                pendingImport = pendingImport,
-                                onImportConsumed = { pendingImport = null },
-                                onSupport = { nav.navigate("support") },
-                                onOpenBookReader = { nav.navigate("books") { launchSingleTop = true } },
-                            )
-                        }
-                        composable("books") {
-                            BookReaderHubScreen(
-                                onOpenBook = { id -> nav.navigate("reader/$id") },
-                                onBackToLibrary = { nav.popBackStack("library", inclusive = false) },
-                                onSettings = openSettings,
-                            )
-                        }
-                        composable("reader/{id}") { entry ->
-                            val id = entry.arguments?.getString("id") ?: return@composable
-                            BookReaderScreen(
-                                bookId = id,
-                                onBack = { nav.popBackStack() },
-                            )
-                        }
-                        composable("editor/{id}") { entry ->
-                            val id = entry.arguments?.getString("id") ?: return@composable
-                            EditorScreen(
-                                noteId = id,
-                                onBack = { nav.popBackStack("library", inclusive = false) },
-                                onOpenSettings = openSettings,
-                                onSwitchNote = { other -> nav.navigate("editor/$other") { popUpTo("library") } },
-                            )
-                        }
-                        composable("settings") {
-                            SettingsScreen(
-                                onBack = { nav.popBackStack() },
-                                onSupport = { nav.navigate("support") },
-                            )
-                        }
-                    }
-                } }
-
                 // A Surface gives every screen the right text colour in light and dark mode.
                 androidx.compose.material3.Surface(
                     color = androidx.compose.material3.MaterialTheme.colorScheme.background,
@@ -284,7 +164,124 @@ class MainActivity : ComponentActivity() {
                             .fillMaxSize()
                             .background(com.pronotes.app.ui.workspaceBackground()),
                     ) {
-                        appContent()
+                        com.pronotes.app.ui.UpdateDialogHost()
+                        com.pronotes.app.data.CloudSignInDialogHost()
+                        val nav = rememberNavController()
+                        val settingsStore = androidx.compose.runtime.remember { SettingsStore.get(this@MainActivity) }
+                        val initialDestination = androidx.compose.runtime.remember {
+                            val s = settingsStore.settings.value
+                            if (!s.openWhereYouLeft) {
+                                "library"
+                            } else {
+                                when (s.lastScreenRoute) {
+                                    "settings" -> "settings"
+                                    "editor" -> {
+                                        val id = s.lastNotebookId
+                                        val exists = id.isNotBlank() && com.pronotes.app.data.Repository.get(this@MainActivity)
+                                            .library.value.notebooks.any { it.id == id && it.deletedAt == null }
+                                        if (exists) "editor/$id" else "library"
+                                    }
+                                    else -> "library"
+                                }
+                            }
+                        }
+                        androidx.compose.runtime.DisposableEffect(nav) {
+                            val listener = androidx.navigation.NavController.OnDestinationChangedListener { _, destination, arguments ->
+                                when (destination.route) {
+                                    "library" -> settingsStore.update { it.copy(lastScreenRoute = "library", lastNotebookId = "") }
+                                    "settings" -> settingsStore.update { it.copy(lastScreenRoute = "settings") }
+                                    "editor/{id}" -> {
+                                        val id = arguments?.getString("id").orEmpty()
+                                        if (id.isNotBlank()) {
+                                            settingsStore.update { it.copy(lastScreenRoute = "editor", lastNotebookId = id) }
+                                        }
+                                    }
+                                }
+                            }
+                            nav.addOnDestinationChangedListener(listener)
+                            onDispose { nav.removeOnDestinationChangedListener(listener) }
+                        }
+                        val reduceMotion = com.pronotes.app.ui.LocalReduceMotion.current
+                        val perfMode = com.pronotes.app.ui.LocalPerformanceMode.current
+                        val motionStyle = com.pronotes.app.ui.LocalMotionStyle.current
+                        val expressive = com.pronotes.app.ui.LocalMaterial3Expressive.current
+                        val openSettings: () -> Unit = {
+                            if (nav.currentDestination?.route != "settings") nav.navigate("settings") { launchSingleTop = true }
+                        }
+                        var resumePending by androidx.compose.runtime.saveable.rememberSaveable {
+                            androidx.compose.runtime.mutableStateOf(savedInstanceState == null)
+                        }
+                        androidx.compose.runtime.LaunchedEffect(widgetAction) {
+                            if (resumePending) {
+                                resumePending = false
+                                if (widgetAction.isEmpty() && pendingImport == null && initialDestination != "library") {
+                                    nav.navigate(initialDestination)
+                                }
+                            }
+                            if (widgetAction.isNotEmpty()) {
+                                val repo = com.pronotes.app.data.Repository.get(this@MainActivity)
+                                val id = when (widgetAction) {
+                                    "resume_notebook" -> repo.library.value.notebooks.filter { it.deletedAt == null }.maxByOrNull { it.opened }?.id
+                                    "quick_note" -> repo.createNotebook("Quick note", null, 0xFF007C79.toInt(),
+                                        SettingsStore.get(this@MainActivity).settings.value.defaultPaper)
+                                    else -> repo.library.value.notebooks.firstOrNull {
+                                        widgetAction == "notebook/" + it.id && it.deletedAt == null
+                                    }?.id
+                                }
+                                nav.popBackStack("library", false)
+                                if (id != null) nav.navigate("editor/$id")
+                                widgetAction = ""
+                            }
+                        }
+                        NavHost(
+                            navController = nav,
+                            startDestination = "library",
+                            enterTransition = { com.pronotes.app.ui.ProMotion.screenEnter(reduceMotion, perfMode, motionStyle, expressive) },
+                            exitTransition = { com.pronotes.app.ui.ProMotion.screenExit(reduceMotion, perfMode, motionStyle, expressive) },
+                            popEnterTransition = { com.pronotes.app.ui.ProMotion.screenPopEnter(reduceMotion, perfMode, motionStyle, expressive) },
+                            popExitTransition = { com.pronotes.app.ui.ProMotion.screenPopExit(reduceMotion, perfMode, motionStyle, expressive) },
+                        ) {
+                            composable("support") { com.pronotes.app.support.SupportScreen(onBack = { nav.popBackStack() }) }
+                            composable("library") {
+                                LibraryScreen(
+                                    onOpen = { id -> nav.navigate("editor/$id") },
+                                    onSettings = openSettings,
+                                    pendingImport = pendingImport,
+                                    onImportConsumed = { pendingImport = null },
+                                    onSupport = { nav.navigate("support") },
+                                    onOpenBookReader = { nav.navigate("books") { launchSingleTop = true } },
+                                )
+                            }
+                            composable("books") {
+                                BookReaderHubScreen(
+                                    onOpenBook = { id -> nav.navigate("reader/$id") },
+                                    onBackToLibrary = { nav.popBackStack("library", inclusive = false) },
+                                    onSettings = openSettings,
+                                )
+                            }
+                            composable("reader/{id}") { entry ->
+                                val id = entry.arguments?.getString("id") ?: return@composable
+                                BookReaderScreen(
+                                    bookId = id,
+                                    onBack = { nav.popBackStack() },
+                                )
+                            }
+                            composable("editor/{id}") { entry ->
+                                val id = entry.arguments?.getString("id") ?: return@composable
+                                EditorScreen(
+                                    noteId = id,
+                                    onBack = { nav.popBackStack("library", inclusive = false) },
+                                    onOpenSettings = openSettings,
+                                    onSwitchNote = { other -> nav.navigate("editor/$other") { popUpTo("library") } },
+                                )
+                            }
+                            composable("settings") {
+                                SettingsScreen(
+                                    onBack = { nav.popBackStack() },
+                                    onSupport = { nav.navigate("support") },
+                                )
+                            }
+                        }
                     }
                 }
             }

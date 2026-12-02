@@ -283,13 +283,7 @@ internal fun NoteCanvasView.handleFingers(e: MotionEvent, action: Int) {
                     StickyHitZones.editHitRect(taskSticky.raw).contains(lx, ly)
                 val hitPin = taskSticky != null && !taskSticky.collapsed && !hitCollapse && !hitEdit &&
                     (StickyHitZones.pinHitRect(taskSticky.raw)?.contains(lx, ly) == true)
-                val hitPrevPage = taskSticky != null && !taskSticky.collapsed &&
-                    (StickyHitZones.prevPageHitRect(taskSticky.raw, taskSticky.pageCount())?.contains(lx, ly) == true)
-                val hitNextPage = taskSticky != null && !taskSticky.collapsed &&
-                    (StickyHitZones.nextPageHitRect(taskSticky.raw, taskSticky.pageCount())?.contains(lx, ly) == true)
-                val hitAddPage = taskSticky != null && !taskSticky.collapsed &&
-                    (StickyHitZones.addPageHitRect(taskSticky.raw)?.contains(lx, ly) == true)
-                val taskIdx = if (!hitCollapse && !hitEdit && !hitPin && !hitPrevPage && !hitNextPage && !hitAddPage) {
+                val taskIdx = if (!hitCollapse && !hitEdit && !hitPin) {
                     taskSticky?.let { findStickyChecklistLine(it, lx, ly) }
                 } else null
                 if (taskSticky != null && hitCollapse) {
@@ -305,21 +299,6 @@ internal fun NoteCanvasView.handleFingers(e: MotionEvent, action: Int) {
                 } else if (taskSticky != null && hitPin) {
                     buzz(HapticFeedbackConstants.CLOCK_TICK)
                     host.onStickyTogglePin(pi, taskSticky)
-                    lastTapTime = 0L
-                    null
-                } else if (taskSticky != null && hitPrevPage) {
-                    buzz(HapticFeedbackConstants.CLOCK_TICK)
-                    host.onStickyFlipPage(pi, taskSticky, -1)
-                    lastTapTime = 0L
-                    null
-                } else if (taskSticky != null && hitNextPage) {
-                    buzz(HapticFeedbackConstants.CLOCK_TICK)
-                    host.onStickyFlipPage(pi, taskSticky, +1)
-                    lastTapTime = 0L
-                    null
-                } else if (taskSticky != null && hitAddPage) {
-                    buzz(HapticFeedbackConstants.CLOCK_TICK)
-                    host.onStickyAddPage(pi, taskSticky)
                     lastTapTime = 0L
                     null
                 } else if (taskSticky != null && taskIdx != null) {

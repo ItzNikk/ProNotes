@@ -13,7 +13,7 @@ import android.text.TextPaint
  */
 object StickyHitZones {
     const val HEADER_HIT_HEIGHT = 44f
-    const val FOOTER_HEIGHT = 30f
+    const val FOOTER_HEIGHT = 0f
     const val RESIZE_ZONE = 46f
 
     fun headerButtonsWidth(stickyWidth: Float): Float = if (stickyWidth >= 220f) 166f else 106f
@@ -26,18 +26,6 @@ object StickyHitZones {
 
     fun pinHitRect(r: RectF): RectF? = if (r.width() >= 220f) {
         RectF(r.right - 168f, r.top, r.right - 106f, r.top + HEADER_HIT_HEIGHT)
-    } else null
-
-    fun prevPageHitRect(r: RectF, pageCount: Int): RectF? = if (pageCount > 1 && r.width() >= 180f) {
-        RectF(r.left + 6f, r.bottom - FOOTER_HEIGHT - 8f, r.left + 44f, r.bottom)
-    } else null
-
-    fun nextPageHitRect(r: RectF, pageCount: Int): RectF? = if (pageCount > 1 && r.width() >= 180f) {
-        RectF(r.left + 84f, r.bottom - FOOTER_HEIGHT - 8f, r.left + 124f, r.bottom)
-    } else null
-
-    fun addPageHitRect(r: RectF): RectF? = if (r.width() >= 240f && r.height() >= 140f) {
-        RectF(r.right - 104f, r.bottom - FOOTER_HEIGHT - 8f, r.right - 34f, r.bottom)
     } else null
 
     fun resizeHitRect(r: RectF): RectF =
@@ -63,9 +51,23 @@ object StickyPagination {
     }
 
     /**
+     * Computes the optimal, Notein-inspired font size automatically for [text] inside a sticky note
+     * of size ([stickyW], [stickyH]), so users never have to adjust font sizes manually.
+     */
+    fun optimalFontSize(
+        text: String,
+        stickyW: Float,
+        stickyH: Float,
+        font: String,
+    ): Float {
+        val idealBase = ((minOf(stickyW, stickyH) * 0.052f)).coerceIn(19f, 26f)
+        return adaptiveFontSize(text, stickyW, stickyH, idealBase, font)
+    }
+
+    /**
      * Computes an adaptive font size for [text] inside a sticky note of size ([stickyW], [stickyH]).
      * Automatically adapts [baseFontSize] so text fits the sticky note box comfortably without clipping
-     * when a note is resized smaller/larger or contains dense lines, while keeping pagination stable.
+     * when a note is resized smaller/larger or contains dense lines.
      */
     fun adaptiveFontSize(
         text: String,
@@ -74,12 +76,11 @@ object StickyPagination {
         baseFontSize: Float,
         font: String,
     ): Float {
-        val clampedBase = baseFontSize.coerceIn(10f, 72f)
+        val clampedBase = baseFontSize.coerceIn(14f, 34f)
         if (text.isBlank()) return clampedBase
         val barH = minOf(stickyH, 36f)
-        val footerH = 30f
-        val availW = (stickyW - 24f).toInt().coerceAtLeast(64)
-        val availH = (stickyH - barH - footerH - 12f).coerceAtLeast(44f)
+        val availW = (stickyW - 26f).toInt().coerceAtLeast(64)
+        val availH = (stickyH - barH - 16f).coerceAtLeast(48f)
         val paint = TextPaint(TextPaint.ANTI_ALIAS_FLAG).apply {
             typeface = resolveTypeface(font)
             textSize = clampedBase
@@ -87,13 +88,13 @@ object StickyPagination {
         val initialLayout = StaticLayout.Builder
             .obtain(text, 0, text.length, paint, availW)
             .setAlignment(Layout.Alignment.ALIGN_NORMAL)
-            .setLineSpacing(1f, 1.08f)
+            .setLineSpacing(1f, 1.10f)
             .build()
         if (initialLayout.height <= availH) {
             return clampedBase
         }
         // Step down smoothly so text adapts to fit inside the sticky note box down to a readable floor
-        val minAdaptive = (clampedBase * 0.58f).coerceIn(10f, 18f)
+        val minAdaptive = 14f
         var lo = minAdaptive
         var hi = clampedBase
         var best = minAdaptive
@@ -103,7 +104,7 @@ object StickyPagination {
             val lay = StaticLayout.Builder
                 .obtain(text, 0, text.length, paint, availW)
                 .setAlignment(Layout.Alignment.ALIGN_NORMAL)
-                .setLineSpacing(1f, 1.08f)
+                .setLineSpacing(1f, 1.10f)
                 .build()
             if (lay.height <= availH) {
                 best = mid
@@ -112,7 +113,7 @@ object StickyPagination {
                 hi = mid
             }
         }
-        return best.coerceIn(10f, 72f)
+        return best.coerceIn(14f, 34f)
     }
 
     /**

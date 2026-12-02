@@ -169,13 +169,16 @@ enum class SurfaceRole {
 
 @Composable
 fun appCardShape(offsetDp: Float = 0f): RoundedCornerShape {
-    val base = LocalCornerRoundness.current.value
-    val radius = (base + offsetDp).coerceIn(8f, 32f)
+    val expressive = LocalMaterial3Expressive.current
+    val base = LocalCornerRoundness.current.value + (if (expressive) 6f else 0f)
+    val radius = (base + offsetDp).coerceIn(8f, 34f)
     return RoundedCornerShape(radius.dp)
 }
 
 @Composable
 fun appPillShape(): Shape {
+    val expressive = LocalMaterial3Expressive.current
+    if (expressive) return CircleShape
     val base = LocalCornerRoundness.current.value
     val radius = if (base <= 12f) (base * 1.15f).coerceAtMost(14f) else 999f
     return RoundedCornerShape(radius.dp)
@@ -257,27 +260,30 @@ fun AppSurface(
     val scheme = MaterialTheme.colorScheme
     val classic = LocalClassicAppearance.current
     val reduceEffects = LocalReduceEffects.current
+    val expressive = LocalMaterial3Expressive.current
     val (bg, fg) = resolveSurfaceColors(role, scheme, classic, containerColor, contentColor)
 
     val baseElevation = if (shadowElevation > 0.dp) shadowElevation else when (role) {
-        SurfaceRole.Popover -> 12.dp
-        SurfaceRole.Sheet -> 8.dp
-        SurfaceRole.Chrome -> 4.dp
-        SurfaceRole.Capsule, SurfaceRole.Control -> 2.dp
+        SurfaceRole.Popover -> if (expressive) 14.dp else 12.dp
+        SurfaceRole.Sheet -> if (expressive) 10.dp else 8.dp
+        SurfaceRole.Chrome -> if (expressive) 6.dp else 4.dp
+        SurfaceRole.Capsule, SurfaceRole.Control -> if (expressive) 3.dp else 2.dp
         else -> 0.dp
     }
     val effectiveElevation = if (reduceEffects) 0.dp else baseElevation
     val resolvedBorderColor = when {
         borderColor != null -> borderColor
+        expressive && (role == SurfaceRole.Chrome || role == SurfaceRole.Popover || role == SurfaceRole.Sheet) ->
+            scheme.primary.copy(alpha = 0.24f)
         role == SurfaceRole.Chrome || role == SurfaceRole.Popover || role == SurfaceRole.Sheet ->
             scheme.outlineVariant.copy(alpha = 0.72f)
         else -> null
     }
-    val stroke = resolvedBorderColor?.let { BorderStroke(0.85.dp, it) }
+    val stroke = resolvedBorderColor?.let { BorderStroke(if (expressive) 1.dp else 0.85.dp, it) }
 
     val interactionSource = remember { MutableInteractionSource() }
     val pressModifier = if (onClick != null) {
-        Modifier.tactilePressScale(interactionSource, enabled = enabled, pressedScale = 0.965f)
+        Modifier.tactilePressScale(interactionSource, enabled = enabled, pressedScale = if (expressive) 0.94f else 0.965f)
     } else Modifier
     val clickModifier = if (onClick != null) {
         Modifier.clickable(
@@ -319,13 +325,19 @@ fun AppCard(
 ) {
     val scheme = MaterialTheme.colorScheme
     val reduceEffects = LocalReduceEffects.current
-    val bg = containerColor ?: if (hero) scheme.surfaceContainerHigh else scheme.surface
+    val expressive = LocalMaterial3Expressive.current
+    val bg = containerColor ?: when {
+        expressive && hero -> scheme.primaryContainer.copy(alpha = 0.45f)
+        expressive -> scheme.surfaceContainerLow
+        hero -> scheme.surfaceContainerHigh
+        else -> scheme.surface
+    }
     val fg = readableSurfaceText(bg, scheme.onSurface)
 
     val interactionSource = remember { MutableInteractionSource() }
     val cardMod = modifier
-        .then(if (onClick != null) Modifier.tactilePressScale(interactionSource, pressedScale = 0.985f) else Modifier)
-        .then(if (!reduceEffects) Modifier.shadow(if (hero) 4.dp else 1.dp, shape, clip = false) else Modifier)
+        .then(if (onClick != null) Modifier.tactilePressScale(interactionSource, pressedScale = if (expressive) 0.96f else 0.985f) else Modifier)
+        .then(if (!reduceEffects) Modifier.shadow(if (hero) 4.dp else if (expressive) 2.dp else 1.dp, shape, clip = false) else Modifier)
         .clip(shape)
         .then(
             if (onClick != null) {
@@ -343,7 +355,7 @@ fun AppCard(
         shape = shape,
         color = bg,
         contentColor = fg,
-        border = BorderStroke(1.dp, scheme.outlineVariant),
+        border = BorderStroke(1.dp, if (expressive && hero) scheme.primary.copy(alpha = 0.35f) else scheme.outlineVariant),
     ) {
         CompositionLocalProvider(LocalContentColor provides fg) {
             Column(Modifier.padding(contentPadding), content = content)

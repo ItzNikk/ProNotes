@@ -1441,10 +1441,10 @@ private fun InlineFmtIcon(
 }
 
 /**
- * Notion-style direct-on-page inline sticky note editor.
- * Positions a tactile card directly over the sticky note on paper with live soft/physical keyboard
- * typing, checklist auto-continuation (- [ ] ), preset picker, paper styles (plain, lined, grid, dotted),
- * color palette, and smooth switching between typing and stylus handwriting.
+ * Notein-inspired direct-on-page inline sticky note editor.
+ * Features automatic optimal typography (zero manual font-size clutter), single continuous scrollable note,
+ * checklist auto-continuation (- [ ] ), Notein paper styles (plain, lined, grid, dots), color palette,
+ * and persistent one-tap Text / Write mode switching.
  */
 @Composable
 internal fun InlineStickyNoteEditor(
@@ -1459,122 +1459,21 @@ internal fun InlineStickyNoteEditor(
     val item = edit.item
     var handwritingMode by remember(edit.item.id) { mutableStateOf(false) }
     var showStyleTray by remember(edit.item.id) { mutableStateOf(false) }
-    var stickyPages by remember(edit.item.id) { mutableStateOf(item.resolvedPages()) }
-    var stickyPageIdx by remember(edit.item.id) { mutableIntStateOf(item.activePageIndex()) }
-    var text by remember(edit.item.id) { mutableStateOf(stickyPages.getOrElse(stickyPageIdx) { item.text }) }
+    var text by remember(edit.item.id) { mutableStateOf(item.allText().ifBlank { item.text }) }
     var title by remember(edit.item.id) { mutableStateOf(item.title) }
     var color by remember(edit.item.id) { mutableIntStateOf(item.color) }
-    var fontSize by remember(edit.item.id) { mutableFloatStateOf(item.fontSize) }
-    var font by remember(edit.item.id) { mutableStateOf(item.font) }
+    val font by remember(edit.item.id) { mutableStateOf(item.font) }
     var style by remember(edit.item.id) { mutableStateOf(item.style.ifBlank { "classic" }) }
     var pinned by remember(edit.item.id) { mutableStateOf(item.pinned) }
     var collapsed by remember(edit.item.id) { mutableStateOf(item.collapsed) }
-    var showSavePresetDialog by remember { mutableStateOf(false) }
-    var newPresetName by remember { mutableStateOf("") }
     var editTextRef by remember { mutableStateOf<EditText?>(null) }
     var suppressWatcher by remember { mutableStateOf(false) }
 
-    val settingsStore = com.pronotes.app.data.SettingsStore.get(context)
-    val autoPaginate = vm.settingsFlow.value.stickyAutoPaginate
     val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val hasExternalKeyboard = remember(context) {
         val cfg = context.resources.configuration
         cfg.keyboard != Configuration.KEYBOARD_NOKEYS &&
             cfg.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO
-    }
-
-    // Keep local pages synchronized when drawing/auto-handwriting appends externally in handwritingMode
-    LaunchedEffect(item.pages, item.currentPage, item.text, handwritingMode) {
-        if (handwritingMode) {
-            val fresh = item.resolvedPages()
-            val idx = item.activePageIndex()
-            stickyPages = fresh
-            stickyPageIdx = idx
-            text = fresh.getOrElse(idx) { item.text }
-        }
-    }
-
-    fun currentPagesSnapshot(): Pair<List<String>, Int> {
-        val live = editTextRef?.text?.toString() ?: text
-        val updated = stickyPages.toMutableList()
-        val safeIdx = stickyPageIdx.coerceIn(0, (updated.size - 1).coerceAtLeast(0))
-        if (updated.isEmpty()) updated += live else updated[safeIdx] = live
-        return updated to safeIdx
-    }
-
-    fun switchStickyPage(targetIdx: Int) {
-        val (snap, curIdx) = currentPagesSnapshot()
-        val nextIdx = targetIdx.coerceIn(0, (snap.size - 1).coerceAtLeast(0))
-        stickyPages = snap
-        if (nextIdx == curIdx && snap.getOrNull(nextIdx) == text) return
-        stickyPageIdx = nextIdx
-        val nextText = snap.getOrElse(nextIdx) { "" }
-        text = nextText
-        vm.saveStickyLive(
-            text = snap.getOrElse(nextIdx) { "" },
-            color = color,
-            fontSize = fontSize,
-            font = font,
-            collapsed = collapsed,
-            pinned = pinned,
-            title = title,
-            style = style,
-            pagesList = snap,
-            currentPageIndex = nextIdx,
-        )
-    }
-
-    fun addStickyPageAndSwitch() {
-        val (snap, _) = currentPagesSnapshot()
-        val expanded = snap + ""
-        val nextIdx = expanded.lastIndex
-        stickyPages = expanded
-        stickyPageIdx = nextIdx
-        text = ""
-        vm.saveStickyLive(
-            text = "",
-            color = color,
-            fontSize = fontSize,
-            font = font,
-            collapsed = collapsed,
-            pinned = pinned,
-            title = title,
-            style = style,
-            pagesList = expanded,
-            currentPageIndex = nextIdx,
-        )
-    }
-
-    fun splitOverflowIntoPages() {
-        val (snap, curIdx) = currentPagesSnapshot()
-        val combined = snap.joinToString("\n\n").trim()
-        val split = StickyPagination.paginateText(combined, item.w, item.h, fontSize, font)
-        val nextIdx = curIdx.coerceIn(0, (split.size - 1).coerceAtLeast(0))
-        stickyPages = split
-        stickyPageIdx = nextIdx
-        text = split.getOrElse(nextIdx) { "" }
-        vm.showHint("Auto-arranged into ${split.size} sticky page${if (split.size == 1) "" else "s"}")
-    }
-
-    fun mergeAllStickyPages() {
-        if (stickyPages.size <= 1) return
-        val (snap, _) = currentPagesSnapshot()
-        val merged = snap.filter { it.isNotBlank() }.joinToString("\n\n")
-        stickyPages = listOf(merged)
-        stickyPageIdx = 0
-        text = merged
-        vm.showHint("Merged into 1 page")
-    }
-
-    fun deleteCurrentStickyPage() {
-        if (stickyPages.size <= 1) return
-        val updated = stickyPages.toMutableList()
-        val removeAt = stickyPageIdx.coerceIn(0, updated.lastIndex)
-        updated.removeAt(removeAt)
-        val nextIdx = removeAt.coerceIn(0, updated.lastIndex)
-        stickyPages = updated
-        stickyPageIdx = nextIdx
-        text = updated.getOrElse(nextIdx) { "" }
     }
 
     fun hideStickyKeyboard() {
@@ -1586,20 +1485,18 @@ internal fun InlineStickyNoteEditor(
 
     fun commitAndClose() {
         hideStickyKeyboard()
-        val (snap, curIdx) = currentPagesSnapshot()
-        val liveText = snap.getOrElse(curIdx) { text }
+        val liveText = editTextRef?.text?.toString() ?: text
+        val optFont = StickyPagination.optimalFontSize(liveText, item.w, item.h, font)
         vm.stickyColor = color
         vm.commitSticky(
             text = liveText,
             color = color,
-            fontSize = fontSize,
+            fontSize = optFont,
             font = font,
             collapsed = collapsed,
             pinned = pinned,
             title = title,
             style = style,
-            pagesList = snap,
-            currentPageIndex = curIdx,
         )
     }
 
@@ -1626,9 +1523,8 @@ internal fun InlineStickyNoteEditor(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    // Clear 2-mode pill so switching between Typing and Drawing on sticky is effortless
                     Row(
                         modifier = Modifier
                             .clip(CircleShape)
@@ -1639,12 +1535,15 @@ internal fun InlineStickyNoteEditor(
                         Box(
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .clickable { handwritingMode = false }
+                                .clickable {
+                                    vm.updateStickyInputMode(0)
+                                    handwritingMode = false
+                                }
                                 .padding(horizontal = 10.dp, vertical = 5.dp),
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Icon(Icons.Outlined.Keyboard, contentDescription = null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text("Type", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("Text", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                         Box(
@@ -1655,57 +1554,8 @@ internal fun InlineStickyNoteEditor(
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Icon(Icons.Outlined.Edit, contentDescription = null, Modifier.size(14.dp), tint = Color.White)
-                                Text("Draw", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = Color.White)
+                                Text("Write", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = Color.White)
                             }
-                        }
-                    }
-                    // Quick multi-page navigation & +Page in handwriting mode
-                    Row(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f))
-                            .padding(horizontal = 4.dp, vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        IconButton(
-                            onClick = { switchStickyPage(stickyPageIdx - 1) },
-                            enabled = stickyPageIdx > 0,
-                            modifier = Modifier.size(24.dp),
-                        ) {
-                            Icon(
-                                Icons.Filled.ChevronLeft,
-                                contentDescription = "Previous sticky page",
-                                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (stickyPageIdx > 0) 0.9f else 0.3f),
-                                modifier = Modifier.size(16.dp),
-                            )
-                        }
-                        Text(
-                            "${stickyPageIdx + 1}/${stickyPages.size}",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        IconButton(
-                            onClick = { switchStickyPage(stickyPageIdx + 1) },
-                            enabled = stickyPageIdx < stickyPages.lastIndex,
-                            modifier = Modifier.size(24.dp),
-                        ) {
-                            Icon(
-                                Icons.Filled.ChevronRight,
-                                contentDescription = "Next sticky page",
-                                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (stickyPageIdx < stickyPages.lastIndex) 0.9f else 0.3f),
-                                modifier = Modifier.size(16.dp),
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(ProButtonPalette.ElectricBlue.copy(alpha = 0.16f))
-                                .clickable { addStickyPageAndSwitch() }
-                                .padding(horizontal = 7.dp, vertical = 3.dp),
-                        ) {
-                            Text("+Page", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = ProButtonPalette.ElectricBlue)
                         }
                     }
                     AppPill(
@@ -1747,6 +1597,9 @@ internal fun InlineStickyNoteEditor(
         if (lum < 0.38f) Color.White else Color(0xFF1E293B)
     }
     val fgMuted = fgColor.copy(alpha = 0.65f)
+    val optimalFontPx = remember(text, item.w, item.h, font) {
+        StickyPagination.optimalFontSize(text, item.w, item.h, font)
+    }
 
     Box(Modifier.fillMaxSize()) {
         // Tapping outside commits cleanly
@@ -1758,42 +1611,42 @@ internal fun InlineStickyNoteEditor(
                 },
         )
 
-        // Clean, intuitive inline sticky card — obvious Type|Draw toggle, labeled Style/Fold/Done, animated Style tray & multi-page controls
+        // Notein-inspired inline sticky card
         Column(
             modifier = Modifier
                 .offset { IntOffset(screenLeft.roundToInt(), screenTop.roundToInt()) }
                 .size(cardWDp, cardHDp)
-                .shadow(14.dp, RoundedCornerShape(14.dp))
-                .clip(RoundedCornerShape(14.dp))
+                .shadow(16.dp, RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(16.dp))
                 .background(
                     when (style) {
-                        "tinted", "glass" -> Color(color).copy(alpha = 0.72f)
-                        "outline" -> if (darkUi) Color(0xF21E222B) else Color(0xFCFFFFFF)
+                        "tinted", "glass" -> Color(color).copy(alpha = 0.78f)
+                        "outline" -> if (darkUi) Color(0xF51E222B) else Color(0xFCFFFFFF)
                         else -> Color(color)
                     },
                 )
                 .then(
-                    if (style == "outline") Modifier.border(2.5.dp, Color(color), RoundedCornerShape(14.dp))
-                    else Modifier.border(1.dp, Color.Black.copy(alpha = 0.14f), RoundedCornerShape(14.dp)),
+                    if (style == "outline") Modifier.border(2.5.dp, Color(color), RoundedCornerShape(16.dp))
+                    else Modifier.border(1.dp, Color.Black.copy(alpha = 0.14f), RoundedCornerShape(16.dp)),
                 )
                 .clickable(
                     interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                     indication = null,
                 ) {},
         ) {
-            // Clear, easy-to-understand header bar: Title + [Type | Draw] + Style + Done
+            // Notein header bar: Title + [Text | Write] + Style + Done
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(Color.Black.copy(alpha = if (lum < 0.38f) 0.16f else 0.055f))
-                    .padding(start = 12.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                    .padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 Box(Modifier.weight(1f)) {
                     if (title.isBlank()) {
                         Text(
-                            "Note title…",
+                            "Sticky title…",
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                             color = fgMuted,
                             maxLines = 1,
@@ -1811,7 +1664,6 @@ internal fun InlineStickyNoteEditor(
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                // Clear 2-option Type | Draw segmented pill
                 Row(
                     modifier = Modifier
                         .clip(CircleShape)
@@ -1822,41 +1674,37 @@ internal fun InlineStickyNoteEditor(
                     Box(
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(fgColor.copy(alpha = 0.14f))
-                            .padding(horizontal = 7.dp, vertical = 3.dp),
+                            .background(fgColor.copy(alpha = 0.16f))
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
                     ) {
-                        Text("Type", style = MaterialTheme.typography.labelSmall, color = fgColor, fontWeight = FontWeight.Bold)
+                        Text("Text", style = MaterialTheme.typography.labelSmall, color = fgColor, fontWeight = FontWeight.Bold)
                     }
                     Box(
                         modifier = Modifier
                             .clip(CircleShape)
                             .clickable {
-                                val (snap, curIdx) = currentPagesSnapshot()
-                                stickyPages = snap
-                                val live = snap.getOrElse(curIdx) { text }
+                                val live = editTextRef?.text?.toString() ?: text
                                 text = live
+                                vm.updateStickyInputMode(1)
                                 vm.saveStickyLive(
                                     text = live,
                                     color = color,
-                                    fontSize = fontSize,
+                                    fontSize = StickyPagination.optimalFontSize(live, item.w, item.h, font),
                                     font = font,
                                     collapsed = collapsed,
                                     pinned = pinned,
                                     title = title,
                                     style = style,
-                                    pagesList = snap,
-                                    currentPageIndex = curIdx,
                                 )
                                 handwritingMode = true
                                 keyboardController?.hide()
                                 vm.tool = Tool.PEN
                             }
-                            .padding(horizontal = 7.dp, vertical = 3.dp),
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
                     ) {
-                        Text("Draw", style = MaterialTheme.typography.labelSmall, color = fgMuted, fontWeight = FontWeight.SemiBold)
+                        Text("Write", style = MaterialTheme.typography.labelSmall, color = fgMuted, fontWeight = FontWeight.SemiBold)
                     }
                 }
-                // Compact Style icon-pill
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
@@ -1867,12 +1715,11 @@ internal fun InlineStickyNoteEditor(
                 ) {
                     Icon(
                         Icons.Outlined.Palette,
-                        contentDescription = "Sticky style & options",
+                        contentDescription = "Sticky style & actions",
                         tint = if (showStyleTray) Color.White else fgColor,
                         modifier = Modifier.size(15.dp),
                     )
                 }
-                // Clear Done pill
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
@@ -1884,7 +1731,7 @@ internal fun InlineStickyNoteEditor(
                 }
             }
 
-            // Smoothly animated Style & Actions tray (clear labeled controls so nothing is cryptic)
+            // Style & quick actions tray (no font-size clutter, no page clutter)
             androidx.compose.animation.AnimatedVisibility(
                 visible = showStyleTray,
                 enter = androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn(),
@@ -1894,10 +1741,9 @@ internal fun InlineStickyNoteEditor(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(Color.Black.copy(alpha = if (lum < 0.38f) 0.14f else 0.04f))
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
-                    // Row 1: Colors & Paper Template
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1934,7 +1780,6 @@ internal fun InlineStickyNoteEditor(
                             }
                         }
                     }
-                    // Row 2: Text size, Checklist, Pagination tools, Voice Memos, Fold, Pin, Copy, Delete
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1942,35 +1787,6 @@ internal fun InlineStickyNoteEditor(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(7.dp))
-                                .background(Color.Black.copy(alpha = 0.07f))
-                                .clickable { fontSize = (fontSize - 2f).coerceAtLeast(10f) }
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                        ) {
-                            Text("A−", style = MaterialTheme.typography.labelSmall, color = fgColor, fontWeight = FontWeight.SemiBold)
-                        }
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(7.dp))
-                                .background(Color.Black.copy(alpha = 0.07f))
-                                .clickable { fontSize = (fontSize + 2f).coerceAtMost(64f) }
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                        ) {
-                            Text("A+", style = MaterialTheme.typography.labelSmall, color = fgColor, fontWeight = FontWeight.SemiBold)
-                        }
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(7.dp))
-                                .background(Color.Black.copy(alpha = 0.07f))
-                                .clickable {
-                                    fontSize = StickyPagination.adaptiveFontSize(text, item.w, item.h, 36f, font)
-                                }
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                        ) {
-                            Text("Auto-Fit", style = MaterialTheme.typography.labelSmall, color = fgColor, fontWeight = FontWeight.SemiBold)
-                        }
                         Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(7.dp))
@@ -1989,34 +1805,6 @@ internal fun InlineStickyNoteEditor(
                         ) {
                             Icon(Icons.Outlined.CheckBox, null, Modifier.size(13.dp), tint = fgColor)
                             Text("+ Task", style = MaterialTheme.typography.labelSmall, color = fgColor, fontWeight = FontWeight.Medium)
-                        }
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(7.dp))
-                                .background(Color.Black.copy(alpha = 0.07f))
-                                .clickable { splitOverflowIntoPages() }
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                        ) {
-                            Icon(Icons.Outlined.ViewCarousel, null, Modifier.size(13.dp), tint = fgColor)
-                            Text("Split pages", style = MaterialTheme.typography.labelSmall, color = fgColor, fontWeight = FontWeight.Medium)
-                        }
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(7.dp))
-                                .background(if (autoPaginate) ProButtonPalette.ElectricBlue.copy(alpha = 0.22f) else Color.Black.copy(alpha = 0.07f))
-                                .clickable { settingsStore.update { it.copy(stickyAutoPaginate = !autoPaginate) } }
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                        ) {
-                            Text(
-                                if (autoPaginate) "Auto-split: On" else "Auto-split",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (autoPaginate) ProButtonPalette.ElectricBlue else fgColor,
-                                fontWeight = FontWeight.Medium,
-                            )
                         }
                         Row(
                             modifier = Modifier
@@ -2075,9 +1863,9 @@ internal fun InlineStickyNoteEditor(
                                 .clip(RoundedCornerShape(7.dp))
                                 .background(Color.Black.copy(alpha = 0.07f))
                                 .clickable {
-                                    val (snap, curIdx) = currentPagesSnapshot()
-                                    val live = snap.getOrElse(curIdx) { text }
-                                    vm.saveStickyLive(live, color, fontSize, font, collapsed, pinned, title, style, pagesList = snap, currentPageIndex = curIdx)
+                                    val live = editTextRef?.text?.toString() ?: text
+                                    val optFont = StickyPagination.optimalFontSize(live, item.w, item.h, font)
+                                    vm.saveStickyLive(live, color, optFont, font, collapsed, pinned, title, style)
                                     vm.duplicateSticky()
                                 }
                                 .padding(horizontal = 8.dp, vertical = 4.dp),
@@ -2103,328 +1891,211 @@ internal fun InlineStickyNoteEditor(
                 }
             }
 
-            // Spacious Card Body: Direct multiline AndroidView EditText with comfortable density & smooth scrolling
+            // Notein Card Body with live paper template backdrop & automatic optimal typography
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f)
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                    .weight(1f),
             ) {
-                AndroidView(
-                    modifier = Modifier.fillMaxSize(),
-                    factory = { ctx ->
-                        EditText(ctx).apply {
-                            background = null
-                            setPadding(0, 0, 0, 0)
-                            gravity = Gravity.TOP or Gravity.START
-                            inputType = InputType.TYPE_CLASS_TEXT or
-                                InputType.TYPE_TEXT_FLAG_MULTI_LINE or
-                                InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-                            isSingleLine = false
-                            isFocusable = true
-                            isFocusableInTouchMode = true
-                            if (Build.VERSION.SDK_INT >= 34) Api34EditTextHelper.enableAutoHandwriting(this)
-                            isCursorVisible = true
-                            isVerticalScrollBarEnabled = true
-                            hint = "Write your note…"
-                            setHintTextColor(if (lum < 0.38f) 0x88FFFFFF.toInt() else 0x55475569)
-                            if (Build.VERSION.SDK_INT >= 29) {
-                                val cursorW = (2f * ctx.resources.displayMetrics.density).roundToInt().coerceAtLeast(3)
-                                Api29EditTextHelper.setCursor(
-                                    this,
-                                    cursorW,
-                                    if (lum < 0.38f) android.graphics.Color.WHITE else 0xFF3D6CF4.toInt(),
-                                )
+                if (style == "lined" || style == "grid" || style == "dotted") {
+                    Canvas(Modifier.fillMaxSize()) {
+                        val lineCol = fgColor.copy(alpha = if (style == "dotted") 0.22f else 0.14f)
+                        val stepPx = (optimalFontPx * zoomScale * 1.42f).coerceIn(24f, 52f)
+                        when (style) {
+                            "lined" -> {
+                                var y = stepPx + 6.dp.toPx()
+                                while (y < size.height - 8.dp.toPx()) {
+                                    drawLine(lineCol, Offset(12.dp.toPx(), y), Offset(size.width - 12.dp.toPx(), y), strokeWidth = 1.dp.toPx())
+                                    y += stepPx
+                                }
                             }
-                            setText(text)
-                            setSelection(text.length)
-                            setOnKeyListener { _, keyCode, event ->
-                                if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
-                                if (keyCode == KeyEvent.KEYCODE_ESCAPE) {
-                                    commitAndClose()
-                                    return@setOnKeyListener true
+                            "grid" -> {
+                                var x = 12.dp.toPx()
+                                while (x < size.width - 12.dp.toPx()) {
+                                    drawLine(lineCol, Offset(x, 6.dp.toPx()), Offset(x, size.height - 8.dp.toPx()), strokeWidth = 0.85.dp.toPx())
+                                    x += stepPx
                                 }
-                                if (keyCode == KeyEvent.KEYCODE_TAB) {
-                                    val selStart = selectionStart
-                                    val curEditable = editableText
-                                    if (curEditable != null) {
-                                        if (event.isShiftPressed) {
-                                            val before = curEditable.substring(0, selStart)
-                                            val drop = before.takeLastWhile { it == ' ' }.length.coerceAtMost(4)
-                                            if (drop > 0) curEditable.delete(selStart - drop, selStart)
-                                        } else {
-                                            curEditable.insert(selStart, "    ")
-                                        }
-                                    }
-                                    return@setOnKeyListener true
+                                var y = stepPx + 6.dp.toPx()
+                                while (y < size.height - 8.dp.toPx()) {
+                                    drawLine(lineCol, Offset(12.dp.toPx(), y), Offset(size.width - 12.dp.toPx(), y), strokeWidth = 0.85.dp.toPx())
+                                    y += stepPx
                                 }
-                                if (keyCode == KeyEvent.KEYCODE_ENTER) {
-                                    val sel = selectionStart
-                                    val curStr = editableText?.toString() ?: text
-                                    val lineStart = curStr.lastIndexOf('\n', (sel - 1).coerceAtLeast(0)).let { if (it < 0) 0 else it + 1 }
-                                    val lineText = curStr.substring(lineStart, sel)
-                                    val trimmed = lineText.trimStart()
-                                    val indent = lineText.takeWhile { it == ' ' }
-                                    val listPrefix = when {
-                                        trimmed.startsWith("- [ ] ") -> "- [ ] "
-                                        trimmed.startsWith("- [x] ", ignoreCase = true) -> "- [ ] "
-                                        trimmed.startsWith("[ ] ") -> "[ ] "
-                                        trimmed.startsWith("• ") -> "• "
-                                        trimmed.startsWith("* ") -> "* "
-                                        trimmed.startsWith("- ") -> "- "
-                                        else -> {
-                                            val numMatch = Regex("""^(\d+)\.\s+""").find(trimmed)
-                                            if (numMatch != null) {
-                                                val nextNum = (numMatch.groupValues[1].toIntOrNull() ?: 1) + 1
-                                                "$nextNum. "
-                                            } else null
-                                        }
-                                    }
-                                    if (listPrefix != null) {
-                                        if (trimmed == listPrefix.trimEnd() || trimmed.isEmpty()) {
-                                            editableText?.delete(lineStart, sel)
-                                            return@setOnKeyListener true
-                                        } else {
-                                            editableText?.insert(sel, "\n$indent$listPrefix")
-                                            return@setOnKeyListener true
-                                        }
-                                    }
-                                }
-                                false
                             }
-                            addTextChangedListener(object : TextWatcher {
-                                private var insertedNewlineAt = -1
-                                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-                                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                                    insertedNewlineAt = if (!suppressWatcher && count == 1 && before == 0 && s != null && start in s.indices && s[start] == '\n') start else -1
+                            "dotted" -> {
+                                var x = 14.dp.toPx()
+                                while (x < size.width - 12.dp.toPx()) {
+                                    var y = stepPx
+                                    while (y < size.height - 8.dp.toPx()) {
+                                        drawCircle(lineCol, radius = 1.5.dp.toPx(), center = Offset(x, y))
+                                        y += stepPx
+                                    }
+                                    x += stepPx
                                 }
-                                override fun afterTextChanged(s: Editable?) {
-                                    if (suppressWatcher) return
-                                    val nlIdx = insertedNewlineAt
-                                    insertedNewlineAt = -1
-                                    if (s != null && nlIdx >= 0 && nlIdx < s.length) {
-                                        val prevLineStart = s.lastIndexOf('\n', (nlIdx - 1).coerceAtLeast(0)).let { if (it < 0) 0 else it + 1 }
-                                        val prevLine = s.substring(prevLineStart, nlIdx)
-                                        val trimmed = prevLine.trimStart()
-                                        val indent = prevLine.takeWhile { it == ' ' }
-                                        val nextPrefix = when {
+                            }
+                        }
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                ) {
+                    AndroidView(
+                        modifier = Modifier.fillMaxSize(),
+                        factory = { ctx ->
+                            EditText(ctx).apply {
+                                background = null
+                                setPadding(0, 0, 0, 0)
+                                gravity = Gravity.TOP or Gravity.START
+                                inputType = InputType.TYPE_CLASS_TEXT or
+                                    InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                                    InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+                                isSingleLine = false
+                                isFocusable = true
+                                isFocusableInTouchMode = true
+                                if (Build.VERSION.SDK_INT >= 34) Api34EditTextHelper.enableAutoHandwriting(this)
+                                isCursorVisible = true
+                                isVerticalScrollBarEnabled = true
+                                hint = "Write your note…"
+                                setHintTextColor(if (lum < 0.38f) 0x88FFFFFF.toInt() else 0x55475569)
+                                if (Build.VERSION.SDK_INT >= 29) {
+                                    val cursorW = (2f * ctx.resources.displayMetrics.density).roundToInt().coerceAtLeast(3)
+                                    Api29EditTextHelper.setCursor(
+                                        this,
+                                        cursorW,
+                                        if (lum < 0.38f) android.graphics.Color.WHITE else 0xFF3D6CF4.toInt(),
+                                    )
+                                }
+                                setText(text)
+                                setSelection(text.length)
+                                setOnKeyListener { _, keyCode, event ->
+                                    if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+                                    if (keyCode == KeyEvent.KEYCODE_ESCAPE) {
+                                        commitAndClose()
+                                        return@setOnKeyListener true
+                                    }
+                                    if (keyCode == KeyEvent.KEYCODE_TAB) {
+                                        val selStart = selectionStart
+                                        val curEditable = editableText
+                                        if (curEditable != null) {
+                                            if (event.isShiftPressed) {
+                                                val before = curEditable.substring(0, selStart)
+                                                val drop = before.takeLastWhile { it == ' ' }.length.coerceAtMost(4)
+                                                if (drop > 0) curEditable.delete(selStart - drop, selStart)
+                                            } else {
+                                                curEditable.insert(selStart, "    ")
+                                            }
+                                        }
+                                        return@setOnKeyListener true
+                                    }
+                                    if (keyCode == KeyEvent.KEYCODE_ENTER) {
+                                        val sel = selectionStart
+                                        val curStr = editableText?.toString() ?: text
+                                        val lineStart = curStr.lastIndexOf('\n', (sel - 1).coerceAtLeast(0)).let { if (it < 0) 0 else it + 1 }
+                                        val lineText = curStr.substring(lineStart, sel)
+                                        val trimmed = lineText.trimStart()
+                                        val indent = lineText.takeWhile { it == ' ' }
+                                        val listPrefix = when {
                                             trimmed.startsWith("- [ ] ") -> "- [ ] "
                                             trimmed.startsWith("- [x] ", ignoreCase = true) -> "- [ ] "
+                                            trimmed.startsWith("[ ] ") -> "[ ] "
                                             trimmed.startsWith("• ") -> "• "
                                             trimmed.startsWith("* ") -> "* "
                                             trimmed.startsWith("- ") -> "- "
                                             else -> {
-                                                val m = Regex("""^(\d+)\.\s+""").find(trimmed)
-                                                m?.let { "${(it.groupValues[1].toIntOrNull() ?: 1) + 1}. " }
+                                                val numMatch = Regex("""^(\d+)\.\s+""").find(trimmed)
+                                                if (numMatch != null) {
+                                                    val nextNum = (numMatch.groupValues[1].toIntOrNull() ?: 1) + 1
+                                                    "$nextNum. "
+                                                } else null
                                             }
                                         }
-                                        if (nextPrefix != null) {
-                                            suppressWatcher = true
-                                            if (trimmed == nextPrefix.trimEnd()) {
-                                                s.delete(prevLineStart, nlIdx + 1)
+                                        if (listPrefix != null) {
+                                            if (trimmed == listPrefix.trimEnd() || trimmed.isEmpty()) {
+                                                editableText?.delete(lineStart, sel)
+                                                return@setOnKeyListener true
                                             } else {
-                                                s.insert(nlIdx + 1, "$indent$nextPrefix")
+                                                editableText?.insert(sel, "\n$indent$listPrefix")
+                                                return@setOnKeyListener true
                                             }
-                                            suppressWatcher = false
                                         }
                                     }
-                                    val newText = s?.toString() ?: ""
-                                    val curList = stickyPages.toMutableList()
-                                    val idx = stickyPageIdx.coerceIn(0, (curList.size - 1).coerceAtLeast(0))
-                                    if (autoPaginate && newText.length >= 48) {
-                                        val cursor = (selectionStart).coerceIn(0, newText.length)
-                                        val res = StickyPagination.paginateWithCursor(
-                                            fullText = newText,
-                                            cursorOffset = cursor,
-                                            stickyW = item.w,
-                                            stickyH = item.h,
-                                            fontSize = fontSize,
-                                            font = font,
-                                        )
-                                        if (res.pages.size > 1) {
-                                            val before = if (idx > 0) curList.subList(0, idx) else emptyList()
-                                            val after = if (idx + 1 < curList.size) curList.subList(idx + 1, curList.size) else emptyList()
-                                            val nextPages = before + res.pages + after
-                                            val nextPageIdx = (idx + res.pageIndex).coerceIn(0, nextPages.lastIndex)
-                                            val nextPageText = nextPages[nextPageIdx]
-                                            val nextCursor = res.cursorInPage.coerceIn(0, nextPageText.length)
-                                            stickyPages = nextPages
-                                            stickyPageIdx = nextPageIdx
-                                            text = nextPageText
-                                            suppressWatcher = true
-                                            setText(nextPageText)
-                                            setSelection(nextCursor)
-                                            suppressWatcher = false
-                                            return
-                                        }
+                                    false
+                                }
+                                addTextChangedListener(object : TextWatcher {
+                                    private var insertedNewlineAt = -1
+                                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                                        insertedNewlineAt = if (!suppressWatcher && count == 1 && before == 0 && s != null && start in s.indices && s[start] == '\n') start else -1
                                     }
-                                    text = newText
-                                    if (curList.isEmpty()) curList += newText else curList[idx] = newText
-                                    stickyPages = curList
+                                    override fun afterTextChanged(s: Editable?) {
+                                        if (suppressWatcher) return
+                                        val nlIdx = insertedNewlineAt
+                                        insertedNewlineAt = -1
+                                        if (s != null && nlIdx >= 0 && nlIdx < s.length) {
+                                            val prevLineStart = s.lastIndexOf('\n', (nlIdx - 1).coerceAtLeast(0)).let { if (it < 0) 0 else it + 1 }
+                                            val prevLine = s.substring(prevLineStart, nlIdx)
+                                            val trimmed = prevLine.trimStart()
+                                            val indent = prevLine.takeWhile { it == ' ' }
+                                            val nextPrefix = when {
+                                                trimmed.startsWith("- [ ] ") -> "- [ ] "
+                                                trimmed.startsWith("- [x] ", ignoreCase = true) -> "- [ ] "
+                                                trimmed.startsWith("• ") -> "• "
+                                                trimmed.startsWith("* ") -> "* "
+                                                trimmed.startsWith("- ") -> "- "
+                                                else -> {
+                                                    val m = Regex("""^(\d+)\.\s+""").find(trimmed)
+                                                    m?.let { "${(it.groupValues[1].toIntOrNull() ?: 1) + 1}. " }
+                                                }
+                                            }
+                                            if (nextPrefix != null) {
+                                                suppressWatcher = true
+                                                if (trimmed == nextPrefix.trimEnd()) {
+                                                    s.delete(prevLineStart, nlIdx + 1)
+                                                } else {
+                                                    s.insert(nlIdx + 1, "$indent$nextPrefix")
+                                                }
+                                                suppressWatcher = false
+                                            }
+                                        }
+                                        text = s?.toString() ?: ""
+                                    }
+                                })
+                                editTextRef = this
+                                val openIme = {
+                                    requestFocus()
+                                    setSelection(length())
+                                    if (!hasExternalKeyboard) {
+                                        keyboardController?.show()
+                                        val imm = ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                                        imm?.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)
+                                    }
                                 }
-                            })
-                            editTextRef = this
-                            val openIme = {
-                                requestFocus()
-                                setSelection(length())
-                                if (!hasExternalKeyboard) {
-                                    keyboardController?.show()
-                                    val imm = ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-                                    imm?.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)
-                                }
+                                post { openIme() }
+                                postDelayed({ openIme() }, 100L)
                             }
-                            post { openIme() }
-                            postDelayed({ openIme() }, 100L)
-                        }
-                    },
-                    update = { et ->
-                        et.typeface = when (font.uppercase()) {
-                            "SERIF" -> android.graphics.Typeface.SERIF
-                            "MONO" -> android.graphics.Typeface.MONOSPACE
-                            "HAND" -> android.graphics.Typeface.create("cursive", android.graphics.Typeface.NORMAL)
-                            else -> android.graphics.Typeface.SANS_SERIF
-                        }
-                        val adaptedPx = StickyPagination.adaptiveFontSize(text, item.w, item.h, fontSize, font)
-                        et.setTextSize(TypedValue.COMPLEX_UNIT_PX, (adaptedPx * zoomScale).coerceIn(11f, 96f))
-                        et.setTextColor(if (lum < 0.38f) android.graphics.Color.WHITE else 0xFF1E293B.toInt())
-                        et.setLineSpacing(0f, 1.12f)
-                        if (et.text?.toString() != text) {
-                            suppressWatcher = true
-                            et.setText(text)
-                            et.setSelection(text.length.coerceAtLeast(0))
-                            suppressWatcher = false
-                        }
-                    },
-                )
-            }
-
-            // Compact Multi-Page Footer Strip: < Page 1 / N ••• > Merge | Del | +Page
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Color.Black.copy(alpha = if (lum < 0.38f) 0.14f else 0.045f))
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                IconButton(
-                    onClick = { switchStickyPage(stickyPageIdx - 1) },
-                    enabled = stickyPageIdx > 0,
-                    modifier = Modifier.size(26.dp),
-                ) {
-                    Icon(
-                        Icons.Filled.ChevronLeft,
-                        contentDescription = "Previous page",
-                        tint = fgColor.copy(alpha = if (stickyPageIdx > 0) 0.9f else 0.3f),
-                        modifier = Modifier.size(16.dp),
+                        },
+                        update = { et ->
+                            et.typeface = when (font.uppercase()) {
+                                "SERIF" -> android.graphics.Typeface.SERIF
+                                "MONO" -> android.graphics.Typeface.MONOSPACE
+                                "HAND" -> android.graphics.Typeface.create("cursive", android.graphics.Typeface.NORMAL)
+                                else -> android.graphics.Typeface.SANS_SERIF
+                            }
+                            et.setTextSize(TypedValue.COMPLEX_UNIT_PX, (optimalFontPx * zoomScale).coerceIn(13f, 68f))
+                            et.setTextColor(if (lum < 0.38f) android.graphics.Color.WHITE else 0xFF1E293B.toInt())
+                            et.setLineSpacing(0f, 1.12f)
+                            if (et.text?.toString() != text) {
+                                suppressWatcher = true
+                                et.setText(text)
+                                et.setSelection(text.length.coerceAtLeast(0))
+                                suppressWatcher = false
+                            }
+                        },
                     )
-                }
-                Text(
-                    "${stickyPageIdx + 1}/${stickyPages.size}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = fgColor,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                if (stickyPages.size in 2..6) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 2.dp),
-                    ) {
-                        repeat(stickyPages.size) { dotIdx ->
-                            Box(
-                                modifier = Modifier
-                                    .size(if (dotIdx == stickyPageIdx) 6.dp else 4.dp)
-                                    .clip(CircleShape)
-                                    .background(fgColor.copy(alpha = if (dotIdx == stickyPageIdx) 0.92f else 0.30f))
-                                    .clickable { switchStickyPage(dotIdx) },
-                            )
-                        }
-                    }
-                }
-                IconButton(
-                    onClick = { switchStickyPage(stickyPageIdx + 1) },
-                    enabled = stickyPageIdx < stickyPages.lastIndex,
-                    modifier = Modifier.size(26.dp),
-                ) {
-                    Icon(
-                        Icons.Filled.ChevronRight,
-                        contentDescription = "Next page",
-                        tint = fgColor.copy(alpha = if (stickyPageIdx < stickyPages.lastIndex) 0.9f else 0.3f),
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
-                Spacer(Modifier.weight(1f))
-                if (stickyPages.size > 1) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(fgColor.copy(alpha = 0.09f))
-                            .clickable { mergeAllStickyPages() }
-                            .padding(horizontal = 6.dp, vertical = 3.dp),
-                    ) {
-                        Text("Merge", style = MaterialTheme.typography.labelSmall, color = fgColor, fontWeight = FontWeight.Medium)
-                    }
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(Color(0x1ADC2626))
-                            .clickable { deleteCurrentStickyPage() }
-                            .padding(horizontal = 6.dp, vertical = 3.dp),
-                    ) {
-                        Text("Del", style = MaterialTheme.typography.labelSmall, color = Color(0xFFDC2626), fontWeight = FontWeight.Medium)
-                    }
-                }
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(fgColor.copy(alpha = 0.13f))
-                        .clickable { addStickyPageAndSwitch() }
-                        .padding(horizontal = 8.dp, vertical = 3.dp),
-                ) {
-                    Text("+ Page", style = MaterialTheme.typography.labelSmall, color = fgColor, fontWeight = FontWeight.SemiBold)
                 }
             }
-        }
-
-        // Save preset dialog
-        if (showSavePresetDialog) {
-            AppDialog(
-                onDismissRequest = { showSavePresetDialog = false },
-                title = { Text("Save Sticky Preset") },
-                text = {
-                    OutlinedTextField(
-                        value = newPresetName,
-                        onValueChange = { newPresetName = it.take(32) },
-                        label = { Text("Preset Name") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                },
-                confirmButton = {
-                    TextButton(onClick = {
-                        val cleanName = newPresetName.trim().ifBlank { "Custom Style" }
-                        val preset = com.pronotes.app.data.StickyPreset(
-                            id = "p_${System.currentTimeMillis()}",
-                            name = cleanName,
-                            color = color,
-                            style = style,
-                            paperStyle = style,
-                            font = font,
-                            fontSize = fontSize,
-                            cornerRadius = 18f,
-                            pinned = pinned,
-                        )
-                        settingsStore.saveStickyPreset(preset)
-                        showSavePresetDialog = false
-                    }) {
-                        Text("Save Preset")
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showSavePresetDialog = false }) { Text("Cancel") }
-                },
-            )
         }
     }
 }

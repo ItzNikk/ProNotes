@@ -84,75 +84,99 @@ object ProMotion {
         reduceMotion: Boolean,
         mode: PerformanceMode = PerformanceMode.BALANCED,
         style: MotionStyle = MotionStyle.SPRING,
+        expressive: Boolean = false,
     ): FiniteAnimationSpec<IntOffset> =
         if (reduceMotion) snap()
         else spring(
-            dampingRatio = if (style == MotionStyle.MINIMAL_CRISP) Spring.DampingRatioNoBouncy else 0.86f,
-            stiffness = 390f * stiffnessMultiplier(mode, style),
+            dampingRatio = when {
+                expressive -> 0.74f
+                style == MotionStyle.MINIMAL_CRISP -> Spring.DampingRatioNoBouncy
+                else -> 0.92f
+            },
+            stiffness = when {
+                expressive -> 360f
+                else -> 420f
+            } * stiffnessMultiplier(mode, style),
         )
 
     /** Fast non-blocking color/opacity transition. */
     fun <T> quickTween(reduceMotion: Boolean, durationMs: Int = 210): FiniteAnimationSpec<T> =
         if (reduceMotion) snap() else tween(durationMillis = durationMs, easing = FastOutSlowInEasing)
 
-    /** Forward screen navigation enter (fluid spring slide + depth scale + smooth fade). */
+    /** Forward screen navigation enter (butter-smooth directional glide + optional M3 Expressive spatial bounce). */
     fun screenEnter(
         reduceMotion: Boolean,
         mode: PerformanceMode = PerformanceMode.BALANCED,
         style: MotionStyle = MotionStyle.SPRING,
+        expressive: Boolean = false,
     ): EnterTransition {
         if (reduceMotion) return EnterTransition.None
-        return fadeIn(tween(240, easing = FastOutSlowInEasing)) +
-            slideInHorizontally(animationSpec = navOffsetSpring(false, mode, style)) { (it * 0.10f).toInt() } +
-            scaleIn(
-                initialScale = 0.955f,
-                animationSpec = sheetSpring(false, mode, style),
+        val slideShift = if (expressive) 0.18f else 0.12f
+        val base = fadeIn(tween(if (expressive) 260 else 210, easing = FastOutSlowInEasing)) +
+            slideInHorizontally(animationSpec = navOffsetSpring(false, mode, style, expressive)) { (it * slideShift).toInt() }
+        return if (expressive) {
+            base + scaleIn(
+                initialScale = 0.94f,
+                animationSpec = spring(dampingRatio = 0.72f, stiffness = 340f),
             )
+        } else {
+            base
+        }
     }
 
-    /** Forward screen navigation exit (gentle recede with smooth fade). */
+    /** Forward screen navigation exit (smooth fade + gentle parallax slide without heavy scaling). */
     fun screenExit(
         reduceMotion: Boolean,
         mode: PerformanceMode = PerformanceMode.BALANCED,
         style: MotionStyle = MotionStyle.SPRING,
+        expressive: Boolean = false,
     ): ExitTransition {
         if (reduceMotion) return ExitTransition.None
-        return fadeOut(tween(180, easing = FastOutLinearInEasing)) +
-            slideOutHorizontally(animationSpec = navOffsetSpring(false, mode, style)) { -(it * 0.06f).toInt() } +
-            scaleOut(
-                targetScale = 0.97f,
-                animationSpec = tween(200, easing = FastOutLinearInEasing),
-            )
+        val base = fadeOut(tween(160, easing = FastOutLinearInEasing)) +
+            slideOutHorizontally(animationSpec = navOffsetSpring(false, mode, style, expressive)) { -(it * 0.08f).toInt() }
+        return if (expressive) {
+            base + scaleOut(targetScale = 0.96f, animationSpec = tween(180, easing = FastOutLinearInEasing))
+        } else {
+            base
+        }
     }
 
-    /** Back navigation re-enter (pops smoothly back to full depth). */
+    /** Back navigation re-enter (glides smoothly back into place). */
     fun screenPopEnter(
         reduceMotion: Boolean,
         mode: PerformanceMode = PerformanceMode.BALANCED,
         style: MotionStyle = MotionStyle.SPRING,
+        expressive: Boolean = false,
     ): EnterTransition {
         if (reduceMotion) return EnterTransition.None
-        return fadeIn(tween(220, easing = FastOutSlowInEasing)) +
-            slideInHorizontally(animationSpec = navOffsetSpring(false, mode, style)) { -(it * 0.08f).toInt() } +
-            scaleIn(
-                initialScale = 0.965f,
-                animationSpec = sheetSpring(false, mode, style),
+        val base = fadeIn(tween(200, easing = FastOutSlowInEasing)) +
+            slideInHorizontally(animationSpec = navOffsetSpring(false, mode, style, expressive)) { -(it * 0.09f).toInt() }
+        return if (expressive) {
+            base + scaleIn(
+                initialScale = 0.96f,
+                animationSpec = spring(dampingRatio = 0.76f, stiffness = 360f),
             )
+        } else {
+            base
+        }
     }
 
-    /** Back navigation exit (crisp spring slide-out + fade). */
+    /** Back navigation exit (crisp directional slide-out + fade). */
     fun screenPopExit(
         reduceMotion: Boolean,
         mode: PerformanceMode = PerformanceMode.BALANCED,
         style: MotionStyle = MotionStyle.SPRING,
+        expressive: Boolean = false,
     ): ExitTransition {
         if (reduceMotion) return ExitTransition.None
-        return fadeOut(tween(180, easing = FastOutLinearInEasing)) +
-            slideOutHorizontally(animationSpec = navOffsetSpring(false, mode, style)) { (it * 0.10f).toInt() } +
-            scaleOut(
-                targetScale = 0.955f,
-                animationSpec = tween(190, easing = FastOutLinearInEasing),
-            )
+        val slideShift = if (expressive) 0.18f else 0.12f
+        val base = fadeOut(tween(160, easing = FastOutLinearInEasing)) +
+            slideOutHorizontally(animationSpec = navOffsetSpring(false, mode, style, expressive)) { (it * slideShift).toInt() }
+        return if (expressive) {
+            base + scaleOut(targetScale = 0.94f, animationSpec = tween(175, easing = FastOutLinearInEasing))
+        } else {
+            base
+        }
     }
 
     /** Silky connected content swap for Library views, Settings categories, and sub-panels. */
@@ -314,13 +338,19 @@ fun Modifier.tactilePressScale(
     val reduceMotion = LocalReduceMotion.current
     val mode = LocalPerformanceMode.current
     val style = LocalMotionStyle.current
+    val expressive = LocalMaterial3Expressive.current
     if (!enabled || reduceMotion) {
         this
     } else {
         val pressed by interactionSource.collectIsPressedAsState()
+        val targetScale = if (pressed) (if (expressive) (pressedScale - 0.02f).coerceAtLeast(0.88f) else pressedScale) else 1f
         val scaleState = animateFloatAsState(
-            targetValue = if (pressed) pressedScale else 1f,
-            animationSpec = ProMotion.snappySpring(false, mode, style),
+            targetValue = targetScale,
+            animationSpec = if (expressive) {
+                spring(dampingRatio = 0.54f, stiffness = 420f)
+            } else {
+                ProMotion.snappySpring(false, mode, style)
+            },
             label = "tactilePress",
         )
         this.graphicsLayer {

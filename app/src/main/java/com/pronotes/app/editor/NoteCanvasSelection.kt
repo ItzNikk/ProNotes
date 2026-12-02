@@ -373,12 +373,12 @@ internal fun NoteCanvasView.commitMove() {
 
 /** Returns the line index in active sticky page text when (wx, wy) hits a checklist checkbox gutter, else null. */
 internal fun NoteCanvasView.findStickyChecklistLine(item: StickyItem, wx: Float, wy: Float): Int? {
-    val activeText = item.activePageText()
+    val activeText = item.allText().ifBlank { item.text }
     if (item.collapsed || activeText.isBlank()) return null
     val r = item.raw
     val barH = minOf(r.height(), 36f)
-    if (wx > r.left + 64f || wy < r.top + barH || wy > r.bottom - StickyHitZones.FOOTER_HEIGHT) return null
-    val fSize = StickyPagination.adaptiveFontSize(activeText, r.width(), r.height(), item.fontSize, item.font)
+    if (wx > r.left + 64f || wy < r.top + barH || wy > r.bottom - 8f) return null
+    val fSize = StickyPagination.optimalFontSize(activeText, r.width(), r.height(), item.font)
     val lineStep = (fSize * 1.38f).coerceAtLeast(22f)
     var cy = r.top + barH + 7f
     activeText.split('\n').forEachIndexed { idx, line ->

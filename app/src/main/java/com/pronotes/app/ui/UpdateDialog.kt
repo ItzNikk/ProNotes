@@ -63,7 +63,25 @@ fun UpdateDialogHost() {
         }
     }
     if (!Updater.showDialog) return
-    val rel = Updater.release ?: run { Updater.showDialog = false; return }
+    val rel = Updater.release
+    if (rel == null) {
+        if (Updater.phase != Updater.Phase.FAILED && Updater.phase != Updater.Phase.CHECKING) {
+            Updater.showDialog = false
+            return
+        }
+        AppDialog(
+            onDismissRequest = { Updater.showDialog = false },
+            title = { Text(if (Updater.phase == Updater.Phase.CHECKING) "Checking for updates…" else "Update check failed", fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    Updater.error ?: "Could not reach GitHub Releases. Check your internet connection and try again.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            },
+            confirmButton = { TextButton(onClick = { Updater.showDialog = false }) { Text("Close") } },
+        )
+        return
+    }
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     fun startOrResume() {

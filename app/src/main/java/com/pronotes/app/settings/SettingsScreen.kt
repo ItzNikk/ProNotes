@@ -249,13 +249,13 @@ private val SettingsSearchIndex = listOf(
     SettingSearchEntry("Floating video player", "In-screen video overlay button in toolbar", Category.TOOLBAR, "video watch"),
     SettingSearchEntry("Notebook tabs & study timer", "Multi-tab editing and Pomodoro timer", Category.TOOLBAR, "tabs pomodoro"),
     SettingSearchEntry("Theme & color schemes", "Light, dark, system, accent themes", Category.LOOK, "dark mode accent palette"),
+    SettingSearchEntry("Material 3 Expressive (Experimental)", "Playful spring physics, extra-rounded pill containers, expressive typography", Category.LOOK, "material3 expressive experimental rounded spring"),
     SettingSearchEntry("Live blur & corner roundness", "Glass blur effects, scroll blur, corner radius", Category.LOOK, "glass slider gradient"),
     SettingSearchEntry("Scroll card stacking", "Stack cards smoothly at top and bottom as you scroll", Category.LOOK, "ios stack cards scroll deck"),
     SettingSearchEntry("Typography & motion", "App font, spring animations, reduced motion", Category.LOOK, "font animation speed"),
     SettingSearchEntry("App display language", "Switch interface language and RTL", Category.LANGUAGE, "locale translation"),
     SettingSearchEntry("Handwriting recognition packs", "Download offline language models", Category.LANGUAGE, "ocr convert text"),
     SettingSearchEntry("Voice models & read aloud", "Optional speech voices and read-aloud speed", Category.LANGUAGE, "tts read aloud speak voice model"),
-    SettingSearchEntry("Sticky notes auto-pagination", "Automatically split overflowing sticky note text into pages", Category.PAGES, "sticky note pages overflow"),
     SettingSearchEntry("Cloud storage & sync", "Google Drive, OneDrive, iCloud Drive, auto backup", Category.LIBRARY, "backup export sync drive"),
     SettingSearchEntry("Local encryption & .pnbak", "Android Keystore AES-256-GCM encryption and encrypted backups", Category.LIBRARY, "security keystore encrypt password"),
     SettingSearchEntry("Library covers & backups", "Page 1 thumbnails, export/import backup zip", Category.LIBRARY, "cover restore"),
@@ -342,23 +342,39 @@ fun SettingsScreen(onBack: () -> Unit, onSupport: () -> Unit = {}) {
                             }
                         }
                     }
-                } else if (current == null) {
-                    scrollState.SaveableStateProvider("categories") {
-                        CategoryList(
-                            selected = null,
-                            topContentPadding = topHeaderInset,
-                            wide = false,
-                            modifier = Modifier.fillMaxSize(),
-                        ) { selected = it }
-                    }
                 } else {
-                    Box(Modifier.fillMaxSize().graphicsLayer {
-                        val scale = if (reduceMotion) 1f else 1f - backProgress * 0.04f
-                        scaleX = scale
-                        scaleY = scale
-                    }) {
-                        scrollState.SaveableStateProvider(current.name) {
-                            Detail(current, s, store, onSupport, topContentPadding = topHeaderInset)
+                    AnimatedContent(
+                        targetState = current,
+                        transitionSpec = {
+                            val dir = if (targetState == null) -0.07f else 0.08f
+                            com.pronotes.app.ui.ProMotion.contentSwap(
+                                reduceMotion = reduceMotion,
+                                mode = perfMode,
+                                style = motionStyle,
+                                horizontalShiftFraction = dir,
+                            )
+                        },
+                        label = "SettingsPhoneNav",
+                    ) { targetCat ->
+                        if (targetCat == null) {
+                            scrollState.SaveableStateProvider("categories") {
+                                CategoryList(
+                                    selected = null,
+                                    topContentPadding = topHeaderInset,
+                                    wide = false,
+                                    modifier = Modifier.fillMaxSize(),
+                                ) { selected = it }
+                            }
+                        } else {
+                            Box(Modifier.fillMaxSize().graphicsLayer {
+                                val scale = if (reduceMotion) 1f else 1f - backProgress * 0.04f
+                                scaleX = scale
+                                scaleY = scale
+                            }) {
+                                scrollState.SaveableStateProvider(targetCat.name) {
+                                    Detail(targetCat, s, store, onSupport, topContentPadding = topHeaderInset)
+                                }
+                            }
                         }
                     }
                 }
@@ -1271,7 +1287,6 @@ private fun Detail(
                         }
                         Toggle("Swipe to add a page", "Swipe past the last page to add a new page", s.pullToAddPage) { v -> up { it.copy(pullToAddPage = v) } }
                         Toggle("Page numbers", "Show a number under each page", s.pageNumbers) { v -> up { it.copy(pageNumbers = v) } }
-                        Toggle("Sticky note auto-pagination", "Automatically split overflowing sticky note text into pages", s.stickyAutoPaginate) { v -> up { it.copy(stickyAutoPaginate = v) } }
                         Toggle("Dark PDF pages", "Invert PDF pages for reading at night", s.darkPdf) { v -> up { it.copy(darkPdf = v) } }
                         Toggle("Keep screen on", "While a notebook is open", s.keepScreenOn) { v -> up { it.copy(keepScreenOn = v) } }
                     }
@@ -1414,6 +1429,11 @@ private fun Detail(
                             "Show Documents, Recent, Favorites and Settings below the library",
                             s.iosBottomNavBarExperimental,
                         ) { enabled -> up { it.copy(iosBottomNavBarExperimental = enabled) } }
+                        Toggle(
+                            "Material 3 Expressive (Experimental)",
+                            "Playful spring physics, extra-rounded pill containers, and emphasized typography",
+                            s.material3ExpressiveExperimental,
+                        ) { enabled -> up { it.copy(material3ExpressiveExperimental = enabled) } }
                         Toggle("Colorful gradient text", "Vibrant multi-color gradients on titles, headers, and sections", s.colorfulUiText) { v ->
                             up { it.copy(colorfulUiText = v, gradientTitles = v) }
                         }
@@ -2486,9 +2506,15 @@ private fun UpdateRow() {
                 UPhase.AVAILABLE, UPhase.DOWNLOADING, UPhase.PAUSED -> u.showDialog = true
                 UPhase.READY -> u.install(context)
                 UPhase.INSTALLING -> if (readyLocal) u.install(context) else u.showDialog = true
-                UPhase.FAILED -> if (readyLocal) u.install(context) else u.showDialog = true
+                UPhase.FAILED -> if (readyLocal) {
+                    u.install(context)
+                } else if (u.release != null) {
+                    u.showDialog = true
+                } else {
+                    scope.launch { u.check(context, quiet = false, openDialogOnUpdate = true) }
+                }
                 UPhase.CHECKING -> Unit
-                else -> scope.launch { u.check(context) }
+                else -> scope.launch { u.check(context, quiet = false, openDialogOnUpdate = true) }
             }
         }.padding(16.dp),
     ) {

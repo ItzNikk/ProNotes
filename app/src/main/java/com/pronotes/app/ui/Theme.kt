@@ -58,6 +58,7 @@ internal val LocalWorkspaceDarkScheme = compositionLocalOf { darkColorScheme() }
 val LocalReduceEffects = compositionLocalOf { false }
 val LocalReduceMotion = compositionLocalOf { false }
 val LocalIosBottomNavBarExperimental = compositionLocalOf { false }
+val LocalMaterial3Expressive = compositionLocalOf { false }
 val LocalInDialogWindow = compositionLocalOf { false }
 
 /** Tracks the latest pointer tap in root-window coordinates so dialogs & popovers open from and return to their trigger. */
@@ -72,7 +73,12 @@ fun contrastRatio(fg: Color, bg: Color): Float {
     return (max(l1, l2) + 0.05f) / (min(l1, l2) + 0.05f)
 }
 
-private fun typographyFor(font: AppFont, headingGradient: List<Color>?, subGradient: List<Color>?): Typography {
+private fun typographyFor(
+    font: AppFont,
+    headingGradient: List<Color>?,
+    subGradient: List<Color>?,
+    expressive: Boolean = false,
+): Typography {
     val bodyFamily = when (font) {
         AppFont.MODERN_SANS -> FontFamily.SansSerif
         AppFont.EDITORIAL_SERIF -> FontFamily.SansSerif
@@ -84,23 +90,25 @@ private fun typographyFor(font: AppFont, headingGradient: List<Color>?, subGradi
         AppFont.MODERN_SANS, AppFont.ROUNDED -> FontFamily.SansSerif
         AppFont.STUDIO_MONO -> FontFamily.Monospace
     }
-    val trackingBoost = if (font == AppFont.ROUNDED) 0.18f else 0f
+    val trackingBoost = (if (font == AppFont.ROUNDED) 0.18f else 0f) + (if (expressive) -0.15f else 0f)
+    val headWeight = if (expressive) FontWeight.Black else FontWeight.ExtraBold
+    val titleWeight = if (expressive) FontWeight.ExtraBold else FontWeight.Bold
     val headBrush = headingGradient?.let { Brush.linearGradient(it) }
     val subBrush = subGradient?.let { Brush.linearGradient(it) }
 
     // Varied, expressive typographic hierarchy with vibrant gradient headings and high-contrast readable body/button text.
     return Typography(
-        displaySmall = TextStyle(fontFamily = headingFamily, fontSize = 38.sp, lineHeight = 44.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.7 + trackingBoost).sp, brush = headBrush),
-        headlineLarge = TextStyle(fontFamily = headingFamily, fontSize = 33.sp, lineHeight = 39.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.5 + trackingBoost).sp, brush = headBrush),
-        headlineMedium = TextStyle(fontFamily = headingFamily, fontSize = 27.sp, lineHeight = 33.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.35 + trackingBoost).sp, brush = headBrush),
-        headlineSmall = TextStyle(fontFamily = headingFamily, fontSize = 23.sp, lineHeight = 29.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.2 + trackingBoost).sp, brush = headBrush),
-        titleLarge = TextStyle(fontFamily = headingFamily, fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.15 + trackingBoost).sp, brush = headBrush),
+        displaySmall = TextStyle(fontFamily = headingFamily, fontSize = if (expressive) 40.sp else 38.sp, lineHeight = 46.sp, fontWeight = headWeight, letterSpacing = (-0.7 + trackingBoost).sp, brush = headBrush),
+        headlineLarge = TextStyle(fontFamily = headingFamily, fontSize = if (expressive) 35.sp else 33.sp, lineHeight = 41.sp, fontWeight = headWeight, letterSpacing = (-0.5 + trackingBoost).sp, brush = headBrush),
+        headlineMedium = TextStyle(fontFamily = headingFamily, fontSize = if (expressive) 28.sp else 27.sp, lineHeight = 34.sp, fontWeight = titleWeight, letterSpacing = (-0.35 + trackingBoost).sp, brush = headBrush),
+        headlineSmall = TextStyle(fontFamily = headingFamily, fontSize = 23.sp, lineHeight = 29.sp, fontWeight = titleWeight, letterSpacing = (-0.2 + trackingBoost).sp, brush = headBrush),
+        titleLarge = TextStyle(fontFamily = headingFamily, fontSize = 22.sp, lineHeight = 28.sp, fontWeight = titleWeight, letterSpacing = (-0.15 + trackingBoost).sp, brush = headBrush),
         titleMedium = TextStyle(fontFamily = bodyFamily, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold, letterSpacing = trackingBoost.sp, brush = subBrush),
         titleSmall = TextStyle(fontFamily = bodyFamily, fontSize = 14.5.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold, letterSpacing = (0.12 + trackingBoost).sp, brush = subBrush),
         bodyLarge = TextStyle(fontFamily = bodyFamily, fontSize = 16.5.sp, lineHeight = 24.sp, fontWeight = FontWeight.Normal),
         bodyMedium = TextStyle(fontFamily = bodyFamily, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Normal),
         bodySmall = TextStyle(fontFamily = bodyFamily, fontSize = 12.sp, lineHeight = 17.sp, fontWeight = FontWeight.Normal),
-        labelLarge = TextStyle(fontFamily = bodyFamily, fontSize = 13.5.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (0.12 + trackingBoost).sp),
+        labelLarge = TextStyle(fontFamily = bodyFamily, fontSize = 13.5.sp, lineHeight = 18.sp, fontWeight = if (expressive) FontWeight.Bold else FontWeight.SemiBold, letterSpacing = (0.12 + trackingBoost).sp),
         labelMedium = TextStyle(fontFamily = bodyFamily, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (0.2 + trackingBoost).sp),
         labelSmall = TextStyle(fontFamily = bodyFamily, fontSize = 10.5.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold, letterSpacing = (0.35 + trackingBoost).sp),
     )
@@ -122,6 +130,7 @@ private data class ThemeSlice(
     val classicAppearance: Boolean,
     val reduceEffects: Boolean,
     val iosBottomNavBarExperimental: Boolean,
+    val material3ExpressiveExperimental: Boolean,
     val appLanguage: String,
 )
 
@@ -140,6 +149,7 @@ private fun com.pronotes.app.data.AppSettings.toThemeSlice() = ThemeSlice(
     classicAppearance = classicAppearance,
     reduceEffects = reduceEffects,
     iosBottomNavBarExperimental = iosBottomNavBarExperimental,
+    material3ExpressiveExperimental = material3ExpressiveExperimental,
     appLanguage = appLanguage,
 )
 
@@ -273,16 +283,23 @@ fun ProNotesTheme(content: @Composable () -> Unit) {
             null
         }
     }
-    val typography = remember(settings.appFont, gradient, subGradient) {
-        typographyFor(settings.appFont, gradient, subGradient)
+    val expressive = settings.material3ExpressiveExperimental
+    val typography = remember(settings.appFont, gradient, subGradient, expressive) {
+        typographyFor(settings.appFont, gradient, subGradient, expressive)
     }
-    val roundnessValue = settings.cornerRoundnessDp.coerceIn(8f, 32f)
+    val roundnessValue = if (expressive) {
+        (settings.cornerRoundnessDp + 6f).coerceIn(14f, 34f)
+    } else {
+        settings.cornerRoundnessDp.coerceIn(8f, 32f)
+    }
     val cornerDp = roundnessValue.dp
-    val shapes = remember(roundnessValue) {
+    val shapes = remember(roundnessValue, expressive) {
         Shapes(
-            small = RoundedCornerShape((roundnessValue * 0.55f).coerceIn(6f, 18f).dp),
-            medium = RoundedCornerShape((roundnessValue * 0.75f).coerceIn(8f, 24f).dp),
+            extraSmall = RoundedCornerShape(if (expressive) 10.dp else 6.dp),
+            small = RoundedCornerShape((roundnessValue * (if (expressive) 0.65f else 0.55f)).coerceIn(8f, 22f).dp),
+            medium = RoundedCornerShape((roundnessValue * (if (expressive) 0.85f else 0.75f)).coerceIn(10f, 28f).dp),
             large = RoundedCornerShape(cornerDp),
+            extraLarge = RoundedCornerShape((roundnessValue + (if (expressive) 6f else 2f)).coerceIn(16f, 36f).dp),
         )
     }
     val perf = settings.performanceMode
@@ -325,6 +342,7 @@ fun ProNotesTheme(content: @Composable () -> Unit) {
         LocalReduceEffects provides settings.reduceEffects,
         LocalReduceMotion provides reduceMotion,
         LocalIosBottomNavBarExperimental provides settings.iosBottomNavBarExperimental,
+        LocalMaterial3Expressive provides expressive,
         LocalAppStrings provides appStrings,
         LocalAppLanguage provides appLanguageOpt,
         LocalLayoutDirection provides layoutDirection,

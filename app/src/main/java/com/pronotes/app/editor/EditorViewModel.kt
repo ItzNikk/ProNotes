@@ -178,13 +178,17 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
     var customTapes by mutableStateOf(com.pronotes.app.data.CustomTapeStore.listTapes(app))
         private set
     var stickyColor by mutableStateOf(saved.getOrNull(8)?.toIntOrNull() ?: StickyColors[0])
-    /** 0 = Type Text (opens inline keyboard editor), 1 = Handwrite (places sticky and switches to pen). */
+    /** 0 = Text (opens inline Notein sticky editor), 1 = Write (places sticky and switches straight to pen). */
     var stickyInputMode by mutableStateOf(store.pref("sticky_input_mode", "0").toIntOrNull()?.coerceIn(0, 1) ?: 0)
+        private set
+    var stickyModeChosen by mutableStateOf(store.pref("sticky_mode_chosen", "0") == "1")
         private set
     fun updateStickyInputMode(mode: Int) {
         val m = mode.coerceIn(0, 1)
         stickyInputMode = m
+        stickyModeChosen = true
         store.setPref("sticky_input_mode", m.toString())
+        store.setPref("sticky_mode_chosen", "1")
     }
     var webLinkColor by mutableStateOf(saved.getOrNull(26)?.toIntOrNull() ?: WebLinkColors[0])
 
@@ -298,16 +302,18 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
     var startPage = 0
         private set
 
-    init {
-        MemoryTrimRegistry.register { level ->
-            if (MemoryTrimRegistry.isCriticalLevel(level)) {
-                thumbs.evictAll()
-                details = emptyList()
-                thumbRenderer?.evictCaches()
-            } else {
-                thumbs.trimToSize(thumbs.maxSize() / 2)
-            }
+    private val memoryTrimListener = MemoryTrimRegistry.Listener { level ->
+        if (MemoryTrimRegistry.isCriticalLevel(level)) {
+            thumbs.evictAll()
+            details = emptyList()
+            thumbRenderer?.evictCaches()
+        } else {
+            thumbs.trimToSize(thumbs.maxSize() / 2)
         }
+    }
+
+    init {
+        MemoryTrimRegistry.register(memoryTrimListener)
         // Remember tool choices as they change.
         viewModelScope.launch {
             androidx.compose.runtime.snapshotFlow { toolPreferences() }.collect { store.setPref("tools_$noteId", it) }
@@ -322,8 +328,10 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         viewModelScope.launch {
             val savedStartPage = store.pref("page_$noteId", "0").toIntOrNull()?.coerceAtLeast(0) ?: 0
             val pdfFile = repo.pdfFile(noteId)
-            val preopenedPdf = if (pdfFile.exists()) PdfPages(pdfFile) else null
-            val loadedPages = withContext(Dispatchers.IO) { repo.loadPages(noteId) }
+            val preopenedPdf = if (pdfFile.exists()) runCatching { PdfPages(pdfFile) }.getOrNull() else null
+            val loadedPages = withContext(Dispatchers.IO) {
+                runCatching { repo.loadPages(noteId) }.getOrElse { emptyList() }
+            }.ifEmpty { listOf(Page(id = UUID.randomUUID().toString())) }
             startPage = savedStartPage.coerceIn(0, (loadedPages.size - 1).coerceAtLeast(0))
             pageIndex = startPage
             pages.clear(); pages.addAll(loadedPages)
@@ -1945,23 +1953,21 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
     fun openSticky(page: Int, x: Float, y: Float, existing: StickyItem?) {
         val p = pages.getOrNull(page) ?: return
         if (existing == null) {
-            // Spacious default sticky note so plenty of text or handwriting fits comfortably.
+            // Notein-inspired spacious default sticky note with automatic optimal typography.
             val w = 500f
             val h = 440f
             val sx = (x - w / 2f).coerceIn(16f, (p.width - w - 16f).coerceAtLeast(16f))
             val sy = (y - h / 2f).coerceIn(16f, (p.height - h - 16f).coerceAtLeast(16f))
-            val placed = StickyItem(ItemIds.next(), sx, sy, w, h, stickyColor, "", fontSize = 20f)
+            val optSize = StickyPagination.optimalFontSize("", w, h, "SANS")
+            val placed = StickyItem(ItemIds.next(), sx, sy, w, h, stickyColor, "", fontSize = optSize)
             beginEdit(page)
             applyItems(page, p.items + placed)
             if (stickyInputMode == 0) {
-                // Text mode: open clean inline keyboard editor immediately on the placed sticky note.
                 stickyEdit = StickyEdit(page, placed, isNew = false)
             } else {
-                // Handwriting mode: switch straight to pen so the user can write directly on the sticky note.
                 if (tool == Tool.STICKY) {
                     tool = if (settingsFlow.value.toolDefaults.autoHandwriting) Tool.AUTO_TEXT else Tool.PEN
                 }
-                say("Sticky note placed — handwrite directly on it, or tap to type")
             }
         } else if (existing.collapsed) {
             toggleStickyCollapse(page, existing)
@@ -1970,11 +1976,11 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         }
     }
 
-    /** Persists live sticky changes without closing the active editor (used when toggling to Handwriting mode). */
+    /** Persists live sticky changes without closing the active editor (used when toggling to Write mode). */
     fun saveStickyLive(
         text: String,
         color: Int,
-        fontSize: Float = 20f,
+        fontSize: Float = 22f,
         font: String = "SANS",
         collapsed: Boolean = false,
         pinned: Boolean = false,
@@ -1985,15 +1991,13 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
     ) {
         val edit = stickyEdit ?: return
         val p = pages.getOrNull(edit.page) ?: return
-        val basePages = (pagesList ?: edit.item.resolvedPages()).toMutableList()
-        val activeIdx = (currentPageIndex ?: edit.item.activePageIndex()).coerceIn(0, (basePages.size - 1).coerceAtLeast(0))
-        if (basePages.isEmpty()) basePages += text else basePages[activeIdx] = text
+        val optSize = StickyPagination.optimalFontSize(text, edit.item.w, edit.item.h, font)
         val item = edit.item.copy(
-            text = basePages.getOrElse(activeIdx) { text },
-            pages = basePages,
-            currentPage = activeIdx,
+            text = text,
+            pages = listOf(text),
+            currentPage = 0,
             color = color,
-            fontSize = fontSize.coerceIn(10f, 72f),
+            fontSize = optSize,
             font = font,
             collapsed = collapsed,
             pinned = pinned,
@@ -2058,7 +2062,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
     fun commitSticky(
         text: String,
         color: Int,
-        fontSize: Float = 20f,
+        fontSize: Float = 22f,
         font: String = "SANS",
         collapsed: Boolean = false,
         pinned: Boolean = false,
@@ -2066,27 +2070,18 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         style: String = "classic",
         pagesList: List<String>? = null,
         currentPageIndex: Int? = null,
-        autoPaginate: Boolean = store.settings.value.stickyAutoPaginate,
+        autoPaginate: Boolean = false,
     ) {
         val edit = stickyEdit ?: return
         stickyEdit = null
         val p = pages.getOrNull(edit.page) ?: return
-        val rawPages = (pagesList ?: edit.item.resolvedPages()).toMutableList()
-        var activeIdx = (currentPageIndex ?: edit.item.activePageIndex()).coerceIn(0, (rawPages.size - 1).coerceAtLeast(0))
-        if (rawPages.isEmpty()) rawPages += text else rawPages[activeIdx] = text
-        val cleanFontSize = fontSize.coerceIn(10f, 72f)
-        val finalPages = if (autoPaginate) {
-            StickyPagination.autoPaginatePages(rawPages, edit.item.w, edit.item.h, cleanFontSize, font)
-        } else {
-            rawPages
-        }
-        if (activeIdx >= finalPages.size) activeIdx = (finalPages.size - 1).coerceAtLeast(0)
+        val optSize = StickyPagination.optimalFontSize(text, edit.item.w, edit.item.h, font)
         val item = edit.item.copy(
-            text = finalPages.getOrElse(activeIdx) { text },
-            pages = finalPages,
-            currentPage = activeIdx,
+            text = text,
+            pages = listOf(text),
+            currentPage = 0,
             color = color,
-            fontSize = cleanFontSize,
+            fontSize = optSize,
             font = font,
             collapsed = collapsed,
             pinned = pinned,
@@ -2100,9 +2095,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
 
     fun toggleStickyCheckLine(page: Int, sticky: StickyItem, lineIndex: Int) {
         val p = pages.getOrNull(page) ?: return
-        val resolved = sticky.resolvedPages().toMutableList()
-        val activeIdx = sticky.activePageIndex()
-        val activeText = resolved.getOrElse(activeIdx) { sticky.text }
+        val activeText = sticky.allText().ifBlank { sticky.text }
         val lines = activeText.split('\n').toMutableList()
         val raw = lines.getOrNull(lineIndex) ?: return
         val indent = raw.takeWhile { it == ' ' || it == '\t' }
@@ -2115,8 +2108,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
             else -> return
         }
         val nextText = lines.joinToString("\n")
-        resolved[activeIdx] = nextText
-        val updated = sticky.copy(text = nextText, pages = resolved, currentPage = activeIdx)
+        val updated = sticky.copy(text = nextText, pages = listOf(nextText), currentPage = 0)
         beginEdit(page)
         applyItems(page, p.items.map { if (it.id == sticky.id) updated else it })
     }

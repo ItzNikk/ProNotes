@@ -1204,18 +1204,19 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
             val updated = p.items.map { item ->
                 when {
                     item is StickyItem && item.id == dragStickyId -> {
-                        val (reflowed, nextIdx) = StickyPagination.reflowPagesForResize(item, nw, nh, scaledFont)
+                        val merged = item.allText().ifBlank { item.text }
+                        val optFont = StickyPagination.optimalFontSize(merged, nw, nh, item.font)
                         item.copy(
                             w = nw,
                             h = nh,
-                            fontSize = scaledFont,
-                            text = reflowed.getOrElse(nextIdx) { item.text },
-                            pages = reflowed,
-                            currentPage = nextIdx,
+                            fontSize = optFont,
+                            text = merged,
+                            pages = listOf(merged),
+                            currentPage = 0,
                         )
                     }
                     canStretchAttached && item.id in dragStickyOrigItems -> {
-                        dragStickyOrigItems[item.id]!!.stretched(dragStickyOrigRect, newPaperRect)
+                        dragStickyOrigItems[item.id]?.stretched(dragStickyOrigRect, newPaperRect) ?: item
                     }
                     else -> item
                 }
@@ -1821,28 +1822,6 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                 return
             }
 
-            // 1b) Check footer page-flip (< / >) and +Page controls
-            val footerSticky = pageStickies.lastOrNull { s ->
-                !s.collapsed && s.raw.contains(wx, wy) && (
-                    StickyHitZones.prevPageHitRect(s.raw, s.pageCount())?.contains(wx, wy) == true ||
-                        StickyHitZones.nextPageHitRect(s.raw, s.pageCount())?.contains(wx, wy) == true ||
-                        StickyHitZones.addPageHitRect(s.raw)?.contains(wx, wy) == true
-                    )
-            }
-            if (footerSticky != null) {
-                buzz(HapticFeedbackConstants.CLOCK_TICK)
-                when {
-                    StickyHitZones.prevPageHitRect(footerSticky.raw, footerSticky.pageCount())?.contains(wx, wy) == true ->
-                        host.onStickyFlipPage(activePage, footerSticky, -1)
-                    StickyHitZones.nextPageHitRect(footerSticky.raw, footerSticky.pageCount())?.contains(wx, wy) == true ->
-                        host.onStickyFlipPage(activePage, footerSticky, +1)
-                    StickyHitZones.addPageHitRect(footerSticky.raw)?.contains(wx, wy) == true ->
-                        host.onStickyAddPage(activePage, footerSticky)
-                }
-                mode = Mode.IGNORE
-                return
-            }
-
             // 2) Check collapsed badge or expanded header bar controls using exact StickyHitZones
             val hitSticky = pageStickies.lastOrNull { s ->
                 if (s.collapsed) s.raw.contains(wx, wy)
@@ -1976,7 +1955,7 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                 }
             }
             Tool.TEXT -> {
-                val allItems = pages[activePage].items
+                val allItems = pages.getOrNull(activePage)?.items ?: emptyList()
                 val hitBox = allItems.filterIsInstance<WriteBoxItem>().lastOrNull { it.raw.contains(wx, wy) }
                 if (hitBox != null) {
                     removeCallbacks(autoConvertRunnable)

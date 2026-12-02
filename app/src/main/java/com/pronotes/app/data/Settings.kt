@@ -401,6 +401,7 @@ data class AppSettings(
     val classicAppearance: Boolean = false,
     val reduceEffects: Boolean = false,
     val iosBottomNavBarExperimental: Boolean = true,
+    val material3ExpressiveExperimental: Boolean = false,
     val showHoverTooltips: Boolean = true,
     // library
     val thumbCovers: Boolean = false,
@@ -422,7 +423,7 @@ data class AppSettings(
     val encryptLocalData: Boolean = true,
     val selectedVoiceModelId: String = "system",
     val readAloudSpeed: Float = 1.0f,
-    val stickyAutoPaginate: Boolean = true,
+    val stickyAutoPaginate: Boolean = false,
     val openWhereYouLeft: Boolean = false,
     val lastScreenRoute: String = "library",
     val lastNotebookId: String = "",
@@ -704,6 +705,8 @@ class SettingsStore private constructor(context: Context, file: String = "settin
             scrollStacking = b("scrollStacking", d.scrollStacking),
             classicAppearance = b("classicAppearance", d.classicAppearance),
             reduceEffects = b("reduceEffects", d.reduceEffects),
+            iosBottomNavBarExperimental = b("iosBottomNavBarExperimental", d.iosBottomNavBarExperimental),
+            material3ExpressiveExperimental = b("material3ExpressiveExperimental", d.material3ExpressiveExperimental),
             showHoverTooltips = b("showHoverTooltips", d.showHoverTooltips),
             thumbCovers = b("thumbCovers", d.thumbCovers),
             pomodoroMinutes = prefs.getInt("pomodoroMinutes", d.pomodoroMinutes),
@@ -864,6 +867,8 @@ class SettingsStore private constructor(context: Context, file: String = "settin
         putB("scrollStacking", prev.scrollStacking, s.scrollStacking)
         putB("classicAppearance", prev.classicAppearance, s.classicAppearance)
         putB("reduceEffects", prev.reduceEffects, s.reduceEffects)
+        putB("iosBottomNavBarExperimental", prev.iosBottomNavBarExperimental, s.iosBottomNavBarExperimental)
+        putB("material3ExpressiveExperimental", prev.material3ExpressiveExperimental, s.material3ExpressiveExperimental)
         putB("showHoverTooltips", prev.showHoverTooltips, s.showHoverTooltips)
         putB("thumbCovers", prev.thumbCovers, s.thumbCovers)
         putI("pomodoroMinutes", prev.pomodoroMinutes, s.pomodoroMinutes)
@@ -883,7 +888,6 @@ class SettingsStore private constructor(context: Context, file: String = "settin
         putB("openWhereYouLeft", prev.openWhereYouLeft, s.openWhereYouLeft)
         putS("lastScreenRoute", prev.lastScreenRoute, s.lastScreenRoute)
         putS("lastNotebookId", prev.lastNotebookId, s.lastNotebookId)
-        putB("stickyAutoPaginate", prev.stickyAutoPaginate, s.stickyAutoPaginate)
 
         if (dirty) ed.apply()
     }
@@ -902,7 +906,7 @@ class SettingsStore private constructor(context: Context, file: String = "settin
     }
 
     fun recentColors(): List<Int> =
-        prefs.getString("recentColors", "")!!.split(',').mapNotNull { it.toIntOrNull() }
+        (prefs.getString("recentColors", "") ?: "").split(',').mapNotNull { it.toIntOrNull() }
 
     fun pushRecentColor(c: Int) {
         val list = (listOf(c) + recentColors().filter { it != c }).take(16)
@@ -1025,7 +1029,7 @@ class SettingsStore private constructor(context: Context, file: String = "settin
     }
 
     private fun loadPens(): List<PenProfile> {
-        val raw = prefs.getString("pens", "")!!.split('\n').mapNotNull { line ->
+        val raw = (prefs.getString("pens", "") ?: "").split('\n').mapNotNull { line ->
             val p = line.split('\t')
             if (p.size < 5) null else runCatching {
                 PenProfile(
@@ -1158,7 +1162,7 @@ class SettingsStore private constructor(context: Context, file: String = "settin
     val presets: StateFlow<List<PenPreset>> = _presets
 
     private fun loadPresets(): List<PenPreset> =
-        prefs.getString("penPresets", "")!!.split(';').mapNotNull { e ->
+        (prefs.getString("penPresets", "") ?: "").split(';').mapNotNull { e ->
             val p = e.split('|')
             if (p.size >= 3) runCatching { PenPreset(p[0], p[1].toInt(), p[2].toFloat(), p.getOrNull(3) ?: "") }.getOrNull() else null
         }
@@ -1173,7 +1177,7 @@ class SettingsStore private constructor(context: Context, file: String = "settin
     }
 
     // ------------------------------------------------------------------ tabs
-    private val _tabs = MutableStateFlow(prefs.getString("tabs", "")!!.split(',').filter { it.isNotBlank() })
+    private val _tabs = MutableStateFlow((prefs.getString("tabs", "") ?: "").split(',').filter { it.isNotBlank() })
     val tabs: StateFlow<List<String>> = _tabs
 
     fun openTab(id: String) {

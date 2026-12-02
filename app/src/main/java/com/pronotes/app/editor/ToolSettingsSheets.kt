@@ -352,10 +352,10 @@ fun ToolPopoverCard(
                             }
                         }
                         Tool.STICKY -> {
-                            SheetSegments(listOf("Type Text", "Handwrite"), vm.stickyInputMode) { vm.updateStickyInputMode(it) }
+                            SheetSegments(listOf("Text", "Write"), vm.stickyInputMode) { vm.updateStickyInputMode(it) }
                             Text(
-                                if (vm.stickyInputMode == 0) "Tap the page to place a sticky note and type right away."
-                                else "Tap the page to place a sticky note and handwrite directly on it.",
+                                if (vm.stickyInputMode == 0) "Tap page to place a sticky note and type immediately."
+                                else "Tap page to place a sticky note and write directly with pen.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = cardFg.copy(alpha = 0.68f),
                             )

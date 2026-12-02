@@ -48,20 +48,26 @@ class UpdateDownloadService : Service() {
                     Updater.speedBytesPerSec,
                     Updater.etaSeconds,
                 )
-                if (Build.VERSION.SDK_INT >= 29) {
-                    startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-                } else {
-                    startForeground(NOTIF_ID, notif)
-                }
+                val startedFg = runCatching {
+                    if (Build.VERSION.SDK_INT >= 29) {
+                        startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+                    } else {
+                        startForeground(NOTIF_ID, notif)
+                    }
+                }.isSuccess
                 Updater.launchWorkerDownload(this) {
                     if (Updater.phase != Updater.Phase.DOWNLOADING) {
                         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                         if (Updater.phase == Updater.Phase.PAUSED) {
-                            nm.notify(NOTIF_ID, buildPausedNotification(this))
-                            if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_DETACH) else @Suppress("DEPRECATION") stopForeground(false)
+                            runCatching { nm.notify(NOTIF_ID, buildPausedNotification(this)) }
+                            if (startedFg) {
+                                if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_DETACH) else @Suppress("DEPRECATION") stopForeground(false)
+                            }
                         } else {
                             nm.cancel(NOTIF_ID)
-                            if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE) else @Suppress("DEPRECATION") stopForeground(true)
+                            if (startedFg) {
+                                if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE) else @Suppress("DEPRECATION") stopForeground(true)
+                            }
                         }
                         stopSelf()
                     }
