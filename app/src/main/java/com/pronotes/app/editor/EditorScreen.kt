@@ -1030,7 +1030,7 @@ fun EditorScreen(
                                             lastViewportItems = items
                                             hasEmbeddedWebPage = items?.any { item -> item is WebLinkItem && item.embedded } == true
                                         }
-                                        if (hasEmbeddedWebPage) {
+                                        if (hasEmbeddedWebPage || vm.manualExtendMode) {
                                             viewportTickState.intValue++
                                         }
                                     }
@@ -1042,6 +1042,14 @@ fun EditorScreen(
 
                     // Live interactive embedded web pages anchored directly on the note page
                     EmbeddedWebPagesOverlay(
+                        vm = vm,
+                        canvas = canvas,
+                        areaSize = areaSize,
+                        viewportTick = { viewportTickState.intValue },
+                    )
+
+                    // Interactive manual page-extend overlay with draggable edge handles + precision controls
+                    PageExtendOverlay(
                         vm = vm,
                         canvas = canvas,
                         areaSize = areaSize,
@@ -2574,10 +2582,11 @@ private fun EditorPageIndicatorPill(
     val pages = vm.pages
     if (pages.isEmpty()) return
     val current = vm.currentPage
-    val reduceMotion = LocalReduceMotion.current
-    val pagePillBg = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f)
-    val pagePillFg = MaterialTheme.colorScheme.onSurface
-    var showExtendMenu by remember { mutableStateOf(false) }
+    val strings = com.pronotes.app.data.LocalAppStrings.current
+    val scheme = MaterialTheme.colorScheme
+    val pagePillBg = scheme.surfaceContainerHigh.copy(alpha = 0.92f)
+    val pagePillFg = scheme.onSurface
+    if (vm.manualExtendMode) return
     Row(
         modifier = modifier
             .graphicsLayer { alpha = overlayFade() }
@@ -2589,7 +2598,7 @@ private fun EditorPageIndicatorPill(
             role = SurfaceRole.Capsule,
             containerColor = pagePillBg,
             contentColor = pagePillFg,
-            borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.34f),
+            borderColor = scheme.outlineVariant.copy(alpha = 0.34f),
             shape = appPillShape(),
             shadowElevation = 4.dp,
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp),
@@ -2604,9 +2613,9 @@ private fun EditorPageIndicatorPill(
                 }
                 Text(
                     text = buildString {
-                        if (current?.isWhiteboard == true) append("Board · ")
-                        append("${vm.pageIndex + 1} of ${pages.size}")
-                        if (current?.hasExtension == true) append(" · Extended")
+                        if (current?.isWhiteboard == true) append("${strings.boardLabel} · ")
+                        append("${vm.pageIndex + 1} ${strings.ofLabel} ${pages.size}")
+                        if (current?.hasExtension == true) append(" · ${strings.extendedLabel}")
                     },
                     style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                     fontWeight = FontWeight.Medium,
@@ -2618,75 +2627,18 @@ private fun EditorPageIndicatorPill(
                 role = SurfaceRole.Capsule,
                 containerColor = pagePillBg,
                 contentColor = pagePillFg,
-                borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.34f),
+                borderColor = scheme.outlineVariant.copy(alpha = 0.34f),
                 shape = appPillShape(),
                 shadowElevation = 4.dp,
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp),
-                onClick = { showExtendMenu = !showExtendMenu },
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp),
+                onClick = { vm.manualExtendMode = true },
             ) {
                 Text(
-                    text = if (showExtendMenu) "×" else "+⇄ Extend",
+                    text = "⇄ ${strings.pageExtend}",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = ProButtonPalette.ElectricBlue,
+                    color = scheme.primary,
                 )
-            }
-            AnimatedVisibility(
-                visible = showExtendMenu,
-                enter = androidx.compose.animation.expandHorizontally(
-                    expandFrom = Alignment.Start,
-                    animationSpec = com.pronotes.app.ui.ProMotion.snappySpring(reduceMotion),
-                ) + scaleIn(
-                    initialScale = 0.6f,
-                    transformOrigin = TransformOrigin(0f, 0.5f),
-                    animationSpec = com.pronotes.app.ui.ProMotion.snappySpring(reduceMotion),
-                ) + fadeIn(com.pronotes.app.ui.ProMotion.quickTween(reduceMotion, 150)),
-                exit = androidx.compose.animation.shrinkHorizontally(
-                    shrinkTowards = Alignment.Start,
-                    animationSpec = com.pronotes.app.ui.ProMotion.quickTween(reduceMotion, 140),
-                ) + scaleOut(
-                    targetScale = 0.6f,
-                    transformOrigin = TransformOrigin(0f, 0.5f),
-                    animationSpec = com.pronotes.app.ui.ProMotion.quickTween(reduceMotion, 130),
-                ) + fadeOut(com.pronotes.app.ui.ProMotion.quickTween(reduceMotion, 110)),
-            ) {
-                AppSurface(
-                    role = SurfaceRole.Capsule,
-                    containerColor = pagePillBg,
-                    contentColor = pagePillFg,
-                    borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.34f),
-                    shape = appPillShape(),
-                    shadowElevation = 4.dp,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        TextButton(
-                            onClick = { vm.extendPage(leftFactor = 1f); showExtendMenu = false },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                        ) { Text("+Left Ext", style = MaterialTheme.typography.labelSmall) }
-                        TextButton(
-                            onClick = { vm.extendPage(leftFactor = 1f, rightFactor = 1f); showExtendMenu = false },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                        ) { Text("+Both Ext", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold) }
-                        TextButton(
-                            onClick = { vm.extendPage(rightFactor = 1f); showExtendMenu = false },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                        ) { Text("+Right Ext", style = MaterialTheme.typography.labelSmall) }
-                        TextButton(
-                            onClick = { vm.addPagesBothSides(); showExtendMenu = false },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                        ) { Text("+Pages L&R", style = MaterialTheme.typography.labelSmall) }
-                        if (current?.hasExtension == true) {
-                            TextButton(
-                                onClick = { vm.resetPageExtensions(); showExtendMenu = false },
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                            ) { Text("Reset", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error) }
-                        }
-                    }
-                }
             }
         }
     }

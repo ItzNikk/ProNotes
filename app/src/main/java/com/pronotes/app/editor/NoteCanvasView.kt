@@ -14,6 +14,7 @@ import android.graphics.RectF
 import android.os.SystemClock
 import android.text.TextPaint
 import android.view.HapticFeedbackConstants
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.View
@@ -377,9 +378,11 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
     var straightenPenInk = false
     var settings = AppSettings()
         set(value) {
+            val sideChanged = field.sideButton != value.sideButton
             val relayout = field.scroll != value.scroll ||
                 (value.scroll == ScrollDirection.HORIZONTAL && field.toolbarDock != value.toolbarDock)
             field = value
+            if (sideChanged) penSide = value.sideButton
             gestureConfig = GestureConfig.fromSettings(value)
             if (relayout && pages.isNotEmpty()) {
                 val keep = if (fitted) currentIndex else startPage
@@ -425,6 +428,7 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
     internal var liveMatrix: Matrix? = null
     internal enum class Grab { MOVE, SCALE, STRETCH_L, STRETCH_R, STRETCH_T, STRETCH_B, ROTATE, PEN_TRANSFORM }
     internal var penBtnTransformActive = false
+    internal var penBtnTransformSawLiveButton = false
     internal var grab = Grab.MOVE
     internal var anchorX = 0f
     internal var anchorY = 0f
@@ -1289,8 +1293,10 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
     internal var pageAtGestureStart = 0
     internal var lastStylusTime = 0L
     internal var stylusHovering = false
-    internal var lastHoverButtonHeldAt = 0L
-    private var strokeSideButtonLatched = false
+    internal val stylusButtons = StylusButtonTracker()
+    internal var lastHoverX = Float.NaN
+    internal var lastHoverY = Float.NaN
+    internal var lastStylusDeviceName = "Stylus"
     private var ignoreFingers = false       // swallow the rest of a palm / finger gesture
     internal var lastTapTime = 0L
     internal var lastTapX = 0f
@@ -1303,32 +1309,39 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
 
     private fun isPen(type: Int) = type == MotionEvent.TOOL_TYPE_STYLUS || type == MotionEvent.TOOL_TYPE_ERASER
 
+    internal fun isStylusDeviceName(devName: String): Boolean {
+        if (devName.isEmpty()) return false
+        val n = devName.lowercase()
+        return "s pen" in n || "spen" in n || "sec_e-pen" in n || "e-pen" in n ||
+            "epen" in n || "wacom" in n || "stylus" in n || "active pen" in n ||
+            "m-pencil" in n || "m-pen" in n || "huion" in n || "xp-pen" in n ||
+            "gaomon" in n || "ugee" in n || "adonit" in n
+    }
+
     /**
-     * Universal stylus detector supporting modern EMR/AES/USI/MPP pens AND older/legacy digitizers
-     * (older Samsung S Pen action codes 211..218, SOURCE_STYLUS/SOURCE_BLUETOOTH_STYLUS with TOOL_TYPE_UNKNOWN,
-     * hardware tilt/barrel-button reports, OTG drawing tablets, and dedicated pen digitizer input devices).
+     * Universal stylus detector supporting modern EMR/AES/USI/MPP pens AND Samsung Galaxy Tab S7+ /
+     * older digitizers (Samsung S Pen action codes 211..218, `sec_e-pen`, `SOURCE_STYLUS` /
+     * `SOURCE_BLUETOOTH_STYLUS` with `TOOL_TYPE_UNKNOWN`, hardware tilt/barrel-button reports,
+     * OTG drawing tablets, and dedicated pen digitizer input devices).
      */
-    private fun isStylusPointer(e: MotionEvent, pointerIndex: Int = 0): Boolean {
+    internal fun isStylusPointer(e: MotionEvent, pointerIndex: Int = 0): Boolean {
         val idx = pointerIndex.coerceIn(0, (e.pointerCount - 1).coerceAtLeast(0))
         val tt = e.getToolType(idx)
         if (isPen(tt)) return true
         if (e.actionMasked in 211..218) return true
-        if (sideButtonHeld(e)) return true
+        val hasExplicitStylusButton = (e.buttonState and StylusButtonTracker.STYLUS_ONLY_BUTTON_MASK) != 0 ||
+            ((e.actionMasked == MotionEvent.ACTION_BUTTON_PRESS || e.actionMasked == MotionEvent.ACTION_BUTTON_RELEASE) &&
+                (e.actionButton and StylusButtonTracker.STYLUS_ONLY_BUTTON_MASK) != 0)
+        if (hasExplicitStylusButton) return true
+        // Never misclassify a desktop mouse right-click (TOOL_TYPE_MOUSE + BUTTON_SECONDARY) as a stylus.
+        if (tt == MotionEvent.TOOL_TYPE_MOUSE) return false
         val src = e.source
         val hasStylusSource = (src and android.view.InputDevice.SOURCE_STYLUS) == android.view.InputDevice.SOURCE_STYLUS ||
             (src and android.view.InputDevice.SOURCE_BLUETOOTH_STYLUS) == android.view.InputDevice.SOURCE_BLUETOOTH_STYLUS
-        if (hasStylusSource && tt == MotionEvent.TOOL_TYPE_UNKNOWN) return true
-        if (e.getAxisValue(MotionEvent.AXIS_TILT, idx) > 0.01f) return true
-        val devName = e.device?.name?.lowercase().orEmpty()
-        if (devName.isNotEmpty() && (
-                "s pen" in devName || "spen" in devName || "sec_e-pen" in devName || "e-pen" in devName ||
-                    "epen" in devName || "wacom" in devName || "stylus" in devName || "active pen" in devName ||
-                    "m-pencil" in devName || "m-pen" in devName || "huion" in devName || "xp-pen" in devName ||
-                    "gaomon" in devName || "ugee" in devName || "adonit" in devName
-                )
-        ) {
-            return true
-        }
+        if (hasStylusSource && tt != MotionEvent.TOOL_TYPE_FINGER) return true
+        if (tt != MotionEvent.TOOL_TYPE_FINGER && e.getAxisValue(MotionEvent.AXIS_TILT, idx) > 0.01f) return true
+        val devName = e.device?.name.orEmpty()
+        if (tt != MotionEvent.TOOL_TYPE_FINGER && isStylusDeviceName(devName)) return true
         return false
     }
 
@@ -1548,14 +1561,20 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
             val landing = action == MotionEvent.ACTION_DOWN ||
                 (action == MotionEvent.ACTION_POINTER_DOWN && isStylusPointer(event, event.actionIndex))
             if (landing) {
+                // Touching the glass cancels any pending hover button click immediately.
+                pendingClick?.let { removeCallbacks(it) }; pendingClick = null
                 // The hover preview must never stay behind as a ghost dot once the pen touches.
                 clearHover()
                 // Each pen keeps its own settings.
-                penSide = event.device?.name?.let { host.penProfile(it).sideButton }
+                event.device?.name?.takeIf { it.isNotBlank() }?.let { devName ->
+                    lastStylusDeviceName = devName
+                    penSide = host.penProfile(devName).sideButton
+                }
                 if (settings.penHaptics) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                 host.onTextClear()
                 host.onPenActive(true)
-                if (mode == Mode.PAN) endPan() else if (mode != Mode.NONE) cancelCurrent(event)
+                // Preserve any active hover-to-touch side-button handoff when cancelling a palm/finger gesture!
+                if (mode == Mode.PAN) endPan() else if (mode != Mode.NONE) cancelCurrent(event, preserveStylusHandoff = true)
                 stylusPointer = event.getPointerId(if (action == MotionEvent.ACTION_DOWN) 0 else event.actionIndex)
                 handleDraw(event, MotionEvent.ACTION_DOWN, stylusPointer)
                 return true
@@ -1674,63 +1693,53 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         else -> e.actionMasked
     }
 
-    private fun sideButtonHeld(e: MotionEvent): Boolean {
-        if (e.actionMasked in 211..214) return true
-        val bs = e.buttonState
-        val mask = MotionEvent.BUTTON_STYLUS_PRIMARY or
-            MotionEvent.BUTTON_STYLUS_SECONDARY or
-            MotionEvent.BUTTON_SECONDARY or
-            MotionEvent.BUTTON_TERTIARY
-        if ((bs and mask) != 0) return true
-        // Only trust actionButton on ACTION_BUTTON_PRESS; Android leaves stale actionButton values on later DOWN/HOVER_MOVE events.
-        if (e.actionMasked == MotionEvent.ACTION_BUTTON_PRESS && (
-                e.actionButton == MotionEvent.BUTTON_STYLUS_PRIMARY ||
-                e.actionButton == MotionEvent.BUTTON_STYLUS_SECONDARY ||
-                e.actionButton == MotionEvent.BUTTON_SECONDARY ||
-                e.actionButton == MotionEvent.BUTTON_TERTIARY
-            )
-        ) {
-            return true
-        }
-        return false
+    internal fun sideButtonHeld(e: MotionEvent, pointerIndex: Int = 0): Boolean {
+        val stylusDev = isStylusPointer(e, pointerIndex)
+        return stylusButtons.isHeldInMotionEvent(e, isStylusDevice = stylusDev)
     }
 
-    private fun resolvedSideButtonAction(): SideButton {
-        val prof = penSide
-        return when {
-            prof != null && prof != SideButton.NONE -> prof
-            settings.sideButton != SideButton.NONE -> settings.sideButton
-            else -> prof ?: settings.sideButton
-        }
-    }
+    internal fun resolvedSideButtonAction(): SideButton = penSide ?: settings.sideButton
 
-    private fun effectiveTool(e: MotionEvent, index: Int = 0): Tool {
-        val safeIdx = index.coerceIn(0, (e.pointerCount - 1).coerceAtLeast(0))
-        if (e.getToolType(safeIdx) == MotionEvent.TOOL_TYPE_ERASER) return Tool.ERASER
-        val normAction = normalizeStylusAction(e)
+    private fun isSideButtonActiveOnDown(e: MotionEvent, safeIdx: Int): Boolean {
         val now = SystemClock.uptimeMillis()
-        // Require BOTH active buttonDown AND a tight 150ms hover handoff window so normal writing right after
-        // clicking or releasing the side button never accidentally triggers eraser.
-        val hoverLatched = isPen(e.getToolType(safeIdx)) &&
-            (normAction == MotionEvent.ACTION_DOWN || normAction == MotionEvent.ACTION_POINTER_DOWN) &&
-            buttonDown && (now - lastHoverButtonHeldAt < 150L)
-        val heldNow = sideButtonHeld(e) || hoverLatched || strokeSideButtonLatched
-        if (heldNow) {
-            if (normAction == MotionEvent.ACTION_DOWN || normAction == MotionEvent.ACTION_POINTER_DOWN) {
-                strokeSideButtonLatched = true
-            }
-            when (resolvedSideButtonAction()) {
-                SideButton.ERASER -> return Tool.ERASER
-                SideButton.LASSO -> return Tool.LASSO
-                SideButton.NONE -> Unit
+        val isStylus = isStylusPointer(e, safeIdx)
+        val liveHeld = stylusButtons.isHeldInMotionEvent(e, isStylusDevice = isStylus)
+        return stylusButtons.isActiveOnStylusDown(
+            nowMs = now,
+            heldInDownEvent = liveHeld,
+            isStylus = isStylus,
+        )
+    }
+
+    private fun effectiveTool(e: MotionEvent, index: Int = 0, commitDown: Boolean = false): Tool {
+        val safeIdx = index.coerceIn(0, (e.pointerCount - 1).coerceAtLeast(0))
+        if (e.getToolType(safeIdx) == MotionEvent.TOOL_TYPE_ERASER) {
+            if (commitDown) stylusButtons.commitStylusDown(latchedForSideAction = true)
+            return Tool.ERASER
+        }
+        val normAction = normalizeStylusAction(e)
+        val isDown = normAction == MotionEvent.ACTION_DOWN || normAction == MotionEvent.ACTION_POINTER_DOWN
+        val heldNow = if (isDown) {
+            isSideButtonActiveOnDown(e, safeIdx)
+        } else {
+            sideButtonHeld(e, safeIdx) || stylusButtons.strokeSideButtonLatched
+        }
+        val sideAction = resolvedSideButtonAction()
+        if (heldNow && sideAction != SideButton.NONE) {
+            if (commitDown) stylusButtons.commitStylusDown(latchedForSideAction = true)
+            return when (sideAction) {
+                SideButton.ERASER -> Tool.ERASER
+                SideButton.LASSO -> Tool.LASSO
+                SideButton.NONE -> tool
             }
         }
+        if (commitDown) stylusButtons.commitStylusDown(latchedForSideAction = false)
         return tool
     }
 
 
     private fun beginDrawDown(e: MotionEvent, pIdx: Int, pid: Int, px: Float, py: Float) {
-        strokeSideButtonLatched = false
+        stylusButtons.strokeSideButtonLatched = false
         val (ddx, ddy) = toDoc(px, py)
         activePage = pageAt(ddx, ddy)
         points.clear()
@@ -1743,12 +1752,13 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         // Inside an active Lasso selection, holding the stylus side button enables instant resize & rotate;
         // releasing the side button immediately commits and stops transform mode.
         val penButtonForTransform = selection.isNotEmpty() && !capturing && !linkPicking &&
-            isPen(e.getToolType(pIdx)) &&
-            (sideButtonHeld(e) || (buttonDown && (SystemClock.uptimeMillis() - lastHoverButtonHeldAt < 240L)))
+            isStylusPointer(e, pIdx) &&
+            isSideButtonActiveOnDown(e, pIdx)
         if (penButtonForTransform) {
             penBtnTransformActive = true
+            penBtnTransformSawLiveButton = sideButtonHeld(e, pIdx)
             selectionTransformEnabled = true
-            strokeSideButtonLatched = false
+            stylusButtons.commitStylusDown(latchedForSideAction = true)
             strokeTool = Tool.LASSO
             if (beginGrab(px, py, allowPenFreeTransform = true)) {
                 buzz(HapticFeedbackConstants.CLOCK_TICK)
@@ -1756,10 +1766,11 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                 return
             }
             penBtnTransformActive = false
+            penBtnTransformSawLiveButton = false
             selectionTransformEnabled = false
         }
 
-        val t = effectiveTool(e, pIdx)
+        val t = effectiveTool(e, pIdx, commitDown = true)
         strokeTool = t
         if (capturing) {
             mode = Mode.LASSO; capturingDrag = true
@@ -1774,8 +1785,8 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         if (selection.isNotEmpty()) {
             val wasCircle = circleSelect
             clearSelection()
-            // After circle-to-select, a tap outside just lets go and goes back to the pen.
-            if (wasCircle) { mode = Mode.IGNORE; return }
+            // After circle-to-select, a tap outside just lets go and goes back to the pen (unless erasing).
+            if (wasCircle && t != Tool.ERASER) { mode = Mode.IGNORE; return }
         }
 
         // Notein 1:1 Sticky Note direct canvas controls:
@@ -2007,11 +2018,14 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                 activePointer = pid
                 val now = SystemClock.uptimeMillis()
                 // Circle to select: press and hold the pulsing blue circle at the end of a closed loop.
-                val armed = circleDetector.tryArmHold(
+                // Never intercept when the stylus side button or eraser end is active!
+                val sideActionActive = e.getToolType(pIdx) == MotionEvent.TOOL_TYPE_ERASER ||
+                    (isSideButtonActiveOnDown(e, pIdx) && resolvedSideButtonAction() != SideButton.NONE)
+                val armed = !sideActionActive && circleDetector.tryArmHold(
                     px = px,
                     py = py,
                     nowMs = now,
-                    isPen = isPen(e.getToolType(pIdx)) || !settings.stylusOnly,
+                    isPen = isStylusPointer(e, pIdx) || !settings.stylusOnly,
                     density = density,
                     config = gestureConfig,
                 ) { page, x, y ->
@@ -2029,7 +2043,7 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                 }
                 host.onCircleCandidate(null)
                 beginDrawDown(e, pIdx, pid, px, py)
-                if (e.getToolType(pIdx) == MotionEvent.TOOL_TYPE_STYLUS &&
+                if (isStylusPointer(e, pIdx) &&
                     mode == Mode.TAP &&
                     !capturing && !linkPicking && isEmptyPaper(activePage, px, py)
                 ) postDelayed(penEmptyPressRunnable, ViewConfiguration.getLongPressTimeout().toLong())
@@ -2063,11 +2077,14 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                 }
                 when (mode) {
                     Mode.INK -> {
-                        val isStylusOrEraser = isPen(e.getToolType(idx)) || e.getToolType(idx) == MotionEvent.TOOL_TYPE_ERASER
-                        val sideEraserNow = e.getToolType(idx) == MotionEvent.TOOL_TYPE_ERASER ||
-                            (isStylusOrEraser && sideButtonHeld(e) && resolvedSideButtonAction() == SideButton.ERASER)
-                        if (sideEraserNow) {
-                            strokeSideButtonLatched = true
+                        val isStylusOrEraser = isStylusPointer(e, idx) || e.getToolType(idx) == MotionEvent.TOOL_TYPE_ERASER
+                        val sideHeldNow = isStylusOrEraser && (sideButtonHeld(e, idx) || stylusButtons.isCurrentlyHeld())
+                        val sideAction = resolvedSideButtonAction()
+                        val switchToEraser = e.getToolType(idx) == MotionEvent.TOOL_TYPE_ERASER ||
+                            (sideHeldNow && sideAction == SideButton.ERASER)
+                        val switchToLasso = !switchToEraser && sideHeldNow && sideAction == SideButton.LASSO
+                        if (switchToEraser) {
+                            stylusButtons.latchMidStroke()
                             cancelActiveWetStroke(e)
                             points.clear()
                             strokeTool = Tool.ERASER
@@ -2079,6 +2096,19 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                             lastErase = wx to wy
                             eraseAt(wx, wy)
                             layer.eraserAt = e.getX(idx) to e.getY(idx)
+                            layer.invalidate()
+                            return
+                        }
+                        if (switchToLasso) {
+                            stylusButtons.latchMidStroke()
+                            cancelActiveWetStroke(e)
+                            points.clear()
+                            strokeTool = Tool.LASSO
+                            mode = Mode.LASSO
+                            lassoPoints.clear()
+                            lassoPoints += e.getX(idx) to e.getY(idx)
+                            layer.lasso = lassoPoints
+                            layer.startAnts()
                             layer.invalidate()
                             return
                         }
@@ -2128,15 +2158,21 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                         layer.invalidate()
                     }
                     Mode.MOVE -> {
-                        if (penBtnTransformActive && isPen(e.getToolType(idx)) && !sideButtonHeld(e)) {
-                            // Releasing the pen side button immediately commits and stops resize/rotate mode.
-                            commitMove()
-                            penBtnTransformActive = false
-                            selectionTransformEnabled = false
-                            mode = Mode.IGNORE
-                            buzz(HapticFeedbackConstants.CLOCK_TICK)
-                            layer.invalidate()
-                            return
+                        if (penBtnTransformActive && isStylusPointer(e, idx)) {
+                            val liveHeld = sideButtonHeld(e, idx)
+                            if (liveHeld) {
+                                penBtnTransformSawLiveButton = true
+                            } else if (penBtnTransformSawLiveButton) {
+                                // Releasing the pen side button immediately commits and stops resize/rotate mode.
+                                commitMove()
+                                penBtnTransformActive = false
+                                penBtnTransformSawLiveButton = false
+                                selectionTransformEnabled = false
+                                mode = Mode.IGNORE
+                                buzz(HapticFeedbackConstants.CLOCK_TICK)
+                                layer.invalidate()
+                                return
+                            }
                         }
                         val sx = e.getX(idx)
                         val sy = e.getY(idx)
@@ -2304,6 +2340,7 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                         commitMove()
                         if (penBtnTransformActive) {
                             penBtnTransformActive = false
+                            penBtnTransformSawLiveButton = false
                             selectionTransformEnabled = false
                         }
                     }
@@ -2437,7 +2474,8 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                     }
                     else -> Unit
                 }
-                clearTransientExitState(cancelWetEvent = null, clearWet = false)
+                stylusButtons.onStylusUp(SystemClock.uptimeMillis(), sideButtonHeld(e, pIdx))
+                clearTransientExitState(cancelWetEvent = null, clearWet = false, preserveStylusHandoff = true)
                 assertNoSurvivingWetStroke("pen-up", upStrokeId)
             }
             MotionEvent.ACTION_CANCEL -> { cancelCurrent(e) }
@@ -2450,7 +2488,15 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
     private var feelY = 0f
     private var feelT = 0L
 
+    private val stylusKeyHandler: (KeyEvent) -> Boolean = { keyEvent -> handleStylusKeyEvent(keyEvent) }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        StylusKeyBridge.register(stylusKeyHandler)
+    }
+
     override fun onDetachedFromWindow() {
+        StylusKeyBridge.unregister(stylusKeyHandler)
         super.onDetachedFromWindow()
         stopScrollAnimations()
         removeCallbacks(detailRunnable)
@@ -3389,7 +3435,11 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         }
     }
 
-    private fun clearTransientExitState(cancelWetEvent: MotionEvent?, clearWet: Boolean) {
+    private fun clearTransientExitState(
+        cancelWetEvent: MotionEvent?,
+        clearWet: Boolean,
+        preserveStylusHandoff: Boolean = false,
+    ) {
         removeCallbacks(holdRunnable)
         removeCallbacks(circleHoldRunnable)
         removeCallbacks(linkLongRunnable)
@@ -3398,9 +3448,8 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         stopEdgeScroll()
         fingerGrabPointer = -1
         selectionScrollPointer = -1
-        strokeSideButtonLatched = false
-        buttonDown = false
-        lastHoverButtonHeldAt = 0L
+        stylusButtons.clearStrokeLatch(preserveHandoff = preserveStylusHandoff)
+        penBtnTransformSawLiveButton = false
         holdShapeBasePts = emptyList()
         feel.stop()
         if (clearWet) {
@@ -3432,8 +3481,12 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         layer.invalidate()
     }
 
-    private fun cancelCurrent(e: MotionEvent?) {
-        clearTransientExitState(cancelWetEvent = e ?: lastTouchEvent, clearWet = true)
+    private fun cancelCurrent(e: MotionEvent?, preserveStylusHandoff: Boolean = false) {
+        clearTransientExitState(
+            cancelWetEvent = e ?: lastTouchEvent,
+            clearWet = true,
+            preserveStylusHandoff = preserveStylusHandoff,
+        )
         assertNoSurvivingWetStroke("cancel", null)
     }
 
@@ -3557,68 +3610,138 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         }
     }
 
-    // ------------------------------------------------ pen button click / double click (hovering)
+    // ------------------------------------------------ pen button click / double click (hovering & BLE key)
     internal var lastPenTouchAt = 0L      // last time the pen touched the screen
-    internal var buttonDown = false
-    internal var buttonDownAt = 0L
-    internal var lastClickAt = 0L
     internal var pendingClick: Runnable? = null
     internal val hoverTimeout = Runnable { clearHover() }
 
-    // Stylus hover: show the eraser ring when the side button is held over the page.
+    private fun updateHoverVisuals(x: Float, y: Float, sideHeld: Boolean, toolTypeEraser: Boolean) {
+        if (selection.isNotEmpty() && !capturing && !linkPicking) {
+            if (sideHeld && !penBtnTransformActive) {
+                penBtnTransformActive = true
+                selectionTransformEnabled = true
+            } else if (!sideHeld && penBtnTransformActive && mode != Mode.MOVE) {
+                penBtnTransformActive = false
+                selectionTransformEnabled = false
+            }
+        } else if (penBtnTransformActive && !sideHeld && mode != Mode.MOVE) {
+            penBtnTransformActive = false
+            selectionTransformEnabled = false
+        }
+        val erasing = !penBtnTransformActive && (
+            toolTypeEraser ||
+                (sideHeld && resolvedSideButtonAction() == SideButton.ERASER) ||
+                (!sideHeld && tool == Tool.ERASER)
+            )
+        layer.hoverAt = if (erasing && stylusPointer == -1) x to y else null
+        // Hover preview: custom imported hover cursor or a dot in the pen's colour and size.
+        val hasCustomHover = settings.customHoverIconPath.isNotBlank()
+        layer.hoverDot = if (!erasing && !penBtnTransformActive && settings.hoverCursor && stylusPointer == -1 && mode == Mode.NONE &&
+            (hasCustomHover || tool == Tool.PEN || tool == Tool.CRAYON || tool == Tool.AUTO_TEXT || tool == Tool.HIGHLIGHTER || tool == Tool.SHAPE)
+        ) {
+            (host.hoverInk() ?: (0xFF3D6CF4.toInt() to 6f)).let { (c, s) -> Triple(x, y, c to s * scale) }
+        } else {
+            null
+        }
+        // Update writing guide line position when hovering in Auto-Text or Align Handwriting mode
+        if (!erasing && !penBtnTransformActive && settings.toolDefaults.alignGuideLine &&
+            (tool == Tool.AUTO_TEXT || (tool == Tool.PEN && settings.toolDefaults.alignHandwriting))
+        ) {
+            val (ddx, ddy) = toDoc(x, y)
+            val pi = pageAt(ddx, ddy)
+            if (pi in pages.indices) {
+                val (lx, ly) = toLocal(x, y, pi)
+                layer.guideLinePage = pi
+                layer.guideLineX = lx
+                layer.guideLineY = ly + 22f
+            }
+        }
+        layer.invalidate()
+        // Some pens never send HOVER_EXIT: drop the dot when hover reports stop.
+        removeCallbacks(hoverTimeout); postDelayed(hoverTimeout, 350)
+    }
+
+    internal fun handleStylusKeyEvent(event: KeyEvent): Boolean {
+        if (readOnly || !isAttachedToWindow || !isShown) return false
+        if (!StylusButtonTracker.isStylusKeyEvent(event)) return false
+        val now = SystemClock.uptimeMillis()
+        lastStylusTime = now
+        sawStylus = true
+        event.device?.name?.takeIf { it.isNotBlank() }?.let { devName ->
+            lastStylusDeviceName = devName
+            penSide = host.penProfile(devName).sideButton
+        }
+        val hx = if (lastHoverX.isNaN()) width * 0.5f else lastHoverX
+        val hy = if (lastHoverY.isNaN()) height * 0.5f else lastHoverY
+        val prof = host.penProfile(lastStylusDeviceName)
+        val outcome = stylusButtons.onStylusKeyEvent(
+            nowMs = now,
+            action = event.action,
+            repeatCount = event.repeatCount,
+            isTouchingCanvas = stylusPointer != -1,
+            suppressClick = selection.isNotEmpty() || penBtnTransformActive,
+            lastPenTouchAtMs = lastPenTouchAt,
+            doubleClickWindowMs = settings.penClickDelay.ms,
+            hasDoubleClickAction = prof.doubleClick != com.pronotes.app.data.PenAction.NONE,
+        )
+        if (stylusHovering && stylusPointer == -1) {
+            updateHoverVisuals(hx, hy, stylusButtons.isCurrentlyHeld(), toolTypeEraser = false)
+        }
+        dispatchPenButtonOutcome(outcome, hx, hy, lastStylusDeviceName)
+        return true
+    }
+
+    // Stylus hover & side button events: show the eraser ring when the side button is held over the page,
+    // preserve hover-to-touch button handoff across ACTION_HOVER_EXIT (critical on Samsung Galaxy Tab S7+),
+    // and return true so One UI / Compose do not swallow stylus button presses as context clicks.
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
         val tt = event.getToolType(0)
-        if (tt == MotionEvent.TOOL_TYPE_STYLUS || tt == MotionEvent.TOOL_TYPE_ERASER || isStylusPointer(event, 0)) {
-            lastStylusTime = SystemClock.uptimeMillis(); sawStylus = true
-            trackPenButton(event)
-            when (event.actionMasked) {
-                MotionEvent.ACTION_HOVER_MOVE, MotionEvent.ACTION_HOVER_ENTER -> {
-                    stylusHovering = true
-                    val sideHeld = sideButtonHeld(event)
-                    if (sideHeld) lastHoverButtonHeldAt = SystemClock.uptimeMillis()
-                    if (selection.isNotEmpty() && !capturing && !linkPicking) {
-                        if (sideHeld && !penBtnTransformActive) {
-                            penBtnTransformActive = true
-                            selectionTransformEnabled = true
-                        } else if (!sideHeld && penBtnTransformActive) {
-                            penBtnTransformActive = false
-                            selectionTransformEnabled = false
-                        }
-                    } else if (penBtnTransformActive && !sideHeld) {
-                        penBtnTransformActive = false
-                        selectionTransformEnabled = false
-                    }
-                    val erasing = !penBtnTransformActive && effectiveTool(event) == Tool.ERASER
-                    layer.hoverAt = if (erasing) event.x to event.y else null
-                    // Hover preview: custom imported hover cursor or a dot in the pen's colour and size.
-                    val hasCustomHover = settings.customHoverIconPath.isNotBlank()
-                    layer.hoverDot = if (!erasing && !penBtnTransformActive && settings.hoverCursor && stylusPointer == -1 && mode == Mode.NONE &&
-                        (hasCustomHover || tool == Tool.PEN || tool == Tool.CRAYON || tool == Tool.AUTO_TEXT || tool == Tool.HIGHLIGHTER || tool == Tool.SHAPE))
-                        (host.hoverInk() ?: (0xFF3D6CF4.toInt() to 6f)).let { (c, s) -> Triple(event.x, event.y, c to s * scale) } else null
-                    // Update writing guide line position when hovering in Auto-Text or Align Handwriting mode
-                    if (!erasing && !penBtnTransformActive && settings.toolDefaults.alignGuideLine && (tool == Tool.AUTO_TEXT || (tool == Tool.PEN && settings.toolDefaults.alignHandwriting))) {
-                        val (ddx, ddy) = toDoc(event.x, event.y)
-                        val pi = pageAt(ddx, ddy)
-                        if (pi in pages.indices) {
-                            val (lx, ly) = toLocal(event.x, event.y, pi)
-                            layer.guideLinePage = pi
-                            layer.guideLineX = lx
-                            layer.guideLineY = ly + 22f
-                        }
-                    }
-                    layer.invalidate()
-                    // Some pens never send HOVER_EXIT: drop the dot when hover reports stop.
-                    removeCallbacks(hoverTimeout); postDelayed(hoverTimeout, 350)
-                }
+        val action = event.actionMasked
+        val isButtonEvent = action == MotionEvent.ACTION_BUTTON_PRESS || action == MotionEvent.ACTION_BUTTON_RELEASE
+        val isStylusEvent = tt == MotionEvent.TOOL_TYPE_STYLUS ||
+            tt == MotionEvent.TOOL_TYPE_ERASER ||
+            isStylusPointer(event, 0) ||
+            (isButtonEvent && stylusButtons.buttonDown && tt != MotionEvent.TOOL_TYPE_MOUSE)
+        if (isStylusEvent && action != MotionEvent.ACTION_SCROLL) {
+            val now = SystemClock.uptimeMillis()
+            lastStylusTime = now; sawStylus = true
+            event.device?.name?.takeIf { it.isNotBlank() }?.let { devName ->
+                lastStylusDeviceName = devName
+                penSide = host.penProfile(devName).sideButton
+            }
+            when (action) {
                 MotionEvent.ACTION_HOVER_EXIT -> {
+                    // Android always dispatches ACTION_HOVER_EXIT right before ACTION_DOWN (often with buttonState == 0 on Tab S7+).
+                    // Preserve the button-held handoff timestamp instead of wiping it or treating hover exit as a click!
                     stylusHovering = false
-                    buttonDown = false
-                    lastHoverButtonHeldAt = 0L
+                    stylusButtons.onHoverExit(now, sideButtonHeld(event, 0))
                     if (penBtnTransformActive && mode != Mode.MOVE) {
                         penBtnTransformActive = false
                         selectionTransformEnabled = false
                     }
                     clearHover()
+                    return true
+                }
+                MotionEvent.ACTION_HOVER_MOVE,
+                MotionEvent.ACTION_HOVER_ENTER,
+                MotionEvent.ACTION_BUTTON_PRESS,
+                MotionEvent.ACTION_BUTTON_RELEASE -> {
+                    lastHoverX = event.x
+                    lastHoverY = event.y
+                    if (action == MotionEvent.ACTION_HOVER_ENTER || action == MotionEvent.ACTION_HOVER_MOVE) {
+                        stylusHovering = true
+                    }
+                    trackPenButton(event)
+                    val sideHeld = sideButtonHeld(event, 0) || stylusButtons.isCurrentlyHeld()
+                    if (stylusPointer == -1) {
+                        updateHoverVisuals(
+                            x = event.x,
+                            y = event.y,
+                            sideHeld = sideHeld,
+                            toolTypeEraser = tt == MotionEvent.TOOL_TYPE_ERASER,
+                        )
+                    }
+                    return true
                 }
             }
         }

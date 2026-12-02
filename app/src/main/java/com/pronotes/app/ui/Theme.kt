@@ -57,9 +57,6 @@ val LocalClassicAppearance = compositionLocalOf { false }
 internal val LocalWorkspaceDarkScheme = compositionLocalOf { darkColorScheme() }
 val LocalReduceEffects = compositionLocalOf { false }
 val LocalReduceMotion = compositionLocalOf { false }
-val LocalLiquidGlassExperimental = compositionLocalOf { false }
-val LocalLiquidGlassTransparency = compositionLocalOf { 0.7f }
-val LocalLiquidGlassGlow = compositionLocalOf { 0.5f }
 val LocalIosBottomNavBarExperimental = compositionLocalOf { false }
 val LocalInDialogWindow = compositionLocalOf { false }
 
@@ -124,9 +121,6 @@ private data class ThemeSlice(
     val scrollStacking: Boolean,
     val classicAppearance: Boolean,
     val reduceEffects: Boolean,
-    val liquidGlassExperimental: Boolean,
-    val liquidGlassTransparency: Float,
-    val liquidGlassGlow: Float,
     val iosBottomNavBarExperimental: Boolean,
     val appLanguage: String,
 )
@@ -145,13 +139,11 @@ private fun com.pronotes.app.data.AppSettings.toThemeSlice() = ThemeSlice(
     scrollStacking = scrollStacking,
     classicAppearance = classicAppearance,
     reduceEffects = reduceEffects,
-    liquidGlassExperimental = liquidGlassExperimental,
-    liquidGlassTransparency = liquidGlassTransparency,
-    liquidGlassGlow = liquidGlassGlow,
     iosBottomNavBarExperimental = iosBottomNavBarExperimental,
     appLanguage = appLanguage,
 )
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ProNotesTheme(content: @Composable () -> Unit) {
     val context = LocalContext.current
@@ -319,11 +311,6 @@ fun ProNotesTheme(content: @Composable () -> Unit) {
             com.pronotes.app.data.LanguagePackManager.isInstalled(context, settings.appLanguage)
         if (rtlReady) LayoutDirection.Rtl else LayoutDirection.Ltr
     }
-    val useGlasmio = settings.liquidGlassExperimental &&
-        perf != PerformanceMode.BATTERY_SAVER &&
-        !settings.classicAppearance &&
-        !settings.reduceEffects &&
-        android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
     val activeScheme = if (dark) darkScheme else light
     CompositionLocalProvider(
         LocalTitleGradient provides gradient,
@@ -338,33 +325,17 @@ fun ProNotesTheme(content: @Composable () -> Unit) {
         LocalWorkspaceDarkScheme provides darkScheme,
         LocalReduceEffects provides settings.reduceEffects,
         LocalReduceMotion provides reduceMotion,
-        LocalLiquidGlassExperimental provides useGlasmio,
-        LocalLiquidGlassTransparency provides settings.liquidGlassTransparency.coerceIn(0.1f, 1.0f),
-        LocalLiquidGlassGlow provides settings.liquidGlassGlow.coerceIn(0f, 1f),
         LocalIosBottomNavBarExperimental provides settings.iosBottomNavBarExperimental,
         LocalAppStrings provides appStrings,
         LocalAppLanguage provides appLanguageOpt,
         LocalLayoutDirection provides layoutDirection,
     ) {
-        if (useGlasmio) {
-            io.github.neoruaa.glasmio.core.GlasmioTheme(
-                isDark = dark,
-                colorScheme = activeScheme,
-                typography = typography,
-                appearance = io.github.neoruaa.glasmio.core.GlassAppearance(
-                    liquidGlassEnabled = true,
-                    reduceTransparency = false,
-                ),
-                content = content,
-            )
-        } else {
-            MaterialTheme(
-                colorScheme = activeScheme,
-                typography = typography,
-                shapes = shapes,
-                content = content,
-            )
-        }
+        androidx.compose.material3.MaterialExpressiveTheme(
+            colorScheme = activeScheme,
+            typography = typography,
+            shapes = shapes,
+            content = content,
+        )
     }
 }
 

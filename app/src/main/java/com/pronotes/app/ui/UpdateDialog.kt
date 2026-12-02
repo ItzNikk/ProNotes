@@ -410,9 +410,8 @@ internal const val BUILT_IN_CHANGELOG_MD: String = """
 ### Stylus & Input
 - **Universal & Legacy Stylus Support:** Added broader support for older EMR/AES/USI/MPP styluses, legacy S Pen action codes, OTG drawing tablets (Huion, XP-Pen, Wacom), and passive capacitive styluses with velocity-responsive ink dynamics.
 
-### Live Activities, Liquid Glass & Motion
+### Live Activities & Motion
 - **Live Activities (Now Bar & Live Alerts):** Optional setting that activates a quick-resume live pill in Samsung Now Bar, OnePlus Live Alerts, and Android 16 Live Updates after leaving the app.
-- **Liquid Glass (Experimental):** Optional toggle (off by default in Settings -> Appearance) powered by prebuilt Glasmio real-time optical glass buttons and backdrop refraction on Android 12+.
 - **Anchor-Matched Opening & Closing Motion:** Menus, tool popovers, quick insert/actions, extend controls, selection bars, and dialogs now emerge directly from their trigger and return straight back into it when closed.
 - **Cleaner Tabs & Visual Fixes:** Removed accidental rename-on-tap from active notebook tabs, fixed light-mode toast text contrast, and made the page extend bar horizontally scrollable on smaller screens.
 

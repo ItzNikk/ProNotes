@@ -80,14 +80,22 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -142,16 +150,6 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.zIndex
-import com.kyant.shapes.Capsule
-import io.github.neoruaa.glasmio.glass.GlassEmphasis
-import io.github.neoruaa.glasmio.glass.GlassSurface
-import io.github.neoruaa.glasmio.glass.LocalGlassBackdrop
-import io.github.neoruaa.glasmio.ui.GlasmioButton
-import io.github.neoruaa.glasmio.ui.GlasmioButtonSize
-import io.github.neoruaa.glasmio.ui.GlasmioContextMenu
-import io.github.neoruaa.glasmio.ui.GlasmioMenuItem
-import io.github.neoruaa.glasmio.ui.GlasmioSlider
-import io.github.neoruaa.glasmio.ui.GlasmioSwitch
 import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.cos
@@ -238,29 +236,6 @@ private fun resolveSurfaceColors(
     return bg to fg
 }
 
-internal fun Modifier.liquidGlassGlow(
-    glow: Float,
-    shape: Shape,
-    color: Color,
-    reduceEffects: Boolean,
-    maxElevation: Dp = 10.dp,
-    borderWidth: Dp = 0.dp,
-): Modifier {
-    if (glow <= 0.01f || reduceEffects) return this
-    val withShadow = this.shadow(
-        elevation = maxElevation * glow,
-        shape = shape,
-        clip = false,
-        ambientColor = color.copy(alpha = 0.35f * glow),
-        spotColor = color.copy(alpha = 0.35f * glow),
-    )
-    return if (borderWidth > 0.dp) {
-        withShadow.border(borderWidth, color.copy(alpha = 0.28f * glow), shape)
-    } else {
-        withShadow
-    }
-}
-
 /**
  * Primary surface wrapper with crisp tonal layering and configurable shadow/blur policies.
  */
@@ -282,41 +257,7 @@ fun AppSurface(
     val scheme = MaterialTheme.colorScheme
     val classic = LocalClassicAppearance.current
     val reduceEffects = LocalReduceEffects.current
-    val useGlasmio = LocalLiquidGlassExperimental.current &&
-        (role == SurfaceRole.Control || role == SurfaceRole.Capsule || role == SurfaceRole.Chrome ||
-            role == SurfaceRole.Popover || role == SurfaceRole.Sheet)
     val (bg, fg) = resolveSurfaceColors(role, scheme, classic, containerColor, contentColor)
-
-    if (useGlasmio) {
-        val glassTransparency = LocalLiquidGlassTransparency.current.coerceIn(0.1f, 1.0f)
-        val glassGlow = LocalLiquidGlassGlow.current.coerceIn(0.0f, 1.0f)
-        val tintedSurface = (containerColor ?: bg).let {
-            it.copy(alpha = (it.alpha * glassTransparency).coerceIn(0.08f, 1f))
-        }
-        val glowMod = Modifier.liquidGlassGlow(
-            glow = glassGlow,
-            shape = shape,
-            color = scheme.primary,
-            reduceEffects = reduceEffects,
-            maxElevation = 10.dp,
-            borderWidth = 0.75.dp,
-        )
-        GlassSurface(
-            modifier = modifier.then(glowMod),
-            backdrop = LocalGlassBackdrop.current,
-            shape = shape,
-            navigationSurfaceColor = tintedSurface,
-            emphasis = GlassEmphasis.Regular,
-            enabled = enabled,
-            sampleBackdrop = (role == SurfaceRole.Chrome || role == SurfaceRole.Popover) && !LocalInDialogWindow.current,
-            onClick = onClick,
-        ) {
-            CompositionLocalProvider(LocalContentColor provides fg) {
-                Box(Modifier.padding(contentPadding), content = content)
-            }
-        }
-        return
-    }
 
     val baseElevation = if (shadowElevation > 0.dp) shadowElevation else when (role) {
         SurfaceRole.Popover -> 12.dp
@@ -381,36 +322,6 @@ fun AppCard(
     val bg = containerColor ?: if (hero) scheme.surfaceContainerHigh else scheme.surface
     val fg = readableSurfaceText(bg, scheme.onSurface)
 
-    val glassEnabled = LocalLiquidGlassExperimental.current
-    if (glassEnabled && hero) {
-        val glassTransparency = LocalLiquidGlassTransparency.current.coerceIn(0.1f, 1.0f)
-        val glassGlow = LocalLiquidGlassGlow.current.coerceIn(0.0f, 1.0f)
-        val tintedCard = (containerColor ?: bg).let {
-            it.copy(alpha = (it.alpha * glassTransparency).coerceIn(0.08f, 1f))
-        }
-        val glowMod = Modifier.liquidGlassGlow(
-            glow = glassGlow,
-            shape = shape,
-            color = scheme.primary,
-            reduceEffects = reduceEffects,
-            maxElevation = 10.dp,
-            borderWidth = 0.75.dp,
-        )
-        GlassSurface(
-            modifier = modifier.then(glowMod),
-            backdrop = LocalGlassBackdrop.current,
-            shape = shape,
-            navigationSurfaceColor = tintedCard,
-            emphasis = if (hero) GlassEmphasis.Prominent else GlassEmphasis.Regular,
-            sampleBackdrop = !LocalInDialogWindow.current,
-            onClick = onClick,
-        ) {
-            CompositionLocalProvider(LocalContentColor provides fg) {
-                Column(Modifier.padding(contentPadding), content = content)
-            }
-        }
-        return
-    }
     val interactionSource = remember { MutableInteractionSource() }
     val cardMod = modifier
         .then(if (onClick != null) Modifier.tactilePressScale(interactionSource, pressedScale = 0.985f) else Modifier)
@@ -430,7 +341,7 @@ fun AppCard(
     Surface(
         modifier = cardMod,
         shape = shape,
-        color = if (glassEnabled) bg.copy(alpha = bg.alpha * LocalLiquidGlassTransparency.current) else bg,
+        color = bg,
         contentColor = fg,
         border = BorderStroke(1.dp, scheme.outlineVariant),
     ) {
@@ -611,8 +522,7 @@ fun AppDialog(
 }
 
 /**
- * Primary rounded pill button. When experimental Liquid Glass is enabled in Settings, delegates
- * directly to prebuilt [GlasmioButton] / [GlassSurface]; otherwise uses clean Material 3 styling.
+ * Primary Material 3 pill surface/button used across toolbars and compact controls.
  */
 @Composable
 fun AppPill(
@@ -628,8 +538,6 @@ fun AppPill(
     val reduceMotion = LocalReduceMotion.current
     val perfMode = LocalPerformanceMode.current
     val motionStyle = LocalMotionStyle.current
-    val reduceEffects = LocalReduceEffects.current
-    val useGlasmio = LocalLiquidGlassExperimental.current
     val activeTint = tint ?: scheme.primary
     val fg = when {
         selected -> if (contrastRatio(activeTint, Color(0xFF0F172A)) > contrastRatio(activeTint, Color.White)) Color(0xFF0F172A) else Color.White
@@ -637,65 +545,11 @@ fun AppPill(
         tint != null && dark -> lerp(tint, Color.White, 0.52f)
         else -> scheme.onSurface
     }
-
-    if (useGlasmio) {
-        val glassTransparency = LocalLiquidGlassTransparency.current.coerceIn(0.1f, 1.0f)
-        val glassGlow = LocalLiquidGlassGlow.current.coerceIn(0.0f, 1.0f)
-        val navColor = when {
-            selected -> activeTint.copy(alpha = (0.55f + 0.45f * glassTransparency).coerceIn(0.25f, 1f))
-            tint != null -> tint.copy(alpha = ((if (dark) 0.28f else 0.18f) * glassTransparency).coerceIn(0.06f, 0.65f))
-            else -> null
-        }
-        val glowMod = Modifier.liquidGlassGlow(
-            glow = glassGlow,
-            shape = Capsule(),
-            color = activeTint,
-            reduceEffects = reduceEffects,
-            maxElevation = 8.dp,
-        )
-        val sample = selected && !LocalInDialogWindow.current
-        if (onClick != null) {
-            GlasmioButton(
-                onClick = onClick,
-                modifier = modifier.then(glowMod),
-                backdrop = LocalGlassBackdrop.current,
-                navigationSurfaceColor = navColor,
-                emphasis = if (selected) GlassEmphasis.Prominent else GlassEmphasis.Regular,
-                sampleBackdrop = sample,
-                size = GlasmioButtonSize.Medium,
-            ) {
-                CompositionLocalProvider(LocalContentColor provides fg) {
-                    content()
-                }
-            }
-        } else {
-            GlassSurface(
-                modifier = modifier.then(glowMod),
-                backdrop = LocalGlassBackdrop.current,
-                shape = Capsule(),
-                navigationSurfaceColor = navColor,
-                emphasis = if (selected) GlassEmphasis.Prominent else GlassEmphasis.Regular,
-                sampleBackdrop = sample,
-            ) {
-                Row(
-                    modifier = Modifier.padding(contentPadding),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                ) {
-                    CompositionLocalProvider(LocalContentColor provides fg) {
-                        content()
-                    }
-                }
-            }
-        }
-        return
-    }
-
     val bg by animateColorAsState(
         targetValue = when {
             selected -> activeTint
             tint != null -> tint.copy(alpha = if (dark) 0.22f else 0.14f)
-            else -> scheme.surfaceVariant
+            else -> scheme.surfaceContainerHigh
         },
         animationSpec = ProMotion.quickTween(reduceMotion, 150),
         label = "pillBg",
@@ -704,60 +558,63 @@ fun AppPill(
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scaleState = animateFloatAsState(
-        targetValue = if (pressed && onClick != null && !reduceMotion) 0.955f else 1f,
+        targetValue = if (pressed && onClick != null && !reduceMotion) 0.96f else 1f,
         animationSpec = ProMotion.snappySpring(reduceMotion, perfMode, motionStyle),
         label = "pillScale",
     )
     val borderCol by animateColorAsState(
         targetValue = when {
             selected -> activeTint
-            tint != null -> tint.copy(alpha = 0.40f)
-            else -> scheme.outlineVariant.copy(alpha = 0.65f)
+            tint != null -> tint.copy(alpha = 0.38f)
+            else -> scheme.outlineVariant.copy(alpha = 0.55f)
         },
         animationSpec = ProMotion.quickTween(reduceMotion, 150),
         label = "pillBorder",
     )
-    Row(
-        modifier = modifier
-            .graphicsLayer {
-                val s = scaleState.value
-                scaleX = s
-                scaleY = s
-            }
-            .then(
-                if (!reduceEffects) {
-                    Modifier.shadow(
-                        elevation = if (selected) 4.dp else 1.dp,
-                        shape = shape,
-                        ambientColor = if (selected) activeTint.copy(alpha = 0.28f) else Color.Black.copy(alpha = 0.10f),
-                        spotColor = if (selected) activeTint.copy(alpha = 0.28f) else Color.Black.copy(alpha = 0.10f),
-                    )
-                } else Modifier,
+    val scaledMod = modifier.graphicsLayer {
+        val s = scaleState.value
+        scaleX = s
+        scaleY = s
+    }
+    val tonal = if (selected) 3.dp else 1.dp
+    if (onClick != null) {
+        Surface(
+            onClick = onClick,
+            modifier = scaledMod,
+            shape = shape,
+            color = bg,
+            contentColor = fg,
+            tonalElevation = tonal,
+            border = BorderStroke(1.dp, borderCol),
+            interactionSource = interactionSource,
+        ) {
+            Row(
+                modifier = Modifier.padding(contentPadding),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+                content = content,
             )
-            .clip(shape)
-            .background(bg)
-            .border(1.dp, borderCol, shape)
-            .then(
-                if (onClick != null) {
-                    Modifier.clickable(
-                        interactionSource = interactionSource,
-                        indication = androidx.compose.foundation.LocalIndication.current,
-                        role = Role.Button,
-                        onClick = onClick,
-                    )
-                } else Modifier,
+        }
+    } else {
+        Surface(
+            modifier = scaledMod,
+            shape = shape,
+            color = bg,
+            contentColor = fg,
+            tonalElevation = tonal,
+            border = BorderStroke(1.dp, borderCol),
+        ) {
+            Row(
+                modifier = Modifier.padding(contentPadding),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+                content = content,
             )
-            .padding(contentPadding),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
-    ) {
-        CompositionLocalProvider(LocalContentColor provides fg) {
-            content()
         }
     }
 }
 
-/** Shared button wrapper: uses prebuilt [GlasmioButton] when experimental Liquid Glass is enabled, else Material [androidx.compose.material3.Button]. */
+/** Shared Material 3 action button supporting filled, outlined, and destructive variants. */
 @Composable
 fun AppActionButton(
     onClick: () -> Unit,
@@ -767,44 +624,39 @@ fun AppActionButton(
     destructive: Boolean = false,
     content: @Composable RowScope.() -> Unit,
 ) {
-    if (LocalLiquidGlassExperimental.current) {
-        val glassTransparency = LocalLiquidGlassTransparency.current.coerceIn(0.1f, 1.0f)
-        val glassGlow = LocalLiquidGlassGlow.current.coerceIn(0.0f, 1.0f)
-        val scheme = MaterialTheme.colorScheme
-        val glowColor = if (destructive) scheme.error else scheme.primary
-        val glowMod = Modifier.liquidGlassGlow(
-            glow = glassGlow,
-            shape = CircleShape,
-            color = glowColor,
-            reduceEffects = LocalReduceEffects.current,
-            maxElevation = 8.dp,
-        )
-        GlasmioButton(
-            onClick = onClick,
-            modifier = modifier
-                .then(glowMod)
-                .graphicsLayer { alpha = (0.65f + 0.35f * glassTransparency).coerceIn(0.65f, 1f) },
-            backdrop = LocalGlassBackdrop.current,
-            enabled = enabled,
-            emphasis = if (outlined) GlassEmphasis.Regular else GlassEmphasis.Prominent,
-            sampleBackdrop = !LocalInDialogWindow.current,
-            destructive = destructive,
-            content = content,
-        )
-    } else if (outlined) {
-        androidx.compose.material3.OutlinedButton(
+    val scheme = MaterialTheme.colorScheme
+    if (outlined) {
+        OutlinedButton(
             onClick = onClick,
             modifier = modifier,
             enabled = enabled,
             shape = CircleShape,
+            colors = if (destructive) {
+                ButtonDefaults.outlinedButtonColors(contentColor = scheme.error)
+            } else {
+                ButtonDefaults.outlinedButtonColors()
+            },
+            border = if (destructive) {
+                BorderStroke(1.dp, scheme.error.copy(alpha = if (enabled) 0.7f else 0.3f))
+            } else {
+                ButtonDefaults.outlinedButtonBorder(enabled)
+            },
             content = content,
         )
     } else {
-        androidx.compose.material3.Button(
+        Button(
             onClick = onClick,
             modifier = modifier,
             enabled = enabled,
             shape = CircleShape,
+            colors = if (destructive) {
+                ButtonDefaults.buttonColors(
+                    containerColor = scheme.error,
+                    contentColor = scheme.onError,
+                )
+            } else {
+                ButtonDefaults.buttonColors()
+            },
             content = content,
         )
     }
@@ -1150,25 +1002,55 @@ fun AppChip(
     leadingIcon: (@Composable () -> Unit)? = null,
     tint: Color? = null,
 ) {
-    AppPill(
-        modifier = modifier,
-        selected = selected,
-        tint = tint,
-        onClick = onClick,
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp),
-    ) {
-        if (leadingIcon != null) {
-            leadingIcon()
-            Spacer(Modifier.width(6.dp))
-        }
-        Text(
-            label,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+    val scheme = MaterialTheme.colorScheme
+    val activeTint = tint ?: scheme.primary
+    val selectedContent = if (contrastRatio(activeTint, Color(0xFF0F172A)) > contrastRatio(activeTint, Color.White)) {
+        Color(0xFF0F172A)
+    } else {
+        Color.White
     }
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = {
+            Text(
+                label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        modifier = modifier,
+        leadingIcon = when {
+            leadingIcon != null -> leadingIcon
+            selected -> {
+                {
+                    Icon(
+                        imageVector = Icons.Outlined.Check,
+                        contentDescription = null,
+                        modifier = Modifier.size(FilterChipDefaults.IconSize),
+                    )
+                }
+            }
+            else -> null
+        },
+        shape = appPillShape(),
+        colors = FilterChipDefaults.filterChipColors(
+            containerColor = scheme.surfaceContainerHigh,
+            labelColor = scheme.onSurface,
+            iconColor = scheme.onSurfaceVariant,
+            selectedContainerColor = activeTint,
+            selectedLabelColor = selectedContent,
+            selectedLeadingIconColor = selectedContent,
+        ),
+        border = FilterChipDefaults.filterChipBorder(
+            enabled = true,
+            selected = selected,
+            borderColor = scheme.outlineVariant.copy(alpha = 0.65f),
+            selectedBorderColor = activeTint,
+        ),
+    )
 }
 
 @Composable
@@ -1178,117 +1060,21 @@ fun AppToggle(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    if (LocalLiquidGlassExperimental.current) {
-        val glassTransparency = LocalLiquidGlassTransparency.current.coerceIn(0.1f, 1.0f)
-        val glassGlow = LocalLiquidGlassGlow.current.coerceIn(0.0f, 1.0f)
-        val reduceEffects = LocalReduceEffects.current
-        val glowMod = if (checked && enabled) {
-            Modifier.liquidGlassGlow(
-                glow = glassGlow * 0.7f,
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primary,
-                reduceEffects = reduceEffects,
-                maxElevation = 8.dp,
-            )
-        } else {
-            Modifier
-        }
-        GlasmioSwitch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            modifier = modifier
-                .then(glowMod)
-                .graphicsLayer { alpha = (0.72f + 0.28f * glassTransparency).coerceIn(0.72f, 1f) },
-            enabled = enabled,
-            backdrop = LocalGlassBackdrop.current,
-        )
-        return
-    }
-
-    val scheme = MaterialTheme.colorScheme
-    val reduceMotion = LocalReduceMotion.current
-    val perfMode = LocalPerformanceMode.current
-    val motionStyle = LocalMotionStyle.current
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-
-    val thumbProgress by animateFloatAsState(
-        targetValue = if (checked) 1f else 0f,
-        animationSpec = ProMotion.snappySpring(reduceMotion, perfMode, motionStyle),
-        label = "toggleThumbPos",
-    )
-    val trackColor by animateColorAsState(
-        targetValue = when {
-            !enabled && checked -> scheme.primary.copy(alpha = 0.38f)
-            !enabled -> scheme.surfaceVariant.copy(alpha = 0.55f)
-            checked -> scheme.primary
-            else -> scheme.surfaceVariant
-        },
-        animationSpec = ProMotion.quickTween(reduceMotion, 160),
-        label = "toggleTrackColor",
-    )
-    val borderColor by animateColorAsState(
-        targetValue = if (checked) scheme.primary.copy(alpha = 0.35f) else scheme.outlineVariant.copy(alpha = 0.72f),
-        animationSpec = ProMotion.quickTween(reduceMotion, 160),
-        label = "toggleBorderColor",
-    )
-    val thumbStretch by animateFloatAsState(
-        targetValue = if (pressed && enabled && !reduceMotion) 1.18f else 1f,
-        animationSpec = ProMotion.snappySpring(reduceMotion, perfMode, motionStyle),
-        label = "toggleStretch",
-    )
-    val thumbWidthDp = 22.dp
-    val trackWidthDp = 48.dp
-    val trackHeightDp = 28.dp
-    val padDp = 3.dp
-    val density = LocalDensity.current
-
-    Box(
-        modifier = modifier
-            .size(width = trackWidthDp, height = trackHeightDp)
-            .clip(CircleShape)
-            .background(trackColor)
-            .border(0.9.dp, borderColor, CircleShape)
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                enabled = enabled,
-                role = Role.Switch,
-                onClick = { onCheckedChange(!checked) },
-            )
-            .padding(padDp),
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(thumbWidthDp)
-                .graphicsLayer {
-                    val travelPx = with(density) { (trackWidthDp - padDp * 2 - thumbWidthDp).toPx() }
-                    translationX = travelPx * thumbProgress
-                    scaleX = thumbStretch
-                    scaleY = if (pressed && enabled && !reduceMotion) 0.94f else 1f
-                }
-                .shadow(if (enabled) 2.5.dp else 0.dp, CircleShape, clip = false)
-                .clip(CircleShape)
-                .background(if (checked) scheme.onPrimary else Color.White),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (thumbProgress > 0.35f) {
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .graphicsLayer {
-                            val a = ((thumbProgress - 0.35f) / 0.65f).coerceIn(0f, 1f)
-                            alpha = a
-                            scaleX = a
-                            scaleY = a
-                        }
-                        .clip(CircleShape)
-                        .background(scheme.primary.copy(alpha = 0.85f)),
+    Switch(
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        modifier = modifier,
+        enabled = enabled,
+        thumbContent = if (checked) {
+            {
+                Icon(
+                    imageVector = Icons.Outlined.Check,
+                    contentDescription = null,
+                    modifier = Modifier.size(SwitchDefaults.IconSize),
                 )
             }
-        }
-    }
+        } else null,
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1300,62 +1086,15 @@ fun AppSlider(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    if (LocalLiquidGlassExperimental.current) {
-        val glassTransparency = LocalLiquidGlassTransparency.current.coerceIn(0.1f, 1.0f)
-        val glassGlow = LocalLiquidGlassGlow.current.coerceIn(0.0f, 1.0f)
-        val glowMod = if (enabled) {
-            Modifier.liquidGlassGlow(
-                glow = glassGlow * 0.55f,
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primary,
-                reduceEffects = LocalReduceEffects.current,
-                maxElevation = 6.dp,
-            )
-        } else {
-            Modifier
-        }
-        GlasmioSlider(
-            value = value,
-            onValueChange = onValueChange,
-            modifier = modifier
-                .then(glowMod)
-                .graphicsLayer { alpha = (0.75f + 0.25f * glassTransparency).coerceIn(0.75f, 1f) },
-            valueRange = valueRange,
-            enabled = enabled,
-            backdrop = LocalGlassBackdrop.current,
-        )
-        return
-    }
-
     val scheme = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
-    val dragged by interaction.collectIsDraggedAsState()
-    val pressed by interaction.collectIsPressedAsState()
-    val active = dragged || pressed
-    val reduceMotion = LocalReduceMotion.current
-
-    val thumbScale by animateFloatAsState(
-        targetValue = if (active) 1.24f else 1f,
-        animationSpec = if (reduceMotion) snap() else spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium,
-        ),
-        label = "sliderThumbScale",
+    val colors = SliderDefaults.colors(
+        thumbColor = scheme.primary,
+        activeTrackColor = scheme.primary,
+        inactiveTrackColor = scheme.surfaceContainerHighest,
+        activeTickColor = scheme.onPrimary,
+        inactiveTickColor = scheme.onSurfaceVariant,
     )
-    val haloAlpha by animateFloatAsState(
-        targetValue = if (active) 0.24f else 0f,
-        animationSpec = if (reduceMotion) snap() else tween(140),
-        label = "sliderHalo",
-    )
-    val trackHeightDp by animateDpAsState(
-        targetValue = if (active) 8.dp else 6.dp,
-        animationSpec = if (reduceMotion) snap() else spring(stiffness = Spring.StiffnessMediumLow),
-        label = "sliderTrackH",
-    )
-    val accentStart = scheme.primary
-    val accentEnd = scheme.tertiary
-    val inactiveTrack = scheme.onSurface.copy(alpha = if (enabled) 0.12f else 0.06f)
-
     Slider(
         value = value,
         onValueChange = onValueChange,
@@ -1363,71 +1102,20 @@ fun AppSlider(
         enabled = enabled,
         modifier = modifier,
         interactionSource = interaction,
+        colors = colors,
         thumb = {
-            Box(
-                modifier = Modifier.size(28.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (haloAlpha > 0.01f) {
-                    Box(
-                        modifier = Modifier
-                            .size(28.dp)
-                            .graphicsLayer {
-                                scaleX = thumbScale
-                                scaleY = thumbScale
-                            }
-                            .clip(CircleShape)
-                            .background(accentStart.copy(alpha = haloAlpha)),
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .size(18.dp)
-                        .graphicsLayer {
-                            scaleX = thumbScale
-                            scaleY = thumbScale
-                        }
-                        .shadow(if (active) 6.dp else 3.dp, CircleShape, clip = false)
-                        .clip(CircleShape)
-                        .background(Color.White)
-                        .border(2.5.dp, if (enabled) accentStart else scheme.outline, CircleShape),
-                )
-            }
+            SliderDefaults.Thumb(
+                interactionSource = interaction,
+                colors = colors,
+                enabled = enabled,
+            )
         },
         track = { sliderState ->
-            val rangeSpan = (sliderState.valueRange.endInclusive - sliderState.valueRange.start).coerceAtLeast(1e-5f)
-            val fraction = ((sliderState.value - sliderState.valueRange.start) / rangeSpan).coerceIn(0f, 1f)
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(22.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Canvas(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(trackHeightDp),
-                ) {
-                    val h = size.height
-                    val radius = h / 2f
-                    drawRoundRect(
-                        color = inactiveTrack,
-                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius, radius),
-                    )
-                    val fillW = (size.width * fraction).coerceAtLeast(h.coerceAtMost(size.width))
-                    if (fraction > 0.002f) {
-                        drawRoundRect(
-                            brush = Brush.horizontalGradient(
-                                colors = if (enabled) listOf(accentStart, accentEnd) else listOf(scheme.outline, scheme.outline),
-                                startX = 0f,
-                                endX = size.width.coerceAtLeast(1f),
-                            ),
-                            size = androidx.compose.ui.geometry.Size(fillW, h),
-                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius, radius),
-                        )
-                    }
-                }
-            }
+            SliderDefaults.Track(
+                sliderState = sliderState,
+                colors = colors,
+                enabled = enabled,
+            )
         },
     )
 }
@@ -1474,6 +1162,7 @@ fun AppSliderRow(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppSegmentedControl(
     options: List<String>,
@@ -1482,78 +1171,36 @@ fun AppSegmentedControl(
     modifier: Modifier = Modifier,
 ) {
     if (options.isEmpty()) return
-    val scheme = MaterialTheme.colorScheme
-    val track = scheme.surfaceVariant
-    val pillBg = scheme.surfaceContainerHigh
-    val shape = appPillShape()
-    val reduceMotion = LocalReduceMotion.current
-    val perfMode = LocalPerformanceMode.current
-    val motionStyle = LocalMotionStyle.current
     val clampedIndex = selectedIndex.coerceIn(0, options.lastIndex)
-    val animatedIndex by animateFloatAsState(
-        targetValue = clampedIndex.toFloat(),
-        animationSpec = ProMotion.snappySpring(reduceMotion, perfMode, motionStyle),
-        label = "segThumb",
-    )
-    androidx.compose.foundation.layout.BoxWithConstraints(
-        modifier = modifier
-            .clip(shape)
-            .background(track)
-            .selectableGroup()
-            .padding(3.dp),
+    val scheme = MaterialTheme.colorScheme
+    SingleChoiceSegmentedButtonRow(
+        modifier = modifier.fillMaxWidth(),
     ) {
-        val count = options.size
-        val gap = 3.dp
-        val segWidth = ((maxWidth - gap * (count - 1)) / count).coerceAtLeast(1.dp)
-        val density = LocalDensity.current
-        // Smooth GPU-sliding active pill indicator
-        Box(
-            modifier = Modifier
-                .width(segWidth)
-                .height(44.dp)
-                .graphicsLayer {
-                    val stepPx = with(density) { (segWidth + gap).toPx() }
-                    translationX = animatedIndex * stepPx
-                }
-                .then(
-                    if (!LocalReduceEffects.current) {
-                        Modifier.shadow(2.dp, shape, ambientColor = Color.Black.copy(alpha = 0.14f), spotColor = Color.Black.copy(alpha = 0.14f))
-                    } else Modifier,
-                )
-                .clip(shape)
-                .background(pillBg)
-                .border(0.75.dp, scheme.outlineVariant.copy(alpha = 0.45f), shape),
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(gap),
-        ) {
-            options.forEachIndexed { i, label ->
-                val sel = i == clampedIndex
-                val textColor by animateColorAsState(
-                    targetValue = if (sel) scheme.onSurface else scheme.onSurfaceVariant,
-                    animationSpec = ProMotion.quickTween(reduceMotion, 130),
-                    label = "segText$i",
-                )
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(shape)
-                        .selectable(selected = sel, role = Role.Tab, onClick = { onSelect(i) })
-                        .heightIn(min = 44.dp)
-                        .padding(horizontal = 6.dp, vertical = 6.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
+        options.forEachIndexed { i, label ->
+            val sel = i == clampedIndex
+            SegmentedButton(
+                selected = sel,
+                onClick = { onSelect(i) },
+                shape = SegmentedButtonDefaults.itemShape(index = i, count = options.size),
+                colors = SegmentedButtonDefaults.colors(
+                    activeContainerColor = scheme.secondaryContainer,
+                    activeContentColor = scheme.onSecondaryContainer,
+                    inactiveContainerColor = scheme.surfaceContainerLow,
+                    inactiveContentColor = scheme.onSurfaceVariant,
+                    activeBorderColor = scheme.outlineVariant,
+                    inactiveBorderColor = scheme.outlineVariant.copy(alpha = 0.7f),
+                ),
+                icon = {},
+                label = {
                     Text(
                         label,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium,
-                        color = textColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                }
-            }
+                },
+            )
         }
     }
 }
@@ -1655,153 +1302,6 @@ fun AppContextMenu(
     }
 
     if (!mounted && !expanded) return
-
-    if (LocalLiquidGlassExperimental.current) {
-        val density = LocalDensity.current
-        val scheme = MaterialTheme.colorScheme
-        val isDark = scheme.background.luminance() < 0.45f
-        val glassTransparency = LocalLiquidGlassTransparency.current.coerceIn(0.1f, 1.0f)
-        val glassGlow = LocalLiquidGlassGlow.current.coerceIn(0.0f, 1.0f)
-        val yOffsetPx = remember(density, showCaret) {
-            with(density) { (if (showCaret) 38.dp else 44.dp).roundToPx() }
-        }
-        val menuShape = remember { RoundedCornerShape(18.dp) }
-        val glassBg = remember(isDark, reduceEffects, glassTransparency, scheme.surfaceContainerHigh) {
-            when {
-                reduceEffects -> scheme.surfaceContainerHigh
-                isDark -> Color(0xFF0E1320).copy(alpha = (0.72f + 0.22f * glassTransparency).coerceIn(0.72f, 0.94f))
-                else -> Color(0xFFF8FAFF).copy(alpha = (0.76f + 0.20f * glassTransparency).coerceIn(0.76f, 0.96f))
-            }
-        }
-        val borderCol = remember(isDark, glassGlow) {
-            if (isDark) Color.White.copy(alpha = (0.16f + 0.14f * glassGlow).coerceIn(0.16f, 0.30f))
-            else Color.White.copy(alpha = (0.55f + 0.25f * glassGlow).coerceIn(0.55f, 0.80f))
-        }
-        val glowMod = Modifier.liquidGlassGlow(
-            glow = glassGlow * 0.85f,
-            shape = menuShape,
-            color = scheme.primary,
-            reduceEffects = reduceEffects,
-            maxElevation = 10.dp,
-            borderWidth = 0.75.dp,
-        )
-        Popup(
-            alignment = Alignment.TopEnd,
-            offset = IntOffset(0, yOffsetPx),
-            onDismissRequest = onDismissRequest,
-            properties = PopupProperties(focusable = true),
-        ) {
-            ApplySmoothBlurredPopupWindow(enableBlur = !reduceEffects)
-            var actionFired by remember(expanded) { mutableStateOf(false) }
-            val menuBoundsHolder = remember { AnchorBoundsHolder() }
-            Surface(
-                shape = menuShape,
-                color = glassBg,
-                border = BorderStroke(0.75.dp, borderCol),
-                shadowElevation = if (reduceEffects) 6.dp else 12.dp,
-                modifier = modifier
-                    .widthIn(min = 216.dp, max = 264.dp)
-                    .heightIn(max = 360.dp)
-                    .onGloballyPositioned { coords ->
-                        if (coords.isAttached) {
-                            val size = coords.size
-                            if (size.width > 0 && size.height > 0 && menuBoundsHolder.rect == null) {
-                                val pos = coords.localToWindow(Offset.Zero)
-                                menuBoundsHolder.rect = Rect(pos.x, pos.y, pos.x + size.width, pos.y + size.height)
-                            }
-                        }
-                    }
-                    .then(glowMod)
-                    .graphicsLayer {
-                        val p = progress.value.coerceIn(0f, 1f)
-                        alpha = (p / 0.65f).coerceIn(0f, 1f)
-                        val sc = 0.22f + 0.78f * p
-                        scaleX = sc
-                        scaleY = sc
-                        val a = anchorBoundsInWindow
-                        val m = menuBoundsHolder.rect
-                        val pivotX: Float
-                        val pivotY: Float
-                        val dx: Float
-                        val dy: Float
-                        if (a != null && m != null && m.width > 1f && m.height > 1f) {
-                            pivotX = ((a.center.x - m.left) / m.width).coerceIn(0.04f, 0.96f)
-                            pivotY = ((a.center.y - m.top) / m.height).coerceIn(0f, 1f)
-                            dx = (a.center.x - m.center.x) * 0.22f
-                            dy = (a.center.y - m.center.y) * 0.22f
-                        } else {
-                            pivotX = 0.92f
-                            pivotY = 0f
-                            dx = 0f
-                            dy = -22f
-                        }
-                        translationX = (1f - p) * dx
-                        translationY = (1f - p) * dy
-                        transformOrigin = TransformOrigin(pivotX, pivotY)
-                        compositingStrategy = CompositingStrategy.Offscreen
-                    },
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
-                        .padding(vertical = 6.dp),
-                ) {
-                    items.forEach { item ->
-                        val itemColor = when {
-                            !item.enabled -> scheme.onSurface.copy(alpha = 0.38f)
-                            item.destructive -> scheme.error
-                            item.selected -> scheme.primary
-                            else -> scheme.onSurface
-                        }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable(enabled = item.enabled) {
-                                    if (!actionFired) {
-                                        actionFired = true
-                                        onDismissRequest()
-                                        item.onClick()
-                                    }
-                                }
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            if (item.icon != null) {
-                                Box(
-                                    modifier = Modifier.size(18.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    CompositionLocalProvider(LocalContentColor provides itemColor) {
-                                        item.icon.invoke()
-                                    }
-                                }
-                            }
-                            Text(
-                                text = item.label,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = if (item.selected) FontWeight.SemiBold else FontWeight.Medium,
-                                color = itemColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            if (item.selected) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Check,
-                                    contentDescription = null,
-                                    tint = scheme.primary,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        return
-    }
 
     val scheme = MaterialTheme.colorScheme
     val isDark = scheme.background.luminance() < 0.45f
@@ -2271,16 +1771,10 @@ fun AppSheet(
 ) {
     val scheme = MaterialTheme.colorScheme
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val containerColor = if (LocalLiquidGlassExperimental.current) {
-        val glassTransparency = LocalLiquidGlassTransparency.current.coerceIn(0.1f, 1.0f)
-        scheme.surface.copy(alpha = (0.78f + 0.20f * glassTransparency).coerceIn(0.75f, 0.98f))
-    } else {
-        scheme.surface
-    }
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         sheetState = sheetState,
-        containerColor = containerColor,
+        containerColor = scheme.surfaceContainerLow,
         contentColor = scheme.onSurface,
         modifier = modifier,
         content = content,

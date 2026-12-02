@@ -635,47 +635,52 @@ internal fun NoteCanvasView.spacing(e: MotionEvent, skip: Int = -1): Float {
 }
 
 internal fun NoteCanvasView.trackPenButton(e: MotionEvent) {
-    val held = (e.buttonState and (
-        MotionEvent.BUTTON_STYLUS_PRIMARY or
-            MotionEvent.BUTTON_STYLUS_SECONDARY or
-            MotionEvent.BUTTON_SECONDARY or
-            MotionEvent.BUTTON_TERTIARY
-        )) != 0 ||
-        e.actionMasked == MotionEvent.ACTION_BUTTON_PRESS ||
-        e.actionMasked in 211..214
+    if (e.actionMasked == MotionEvent.ACTION_HOVER_EXIT) return
     val now = SystemClock.uptimeMillis()
-    if (held) {
-        lastHoverButtonHeldAt = now
-        if (!buttonDown) {
-            buttonDown = true
-            buttonDownAt = now
-        }
-        return
-    }
-    val released = (!held && buttonDown) || e.actionMasked == MotionEvent.ACTION_BUTTON_RELEASE
-    if (!released || !buttonDown) return
-    buttonDown = false
-    lastHoverButtonHeldAt = 0L
-    // Releasing the side button while inside a lasso selection stops transform instead of firing a pen shortcut
-    if (selection.isNotEmpty() || penBtnTransformActive) return
-    val pressMs = now - buttonDownAt
-    if (pressMs < 40 || pressMs > 450) return
-    if (now - lastPenTouchAt < 600) return
-    val x = e.x
-    val y = e.y
-    val name = e.device?.name ?: "Stylus"
-    pendingClick?.let { removeCallbacks(it) }
-    if (now - lastClickAt < 450) {
-        pendingClick = null
-        lastClickAt = 0L
-        host.onPenButton(true, x, y, name)
-    } else {
-        lastClickAt = now
-        val wait = settings.penClickDelay.ms.coerceAtLeast(500L)
-        pendingClick = Runnable {
+    val name = e.device?.name?.takeIf { it.isNotBlank() } ?: lastStylusDeviceName
+    val prof = host.penProfile(name)
+    val held = sideButtonHeld(e, 0)
+    val outcome = stylusButtons.onHoverOrButtonEvent(
+        nowMs = now,
+        heldNow = held,
+        isExplicitRelease = e.actionMasked == MotionEvent.ACTION_BUTTON_RELEASE,
+        isTouchingCanvas = touchActive,
+        suppressClick = selection.isNotEmpty() || penBtnTransformActive,
+        lastPenTouchAtMs = lastPenTouchAt,
+        doubleClickWindowMs = settings.penClickDelay.ms,
+        hasDoubleClickAction = prof.doubleClick != com.pronotes.app.data.PenAction.NONE,
+    )
+    dispatchPenButtonOutcome(outcome, e.x, e.y, name)
+}
+
+internal fun NoteCanvasView.dispatchPenButtonOutcome(
+    outcome: StylusButtonTracker.ReleaseOutcome,
+    x: Float,
+    y: Float,
+    deviceName: String,
+) {
+    when (outcome.action) {
+        StylusButtonTracker.ReleaseAction.NONE -> Unit
+        StylusButtonTracker.ReleaseAction.DOUBLE_CLICK -> {
+            pendingClick?.let { removeCallbacks(it) }
             pendingClick = null
-            host.onPenButton(false, x, y, name)
-        }.also { postDelayed(it, wait) }
+            buzz(android.view.HapticFeedbackConstants.CLOCK_TICK)
+            host.onPenButton(true, x, y, deviceName)
+        }
+        StylusButtonTracker.ReleaseAction.SINGLE_CLICK_NOW -> {
+            pendingClick?.let { removeCallbacks(it) }
+            pendingClick = null
+            buzz(android.view.HapticFeedbackConstants.CLOCK_TICK)
+            host.onPenButton(false, x, y, deviceName)
+        }
+        StylusButtonTracker.ReleaseAction.SINGLE_CLICK_DELAYED -> {
+            pendingClick?.let { removeCallbacks(it) }
+            pendingClick = Runnable {
+                pendingClick = null
+                buzz(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                host.onPenButton(false, x, y, deviceName)
+            }.also { postDelayed(it, outcome.delayMs) }
+        }
     }
 }
 

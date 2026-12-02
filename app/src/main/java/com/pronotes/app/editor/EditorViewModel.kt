@@ -270,7 +270,14 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
     /** Read-only: the notebook can be read and scrolled, not changed. Remembered per notebook. */
     var readOnly by mutableStateOf(store.pref("ro_$noteId") == "1")
         private set
-    fun toggleReadOnly() { readOnly = !readOnly; store.setPref("ro_$noteId", if (readOnly) "1" else "0") }
+    fun toggleReadOnly() {
+        readOnly = !readOnly
+        if (readOnly) manualExtendMode = false
+        store.setPref("ro_$noteId", if (readOnly) "1" else "0")
+    }
+
+    /** Interactive manual Page Extend mode: displays draggable page-edge handles + precision slider. */
+    var manualExtendMode by mutableStateOf(false)
 
     /** Last time the user wrote, erased or moved around (for the study timer's idle pause). */
     var lastActivity by mutableStateOf(System.currentTimeMillis())
@@ -2601,6 +2608,55 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         structureDirty = true
         scheduleSave(); onPagesChanged?.invoke()
         if (announce != null) say(announce)
+    }
+
+    /** Captures a single undo snapshot before starting a continuous manual edge drag or slider scrub. */
+    fun beginManualExtendEdit() {
+        if (readOnly || currentPage == null) return
+        beginEdit(pageIndex)
+    }
+
+    /** Incrementally adjusts a single edge (or symmetric L+R edges) by [deltaPagePx] page-space units. */
+    fun adjustPageExtension(edge: PageExtendEdge, deltaPagePx: Float, recordUndo: Boolean = false) {
+        if (readOnly) return
+        val p = currentPage ?: return
+        when (edge) {
+            PageExtendEdge.LEFT -> setPageExtensions(
+                extLeft = (p.extLeft + deltaPagePx).coerceAtLeast(0f),
+                extRight = p.extRight,
+                extTop = p.extTop,
+                extBottom = p.extBottom,
+                recordUndo = recordUndo,
+            )
+            PageExtendEdge.RIGHT -> setPageExtensions(
+                extLeft = p.extLeft,
+                extRight = (p.extRight + deltaPagePx).coerceAtLeast(0f),
+                extTop = p.extTop,
+                extBottom = p.extBottom,
+                recordUndo = recordUndo,
+            )
+            PageExtendEdge.TOP -> setPageExtensions(
+                extLeft = p.extLeft,
+                extRight = p.extRight,
+                extTop = (p.extTop + deltaPagePx).coerceAtLeast(0f),
+                extBottom = p.extBottom,
+                recordUndo = recordUndo,
+            )
+            PageExtendEdge.BOTTOM -> setPageExtensions(
+                extLeft = p.extLeft,
+                extRight = p.extRight,
+                extTop = p.extTop,
+                extBottom = (p.extBottom + deltaPagePx).coerceAtLeast(0f),
+                recordUndo = recordUndo,
+            )
+            PageExtendEdge.BOTH_HORIZONTAL -> setPageExtensions(
+                extLeft = (p.extLeft + deltaPagePx).coerceAtLeast(0f),
+                extRight = (p.extRight + deltaPagePx).coerceAtLeast(0f),
+                extTop = p.extTop,
+                extBottom = p.extBottom,
+                recordUndo = recordUndo,
+            )
+        }
     }
 
     /** Resets left/right/top/bottom page extensions back to the original base page dimensions. */

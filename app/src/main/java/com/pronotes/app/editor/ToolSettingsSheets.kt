@@ -509,8 +509,9 @@ private fun PenCardContent(vm: EditorViewModel, darkUi: Boolean, fgColor: Color)
     var savingPreset by remember { mutableStateOf(false) }
     var renamingPreset by remember { mutableStateOf<PenPreset?>(null) }
 
+    val strings = com.pronotes.app.data.LocalAppStrings.current
     var section by remember { mutableStateOf(0) }
-    SheetSegments(listOf("Brush", "Writing", "Presets", "Stylus"), section) { section = it }
+    SheetSegments(listOf(strings.brush, strings.writing, strings.presets, strings.stylus), section) { section = it }
     val tileBg = if (darkUi) Color(0xFF2C2C2C) else MaterialTheme.colorScheme.primaryContainer
     val tileIdleBg = if (darkUi) Color(0xFF232326) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
     val mutedFg = fgColor.copy(alpha = 0.68f)
@@ -530,11 +531,11 @@ private fun PenCardContent(vm: EditorViewModel, darkUi: Boolean, fgColor: Color)
                         .background(ProButtonPalette.ElectricBlue.copy(alpha = 0.16f)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.Outlined.Edit, contentDescription = "Edit stylus name", Modifier.size(16.dp), tint = ProButtonPalette.ElectricBlue)
+                    Icon(Icons.Outlined.Edit, contentDescription = strings.rename, Modifier.size(16.dp), tint = ProButtonPalette.ElectricBlue)
                 }
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("ACTIVE STYLUS", style = MaterialTheme.typography.labelSmall, color = mutedFg, letterSpacing = 0.6.sp)
+                    Text(strings.stylus.uppercase(), style = MaterialTheme.typography.labelSmall, color = mutedFg, letterSpacing = 0.6.sp)
                     Text(s.penName.ifBlank { "Pro Stylus" }, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = fgColor)
                 }
                 Box(
@@ -543,7 +544,7 @@ private fun PenCardContent(vm: EditorViewModel, darkUi: Boolean, fgColor: Color)
                         .background(ProButtonPalette.ElectricBlue.copy(alpha = 0.12f))
                         .padding(horizontal = 9.dp, vertical = 4.dp),
                 ) {
-                    Text("Rename", style = MaterialTheme.typography.labelSmall, color = ProButtonPalette.ElectricBlue, fontWeight = FontWeight.SemiBold)
+                    Text(strings.rename, style = MaterialTheme.typography.labelSmall, color = ProButtonPalette.ElectricBlue, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -557,12 +558,12 @@ private fun PenCardContent(vm: EditorViewModel, darkUi: Boolean, fgColor: Color)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Text("HOLD SIDE BUTTON", style = MaterialTheme.typography.labelSmall, color = mutedFg, letterSpacing = 0.7.sp)
+            Text(strings.holdSideButton.uppercase(), style = MaterialTheme.typography.labelSmall, color = mutedFg, letterSpacing = 0.7.sp)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 SideButton.entries.forEach { btn ->
                     AppChip(
                         selected = s.sideButton == btn,
-                        onClick = { store.update { it.copy(sideButton = btn) } },
+                        onClick = { SettingsStore.get(context).setSideButton(btn) },
                         label = btn.label,
                         tint = ProButtonPalette.ElectricBlue,
                     )
@@ -579,21 +580,21 @@ private fun PenCardContent(vm: EditorViewModel, darkUi: Boolean, fgColor: Color)
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Text("INPUT & PALM PROTECTION", style = MaterialTheme.typography.labelSmall, color = mutedFg, letterSpacing = 0.7.sp)
-            SheetToggleLine("Stylus-only writing", s.stylusOnly, fgColor) { enabled ->
+            Text(strings.catStylus.uppercase(), style = MaterialTheme.typography.labelSmall, color = mutedFg, letterSpacing = 0.7.sp)
+            SheetToggleLine(strings.stylusOnly, s.stylusOnly, fgColor) { enabled ->
                 store.update { it.copy(stylusOnly = enabled) }
             }
-            SheetToggleLine("Palm rejection", s.palmRejection, fgColor) { enabled ->
+            SheetToggleLine(strings.palmRejection, s.palmRejection, fgColor) { enabled ->
                 store.update { it.copy(palmRejection = enabled) }
             }
-            SheetToggleLine("Hover cursor preview", s.hoverCursor, fgColor) { enabled ->
+            SheetToggleLine(strings.hoverPreview, s.hoverCursor, fgColor) { enabled ->
                 store.update { it.copy(hoverCursor = enabled) }
             }
         }
     }
 
     if (section == 1) {
-        SheetToggleLine("Automatic handwriting", s.toolDefaults.autoHandwriting, fgColor, onChange = vm::setAutoHandwriting)
+        SheetToggleLine(strings.toolAutoText, s.toolDefaults.autoHandwriting, fgColor, onChange = vm::setAutoHandwriting)
         SheetToggleLine("Align to nearby paper rules", s.toolDefaults.alignHandwriting, fgColor) { enabled ->
             store.update { it.copy(toolDefaults = it.toolDefaults.copy(alignHandwriting = enabled)) }
         }
@@ -607,7 +608,7 @@ private fun PenCardContent(vm: EditorViewModel, darkUi: Boolean, fgColor: Color)
             store.update { it.copy(toolDefaults = it.toolDefaults.copy(autoSpellCheck = enabled)) }
         }
         Text("Write with the pen and pause to convert handwriting to editable text.", style = MaterialTheme.typography.bodySmall, color = mutedFg)
-        Text("Recognition language", style = MaterialTheme.typography.titleSmall)
+        Text(strings.handwritingRecognitionLang, style = MaterialTheme.typography.titleSmall)
         var showPenLangPicker by remember { mutableStateOf(false) }
         val activePenLang = remember(s.toolDefaults.handwritingLanguage) {
             HandwritingRecognizer.findLanguage(s.toolDefaults.handwritingLanguage)
@@ -720,18 +721,18 @@ private fun PenCardContent(vm: EditorViewModel, darkUi: Boolean, fgColor: Color)
         }
     }
 
-    Text(stringResource(R.string.sheet_colour_set), style = MaterialTheme.typography.labelSmall, color = mutedFg)
+    Text(strings.color.uppercase(), style = MaterialTheme.typography.labelSmall, color = mutedFg)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         StyleOptions(vm, Tool.PEN, style, fgColor, darkUi, vertical = false)
     }
     ColorPalettePresetsStrip(vm, Tool.PEN, style, fgColor, darkUi)
 
     HorizontalDivider(color = fgColor.copy(alpha = 0.08f))
-    SheetSliderRow(stringResource(R.string.sheet_thickness), "%.1f pt".format(style.size), style.size, 0.5f..20f) { v ->
+    SheetSliderRow(strings.size, "%.1f pt".format(style.size), style.size, 0.5f..20f) { v ->
         val sizes = style.sizes.map { if (it == style.size) v else it }
         vm.updateStyle(Tool.PEN, style.copy(size = v, sizes = sizes))
     }
-    SheetSliderRow(stringResource(R.string.sheet_opacity), "%.0f%%".format(s.toolDefaults.penOpacity * 100), s.toolDefaults.penOpacity, 0.15f..1f) { v ->
+    SheetSliderRow(strings.opacity, "%.0f%%".format(s.toolDefaults.penOpacity * 100), s.toolDefaults.penOpacity, 0.15f..1f) { v ->
         store.update { it.copy(toolDefaults = it.toolDefaults.copy(penOpacity = v)) }
     }
     Text("STROKE STYLE", style = MaterialTheme.typography.labelSmall, color = mutedFg)
@@ -934,7 +935,8 @@ private fun EraserCardContent(vm: EditorViewModel) {
             }
         },
     )
-    SheetSegments(EraserMode.entries.map { it.label }, s.eraserMode.ordinal) { i ->
+    val strings = com.pronotes.app.data.LocalAppStrings.current
+    SheetSegments(listOf(strings.wholeStroke, strings.pixelEraser), s.eraserMode.ordinal) { i ->
         store.update { it.copy(eraserMode = EraserMode.entries[i]) }
     }
     val presets = listOf(8f, 16f, 30f)
@@ -945,30 +947,30 @@ private fun EraserCardContent(vm: EditorViewModel) {
             vm.eraserSize = presets.indexOf(v).coerceIn(0, 2)
         }
     }
-    SheetSliderRow(stringResource(R.string.sheet_default_size), "%.0f dp".format(currentDp), currentDp, 4f..64f) { v ->
+    SheetSliderRow(strings.size, "%.0f dp".format(currentDp), currentDp, 4f..64f) { v ->
         vm.eraserCustomDp = v
     }
-    Text("WHAT ERASER ERASES", style = MaterialTheme.typography.labelSmall, color = fgColor.copy(alpha = 0.68f))
+    Text(strings.eraserFilters.uppercase(), style = MaterialTheme.typography.labelSmall, color = fgColor.copy(alpha = 0.68f))
     val ef = s.eraserFilter
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         AppChip(ef.ink && !s.eraseHighlighterOnly, {
             store.update { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(ink = !ef.ink)) }
-        }, label = "Pen ink")
+        }, label = strings.toolPen)
         AppChip(ef.highlighter, {
             store.update { it.copy(eraserFilter = ef.copy(highlighter = !ef.highlighter)) }
-        }, label = "Highlighter")
+        }, label = strings.toolHighlighter)
         AppChip(ef.shapes && !s.eraseHighlighterOnly, {
             store.update { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(shapes = !ef.shapes)) }
-        }, label = "Shapes and fills")
+        }, label = strings.toolShape)
         AppChip(ef.text && !s.eraseHighlighterOnly, {
             store.update { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(text = !ef.text)) }
-        }, label = "Text and Write Boxes")
+        }, label = strings.toolText)
         AppChip(ef.stickyAndTape && !s.eraseHighlighterOnly, {
             store.update { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(stickyAndTape = !ef.stickyAndTape)) }
-        }, label = "Sticky notes and tape")
+        }, label = "${strings.toolSticky} & ${strings.toolTape}")
         AppChip(ef.images && !s.eraseHighlighterOnly, {
             store.update { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(images = !ef.images)) }
-        }, label = "Images")
+        }, label = strings.toolImage)
     }
     Text("SCRIBBLE SENSITIVITY", style = MaterialTheme.typography.labelSmall, color = fgColor.copy(alpha = 0.68f))
     SheetSegments(ScribbleSensitivity.entries.map { it.label }, s.scribbleSensitivity.ordinal) { i ->
@@ -976,7 +978,7 @@ private fun EraserCardContent(vm: EditorViewModel) {
     }
     SheetToggleLine("Highlighter only quick-lock", s.eraseHighlighterOnly, fgColor) { v -> store.update { it.copy(eraseHighlighterOnly = v) } }
     SheetToggleLine("Switch back after erasing", s.eraserAutoSwitch, fgColor) { v -> store.update { it.copy(eraserAutoSwitch = v) } }
-    SheetToggleLine("Scribble to erase with the pen", s.scribbleToErase, fgColor) { v -> store.update { it.copy(scribbleToErase = v) } }
+    SheetToggleLine(strings.scribbleToErase, s.scribbleToErase, fgColor) { v -> store.update { it.copy(scribbleToErase = v) } }
     HorizontalDivider(color = fgColor.copy(alpha = 0.08f))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -984,26 +986,26 @@ private fun EraserCardContent(vm: EditorViewModel) {
                 .weight(1f)
                 .defaultMinSize(minHeight = 48.dp)
                 .clip(RoundedCornerShape(12.dp))
-                .clickable(role = Role.Button, onClickLabel = "Clear ink") { vm.clearPageInk() }
+                .clickable(role = Role.Button, onClickLabel = "${strings.clear} ${strings.toolPen}") { vm.clearPageInk() }
                 .padding(horizontal = 8.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(Icons.Outlined.CleaningServices, contentDescription = null, Modifier.size(16.dp), tint = Color(0xFFF28B82))
             Spacer(Modifier.width(6.dp))
-            Text("Clear ink", style = MaterialTheme.typography.labelMedium, color = Color(0xFFF28B82))
+            Text("${strings.clear} ${strings.toolPen}", style = MaterialTheme.typography.labelMedium, color = Color(0xFFF28B82))
         }
         Row(
             Modifier
                 .weight(1f)
                 .defaultMinSize(minHeight = 48.dp)
                 .clip(RoundedCornerShape(12.dp))
-                .clickable(role = Role.Button, onClickLabel = "Clear all") { vm.clearPageAll() }
+                .clickable(role = Role.Button, onClickLabel = "${strings.clear} ${strings.all}") { vm.clearPageAll() }
                 .padding(horizontal = 8.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(Icons.Outlined.Delete, contentDescription = null, Modifier.size(16.dp), tint = Color(0xFFF28B82))
             Spacer(Modifier.width(6.dp))
-            Text("Clear all", style = MaterialTheme.typography.labelMedium, color = Color(0xFFF28B82))
+            Text("${strings.clear} ${strings.all}", style = MaterialTheme.typography.labelMedium, color = Color(0xFFF28B82))
         }
     }
 }
@@ -1017,6 +1019,7 @@ private fun LassoCardContent(
     val context = LocalContext.current
     val store = vm.notebookSettings
     val fgColor = LocalContentColor.current
+    val strings = com.pronotes.app.data.LocalAppStrings.current
     val s by remember(store) {
         store.select { LassoCardSettings(it.lassoMode, it.lassoFilter, it.lassoTouching, it.circleToLasso) }
     }.collectAsStateWithLifecycle(
@@ -1025,14 +1028,14 @@ private fun LassoCardContent(
         },
     )
     SheetSegments(LassoMode.entries.map { it.label }, s.lassoMode.ordinal) { i -> store.update { it.copy(lassoMode = LassoMode.entries[i]) } }
-    Text("SELECT", style = MaterialTheme.typography.labelSmall, color = fgColor.copy(alpha = 0.68f))
+    Text(strings.toolLasso.uppercase(), style = MaterialTheme.typography.labelSmall, color = fgColor.copy(alpha = 0.68f))
     val f = s.lassoFilter
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        AppChip(f.ink, { store.update { it.copy(lassoFilter = f.copy(ink = !f.ink)) } }, label = "Ink")
-        AppChip(f.highlighter, { store.update { it.copy(lassoFilter = f.copy(highlighter = !f.highlighter)) } }, label = "Highlighter")
-        AppChip(f.text, { store.update { it.copy(lassoFilter = f.copy(text = !f.text)) } }, label = "Text")
-        AppChip(f.images, { store.update { it.copy(lassoFilter = f.copy(images = !f.images)) } }, label = "Images and stickers")
-        AppChip(f.other, { store.update { it.copy(lassoFilter = f.copy(other = !f.other)) } }, label = "Notes and tape")
+        AppChip(f.ink, { store.update { it.copy(lassoFilter = f.copy(ink = !f.ink)) } }, label = strings.toolPen)
+        AppChip(f.highlighter, { store.update { it.copy(lassoFilter = f.copy(highlighter = !f.highlighter)) } }, label = strings.toolHighlighter)
+        AppChip(f.text, { store.update { it.copy(lassoFilter = f.copy(text = !f.text)) } }, label = strings.toolText)
+        AppChip(f.images, { store.update { it.copy(lassoFilter = f.copy(images = !f.images)) } }, label = "${strings.toolImage} & ${strings.toolSticker}")
+        AppChip(f.other, { store.update { it.copy(lassoFilter = f.copy(other = !f.other)) } }, label = "${strings.toolSticky} & ${strings.toolTape}")
     }
     SheetToggleLine("Select anything the lasso touches", s.lassoTouching, fgColor) { v -> store.update { it.copy(lassoTouching = v) } }
     SheetToggleLine("Hold circle dot after looping to select", s.circleToLasso, fgColor) { v -> store.update { it.copy(circleToLasso = v) } }

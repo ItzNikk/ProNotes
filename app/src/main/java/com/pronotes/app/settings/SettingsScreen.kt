@@ -173,10 +173,7 @@ import com.pronotes.app.ui.AppSliderRow
 import com.pronotes.app.ui.AppSurface
 import com.pronotes.app.ui.AppToggle
 import com.pronotes.app.ui.GradientTitle
-import com.pronotes.app.ui.LocalLiquidGlassExperimental
 import com.pronotes.app.ui.ProButtonPalette
-import androidx.compose.material3.Slider
-import io.github.neoruaa.glasmio.ui.GlasmioSwitch
 import com.pronotes.app.ui.ProIcon
 import com.pronotes.app.ui.ProIconView
 import com.pronotes.app.ui.SurfaceRole
@@ -1411,26 +1408,6 @@ private fun Detail(
                             stringResource(R.string.setting_reduce_effects_sub),
                             s.reduceEffects,
                         ) { v -> up { it.copy(reduceEffects = v) } }
-                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-                            Toggle(
-                                "Liquid Glass (Experimental)",
-                                "Use prebuilt Glasmio real-time optical glass buttons & refractions (off by default — enable at your own risk)",
-                                s.liquidGlassExperimental,
-                            ) { v -> up { it.copy(liquidGlassExperimental = v) } }
-                            if (s.liquidGlassExperimental) {
-                                Column(
-                                    Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    GlassAdjustment("Glass transparency", s.liquidGlassTransparency, 0.1f..1f) { value ->
-                                        up { it.copy(liquidGlassTransparency = value) }
-                                    }
-                                    GlassAdjustment("Glow effect", s.liquidGlassGlow, 0f..1f) { value ->
-                                        up { it.copy(liquidGlassGlow = value) }
-                                    }
-                                }
-                            }
-                        }
                         Toggle(
                             "Library bottom navigation",
                             "Show Documents, Recent, Favorites and Settings below the library",
@@ -2056,22 +2033,6 @@ private fun Section(title: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun GlassAdjustment(label: String, value: Float, range: ClosedFloatingPointRange<Float>, onCommit: (Float) -> Unit) {
-    var draft by remember(value) { mutableStateOf(value.coerceIn(range)) }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-        Text("${(draft * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
-    }
-    Slider(
-        value = draft,
-        onValueChange = { draft = it },
-        onValueChangeFinished = { if (draft != value) onCommit(draft) },
-        valueRange = range,
-        modifier = Modifier.fillMaxWidth(),
-    )
-}
-
-@Composable
 private fun Toggle(title: String, sub: String, value: Boolean, onChange: (Boolean) -> Unit) {
     ListItem(
         modifier = Modifier.fillMaxWidth().toggleable(value = value, role = Role.Switch, onValueChange = onChange),
@@ -2079,11 +2040,19 @@ private fun Toggle(title: String, sub: String, value: Boolean, onChange: (Boolea
         headlineContent = { Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium) },
         supportingContent = { Text(sub, style = MaterialTheme.typography.bodySmall) },
         trailingContent = {
-            if (LocalLiquidGlassExperimental.current) {
-                GlasmioSwitch(checked = value, onCheckedChange = onChange)
-            } else {
-                Switch(checked = value, onCheckedChange = null)
-            }
+            Switch(
+                checked = value,
+                onCheckedChange = null,
+                thumbContent = if (value) {
+                    {
+                        Icon(
+                            imageVector = Icons.Outlined.Check,
+                            contentDescription = null,
+                            modifier = Modifier.size(androidx.compose.material3.SwitchDefaults.IconSize),
+                        )
+                    }
+                } else null,
+            )
         },
     )
 }

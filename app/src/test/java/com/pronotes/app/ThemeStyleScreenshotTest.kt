@@ -234,18 +234,10 @@ class ThemeStyleScreenshotTest {
 
     @Test
     fun mainActivity_launchesWithoutCrash() {
-        val store = SettingsStore.get(appContext())
-        store.update { it.copy(liquidGlassExperimental = false) }
         org.robolectric.Robolectric.buildActivity(MainActivity::class.java).use { controller ->
             controller.setup()
             assertTrue(controller.get().window.decorView.width >= 0)
         }
-        store.update { it.copy(liquidGlassExperimental = true) }
-        org.robolectric.Robolectric.buildActivity(MainActivity::class.java).use { controller ->
-            controller.setup()
-            assertTrue(controller.get().window.decorView.width >= 0)
-        }
-        store.update { it.copy(liquidGlassExperimental = false) }
     }
 }
 

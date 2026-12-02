@@ -123,41 +123,29 @@ private val WorkbenchLightElevated = Color(0xFFFFFFFF)
 val LocalToolAnchorRegistry = staticCompositionLocalOf<MutableMap<Tool, Rect>?> { null }
 
 @Composable
-fun toolDisplayName(t: Tool): String = when (t) {
-    Tool.PEN -> stringResource(R.string.tool_pen)
-    Tool.CRAYON -> "Crayon"
-    Tool.HIGHLIGHTER -> stringResource(R.string.tool_highlighter)
-    Tool.ERASER -> stringResource(R.string.tool_eraser)
-    Tool.SHAPE -> stringResource(R.string.tool_shapes)
-    Tool.LASSO -> stringResource(R.string.tool_selection)
-    Tool.MINDMAP -> stringResource(R.string.tool_concept_maps)
-    Tool.IMAGE -> stringResource(R.string.tool_image)
-    Tool.TEXT -> stringResource(R.string.tool_text)
-    Tool.AUTO_TEXT -> "Auto-Text"
-    Tool.STICKY -> stringResource(R.string.tool_sticky)
-    Tool.WEBLINK -> stringResource(R.string.tool_weblink)
-    Tool.TAPE -> stringResource(R.string.tool_tape)
-    Tool.STICKER -> stringResource(R.string.tool_sticker)
-    Tool.LASER -> stringResource(R.string.tool_laser)
+fun toolDisplayName(t: Tool): String {
+    val s = com.pronotes.app.data.LocalAppStrings.current
+    return when (t) {
+        Tool.PEN -> s.toolPen
+        Tool.CRAYON -> s.toolCrayon
+        Tool.HIGHLIGHTER -> s.toolHighlighter
+        Tool.ERASER -> s.toolEraser
+        Tool.SHAPE -> s.toolShape
+        Tool.LASSO -> s.toolLasso
+        Tool.MINDMAP -> s.toolMindMap
+        Tool.IMAGE -> s.toolImage
+        Tool.TEXT -> s.toolText
+        Tool.AUTO_TEXT -> s.toolAutoText
+        Tool.STICKY -> s.toolSticky
+        Tool.WEBLINK -> s.toolWebLink
+        Tool.TAPE -> s.toolTape
+        Tool.STICKER -> s.toolSticker
+        Tool.LASER -> s.toolLaser
+    }
 }
 
-fun shortToolLabel(t: Tool): String = when (t) {
-    Tool.PEN -> "Pen"
-    Tool.CRAYON -> "Crayon"
-    Tool.HIGHLIGHTER -> "Highlight"
-    Tool.ERASER -> "Eraser"
-    Tool.SHAPE -> "Shapes"
-    Tool.LASSO -> "Selection"
-    Tool.MINDMAP -> "Concept"
-    Tool.IMAGE -> "Image"
-    Tool.TEXT -> "Text"
-    Tool.AUTO_TEXT -> "Auto-Text"
-    Tool.STICKY -> "Sticky"
-    Tool.WEBLINK -> "Web"
-    Tool.TAPE -> "Tape"
-    Tool.STICKER -> "Sticker"
-    Tool.LASER -> "Laser"
-}
+@Composable
+fun shortToolLabel(t: Tool): String = toolDisplayName(t)
 
 /**
  * Full-width or full-height studio workbench toolbar. Uses an open, hairline-separated drafting

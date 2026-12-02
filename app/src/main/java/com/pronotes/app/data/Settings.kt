@@ -400,9 +400,6 @@ data class AppSettings(
     val scrollStacking: Boolean = true,
     val classicAppearance: Boolean = false,
     val reduceEffects: Boolean = false,
-    val liquidGlassExperimental: Boolean = false,
-    val liquidGlassTransparency: Float = 0.7f,
-    val liquidGlassGlow: Float = 0.5f,
     val iosBottomNavBarExperimental: Boolean = true,
     val showHoverTooltips: Boolean = true,
     // library
@@ -707,9 +704,6 @@ class SettingsStore private constructor(context: Context, file: String = "settin
             scrollStacking = b("scrollStacking", d.scrollStacking),
             classicAppearance = b("classicAppearance", d.classicAppearance),
             reduceEffects = b("reduceEffects", d.reduceEffects),
-            liquidGlassExperimental = b("liquidGlassExperimental", d.liquidGlassExperimental),
-            liquidGlassTransparency = prefs.getFloat("liquidGlassTransparency", d.liquidGlassTransparency).coerceIn(0.1f, 1f),
-            liquidGlassGlow = prefs.getFloat("liquidGlassGlow", d.liquidGlassGlow).coerceIn(0f, 1f),
             showHoverTooltips = b("showHoverTooltips", d.showHoverTooltips),
             thumbCovers = b("thumbCovers", d.thumbCovers),
             pomodoroMinutes = prefs.getInt("pomodoroMinutes", d.pomodoroMinutes),
@@ -870,9 +864,6 @@ class SettingsStore private constructor(context: Context, file: String = "settin
         putB("scrollStacking", prev.scrollStacking, s.scrollStacking)
         putB("classicAppearance", prev.classicAppearance, s.classicAppearance)
         putB("reduceEffects", prev.reduceEffects, s.reduceEffects)
-        putB("liquidGlassExperimental", prev.liquidGlassExperimental, s.liquidGlassExperimental)
-        putF("liquidGlassTransparency", prev.liquidGlassTransparency, s.liquidGlassTransparency)
-        putF("liquidGlassGlow", prev.liquidGlassGlow, s.liquidGlassGlow)
         putB("showHoverTooltips", prev.showHoverTooltips, s.showHoverTooltips)
         putB("thumbCovers", prev.thumbCovers, s.thumbCovers)
         putI("pomodoroMinutes", prev.pomodoroMinutes, s.pomodoroMinutes)
@@ -1126,12 +1117,28 @@ class SettingsStore private constructor(context: Context, file: String = "settin
             }
         }
 
-        val p = PenProfile(cleanName, detectedBrand, alias = alias ?: "")
+        val p = PenProfile(cleanName, detectedBrand, sideButton = _settings.value.sideButton, alias = alias ?: "")
         savePens(current + p)
         return p
     }
 
-    fun updatePen(p: PenProfile) = savePens(_pens.value.map { if (it.name == p.name) p else it })
+    fun updatePen(p: PenProfile) {
+        val prev = _pens.value.firstOrNull { it.name == p.name }
+        savePens(_pens.value.map { if (it.name == p.name) p else it })
+        if (prev != null && prev.sideButton != p.sideButton) {
+            update { it.copy(sideButton = p.sideButton) }
+        }
+    }
+
+    /** Updates global hold-side-button setting and syncs registered pens so Editor quick controls take effect immediately. */
+    fun setSideButton(btn: SideButton) {
+        update { it.copy(sideButton = btn) }
+        val current = _pens.value
+        if (current.isNotEmpty()) {
+            savePens(current.map { it.copy(sideButton = btn) })
+        }
+    }
+
     fun forgetPen(name: String) = savePens(_pens.value.filterNot { it.name == name })
 
     // ------------------------------------------------------------ support

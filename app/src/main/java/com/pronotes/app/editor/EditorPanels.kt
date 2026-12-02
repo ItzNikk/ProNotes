@@ -443,32 +443,31 @@ internal fun TopBar(
         }
         Spacer(Modifier.width(3.dp))
 
+        val strings = com.pronotes.app.data.LocalAppStrings.current
         val hasPageExtension = vm.currentPage?.hasExtension == true
-        val insertItems = remember(vm, onImportFiles, onAddWebLink, onVideo, onTemplates, hasPageExtension) {
+        val insertItems = remember(vm, onImportFiles, onAddWebLink, onVideo, onTemplates, hasPageExtension, strings) {
             buildList {
-                add(AppMenuItem("New page after (Right / Below)") { vm.addPage() })
-                add(AppMenuItem("New page before (Left / Above)") { vm.addPage(before = true) })
-                add(AppMenuItem("Add pages on both sides (Before & After)") { vm.addPagesBothSides() })
-                add(AppMenuItem("New page at the end") { vm.addPage(atEnd = true) })
-                add(AppMenuItem("Extend page: Both sides (+1 page each)") { vm.extendPage(leftFactor = 1f, rightFactor = 1f) })
-                add(AppMenuItem("Extend page: Both sides (+½ page each)") { vm.extendPage(leftFactor = 0.5f, rightFactor = 0.5f) })
-                add(AppMenuItem("Extend page: Left side (+1 page)") { vm.extendPage(leftFactor = 1f) })
-                add(AppMenuItem("Extend page: Right side (+1 page)") { vm.extendPage(rightFactor = 1f) })
-                add(AppMenuItem("Extend page: Bottom (+1 page)") { vm.extendPage(bottomFactor = 1f) })
-                if (hasPageExtension) {
-                    add(AppMenuItem("Reset page extensions") { vm.resetPageExtensions() })
+                add(AppMenuItem(strings.addPageAfter) { vm.addPage() })
+                add(AppMenuItem(strings.addPageBefore) { vm.addPage(before = true) })
+                add(AppMenuItem(strings.addPagesBothSides) { vm.addPagesBothSides() })
+                add(AppMenuItem(strings.addPageAtEnd) { vm.addPage(atEnd = true) })
+                if (vm.currentPage?.isWhiteboard != true) {
+                    add(AppMenuItem("⇄ ${strings.manualPageExtend}") { vm.manualExtendMode = true })
                 }
-                add(AppMenuItem("Add table") { vm.openAddTable() })
-                add(AppMenuItem("Add web page (live)") { onAddWebLink() })
-                add(AppMenuItem("Add write box") { vm.addWriteBox() })
-                add(AppMenuItem("Import file") { onImportFiles() })
-                add(AppMenuItem("Floating video") { onVideo() })
-                add(AppMenuItem("Infinite whiteboard page") { vm.addPage(paper = PaperStyle.DOTTED, isWhiteboard = true) })
-                add(AppMenuItem("Choose a template…") { onTemplates() })
+                if (hasPageExtension) {
+                    add(AppMenuItem(strings.resetExtensions) { vm.resetPageExtensions() })
+                }
+                add(AppMenuItem(strings.addTable) { vm.openAddTable() })
+                add(AppMenuItem(strings.addWebPage) { onAddWebLink() })
+                add(AppMenuItem(strings.addWriteBox) { vm.addWriteBox() })
+                add(AppMenuItem(strings.importFile) { onImportFiles() })
+                add(AppMenuItem(strings.floatingVideo) { onVideo() })
+                add(AppMenuItem(strings.infiniteWhiteboard) { vm.addPage(paper = PaperStyle.DOTTED, isWhiteboard = true) })
+                add(AppMenuItem(strings.chooseTemplate) { onTemplates() })
             }
         }
         AppMenuButton(
-            contentDescription = "Insert into notebook",
+            contentDescription = strings.insertMenu,
             containerColor = ProButtonPalette.Emerald.copy(alpha = 0.24f),
             contentPadding = PaddingValues(7.dp),
             buttonContent = {
@@ -477,15 +476,15 @@ internal fun TopBar(
             items = insertItems,
         )
         Spacer(Modifier.width(3.dp))
-        val shareItems = remember(onExport, onShare, onSharePage) {
+        val shareItems = remember(onExport, onShare, onSharePage, strings) {
             listOf(
-                AppMenuItem("Export as PDF…", iconVector = Icons.Outlined.PictureAsPdf) { onExport() },
-                AppMenuItem("Share PDF", iconVector = Icons.Outlined.IosShare) { onShare() },
-                AppMenuItem("Share this page as image", iconVector = Icons.Outlined.Image) { onSharePage() },
+                AppMenuItem(strings.exportPdf, iconVector = Icons.Outlined.PictureAsPdf) { onExport() },
+                AppMenuItem("${strings.share} PDF", iconVector = Icons.Outlined.IosShare) { onShare() },
+                AppMenuItem("${strings.share} ${strings.toolImage}", iconVector = Icons.Outlined.Image) { onSharePage() },
             )
         }
         if (!compact) AppMenuButton(
-            contentDescription = "Share and export",
+            contentDescription = strings.share,
             containerColor = ProButtonPalette.SkyCyan.copy(alpha = 0.24f),
             contentPadding = PaddingValues(7.dp),
             buttonContent = {
@@ -500,28 +499,29 @@ internal fun TopBar(
             if (widgetManager.isRequestPinAppWidgetSupported) add(AppMenuItem("Pin notebook widget") {
                 com.pronotes.app.NotebookWidget.pin(context, vm.noteId)
             })
-            if (!vm.readOnly) add(AppMenuItem("Draw with finger", selected = !vm.settingsFlow.value.stylusOnly) {
+            if (!vm.readOnly) add(AppMenuItem(strings.stylusOnly, selected = vm.settingsFlow.value.stylusOnly) {
                 store.update { it.copy(stylusOnly = !it.stylusOnly) }
             })
             if (!vm.readOnly) add(AppMenuItem(
-                "Automatic handwriting", selected = automaticHandwriting,
+                strings.toolAutoText, selected = automaticHandwriting,
             ) { vm.setAutoHandwriting(!automaticHandwriting) })
             if (compact) {
-                add(AppMenuItem("Search notebook", selected = showSearch) { onSearch() })
-                add(AppMenuItem("Jump to page") { onGoTo() })
-                add(AppMenuItem("Export as PDF") { onExport() })
-                add(AppMenuItem("Share PDF") { onShare() })
-                add(AppMenuItem("Share page as image") { onSharePage() })
+                add(AppMenuItem(strings.searchInNote, selected = showSearch) { onSearch() })
+                add(AppMenuItem(strings.goToPage) { onGoTo() })
+                add(AppMenuItem(strings.exportPdf) { onExport() })
+                add(AppMenuItem("${strings.share} PDF") { onShare() })
+                add(AppMenuItem("${strings.share} ${strings.toolImage}") { onSharePage() })
             }
             add(
                 AppMenuItem(
-                    if (vm.keyboardMode) "Exit Keyboard Mode" else "Keyboard Mode (Full Page)",
+                    strings.keyboardMode,
+                    selected = vm.keyboardMode,
                     icon = { ProIconView(ProIcon.KEYBOARD, MaterialTheme.colorScheme.onSurface, Modifier.size(18.dp), ink = if (vm.keyboardMode) ProButtonPalette.ElectricBlue else null) },
                 ) { vm.toggleKeyboardMode() },
             )
             add(
                 AppMenuItem(
-                    "Place Write Box",
+                    strings.addWriteBox,
                     icon = { ProIconView(ProIcon.WRITE_BOX, MaterialTheme.colorScheme.onSurface, Modifier.size(18.dp), ink = ProButtonPalette.ElectricBlue) },
                 ) {
                     vm.tool = Tool.TEXT
@@ -532,12 +532,13 @@ internal fun TopBar(
                 add(AppMenuItem("Review last handwriting conversion") { onReviewHandwriting() })
             }
             vm.pages.forEachIndexed { index, page ->
-                if (page.bookmarked) add(AppMenuItem("Bookmark · Page " + (index + 1)) { vm.goToPage(index) })
+                if (page.bookmarked) add(AppMenuItem("${strings.bookmarkAction} · ${strings.pageLabel} " + (index + 1)) { vm.goToPage(index) })
             }
-            add(AppMenuItem("Sticky board") { onStickyBoard() })
+            add(AppMenuItem(strings.toolSticky) { onStickyBoard() })
             add(
                 AppMenuItem(
-                    if (vm.voiceRecorder.state.value.isRecording) "Stop voice recording" else "Record voice while writing",
+                    strings.voiceMemo,
+                    selected = vm.voiceRecorder.state.value.isRecording,
                     icon = { Icon(Icons.Outlined.Mic, null, Modifier.size(18.dp), tint = if (vm.voiceRecorder.state.value.isRecording) Color(0xFFDC2626) else MaterialTheme.colorScheme.onSurface) },
                 ) {
                     if (vm.voiceRecorder.state.value.isRecording) vm.stopVoiceRecordingAndSave() else onVoiceRecord()
@@ -545,25 +546,25 @@ internal fun TopBar(
             )
             add(
                 AppMenuItem(
-                    "Voice memos (${vm.voiceMemos.size})",
+                    "${strings.voiceMemo} (${vm.voiceMemos.size})",
                     icon = { Icon(Icons.Outlined.GraphicEq, null, Modifier.size(18.dp), tint = ProButtonPalette.ElectricBlue) },
                 ) { onVoiceMemos() },
             )
             add(
                 AppMenuItem(
-                    "Read page aloud",
+                    strings.readAloud,
                     icon = { Icon(Icons.Outlined.RecordVoiceOver, null, Modifier.size(18.dp), tint = ProButtonPalette.Emerald) },
                 ) { onReadAloud() },
             )
             add(
                 AppMenuItem(
-                    "Flashcards",
+                    strings.flashcards,
                     icon = { ProIconView(ProIcon.FLASHCARDS, MaterialTheme.colorScheme.onSurface, Modifier.size(18.dp), ink = ProButtonPalette.RoyalBlue.copy(alpha = 0.22f)) },
                 ) { onCards() },
             )
             add(
                 AppMenuItem(
-                    "Auto-generate flashcards from notes",
+                    "${strings.flashcards} (${strings.add})",
                     icon = { ProIconView(ProIcon.FLASHCARDS, ProButtonPalette.WarmAmber, Modifier.size(18.dp)) },
                 ) {
                     vm.autoGenerateFlashcards()
@@ -572,36 +573,36 @@ internal fun TopBar(
             )
             add(
                 AppMenuItem(
-                    "Cut area from page",
+                    strings.cut,
                     icon = { Icon(Icons.Outlined.ContentCut, null, Modifier.size(18.dp)) },
                 ) { vm.capturingCard = true },
             )
             add(
                 AppMenuItem(
-                    "Live Study Room",
+                    strings.studyFriendsAndFiles,
                     icon = { Icon(Icons.Outlined.Groups, null, Modifier.size(18.dp), tint = ProButtonPalette.ElectricBlue) },
                 ) { onCollabRoom() },
             )
             add(
                 AppMenuItem(
-                    "Link item to page/URL…",
+                    strings.toolWebLink,
                     icon = { Icon(Icons.Outlined.Link, null, Modifier.size(18.dp)) },
                 ) { vm.beginLinkFlow() },
             )
             add(
                 AppMenuItem(
-                    if (vm.settingsFlow.value.scroll == ScrollDirection.HORIZONTAL) "Switch to vertical scroll" else "Switch to horizontal pages",
+                    if (vm.settingsFlow.value.scroll == ScrollDirection.HORIZONTAL) "${strings.scrollDirection}: ${strings.vertical}" else "${strings.scrollDirection}: ${strings.horizontal}",
                 ) { onScrollToggle() },
             )
             add(
                 AppMenuItem(
-                    "Split view",
+                    strings.splitView,
                     icon = { ProIconView(ProIcon.SPLIT, MaterialTheme.colorScheme.onSurface, Modifier.size(18.dp)) },
                 ) { onSplit() },
             )
             add(
                 AppMenuItem(
-                    "Page template…",
+                    strings.paperTemplate,
                     icon = { ProIconView(ProIcon.TEMPLATE, MaterialTheme.colorScheme.onSurface, Modifier.size(18.dp)) },
                 ) { onTemplates() },
             )
@@ -1015,6 +1016,7 @@ internal fun PagesPanel(vm: EditorViewModel, onJump: (Int) -> Unit, onClose: () 
     var tab by remember { mutableIntStateOf(0) }
     var selecting by remember(vm) { mutableStateOf(false) }
     var selected by remember(vm) { mutableStateOf(emptySet<String>()) }
+    val strings = com.pronotes.app.data.LocalAppStrings.current
     val reduceMotion = LocalReduceMotion.current
     AppSurface(
         role = SurfaceRole.Frost,
@@ -1028,15 +1030,15 @@ internal fun PagesPanel(vm: EditorViewModel, onJump: (Int) -> Unit, onClose: () 
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 ScaleInAnimatedText(
-                    text = "Pages",
+                    text = strings.pages,
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     modifier = Modifier.weight(1f),
                 )
-                IconButton(onClick = { vm.addPage(atEnd = true) }) { Icon(Icons.Outlined.Add, "Add page") }
-                IconButton(onClick = onClose) { Icon(Icons.Filled.Close, "Close pages panel") }
+                IconButton(onClick = { vm.addPage(atEnd = true) }) { Icon(Icons.Outlined.Add, strings.addPageAtEnd) }
+                IconButton(onClick = onClose) { Icon(Icons.Filled.Close, strings.close) }
             }
             AppSegmentedControl(
-                options = listOf("All", "Bookmarks"),
+                options = listOf(strings.all, strings.bookmarks),
                 selectedIndex = tab,
                 onSelect = { tab = it },
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -1050,24 +1052,24 @@ internal fun PagesPanel(vm: EditorViewModel, onJump: (Int) -> Unit, onClose: () 
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    AppChip(selected = false, onClick = { vm.addPage(before = true) }, label = "+ Left")
-                    AppChip(selected = false, onClick = { vm.addPagesBothSides() }, label = "+ Both Sides")
-                    AppChip(selected = false, onClick = { vm.addPage() }, label = "+ Right")
-                    AppChip(selected = false, onClick = { vm.extendPage(leftFactor = 1f, rightFactor = 1f) }, label = "Extend ⇄")
+                    AppChip(selected = false, onClick = { vm.addPage(before = true) }, label = "+ ${strings.extendLeft}")
+                    AppChip(selected = false, onClick = { vm.addPagesBothSides() }, label = strings.extendPagesLR)
+                    AppChip(selected = false, onClick = { vm.addPage() }, label = "+ ${strings.extendRight}")
+                    AppChip(selected = vm.manualExtendMode, onClick = { vm.manualExtendMode = true; onClose() }, label = "⇄ ${strings.pageExtend}")
                 }
             }
             if (tab == 0 && !vm.readOnly) {
                 androidx.compose.material3.TextButton(onClick = {
                     selecting = !selecting
                     selected = emptySet()
-                }) { Text(if (selecting) "Cancel selection" else "Select pages") }
+                }) { Text(if (selecting) strings.cancelSelection else strings.selectPages) }
                 if (selecting && selected.isNotEmpty()) {
                     for (marked in listOf(true, false)) {
                         androidx.compose.material3.TextButton(onClick = {
                             vm.bookmarkPages(selected, marked)
                             selecting = false
                             selected = emptySet()
-                        }) { Text((if (marked) "Bookmark" else "Unbookmark") + " (" + selected.size + ")") }
+                        }) { Text((if (marked) strings.bookmarkAction else strings.unbookmarkAction) + " (" + selected.size + ")") }
                     }
                 }
             }

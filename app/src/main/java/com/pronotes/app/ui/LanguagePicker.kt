@@ -351,6 +351,7 @@ fun AppLanguagePickerDialog(
     val strings = LocalAppStrings.current
     val scope = rememberCoroutineScope()
     val installedTags by com.pronotes.app.data.LanguagePackManager.installedTags.collectAsStateWithLifecycle()
+    val outdatedTags by com.pronotes.app.data.LanguagePackManager.outdatedTags.collectAsStateWithLifecycle()
     val downloadingTags by com.pronotes.app.data.LanguagePackManager.downloadingTags.collectAsStateWithLifecycle()
     var query by remember { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
@@ -370,9 +371,10 @@ fun AppLanguagePickerDialog(
         }
     }
 
-    fun activateOrDownload(opt: AppLanguageOption) {
+    fun activateOrDownload(opt: AppLanguageOption, forceUpdate: Boolean = false) {
         errorMsg = null
-        if (opt.builtIn || opt.tag.isEmpty() || opt.tag in installedTags) {
+        val needsDownload = forceUpdate || (!opt.builtIn && opt.tag.isNotEmpty() && (opt.tag !in installedTags || opt.tag in outdatedTags))
+        if (!needsDownload) {
             onSelect(opt)
             return
         }
@@ -381,7 +383,11 @@ fun AppLanguagePickerDialog(
             res.onSuccess {
                 onSelect(opt)
             }.onFailure { err ->
-                errorMsg = "Could not download ${opt.englishName} pack (${err.message ?: "check internet connection"})."
+                if (!forceUpdate && opt.tag in installedTags) {
+                    onSelect(opt)
+                } else {
+                    errorMsg = "Could not download ${opt.englishName} pack (${err.message ?: "check internet connection"})."
+                }
             }
         }
     }
@@ -420,7 +426,7 @@ fun AppLanguagePickerDialog(
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
-                            if (installedTags.isEmpty()) "English built-in" else "${installedTags.size} extra language(s) installed",
+                            if (installedTags.isEmpty()) "English" else "${installedTags.size} ${strings.downloaded.lowercase()}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -475,6 +481,7 @@ fun AppLanguagePickerDialog(
                     items(filtered, key = { it.tag.ifEmpty { "system" } }) { opt ->
                         val isSelected = opt.tag.equals(selectedTag, ignoreCase = true)
                         val isInstalled = opt.builtIn || opt.tag.isEmpty() || opt.tag in installedTags
+                        val isOutdated = !opt.builtIn && opt.tag.isNotEmpty() && opt.tag in outdatedTags
                         val isDownloading = opt.tag in downloadingTags
                         Row(
                             modifier = Modifier
@@ -504,17 +511,17 @@ fun AppLanguagePickerDialog(
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
                                         color = if (isSelected) ProButtonPalette.ElectricBlue else MaterialTheme.colorScheme.onSurface,
                                     )
-                                    if (opt.builtIn && opt.tag.isNotEmpty()) {
+                                    if (isOutdated) {
                                         Box(
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(6.dp))
-                                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                                .background(MaterialTheme.colorScheme.tertiaryContainer)
                                                 .padding(horizontal = 5.dp, vertical = 1.dp),
                                         ) {
                                             Text(
-                                                "Built-in",
+                                                strings.updateAvailable,
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                color = MaterialTheme.colorScheme.onTertiaryContainer,
                                             )
                                         }
                                     }
@@ -535,7 +542,7 @@ fun AppLanguagePickerDialog(
                                 }
                                 Text(
                                     when {
-                                        opt.tag.isEmpty() -> "Matches your device language"
+                                        opt.tag.isEmpty() -> strings.systemDefault
                                         opt.builtIn -> opt.region
                                         isDownloading -> strings.downloading
                                         isInstalled -> "${opt.englishName} · ${strings.downloaded}"
@@ -556,12 +563,21 @@ fun AppLanguagePickerDialog(
                                 }
                                 !opt.builtIn && opt.tag.isNotEmpty() && isInstalled -> {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(
-                                            Icons.Outlined.CloudDone,
-                                            contentDescription = strings.downloaded,
-                                            tint = ProButtonPalette.Emerald,
-                                            modifier = Modifier.size(18.dp),
-                                        )
+                                        if (isOutdated) {
+                                            TextButton(
+                                                onClick = { activateOrDownload(opt, forceUpdate = true) },
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                            ) {
+                                                Text(strings.updatePack, style = MaterialTheme.typography.labelSmall)
+                                            }
+                                        } else {
+                                            Icon(
+                                                Icons.Outlined.CloudDone,
+                                                contentDescription = strings.downloaded,
+                                                tint = ProButtonPalette.Emerald,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
                                         IconButton(
                                             onClick = {
                                                 com.pronotes.app.data.LanguagePackManager.deletePack(context, opt.tag)
@@ -609,8 +625,23 @@ fun AppLanguagePickerDialog(
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                    horizontalArrangement = Arrangement.End,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    if (installedTags.isNotEmpty()) {
+                        TextButton(
+                            onClick = {
+                                scope.launch {
+                                    com.pronotes.app.data.LanguagePackManager.updateAllInstalledPacks(context)
+                                }
+                            },
+                            enabled = downloadingTags.isEmpty(),
+                        ) {
+                            Text(strings.refreshAllPacks, style = MaterialTheme.typography.labelMedium)
+                        }
+                    } else {
+                        Spacer(Modifier.width(1.dp))
+                    }
                     TextButton(onClick = onDismiss) {
                         Text(strings.done, fontWeight = FontWeight.SemiBold)
                     }

@@ -59,6 +59,15 @@ class MainActivity : ComponentActivity() {
 
     private var displayListener: android.hardware.display.DisplayManager.DisplayListener? = null
 
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (com.pronotes.app.editor.StylusButtonTracker.isStylusKeyEvent(event) &&
+            com.pronotes.app.editor.StylusKeyBridge.dispatch(event)
+        ) {
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) enableHighRefreshRate()
@@ -129,7 +138,6 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             ProNotesTheme {
-                val useGlasmio = com.pronotes.app.ui.LocalLiquidGlassExperimental.current
                 val rootTrackerMod = androidx.compose.ui.Modifier
                     .fillMaxSize()
                     .onSizeChanged { com.pronotes.app.ui.WindowAnchorTracker.windowSize = it }
@@ -271,19 +279,13 @@ class MainActivity : ComponentActivity() {
                     color = androidx.compose.material3.MaterialTheme.colorScheme.background,
                     modifier = rootTrackerMod,
                 ) {
-                    io.github.neoruaa.glasmio.glass.GlasmioBackdropHost(
-                        modifier = androidx.compose.ui.Modifier.fillMaxSize(),
-                        sampledContent = {
-                            androidx.compose.foundation.layout.Box(
-                                androidx.compose.ui.Modifier
-                                    .fillMaxSize()
-                                    .background(com.pronotes.app.ui.workspaceBackground()),
-                            )
-                        },
-                        overlayContent = {
-                            appContent()
-                        },
-                    )
+                    androidx.compose.foundation.layout.Box(
+                        androidx.compose.ui.Modifier
+                            .fillMaxSize()
+                            .background(com.pronotes.app.ui.workspaceBackground()),
+                    ) {
+                        appContent()
+                    }
                 }
             }
         }

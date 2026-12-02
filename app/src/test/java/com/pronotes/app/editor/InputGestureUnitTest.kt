@@ -279,4 +279,137 @@ class InputGestureUnitTest {
         detector.cancelHold()
         assertFalse(detector.isHoldArmed())
     }
+
+    // ---------------------------------------------------------------- Galaxy Tab S7+ S Pen StylusButtonTracker
+
+    @Test
+    fun stylusButtonTracker_preservesHoldToEraseAcrossHoverExitWithZeroButtonState() {
+        val tracker = StylusButtonTracker()
+
+        // 1. Hover with Tab S7+ S Pen barrel button pressed (BUTTON_STYLUS_PRIMARY or BUTTON_SECONDARY).
+        val hoverOutcome = tracker.onHoverOrButtonEvent(
+            nowMs = 1000L,
+            heldNow = true,
+            isExplicitRelease = false,
+            isTouchingCanvas = false,
+            suppressClick = false,
+            lastPenTouchAtMs = 0L,
+            doubleClickWindowMs = 700L,
+            hasDoubleClickAction = true,
+        )
+        assertEquals(StylusButtonTracker.ReleaseAction.NONE, hoverOutcome.action)
+        assertTrue(tracker.buttonDown)
+
+        // 2. Nib lowers to glass -> Android fires ACTION_HOVER_EXIT with buttonState == 0 on Tab S7+.
+        tracker.onHoverExit(nowMs = 1030L, heldInExitEvent = false)
+        assertFalse(tracker.buttonDown)
+        assertEquals(1030L, tracker.hoverExitButtonHeldAt)
+
+        // 3. 18ms later, ACTION_DOWN arrives with buttonState == 0 -> must still latch hold-to-erase!
+        assertTrue(
+            tracker.isActiveOnStylusDown(
+                nowMs = 1048L,
+                heldInDownEvent = false,
+                isStylus = true,
+            ),
+        )
+        tracker.commitStylusDown(latchedForSideAction = true)
+        assertTrue(tracker.strokeSideButtonLatched)
+
+        // 4. Pen lifts while button still held, then user releases button while hovering -> must NOT fire a click!
+        tracker.onStylusUp(nowMs = 1400L, heldInUpEvent = true)
+        tracker.onHoverOrButtonEvent(
+            nowMs = 1420L,
+            heldNow = true,
+            isExplicitRelease = false,
+            isTouchingCanvas = false,
+            suppressClick = false,
+            lastPenTouchAtMs = 1400L,
+            doubleClickWindowMs = 700L,
+            hasDoubleClickAction = true,
+        )
+        val releaseAfterErase = tracker.onHoverOrButtonEvent(
+            nowMs = 1460L,
+            heldNow = false,
+            isExplicitRelease = true,
+            isTouchingCanvas = false,
+            suppressClick = false,
+            lastPenTouchAtMs = 1400L,
+            doubleClickWindowMs = 700L,
+            hasDoubleClickAction = true,
+        )
+        assertEquals(StylusButtonTracker.ReleaseAction.NONE, releaseAfterErase.action)
+    }
+
+    @Test
+    fun stylusButtonTracker_doesNotTriggerEraseWhenButtonReleasedBeforeTouch() {
+        val tracker = StylusButtonTracker()
+
+        // Press & release button while hovering
+        tracker.onHoverOrButtonEvent(1000L, true, false, false, false, 0L, 700L, true)
+        tracker.onHoverOrButtonEvent(1120L, false, true, false, false, 0L, 700L, true)
+
+        // Lower pen to write normally
+        tracker.onHoverExit(nowMs = 1150L, heldInExitEvent = false)
+        assertFalse(tracker.isActiveOnStylusDown(nowMs = 1165L, heldInDownEvent = false, isStylus = true))
+    }
+
+    @Test
+    fun stylusButtonTracker_supportsConsecutiveEraseStrokesWhileHoldingButton() {
+        val tracker = StylusButtonTracker()
+
+        // First erase stroke ends while button is still held
+        tracker.commitStylusDown(latchedForSideAction = true)
+        tracker.onStylusUp(nowMs = 2000L, heldInUpEvent = true)
+
+        // Rapid second tap 90ms later without hover frames in between still latches erase
+        assertTrue(tracker.isActiveOnStylusDown(nowMs = 2090L, heldInDownEvent = false, isStylus = true))
+
+        // Hovering with button NOT held immediately cancels the rapid-retouch bridge
+        tracker.onStylusUp(nowMs = 2300L, heldInUpEvent = true)
+        tracker.onHoverOrButtonEvent(2340L, false, false, false, false, 2300L, 700L, true)
+        assertFalse(tracker.isActiveOnStylusDown(nowMs = 2360L, heldInDownEvent = false, isStylus = true))
+    }
+
+    @Test
+    fun stylusButtonTracker_detectsSamsungAndAndroidButtonMasksAndLegacyActions() {
+        // Samsung Tab S7+ BUTTON_STYLUS_PRIMARY (32) and BUTTON_SECONDARY (2)
+        assertTrue(StylusButtonTracker.isStylusSideButtonEvent(0, android.view.MotionEvent.BUTTON_STYLUS_PRIMARY, 0, true))
+        assertTrue(StylusButtonTracker.isStylusSideButtonEvent(0, android.view.MotionEvent.BUTTON_SECONDARY, 0, true))
+        // Legacy Samsung ACTION_PEN_DOWN (211) & ACTION_PEN_MOVE (213)
+        assertTrue(StylusButtonTracker.isStylusSideButtonEvent(211, 0, 0, true))
+        assertTrue(StylusButtonTracker.isStylusSideButtonEvent(213, 0, 0, true))
+        // ACTION_BUTTON_RELEASE clears released actionButton even if OEM leaves stale bit in buttonState
+        assertFalse(
+            StylusButtonTracker.isStylusSideButtonEvent(
+                android.view.MotionEvent.ACTION_BUTTON_RELEASE,
+                android.view.MotionEvent.BUTTON_STYLUS_PRIMARY,
+                android.view.MotionEvent.BUTTON_STYLUS_PRIMARY,
+                true,
+            ),
+        )
+    }
+
+    @Test
+    fun stylusButtonTracker_handlesBriskClickDoubleClickAndBleKeyEvents() {
+        val tracker = StylusButtonTracker()
+
+        // Brisk 25ms hover click fires delayed single-click matching user's PenClickDelay (700ms)
+        tracker.onHoverOrButtonEvent(5000L, true, false, false, false, 0L, 700L, true)
+        val first = tracker.onHoverOrButtonEvent(5025L, false, true, false, false, 0L, 700L, true)
+        assertEquals(StylusButtonTracker.ReleaseAction.SINGLE_CLICK_DELAYED, first.action)
+        assertEquals(700L, first.delayMs)
+
+        // Second click 500ms later (within 700ms window!) fires DOUBLE_CLICK
+        tracker.onHoverOrButtonEvent(5500L, true, false, false, false, 0L, 700L, true)
+        val second = tracker.onHoverOrButtonEvent(5525L, false, true, false, false, 0L, 700L, true)
+        assertEquals(StylusButtonTracker.ReleaseAction.DOUBLE_CLICK, second.action)
+
+        // BLE S Pen KeyEvent hold-to-erase activates side button even when MotionEvent buttonState == 0
+        tracker.onStylusKeyEvent(6000L, android.view.KeyEvent.ACTION_DOWN, 0, false, false, 0L, 700L, true)
+        assertTrue(tracker.isActiveOnStylusDown(6050L, heldInDownEvent = false, isStylus = true))
+        tracker.commitStylusDown(latchedForSideAction = true)
+        val keyUp = tracker.onStylusKeyEvent(6400L, android.view.KeyEvent.ACTION_UP, 0, false, false, 6300L, 700L, true)
+        assertEquals(StylusButtonTracker.ReleaseAction.NONE, keyUp.action)
+    }
 }
