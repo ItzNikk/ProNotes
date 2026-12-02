@@ -70,3 +70,12 @@
 -keep class androidx.work.impl.WorkDatabase_Impl { *; }
 -keep class * extends androidx.work.Worker
 -keep class * extends androidx.work.ListenableWorker
+
+# ML Kit Digital Ink Recognition & Google Play Services Tasks (prevents R8 release HWR crashes)
+-keep class com.google.mlkit.** { *; }
+-dontwarn com.google.mlkit.**
+-keep class com.google.android.gms.tasks.** { *; }
+-dontwarn com.google.android.gms.**
+-keep class com.google.android.datatransport.** { *; }
+-dontwarn com.google.android.datatransport.**
+-dontwarn javax.annotation.**

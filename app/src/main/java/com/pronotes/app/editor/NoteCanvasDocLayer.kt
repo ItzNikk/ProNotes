@@ -784,7 +784,7 @@ internal class NoteCanvasDocLayer(
         drawSelection(canvas)
         lasso?.let { drawLasso(canvas, it) }
         drawMorph(canvas)
-        drawLoopEnd(canvas)
+        drawArmedRawLoopHighlight(canvas)
         (eraserAt ?: hoverAt)?.let { (x, y) ->
             val rad = owner.host.eraserRadius()
             canvas.drawCircle(x, y, rad, eraserFill)
@@ -956,7 +956,8 @@ internal class NoteCanvasDocLayer(
         if (targets.isEmpty()) return
 
         val primary = RectF(targets.first()).apply { inset(-6f, -4f) }
-        val currentAnim = if (readAnimPage == pageIndex && readAnimRect != null) readAnimRect!! else RectF(primary).also {
+        val existingAnim = if (readAnimPage == pageIndex) readAnimRect else null
+        val currentAnim = existingAnim ?: RectF(primary).also {
             readAnimRect = it
             readAnimPage = pageIndex
         }
@@ -1101,27 +1102,69 @@ internal class NoteCanvasDocLayer(
         postInvalidateOnAnimation()
     }
 
-    private val loopHint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val circleGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 2f * owner.density
-        color = 0xFF3D6CF4.toInt()
+        strokeWidth = 6.5f * owner.density
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+        color = 0x5538BDF8
     }
-    private val loopDot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF3D6CF4.toInt() }
+    private val circleRibbonPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2.6f * owner.density
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+        color = 0xFF3B82F6.toInt()
+    }
+    private val circleFillTint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = 0x123B82F6
+    }
+    private val circleGlowRect = RectF()
+    private val circleMappedPts = ArrayList<Pt>()
+    private val circleMeasure = android.graphics.PathMeasure()
+    private val circleSegPath = Path()
 
-    private fun drawLoopEnd(canvas: Canvas) {
+    /** Subtle Circle-to-Search progress sweep drawn ONLY while holding any part of a raw closed shape (zero blue dot). */
+    private fun drawArmedRawLoopHighlight(canvas: Canvas) {
+        val armed = owner.circleDetector.state as? CircleDetector.State.HoldArmed ?: return
+        val pc = armed.candidate
+        if (pc.loop.size < 3 || pc.page !in owner.pages.indices) return
         val ageNow = SystemClock.uptimeMillis()
-        val pc = owner.circleDetector.activeCandidate(ageNow, owner.gestureConfig) ?: return
-        val age = ageNow - pc.createdAtMs
-        if (age > owner.gestureConfig.circleWindowMs) return
-        val a = tmpPt2
-        a[0] = pc.endX
-        a[1] = pc.endY
-        owner.pageMatrix(pc.page, m).mapPoints(a)
-        val armed = owner.circleDetector.isHoldArmed()
-        val t = if (armed) 1f else (age % 1100) / 1100f
-        loopHint.alpha = if (armed) 230 else ((1f - t) * 200).toInt()
-        canvas.drawCircle(a[0], a[1], (7f + 12f * t) * density, loopHint)
-        canvas.drawCircle(a[0], a[1], 4.5f * density, loopDot)
+        val prog = ((ageNow - armed.armedAtMs).toFloat() / owner.gestureConfig.circleHoldDelayMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
+        owner.pageMatrix(pc.page, m)
+        circleMappedPts.clear()
+        val pt = tmpPt2
+        for (i in pc.loop.indices) {
+            pt[0] = pc.loop[i].first
+            pt[1] = pc.loop[i].second
+            m.mapPoints(pt)
+            circleMappedPts += pt[0] to pt[1]
+        }
+        buildSmoothContourPath(circleMappedPts, tmpPath, closeLoop = true)
+        tmpPath.computeBounds(circleGlowRect, true)
+        circleFillTint.alpha = (10 + 18 * prog).toInt()
+        canvas.drawPath(tmpPath, circleFillTint)
+        circleMeasure.setPath(tmpPath, false)
+        val total = circleMeasure.length
+        if (total > 1f) {
+            circleSegPath.reset()
+            circleMeasure.getSegment(0f, (total * prog).coerceAtLeast(1f), circleSegPath, true)
+            circleGlowPaint.shader = android.graphics.SweepGradient(
+                circleGlowRect.centerX(),
+                circleGlowRect.centerY(),
+                intArrayOf(0x6638BDF8, 0x66A855F7, 0x66EC4899, 0x663B82F6, 0x6638BDF8),
+                null,
+            )
+            circleRibbonPaint.shader = android.graphics.SweepGradient(
+                circleGlowRect.centerX(),
+                circleGlowRect.centerY(),
+                intArrayOf(0xFF38BDF8.toInt(), 0xFFA855F7.toInt(), 0xFFEC4899.toInt(), 0xFF3B82F6.toInt(), 0xFF38BDF8.toInt()),
+                null,
+            )
+            canvas.drawPath(circleSegPath, circleGlowPaint)
+            canvas.drawPath(circleSegPath, circleRibbonPaint)
+        }
         postInvalidateOnAnimation()
     }
 
@@ -1280,10 +1323,43 @@ internal class NoteCanvasDocLayer(
         canvas.drawPath(path, lassoHaloPaint)
         canvas.drawPath(path, lassoPaint)
     }
+    private val lassoAuraPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 8.5f * owner.density
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val lassoCoreGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 3.2f * owner.density
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val lassoBounds = RectF()
     private fun drawLasso(canvas: Canvas, pts: List<Pt>) {
         if (pts.size < 2) return
         buildSmoothContourPath(pts, tmpPath, closeLoop = false)
+        tmpPath.computeBounds(lassoBounds, true)
+        val cx = lassoBounds.centerX()
+        val cy = lassoBounds.centerY()
+        val grad = android.graphics.SweepGradient(
+            cx,
+            cy,
+            intArrayOf(0xFF38BDF8.toInt(), 0xFF818CF8.toInt(), 0xFFC084FC.toInt(), 0xFFF472B6.toInt(), 0xFF38BDF8.toInt()),
+            null,
+        )
+        val softGrad = android.graphics.SweepGradient(
+            cx,
+            cy,
+            intArrayOf(0x4438BDF8, 0x44818CF8, 0x44C084FC, 0x44F472B6, 0x4438BDF8),
+            null,
+        )
+        lassoFill.color = 0x123B82F6
         canvas.drawPath(tmpPath, lassoFill)
+        lassoAuraPaint.shader = softGrad
+        canvas.drawPath(tmpPath, lassoAuraPaint)
+        lassoCoreGlowPaint.shader = grad
+        canvas.drawPath(tmpPath, lassoCoreGlowPaint)
         drawDashedLasso(canvas, tmpPath)
     }
 

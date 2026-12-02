@@ -297,6 +297,66 @@ enum class UiColorScheme(
         darkBg = 0xFF1B160F,
         darkSurface = 0xFF261F15,
     ),
+    MINIMAL_DARK(
+        label = "Minimal Dark",
+        subtitle = "Monochrome black, grey & subtle red",
+        seedPrimary = 0xFFE53935,
+        seedSecondary = 0xFF71717A,
+        lightBg = 0xFFF4F4F5,
+        lightSurface = 0xFFFFFFFF,
+        darkBg = 0xFF000000,
+        darkSurface = 0xFF101012,
+    ),
+}
+
+enum class AppIconStyle(
+    val label: String,
+    val subtitle: String,
+    val aliasClassName: String,
+    val previewBg: Long,
+    val previewFg: Long,
+    val previewAccent: Long,
+) {
+    AUTO(
+        label = "Adaptive Auto",
+        subtitle = "Follows light & dark mode",
+        aliasClassName = "com.pronotes.app.LauncherDefault",
+        previewBg = 0xFF121318,
+        previewFg = 0xFFF4F4F5,
+        previewAccent = 0xFF3B82F6,
+    ),
+    OBSIDIAN(
+        label = "Obsidian Dark",
+        subtitle = "Always dark matte finish",
+        aliasClassName = "com.pronotes.app.LauncherObsidian",
+        previewBg = 0xFF0B0C10,
+        previewFg = 0xFFF3F4F6,
+        previewAccent = 0xFF60A5FA,
+    ),
+    CRIMSON_MONO(
+        label = "Minimal Crimson",
+        subtitle = "Black, grey & red accent",
+        aliasClassName = "com.pronotes.app.LauncherCrimson",
+        previewBg = 0xFF08080A,
+        previewFg = 0xFFF4F4F5,
+        previewAccent = 0xFFEF4444,
+    ),
+    BLUEPRINT(
+        label = "Sapphire Blue",
+        subtitle = "Classic deep studio blue",
+        aliasClassName = "com.pronotes.app.LauncherBlueprint",
+        previewBg = 0xFF1E3A8A,
+        previewFg = 0xFFFFFFFF,
+        previewAccent = 0xFF93C5FD,
+    ),
+    EMERALD(
+        label = "Botanical Green",
+        subtitle = "Forest notebook badge",
+        aliasClassName = "com.pronotes.app.LauncherEmerald",
+        previewBg = 0xFF14532D,
+        previewFg = 0xFFECFDF5,
+        previewAccent = 0xFF6EE7B7,
+    ),
 }
 
 @Immutable
@@ -403,6 +463,10 @@ data class AppSettings(
     val iosBottomNavBarExperimental: Boolean = true,
     val material3ExpressiveExperimental: Boolean = false,
     val showHoverTooltips: Boolean = true,
+    val appIcon: AppIconStyle = AppIconStyle.AUTO,
+    val autoSendCrashReports: Boolean = true,
+    val workspaceBgImage: String = "",
+    val workspaceBgOpacity: Float = 0.35f,
     // library
     val thumbCovers: Boolean = false,
     val pomodoroMinutes: Int = 25,
@@ -708,6 +772,10 @@ class SettingsStore private constructor(context: Context, file: String = "settin
             iosBottomNavBarExperimental = b("iosBottomNavBarExperimental", d.iosBottomNavBarExperimental),
             material3ExpressiveExperimental = b("material3ExpressiveExperimental", d.material3ExpressiveExperimental),
             showHoverTooltips = b("showHoverTooltips", d.showHoverTooltips),
+            appIcon = enumOf("appIcon", d.appIcon),
+            autoSendCrashReports = b("autoSendCrashReports", d.autoSendCrashReports),
+            workspaceBgImage = prefs.getString("workspaceBgImage", "") ?: "",
+            workspaceBgOpacity = prefs.getFloat("workspaceBgOpacity", d.workspaceBgOpacity).coerceIn(0.1f, 0.85f),
             thumbCovers = b("thumbCovers", d.thumbCovers),
             pomodoroMinutes = prefs.getInt("pomodoroMinutes", d.pomodoroMinutes),
             googleUid = prefs.getString("googleUid", "") ?: "",
@@ -870,6 +938,10 @@ class SettingsStore private constructor(context: Context, file: String = "settin
         putB("iosBottomNavBarExperimental", prev.iosBottomNavBarExperimental, s.iosBottomNavBarExperimental)
         putB("material3ExpressiveExperimental", prev.material3ExpressiveExperimental, s.material3ExpressiveExperimental)
         putB("showHoverTooltips", prev.showHoverTooltips, s.showHoverTooltips)
+        putS("appIcon", prev.appIcon.name, s.appIcon.name)
+        putB("autoSendCrashReports", prev.autoSendCrashReports, s.autoSendCrashReports)
+        putS("workspaceBgImage", prev.workspaceBgImage, s.workspaceBgImage)
+        putF("workspaceBgOpacity", prev.workspaceBgOpacity, s.workspaceBgOpacity.coerceIn(0.1f, 0.85f))
         putB("thumbCovers", prev.thumbCovers, s.thumbCovers)
         putI("pomodoroMinutes", prev.pomodoroMinutes, s.pomodoroMinutes)
         putS("googleUid", prev.googleUid, s.googleUid)

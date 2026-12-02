@@ -948,6 +948,7 @@ fun EditorScreen(
                                     }
                                     override fun onStickyTap(page: Int, x: Float, y: Float, existing: StickyItem?) = vm.openSticky(page, x, y, existing)
                                     override fun onStickyToggleCollapse(page: Int, sticky: StickyItem) = vm.toggleStickyCollapse(page, sticky)
+                                    override fun onStickyAutoCollapseOutside(page: Int, x: Float, y: Float) = vm.collapseExpandedStickiesOutside(page, x, y)
                                     override fun onStickyTogglePin(page: Int, sticky: StickyItem) = vm.toggleStickyPin(page, sticky)
                                     override fun onStickyChecklistToggle(page: Int, sticky: StickyItem, lineIndex: Int) =
                                         vm.toggleStickyCheckLine(page, sticky, lineIndex)
@@ -1258,21 +1259,23 @@ fun EditorScreen(
                         )
                     }
 
-                    // Anchored Caret Tool Settings Sheet (anchors cleanly from Fixed Bar OR Floating Pill & returns straight to clicked button)
+                    // Anchored Caret Tool Settings Sheet: simultaneous open & close transition anchored to the clicked tool button
                     var displayedPopover by remember { mutableStateOf<Tool?>(null) }
                     LaunchedEffect(activePopoverTool) {
-                        if (activePopoverTool != null) displayedPopover = activePopoverTool
-                        else if (displayedPopover != null) {
-                            kotlinx.coroutines.delay(if (reduceMotion) 0L else 190L)
-                            displayedPopover = null
+                        if (activePopoverTool != null) {
+                            displayedPopover = activePopoverTool
+                        } else if (displayedPopover != null) {
+                            kotlinx.coroutines.delay(if (reduceMotion) 0L else 175L)
+                            if (activePopoverTool == null) displayedPopover = null
                         }
                     }
                     displayedPopover?.let { popoverTool ->
+                        val activeForGeom = activePopoverTool ?: popoverTool
                         var popoverSize by remember { mutableStateOf(IntSize.Zero) }
                         val popW = if (popoverSize.width > 0) popoverSize.width else (340f * density).roundToInt()
                         val popH = if (popoverSize.height > 0) popoverSize.height else (420f * density).roundToInt()
                         val gapPx = (8f * density).roundToInt()
-                        val toolAnchorRect = toolAnchors[popoverTool]
+                        val toolAnchorRect = toolAnchors[activeForGeom]
                         val anchorInArea = if (toolAnchorRect != null && editorOriginInWindow != Offset.Unspecified) {
                             toolAnchorRect.center - editorOriginInWindow
                         } else null
@@ -1334,20 +1337,39 @@ fun EditorScreen(
                             properties = PopupProperties(focusable = true),
                         ) {
                             Box(Modifier.onSizeChanged { popoverSize = it }) {
-                                ToolPopoverCard(
-                                    tool = popoverTool,
-                                    visible = activePopoverTool != null,
-                                    vm = vm,
-                                    darkUi = darkUi,
-                                    caretSide = caretSide,
-                                    anchorInPopup = anchorInPopup,
-                                    onBrowseStickers = { showStickers = true },
-                                    onPickImage = { pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                                    onSelectionConverted = { newId ->
-                                        canvas?.selectItems(vm.selectionPage, setOf(newId))
+                                androidx.compose.animation.AnimatedContent(
+                                    targetState = activeForGeom,
+                                    transitionSpec = {
+                                        if (reduceMotion) {
+                                            androidx.compose.animation.fadeIn(androidx.compose.animation.core.snap()) togetherWith
+                                                androidx.compose.animation.fadeOut(androidx.compose.animation.core.snap())
+                                        } else {
+                                            (androidx.compose.animation.fadeIn(tween(170)) +
+                                                androidx.compose.animation.scaleIn(
+                                                    initialScale = 0.88f,
+                                                    animationSpec = spring(dampingRatio = 0.72f, stiffness = 460f),
+                                                )) togetherWith
+                                                (androidx.compose.animation.fadeOut(tween(130)) +
+                                                    androidx.compose.animation.scaleOut(targetScale = 0.88f, animationSpec = tween(130)))
+                                        }
                                     },
-                                    onDismiss = { activePopoverTool = null },
-                                )
+                                    label = "toolPopoverSwitch",
+                                ) { targetTool ->
+                                    ToolPopoverCard(
+                                        tool = targetTool,
+                                        visible = activePopoverTool != null,
+                                        vm = vm,
+                                        darkUi = darkUi,
+                                        caretSide = caretSide,
+                                        anchorInPopup = anchorInPopup,
+                                        onBrowseStickers = { showStickers = true },
+                                        onPickImage = { pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                                        onSelectionConverted = { newId ->
+                                            canvas?.selectItems(vm.selectionPage, setOf(newId))
+                                        },
+                                        onDismiss = { activePopoverTool = null },
+                                    )
+                                }
                             }
                         }
                     }
@@ -2621,24 +2643,8 @@ private fun EditorPageIndicatorPill(
                 )
             }
         }
-        if (!vm.readOnly && current?.isWhiteboard != true) {
-            AppSurface(
-                role = SurfaceRole.Capsule,
-                containerColor = pagePillBg,
-                contentColor = pagePillFg,
-                borderColor = scheme.outlineVariant.copy(alpha = 0.34f),
-                shape = appPillShape(),
-                shadowElevation = 4.dp,
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp),
-                onClick = { vm.manualExtendMode = true },
-            ) {
-                Text(
-                    text = "⇄ ${strings.pageExtend}",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = scheme.primary,
-                )
-            }
+        if (current != null && !vm.readOnly && current.isWhiteboard != true) {
+            // Extend Page toggle is now an icon-only control in TopBar
         }
     }
 }

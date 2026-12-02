@@ -26,9 +26,9 @@ typealias Pt = Pair<Float, Float>
 data class GestureConfig(
     val holdDelayMs: Long = 420L,
     val holdSlopDp: Float = 14f,
-    val circleWindowMs: Long = 3500L,
-    val circleHoldDelayMs: Long = 450L,
-    val circleEndRadiusDp: Float = 44f,
+    val circleWindowMs: Long = 12_000L,
+    val circleHoldDelayMs: Long = 680L,
+    val circleEndRadiusDp: Float = 36f,
     val loopClosingRatio: Float = 0.38f,
     val overlapLoopClosingRatio: Float = 0.28f,
     val overlapMinLengthRatio: Float = 2.0f,
@@ -202,14 +202,34 @@ class CircleDetector {
         mapPagePointToScreen: (page: Int, x: Float, y: Float) -> Pt,
     ): Boolean {
         val candidate = activeCandidate(nowMs, config) ?: return false
-        if (!isPen) {
+        if (!isPen && candidate.loop.size < 4) {
             reset()
             return false
         }
-        val (sx, sy) = mapPagePointToScreen(candidate.page, candidate.endX, candidate.endY)
-        val near = hypot(px - sx, py - sy) < config.circleEndRadiusDp * density
+        val thresh = config.circleEndRadiusDp * density
+        val loop = candidate.loop
+        var minD = Float.MAX_VALUE
+        if (loop.size == 1) {
+            val s = mapPagePointToScreen(candidate.page, loop[0].first, loop[0].second)
+            minD = hypot(px - s.first, py - s.second)
+        } else if (loop.size >= 2) {
+            // Check distance to ANY part along the raw shape perimeter (step sub-sampled for O(1)-feel speed)
+            val step = (loop.size / 48).coerceAtLeast(1)
+            var prev = mapPagePointToScreen(candidate.page, loop[0].first, loop[0].second)
+            var idx = step
+            while (idx < loop.size) {
+                val cur = mapPagePointToScreen(candidate.page, loop[idx].first, loop[idx].second)
+                val d = segDist(px to py, prev, cur)
+                if (d < minD) minD = d
+                prev = cur
+                idx += step
+            }
+            val lastScreen = mapPagePointToScreen(candidate.page, loop.last().first, loop.last().second)
+            val dLast = segDist(px to py, prev, lastScreen)
+            if (dLast < minD) minD = dLast
+        }
+        val near = minD <= thresh
         if (!near) {
-            reset()
             return false
         }
         state = State.HoldArmed(candidate, px, py, nowMs)

@@ -201,6 +201,21 @@ fun SupportScreen(onBack: () -> Unit) {
                 FeedbackDialog(initialCategory = "Bug Report", onDismiss = { showBugDialog = false })
             }
 
+            Spacer(Modifier.height(14.dp))
+            OutlinedButton(
+                onClick = {
+                    runCatching {
+                        context.startActivity(
+                            Intent(Intent.ACTION_VIEW, Uri.parse("https://itznikk.github.io/ProNotes/"))
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
+                    }
+                },
+                shape = CircleShape,
+            ) {
+                Text("Visit Official Website · Feature Guides & FAQ")
+            }
+
             if (Support.upiEnabled) {
                 Spacer(Modifier.height(22.dp))
                 Text("Optional developer tip (UPI)", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

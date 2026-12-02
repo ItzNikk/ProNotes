@@ -348,6 +348,7 @@ internal fun NoteCanvasView.handleFingers(e: MotionEvent, action: Int) {
                     val (dx, dy) = toDoc(e.x, e.y)
                     val pi = pageAt(dx, dy)
                     val (lx, ly) = toLocal(e.x, e.y, pi)
+                    if (!readOnly) host.onStickyAutoCollapseOutside(pi, lx, ly)
                     val hitPad = (12f / scale).coerceIn(8f, 24f)
                     val hitText = if (!readOnly) {
                         pages.getOrNull(pi)?.items?.filterIsInstance<TextItem>()?.lastOrNull { t ->

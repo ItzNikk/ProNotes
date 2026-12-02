@@ -14,6 +14,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
@@ -156,6 +158,7 @@ object HandwritingRecognizer {
     }
 
     private val recognizers = ConcurrentHashMap<String, DigitalInkRecognizer>()
+    private val mlKitMutex = Mutex()
     private val _modelState = MutableStateFlow(HandwritingModelState.IDLE)
     val modelState: StateFlow<HandwritingModelState> = _modelState.asStateFlow()
 
@@ -195,7 +198,7 @@ object HandwritingRecognizer {
     }
 
     suspend fun refreshDownloadedModels() = withContext(Dispatchers.IO) {
-        val manager = RemoteModelManager.getInstance()
+        val manager = runCatching { RemoteModelManager.getInstance() }.getOrNull() ?: return@withContext
         val ready = mutableSetOf<String>()
         for (lang in supportedLanguages) {
             val model = buildModel(lang.mlKitTag) ?: continue
@@ -212,6 +215,8 @@ object HandwritingRecognizer {
             val ok = ensureModelReady(lang.mlKitTag)
             if (ok) _downloadedTags.value = _downloadedTags.value + lang.tag
             ok
+        } catch (_: Throwable) {
+            false
         } finally {
             _downloadingTags.value = _downloadingTags.value - lang.tag
         }
@@ -234,8 +239,14 @@ object HandwritingRecognizer {
 
     suspend fun ensureModelReady(languageTag: String = "en-US"): Boolean = withContext(Dispatchers.IO) {
         val resolvedTag = findLanguage(languageTag).mlKitTag
-        val model = buildModel(resolvedTag) ?: return@withContext false
-        val manager = RemoteModelManager.getInstance()
+        val model = buildModel(resolvedTag) ?: run {
+            _modelState.value = HandwritingModelState.OFFLINE_FALLBACK
+            return@withContext false
+        }
+        val manager = runCatching { RemoteModelManager.getInstance() }.getOrNull() ?: run {
+            _modelState.value = HandwritingModelState.OFFLINE_FALLBACK
+            return@withContext false
+        }
         val alreadyDownloaded = runCatching { manager.isModelDownloaded(model).await() }.getOrDefault(false)
         if (alreadyDownloaded) {
             _modelState.value = HandwritingModelState.READY
@@ -271,66 +282,70 @@ object HandwritingRecognizer {
         languageTag: String = "en-US",
         allowFallback: Boolean = true,
     ): HandwritingRecognitionResult = withContext(Dispatchers.Default) {
-        val cleaned = preprocessStrokes(strokes)
-        if (cleaned.isEmpty()) return@withContext HandwritingRecognitionResult("")
+        runCatching {
+            val cleaned = preprocessStrokes(strokes)
+            if (cleaned.isEmpty()) return@withContext HandwritingRecognitionResult("")
 
-        val isLatinOrMathFriendly = findLanguage(languageTag).let { !it.isRtl }
+            val isLatinOrMathFriendly = findLanguage(languageTag).let { !it.isRtl }
 
-        // Split multi-line ink blocks cleanly so ML Kit never merges lines or loses symbols/numbers
-        val lineGroups = splitIntoReadingLines(cleaned)
-        if (lineGroups.size > 1) {
-            val lineTexts = ArrayList<String>(lineGroups.size)
-            val altPerLine = ArrayList<List<String>>(lineGroups.size)
-            var usedMl = false
-            var rollingCtx = preContext.takeLast(20)
-            for (lineStrokes in lineGroups) {
-                val res = recognizeSingleLine(
-                    strokes = lineStrokes,
-                    writingWidth = writingWidth,
-                    writingHeight = 0f,
-                    preContext = rollingCtx,
-                    languageTag = languageTag,
-                    allowFallback = allowFallback,
-                    boostSymbols = isLatinOrMathFriendly,
-                )
-                if (res.text.isNotBlank()) {
-                    lineTexts.add(res.text)
-                    altPerLine.add(res.candidates.ifEmpty { listOf(res.text) })
-                    rollingCtx = (rollingCtx + " " + res.text).trim().takeLast(20)
-                    if (res.usedMlKit) usedMl = true
-                }
-            }
-            val joined = lineTexts.joinToString("\n")
-            if (joined.isBlank()) return@withContext HandwritingRecognitionResult("")
-            val candidates = LinkedHashSet<String>().apply {
-                add(joined)
-                // Build a few top-ranked multi-line alternatives from lines that have runner-up readings
-                for (li in altPerLine.indices) {
-                    val alts = altPerLine[li]
-                    if (alts.size > 1) {
-                        val copy = lineTexts.toMutableList()
-                        copy[li] = alts[1]
-                        add(copy.joinToString("\n"))
+            // Split multi-line ink blocks cleanly so ML Kit never merges lines or loses symbols/numbers
+            val lineGroups = splitIntoReadingLines(cleaned)
+            if (lineGroups.size > 1) {
+                val lineTexts = ArrayList<String>(lineGroups.size)
+                val altPerLine = ArrayList<List<String>>(lineGroups.size)
+                var usedMl = false
+                var rollingCtx = preContext.takeLast(20)
+                for (lineStrokes in lineGroups) {
+                    val res = recognizeSingleLine(
+                        strokes = lineStrokes,
+                        writingWidth = writingWidth,
+                        writingHeight = 0f,
+                        preContext = rollingCtx,
+                        languageTag = languageTag,
+                        allowFallback = allowFallback,
+                        boostSymbols = isLatinOrMathFriendly,
+                    )
+                    if (res.text.isNotBlank()) {
+                        lineTexts.add(res.text)
+                        altPerLine.add(res.candidates.ifEmpty { listOf(res.text) })
+                        rollingCtx = (rollingCtx + " " + res.text).trim().takeLast(20)
+                        if (res.usedMlKit) usedMl = true
                     }
-                    if (size >= 5) break
                 }
-            }.toList()
-            return@withContext HandwritingRecognitionResult(
-                text = joined,
-                candidates = candidates,
-                usedMlKit = usedMl,
-            )
-        }
+                val joined = lineTexts.joinToString("\n")
+                if (joined.isBlank()) return@withContext HandwritingRecognitionResult("")
+                val candidates = LinkedHashSet<String>().apply {
+                    add(joined)
+                    // Build a few top-ranked multi-line alternatives from lines that have runner-up readings
+                    for (li in altPerLine.indices) {
+                        val alts = altPerLine[li]
+                        if (alts.size > 1) {
+                            val copy = lineTexts.toMutableList()
+                            copy[li] = alts[1]
+                            add(copy.joinToString("\n"))
+                        }
+                        if (size >= 5) break
+                    }
+                }.toList()
+                return@withContext HandwritingRecognitionResult(
+                    text = joined,
+                    candidates = candidates,
+                    usedMlKit = usedMl,
+                )
+            }
 
-        recognizeSingleLine(
-            strokes = cleaned,
-            writingWidth = writingWidth,
-            writingHeight = writingHeight,
-            preContext = preContext,
-            languageTag = languageTag,
-            allowFallback = allowFallback,
-            boostSymbols = isLatinOrMathFriendly,
-        )
+            recognizeSingleLine(
+                strokes = cleaned,
+                writingWidth = writingWidth,
+                writingHeight = writingHeight,
+                preContext = preContext,
+                languageTag = languageTag,
+                allowFallback = allowFallback,
+                boostSymbols = isLatinOrMathFriendly,
+            )
+        }.getOrElse {
+            HandwritingRecognitionResult("")
+        }
     }
 
     private suspend fun recognizeSingleLine(
@@ -402,7 +417,10 @@ object HandwritingRecognizer {
      * Lightly denoises high-frequency stylus jitter while strictly preserving corners and dots.
      */
     private fun preprocessStrokes(raw: List<List<TimedStrokePoint>>): List<List<TimedStrokePoint>> {
-        val nonEmpty = raw.filter { it.isNotEmpty() }
+        val nonEmpty = raw.take(256).mapNotNull { stroke ->
+            val valid = stroke.filter { it.x.isFinite() && it.y.isFinite() }
+            if (valid.isEmpty()) null else valid
+        }
         if (nonEmpty.isEmpty()) return emptyList()
 
         // Estimate scale for adaptive minimum-step deduplication
@@ -581,9 +599,6 @@ object HandwritingRecognizer {
         val resolvedTag = findLanguage(languageTag).mlKitTag
         if (!ensureModelReady(resolvedTag)) return null
         val model = buildModel(resolvedTag) ?: return null
-        val recognizer = recognizers.getOrPut(resolvedTag) {
-            DigitalInkRecognition.getClient(DigitalInkRecognizerOptions.builder(model).build())
-        }
 
         var minX = Float.MAX_VALUE
         var minY = Float.MAX_VALUE
@@ -591,9 +606,11 @@ object HandwritingRecognizer {
         var maxY = -Float.MAX_VALUE
         val strokeHeights = ArrayList<Float>(strokes.size)
         for (stroke in strokes) {
+            if (stroke.isEmpty()) continue
             var sLoY = Float.MAX_VALUE
             var sHiY = -Float.MAX_VALUE
             for (pt in stroke) {
+                if (!pt.x.isFinite() || !pt.y.isFinite()) continue
                 if (pt.x < minX) minX = pt.x
                 if (pt.y < minY) minY = pt.y
                 if (pt.x > maxX) maxX = pt.x
@@ -602,9 +619,9 @@ object HandwritingRecognizer {
                 if (pt.y > sHiY) sHiY = pt.y
             }
             val sh = sHiY - sLoY
-            if (sh >= 4f) strokeHeights.add(sh)
+            if (sh.isFinite() && sh >= 4f) strokeHeights.add(sh)
         }
-        if (!minX.isFinite() || !minY.isFinite()) return null
+        if (!minX.isFinite() || !minY.isFinite() || !maxX.isFinite() || !maxY.isFinite()) return null
 
         val rawW = (maxX - minX).coerceAtLeast(1f)
         val rawH = (maxY - minY).coerceAtLeast(1f)
@@ -616,50 +633,74 @@ object HandwritingRecognizer {
         }
 
         // Scale strokes uniformly into ML Kit's sweet-spot glyph height (~84px) so tiny or giant writing is crystal clear
-        val scale = (84f / refHeight).coerceIn(0.25f, 6.0f)
+        val scale = (84f / refHeight.coerceAtLeast(1f)).coerceIn(0.25f, 6.0f)
         val scaledW = rawW * scale
         val scaledH = rawH * scale
         val padX = max(56f, scaledW * 0.20f)
         val padY = max(48f, scaledH * 0.35f)
 
-        val inkBuilder = Ink.builder()
-        var monotonicT = 0L
-        for (stroke in strokes) {
-            val sb = Ink.Stroke.builder()
-            var prevRawT = stroke.first().tMs
-            for (i in stroke.indices) {
-                val pt = stroke[i]
-                if (i > 0) {
-                    val delta = (pt.tMs - prevRawT).coerceIn(4L, 65L)
-                    monotonicT += delta
-                    prevRawT = pt.tMs
+        val ink = runCatching {
+            val inkBuilder = Ink.builder()
+            var monotonicT = 0L
+            for (stroke in strokes) {
+                if (stroke.isEmpty()) continue
+                val sb = Ink.Stroke.builder()
+                var prevRawT = stroke.first().tMs
+                var addedPts = 0
+                for (i in stroke.indices) {
+                    val pt = stroke[i]
+                    if (!pt.x.isFinite() || !pt.y.isFinite()) continue
+                    if (addedPts > 0) {
+                        val delta = (pt.tMs - prevRawT).coerceIn(4L, 65L)
+                        monotonicT += delta
+                        prevRawT = pt.tMs
+                    }
+                    val sx = (pt.x - minX) * scale + padX
+                    val sy = (pt.y - minY) * scale + padY
+                    if (sx.isFinite() && sy.isFinite()) {
+                        sb.addPoint(Ink.Point.create(sx, sy, monotonicT))
+                        addedPts++
+                    }
                 }
-                val sx = (pt.x - minX) * scale + padX
-                val sy = (pt.y - minY) * scale + padY
-                sb.addPoint(Ink.Point.create(sx, sy, monotonicT))
+                if (addedPts > 0) {
+                    monotonicT += 90L
+                    inkBuilder.addStroke(sb.build())
+                }
             }
-            monotonicT += 90L
-            inkBuilder.addStroke(sb.build())
+            inkBuilder.build()
+        }.getOrNull() ?: return null
+
+        if (ink.strokes.isEmpty()) return null
+
+        val safeWriteW = if (writingWidth.isFinite() && writingWidth > 1f) writingWidth * scale else 0f
+        val safeWriteH = if (writingHeight.isFinite() && writingHeight > 1f) writingHeight * scale else 0f
+        val areaW = max(scaledW + padX * 2f, safeWriteW).coerceIn(220f, 16000f)
+        val areaH = max(scaledH + padY * 2f, safeWriteH).coerceIn(160f, 16000f)
+        val context = runCatching {
+            RecognitionContext.builder()
+                .setWritingArea(WritingArea(areaW, areaH))
+                .setPreContext(preContext.takeLast(20))
+                .build()
+        }.getOrNull() ?: return null
+
+        // Serialize ML Kit DigitalInkRecognizer calls: native recognizer client is not safe for concurrent invocations.
+        return mlKitMutex.withLock {
+            runCatching {
+                val recognizer = recognizers.getOrPut(resolvedTag) {
+                    DigitalInkRecognition.getClient(DigitalInkRecognizerOptions.builder(model).build())
+                }
+                val result = recognizer.recognize(ink, context).await()
+                val ranked = result.candidates
+                    .map { it.text.trim() }
+                    .filter { it.isNotEmpty() }
+                    .distinct()
+                    .take(10)
+                val best = ranked.firstOrNull().orEmpty()
+                HandwritingRecognitionResult(text = best, candidates = ranked, usedMlKit = true)
+            }.onFailure {
+                recognizers.remove(resolvedTag)
+            }.getOrNull()
         }
-        val ink = inkBuilder.build()
-
-        val areaW = max(scaledW + padX * 2f, if (writingWidth > 1f) writingWidth * scale else 0f).coerceAtLeast(220f)
-        val areaH = max(scaledH + padY * 2f, if (writingHeight > 1f) writingHeight * scale else 0f).coerceAtLeast(160f)
-        val context = RecognitionContext.builder()
-            .setWritingArea(WritingArea(areaW, areaH))
-            .setPreContext(preContext.takeLast(20))
-            .build()
-
-        return runCatching {
-            val result = recognizer.recognize(ink, context).await()
-            val ranked = result.candidates
-                .map { it.text.trim() }
-                .filter { it.isNotEmpty() }
-                .distinct()
-                .take(10)
-            val best = ranked.firstOrNull().orEmpty()
-            HandwritingRecognitionResult(text = best, candidates = ranked, usedMlKit = true)
-        }.getOrNull()
     }
 
     /**
@@ -783,10 +824,12 @@ object HandwritingRecognizer {
             if (norm == "he") "iw" else null,
             if (norm == "fil") "tl" else null,
         ).distinct()
-        val identifier = candidates.firstNotNullOfOrNull { tag ->
-            runCatching { DigitalInkRecognitionModelIdentifier.fromLanguageTag(tag) }.getOrNull()
-        } ?: DigitalInkRecognitionModelIdentifier.EN_US
-        return DigitalInkRecognitionModel.builder(identifier).build()
+        return runCatching {
+            val identifier = candidates.firstNotNullOfOrNull { tag ->
+                runCatching { DigitalInkRecognitionModelIdentifier.fromLanguageTag(tag) }.getOrNull()
+            } ?: DigitalInkRecognitionModelIdentifier.EN_US
+            DigitalInkRecognitionModel.builder(identifier).build()
+        }.getOrNull()
     }
 
     /** Estimates a natural canvas font size from the median stroke height of handwritten ink. */

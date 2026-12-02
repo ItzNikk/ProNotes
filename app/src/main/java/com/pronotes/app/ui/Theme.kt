@@ -160,10 +160,11 @@ fun ProNotesTheme(content: @Composable () -> Unit) {
     val settings by remember(store) {
         store.select { it.toThemeSlice() }
     }.collectAsStateWithLifecycle(initialValue = remember(store) { store.settings.value.toThemeSlice() })
-    val dark = when (settings.themeMode) {
-        ThemeMode.SYSTEM -> isSystemInDarkTheme()
-        ThemeMode.LIGHT -> false
-        ThemeMode.DARK -> true
+    val dark = when {
+        settings.uiColorScheme == UiColorScheme.MINIMAL_DARK && settings.themeMode != ThemeMode.LIGHT -> true
+        settings.themeMode == ThemeMode.SYSTEM -> isSystemInDarkTheme()
+        settings.themeMode == ThemeMode.LIGHT -> false
+        else -> true
     }
     val view = androidx.compose.ui.platform.LocalView.current
     if (!view.isInEditMode) {
@@ -176,70 +177,137 @@ fun ProNotesTheme(content: @Composable () -> Unit) {
         }
     }
     val uiScheme = settings.uiColorScheme
+    val minimalMono = uiScheme == UiColorScheme.MINIMAL_DARK
     val colorful = uiScheme == UiColorScheme.COLORFUL
+    val expressive = settings.material3ExpressiveExperimental
     val accent = settings.accent
-    val schemeBundle = remember(uiScheme, accent) {
+    val schemeBundle = remember(uiScheme, accent, expressive) {
+        if (minimalMono) {
+            // True Minimal Monochrome Dark & Light (black/grey/white + subtle crimson red accent; zero rainbow colors)
+            val redAccent = Color(0xFFEF4444)
+            val lightMono = lightColorScheme(
+                primary = Color(0xFFDC2626),
+                onPrimary = Color.White,
+                primaryContainer = Color(0xFFFEE2E2),
+                onPrimaryContainer = Color(0xFF7F1D1D),
+                secondary = Color(0xFF52525B),
+                onSecondary = Color.White,
+                secondaryContainer = Color(0xFFE4E4E7),
+                onSecondaryContainer = Color(0xFF18181B),
+                tertiary = Color(0xFF3F3F46),
+                tertiaryContainer = Color(0xFFF4F4F5),
+                onTertiaryContainer = Color(0xFF18181B),
+                background = Color(0xFFF4F4F5),
+                onBackground = Color(0xFF09090B),
+                surface = Color(0xFFFFFFFF),
+                onSurface = Color(0xFF09090B),
+                surfaceVariant = Color(0xFFE4E4E7),
+                onSurfaceVariant = Color(0xFF52525B),
+                surfaceContainer = Color(0xFFECECEE),
+                surfaceContainerLow = Color(0xFFFAFAFA),
+                surfaceContainerHigh = Color(0xFFE4E4E7),
+                outline = Color(0xFFA1A1AA),
+                outlineVariant = Color(0xFFD4D4D8),
+                error = Color(0xFFDC2626),
+            )
+            val darkMono = darkColorScheme(
+                primary = redAccent,
+                onPrimary = Color(0xFF09090B),
+                primaryContainer = Color(0xFF2B1113),
+                onPrimaryContainer = Color(0xFFFECACA),
+                secondary = Color(0xFFA1A1AA),
+                onSecondary = Color(0xFF09090B),
+                secondaryContainer = Color(0xFF222226),
+                onSecondaryContainer = Color(0xFFF4F4F5),
+                tertiary = Color(0xFFD4D4D8),
+                tertiaryContainer = Color(0xFF1C1C20),
+                onTertiaryContainer = Color(0xFFE4E4E7),
+                background = Color(0xFF000000),
+                onBackground = Color(0xFFF4F4F5),
+                surface = Color(0xFF0C0C0E),
+                onSurface = Color(0xFFF4F4F5),
+                surfaceVariant = Color(0xFF1A1A1E),
+                onSurfaceVariant = Color(0xFF9CA3AF),
+                surfaceContainer = Color(0xFF101013),
+                surfaceContainerLow = Color(0xFF09090B),
+                surfaceContainerHigh = Color(0xFF18181C),
+                outline = Color(0xFF3F3F46),
+                outlineVariant = Color(0xFF27272A),
+                error = Color(0xFFEF4444),
+            )
+            return@remember Triple(lightMono, darkMono, Color(0xFFDC2626) to redAccent)
+        }
         val schemePrimary = Color(uiScheme.seedPrimary)
         val primary = if (uiScheme == UiColorScheme.SLATE_STUDIO) Color(accent.argb) else if (colorful) schemePrimary else lerp(schemePrimary, Color(accent.argb), 0.35f)
         val secondary = Color(uiScheme.seedSecondary)
         val lightBg = Color(uiScheme.lightBg)
         val lightSurf = Color(uiScheme.lightSurface)
-        val lightVar = if (colorful) Color(0xFFE9E4FB) else lerp(lightBg, schemePrimary, 0.06f)
+        val lightVar = if (colorful || expressive) lerp(lightBg, primary, 0.12f) else lerp(lightBg, schemePrimary, 0.06f)
 
         val light = lightColorScheme(
             primary = primary,
             onPrimary = if (contrastRatio(primary, Color.White) >= contrastRatio(primary, Color(0xFF101218))) Color.White else Color(0xFF101218),
-            primaryContainer = lerp(primary, lightSurf, 0.84f),
+            primaryContainer = lerp(primary, lightSurf, if (expressive) 0.70f else 0.84f),
             onPrimaryContainer = lerp(primary, Color(0xFF1F2421), 0.35f),
             secondary = secondary,
-            onSecondary = if (colorful) Color.White else Color(0xFF111827),
-            tertiary = if (colorful) Color(0xFFB53C58) else primary,
-            tertiaryContainer = if (colorful) Color(0xFFFFD9E1) else lightVar,
-            onTertiaryContainer = if (colorful) Color(0xFF450C20) else Color(0xFF181A1F),
-            secondaryContainer = if (colorful) Color(0xFFB5F2E8) else lightVar,
-            onSecondaryContainer = if (colorful) Color(0xFF093E3B) else Color(0xFF181A1F),
+            onSecondary = if (colorful || expressive) Color.White else Color(0xFF111827),
+            tertiary = when {
+                expressive -> Color(0xFFE11D48)
+                colorful -> Color(0xFFB53C58)
+                else -> primary
+            },
+            tertiaryContainer = if (colorful || expressive) Color(0xFFFFD9E1) else lightVar,
+            onTertiaryContainer = if (colorful || expressive) Color(0xFF450C20) else Color(0xFF181A1F),
+            secondaryContainer = if (colorful || expressive) lerp(secondary, lightSurf, 0.72f) else lightVar,
+            onSecondaryContainer = if (colorful || expressive) Color(0xFF093E3B) else Color(0xFF181A1F),
             background = lightBg,
             onBackground = Color(0xFF181A1F),
             surface = lightSurf,
             onSurface = Color(0xFF181A1F),
             surfaceVariant = lightVar,
             onSurfaceVariant = Color(0xFF565B64),
-            surfaceContainer = lightVar,
-            surfaceContainerHigh = if (colorful) Color(0xFFF1E8FF) else lerp(lightSurf, Color.White, 0.64f),
+            surfaceContainer = if (expressive) lerp(lightVar, primary, 0.06f) else lightVar,
+            surfaceContainerLow = if (expressive) lerp(lightSurf, primary, 0.05f) else lightSurf,
+            surfaceContainerHigh = if (expressive) lerp(lightSurf, primary, 0.14f) else if (colorful) Color(0xFFF1E8FF) else lerp(lightSurf, Color.White, 0.64f),
             outline = Color(0xFF9EA3AE),
             outlineVariant = lerp(lightVar, Color(0xFF9EA3AE), 0.25f),
             error = Color(0xFFDC2626),
         )
         val darkBg = Color(uiScheme.darkBg)
         val darkSurf = Color(uiScheme.darkSurface)
-        val darkVar = lerp(darkSurf, Color.White, 0.05f)
+        val darkVar = if (expressive) lerp(darkSurf, primary, 0.14f) else lerp(darkSurf, Color.White, 0.05f)
         val darkPrimary = if (accent == AccentColor.GRAPHITE && uiScheme == UiColorScheme.SLATE_STUDIO) {
             Color(0xFF93C5FD)
         } else {
-            lerp(primary, Color.White, 0.26f)
+            lerp(primary, Color.White, if (expressive) 0.34f else 0.26f)
         }
         val darkScheme = darkColorScheme(
             primary = darkPrimary,
             onPrimary = Color(0xFF0A0D14),
-            primaryContainer = lerp(darkSurf, primary, 0.34f),
-            onPrimaryContainer = Color(0xFFF1F5F9),
-            secondary = if (colorful) Color(0xFF7ADFD3) else lerp(secondary, Color.White, 0.18f),
+            primaryContainer = lerp(darkSurf, primary, if (expressive) 0.52f else 0.34f),
+            onPrimaryContainer = Color(0xFFF8FAFC),
+            secondary = if (colorful || expressive) Color(0xFF7ADFD3) else lerp(secondary, Color.White, 0.18f),
             onSecondary = Color(0xFF0A2020),
-            tertiary = if (colorful) Color(0xFFFFA8BB) else darkPrimary,
-            tertiaryContainer = if (colorful) Color(0xFF58213A) else darkVar,
-            onTertiaryContainer = if (colorful) Color(0xFFFFD9E1) else Color(0xFFF3F4F6),
-            secondaryContainer = if (colorful) Color(0xFF154944) else darkVar,
-            onSecondaryContainer = if (colorful) Color(0xFFB5F2E8) else Color(0xFFF3F4F6),
+            tertiary = when {
+                expressive -> Color(0xFFFF8FAB)
+                colorful -> Color(0xFFFFA8BB)
+                else -> darkPrimary
+            },
+            tertiaryContainer = if (colorful || expressive) Color(0xFF5B1D3D) else darkVar,
+            onTertiaryContainer = if (colorful || expressive) Color(0xFFFFD9E1) else Color(0xFFF3F4F6),
+            secondaryContainer = if (colorful || expressive) lerp(darkSurf, secondary, 0.38f) else darkVar,
+            onSecondaryContainer = if (colorful || expressive) Color(0xFFB5F2E8) else Color(0xFFF3F4F6),
             background = darkBg,
             onBackground = Color(0xFFF3F4F6),
             surface = darkSurf,
             onSurface = Color(0xFFF3F4F6),
             surfaceVariant = darkVar,
             onSurfaceVariant = Color(0xFFA7ACB8),
-            surfaceContainer = lerp(darkBg, darkSurf, 0.65f),
-            surfaceContainerHigh = if (colorful) Color(0xFF342754) else lerp(darkSurf, Color.White, 0.08f),
+            surfaceContainer = if (expressive) lerp(darkBg, primary, 0.10f) else lerp(darkBg, darkSurf, 0.65f),
+            surfaceContainerLow = if (expressive) lerp(darkSurf, primary, 0.09f) else darkSurf,
+            surfaceContainerHigh = if (expressive) lerp(darkSurf, primary, 0.22f) else if (colorful) Color(0xFF342754) else lerp(darkSurf, Color.White, 0.08f),
             outline = Color(0xFF5A5E6A),
-            outlineVariant = lerp(darkSurf, Color.White, 0.12f),
+            outlineVariant = if (expressive) lerp(darkPrimary, Color.White, 0.15f).copy(alpha = 0.28f) else lerp(darkSurf, Color.White, 0.12f),
             error = Color(0xFFF28B82),
         )
         Triple(light, darkScheme, primary to darkPrimary)
@@ -249,8 +317,8 @@ fun ProNotesTheme(content: @Composable () -> Unit) {
     val primary = schemeBundle.third.first
     val darkPrimary = schemeBundle.third.second
 
-    // Vibrant multi-stop colorful UI gradient for headings & expressive titles (memoized to avoid relayout).
-    val enableGradients = settings.gradientTitles || settings.colorfulUiText || colorful
+    // Vibrant multi-stop colorful UI gradient for headings & expressive titles (disabled in Minimal Monochrome Dark).
+    val enableGradients = !minimalMono && (settings.gradientTitles || settings.colorfulUiText || colorful || expressive)
     val gradient = remember(enableGradients, dark, primary, darkPrimary) {
         if (enableGradients) {
             if (dark) {
@@ -272,8 +340,8 @@ fun ProNotesTheme(content: @Composable () -> Unit) {
             null
         }
     }
-    val subGradient = remember(settings.colorfulUiText, dark) {
-        if (settings.colorfulUiText) {
+    val subGradient = remember(settings.colorfulUiText, minimalMono, dark) {
+        if (!minimalMono && settings.colorfulUiText) {
             if (dark) {
                 listOf(Color(0xFF7DD3FC), Color(0xFFD8B4FE), Color(0xFFF9A8D4))
             } else {
@@ -283,12 +351,11 @@ fun ProNotesTheme(content: @Composable () -> Unit) {
             null
         }
     }
-    val expressive = settings.material3ExpressiveExperimental
     val typography = remember(settings.appFont, gradient, subGradient, expressive) {
         typographyFor(settings.appFont, gradient, subGradient, expressive)
     }
     val roundnessValue = if (expressive) {
-        (settings.cornerRoundnessDp + 6f).coerceIn(14f, 34f)
+        (settings.cornerRoundnessDp + 8f).coerceIn(18f, 36f)
     } else {
         settings.cornerRoundnessDp.coerceIn(8f, 32f)
     }
@@ -412,6 +479,11 @@ internal fun workspaceBackground(base: Color = MaterialTheme.colorScheme.backgro
     val scheme = MaterialTheme.colorScheme
     val dark = base.luminance() < 0.45f
     val stops = when {
+        dark && LocalUiColorScheme.current == UiColorScheme.MINIMAL_DARK -> listOf(
+            Color(0xFF000000),
+            Color(0xFF070709),
+            Color(0xFF000000),
+        )
         dark && LocalUiColorScheme.current == UiColorScheme.COLORFUL -> listOf(
             lerp(Color(0xFF040508), scheme.primary, 0.08f),
             Color(0xFF05060A),
@@ -432,4 +504,50 @@ internal fun workspaceBackground(base: Color = MaterialTheme.colorScheme.backgro
         else -> listOf(base, base)
     }
     return Brush.verticalGradient(stops)
+}
+
+/**
+ * Custom user wallpaper rendered softly behind outer screens (Documents, Settings, Reader Hub)
+ * without ever altering notebook pages or ink.
+ */
+@Composable
+fun WorkspaceBackdropWallpaper(
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val store = remember(context) { SettingsStore.get(context) }
+    val bgSpec by remember(store) {
+        store.select { it.workspaceBgImage to it.workspaceBgOpacity }
+    }.collectAsStateWithLifecycle(initialValue = remember(store) { store.settings.value.let { it.workspaceBgImage to it.workspaceBgOpacity } })
+    val path = bgSpec.first
+    val opacity = bgSpec.second.coerceIn(0.1f, 0.85f)
+    if (path.isBlank()) return
+
+    val bitmap by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(initialValue = null, path) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val f = java.io.File(path)
+                if (!f.exists()) return@runCatching null
+                val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                android.graphics.BitmapFactory.decodeFile(f.absolutePath, bounds)
+                var sample = 1
+                while (bounds.outWidth / sample > 1600 || bounds.outHeight / sample > 1600) sample *= 2
+                val opts = android.graphics.BitmapFactory.Options().apply {
+                    inSampleSize = sample
+                    inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
+                }
+                android.graphics.BitmapFactory.decodeFile(f.absolutePath, opts)?.let {
+                    androidx.compose.ui.graphics.asImageBitmap(it)
+                }
+            }.getOrNull()
+        }
+    }
+    val bmp = bitmap ?: return
+    androidx.compose.foundation.Image(
+        bitmap = bmp,
+        contentDescription = null,
+        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+        alpha = opacity,
+        modifier = modifier,
+    )
 }

@@ -1,1145 +1,1507 @@
 <!DOCTYPE html>
 <html lang="en" class="dark">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="theme-color" content="#04050a" />
-  <meta name="description" content="Pro Notes — Precision handwriting, sticky notes, PDF annotation, mind maps, and study workspace for Android tablets and phones." />
-  <title>Pro Notes — Precision Handwriting & PDF Studio for Android</title>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ProNotes — Precision Stylus Studio &amp; Document Engine for Android</title>
+  <meta
+    name="description"
+    content="ProNotes is a native Jetpack Ink note-taking, PDF annotation, e-book reading, and handwritten math & OCR studio built for Android tablets and foldables."
+  />
+  <meta name="theme-color" content="#030407" />
+  <meta property="og:title" content="ProNotes — Precision Stylus Studio for Android" />
+  <meta
+    property="og:description"
+    content="Low-latency hardware ink, Circle-to-Lasso selection, expandable side wings, on-device handwriting-to-text, Minimal Dark mode, and encrypted backups."
+  />
+  <meta property="og:type" content="website" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap"
+    rel="stylesheet"
+  />
   <style>
     :root {
-      color-scheme: dark;
-      --bg: #04050a;
-      --bg-elev: #0b0e18;
-      --surface: rgba(17, 21, 34, 0.72);
-      --surface-strong: rgba(22, 27, 44, 0.9);
-      --border: rgba(255, 255, 255, 0.09);
-      --border-glow: rgba(96, 165, 250, 0.42);
-      --text: #f3f6fc;
-      --muted: #98a2b8;
-      --blue: #3b82f6;
-      --cyan: #22d3ee;
-      --violet: #a855f7;
-      --pink: #ec4899;
-      --emerald: #10b981;
-      --amber: #f59e0b;
-      --radius: 24px;
+      --bg: #030407;
+      --bg-elev: #0a0c12;
+      --surface: rgba(15, 18, 26, 0.72);
+      --surface-strong: rgba(20, 24, 34, 0.88);
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.16);
+      --text: #f5f7fb;
+      --text-soft: #9aa3b2;
+      --text-muted: #656e7f;
+      --accent: #e5484d;
+      --accent-soft: rgba(229, 72, 77, 0.16);
+      --indigo: #6e7bff;
+      --indigo-soft: rgba(110, 123, 255, 0.14);
+      --emerald: #3dd68c;
+      --radius-lg: 24px;
+      --radius-md: 16px;
+      --radius-sm: 12px;
+      --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+      --max-w: 1160px;
     }
 
-    * { box-sizing: border-box; }
-    html { scroll-behavior: smooth; }
-    body {
-      margin: 0;
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
       background: var(--bg);
       color: var(--text);
-      font-family: "Inter", system-ui, -apple-system, sans-serif;
-      line-height: 1.6;
-      overflow-x: hidden;
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
       -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
     }
 
-    a { color: inherit; text-decoration: none; }
-    button { font: inherit; color: inherit; cursor: pointer; background: none; border: none; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--text);
+      overflow-x: hidden;
+      line-height: 1.6;
+    }
 
-    /* Ambient Background Canvas & Aurora */
-    #bg-particles {
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    button {
+      font-family: inherit;
+      color: inherit;
+      background: none;
+      border: 0;
+      cursor: pointer;
+    }
+
+    /* Ambient architectural backdrop */
+    .ambient-stage {
       position: fixed;
       inset: 0;
-      z-index: 0;
       pointer-events: none;
-      opacity: 0.65;
-    }
-    .aurora {
-      position: fixed;
-      inset: -25%;
       z-index: 0;
-      pointer-events: none;
-      background:
-        radial-gradient(45% 40% at 20% 20%, rgba(59, 130, 246, 0.16), transparent 70%),
-        radial-gradient(40% 38% at 80% 25%, rgba(168, 85, 247, 0.15), transparent 70%),
-        radial-gradient(42% 40% at 55% 80%, rgba(16, 185, 129, 0.10), transparent 70%);
-      filter: blur(55px);
-      animation: auroraDrift 18s ease-in-out infinite alternate;
-    }
-    @keyframes auroraDrift {
-      0% { transform: translate3d(-2%, -2%, 0) scale(1); }
-      50% { transform: translate3d(3%, 2%, 0) scale(1.06); }
-      100% { transform: translate3d(-1%, 4%, 0) scale(1.03); }
+      overflow: hidden;
     }
 
-    .cursor-glow {
-      position: fixed;
-      width: 520px;
-      height: 520px;
+    .ambient-grid {
+      position: absolute;
+      inset: -10%;
+      background-image:
+        linear-gradient(to right, rgba(255, 255, 255, 0.028) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255, 255, 255, 0.028) 1px, transparent 1px);
+      background-size: 64px 64px;
+      mask-image: radial-gradient(ellipse 75% 60% at 50% 24%, #000 10%, transparent 80%);
+      -webkit-mask-image: radial-gradient(ellipse 75% 60% at 50% 24%, #000 10%, transparent 80%);
+    }
+
+    .orb {
+      position: absolute;
       border-radius: 50%;
-      background: radial-gradient(circle, rgba(59, 130, 246, 0.11), transparent 65%);
+      filter: blur(110px);
+      opacity: 0.42;
+      will-change: transform;
+      animation: orbFloat 18s var(--ease-spring) infinite alternate;
+    }
+
+    .orb-a {
+      width: 560px;
+      height: 560px;
+      top: -180px;
+      left: -120px;
+      background: radial-gradient(circle, rgba(229, 72, 77, 0.34), transparent 68%);
+    }
+
+    .orb-b {
+      width: 620px;
+      height: 620px;
+      top: -120px;
+      right: -160px;
+      background: radial-gradient(circle, rgba(110, 123, 255, 0.28), transparent 68%);
+      animation-delay: -6s;
+    }
+
+    .orb-c {
+      width: 480px;
+      height: 480px;
+      bottom: -180px;
+      left: 36%;
+      background: radial-gradient(circle, rgba(61, 214, 140, 0.14), transparent 70%);
+      animation-delay: -11s;
+    }
+
+    @keyframes orbFloat {
+      0% { transform: translate3d(0, 0, 0) scale(1); }
+      100% { transform: translate3d(38px, 28px, 0) scale(1.08); }
+    }
+
+    /* Multi-layer Progressive Blur: Top & Bottom Chromatic Fog */
+    .progressive-blur-top,
+    .progressive-blur-bottom {
+      position: fixed;
+      left: 0;
+      right: 0;
       pointer-events: none;
-      z-index: 1;
-      transform: translate(-50%, -50%);
-      transition: opacity 0.3s ease;
+      z-index: 40;
     }
 
-    .wrap {
-      position: relative;
-      z-index: 2;
-      width: min(1200px, calc(100% - 36px));
-      margin-inline: auto;
+    .progressive-blur-top {
+      top: 0;
+      height: 118px;
     }
 
-    /* Floating Glass Navbar */
-    .nav-shell {
-      position: sticky;
+    .progressive-blur-bottom {
+      bottom: 0;
+      height: 84px;
+    }
+
+    .pblur-layer {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+    }
+
+    /* Top stacked exponential blur masks */
+    .progressive-blur-top .pblur-1 {
+      backdrop-filter: blur(2px);
+      -webkit-backdrop-filter: blur(2px);
+      mask-image: linear-gradient(to bottom, #000 0%, rgba(0, 0, 0, 0.65) 55%, transparent 100%);
+      -webkit-mask-image: linear-gradient(to bottom, #000 0%, rgba(0, 0, 0, 0.65) 55%, transparent 100%);
+    }
+
+    .progressive-blur-top .pblur-2 {
+      backdrop-filter: blur(7px);
+      -webkit-backdrop-filter: blur(7px);
+      mask-image: linear-gradient(to bottom, #000 0%, rgba(0, 0, 0, 0.45) 42%, transparent 82%);
+      -webkit-mask-image: linear-gradient(to bottom, #000 0%, rgba(0, 0, 0, 0.45) 42%, transparent 82%);
+    }
+
+    .progressive-blur-top .pblur-3 {
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      mask-image: linear-gradient(to bottom, #000 0%, rgba(0, 0, 0, 0.3) 26%, transparent 64%);
+      -webkit-mask-image: linear-gradient(to bottom, #000 0%, rgba(0, 0, 0, 0.3) 26%, transparent 64%);
+      background: linear-gradient(to bottom, rgba(3, 4, 7, 0.84) 0%, rgba(3, 4, 7, 0.28) 55%, transparent 100%);
+    }
+
+    /* Bottom progressive blur edge */
+    .progressive-blur-bottom .pblur-1 {
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+      mask-image: linear-gradient(to top, #000 0%, transparent 100%);
+      -webkit-mask-image: linear-gradient(to top, #000 0%, transparent 100%);
+    }
+
+    .progressive-blur-bottom .pblur-2 {
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      mask-image: linear-gradient(to top, #000 0%, rgba(0, 0, 0, 0.35) 35%, transparent 85%);
+      -webkit-mask-image: linear-gradient(to top, #000 0%, rgba(0, 0, 0, 0.35) 35%, transparent 85%);
+      background: linear-gradient(to top, rgba(3, 4, 7, 0.78) 0%, transparent 100%);
+    }
+
+    /* Sticky Top Navigation */
+    .site-nav {
+      position: fixed;
       top: 14px;
-      z-index: 50;
-      padding-top: 14px;
-    }
-    .nav {
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(calc(100% - 28px), var(--max-w));
+      z-index: 60;
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 16px;
       padding: 10px 14px 10px 18px;
       border-radius: 999px;
-      background: rgba(11, 14, 24, 0.72);
-      border: 1px solid rgba(255, 255, 255, 0.11);
-      backdrop-filter: blur(20px) saturate(160%);
-      -webkit-backdrop-filter: blur(20px) saturate(160%);
-      box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      border: 1px solid var(--border);
+      background: rgba(11, 13, 19, 0.62);
+      backdrop-filter: blur(22px) saturate(150%);
+      -webkit-backdrop-filter: blur(22px) saturate(150%);
+      box-shadow: 0 18px 46px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+      transition: border-color 0.25s ease, background 0.25s ease, transform 0.25s var(--ease-spring);
     }
+
+    .site-nav.scrolled {
+      background: rgba(8, 10, 15, 0.82);
+      border-color: var(--border-strong);
+    }
+
     .brand {
-      display: flex;
+      display: inline-flex;
       align-items: center;
-      gap: 11px;
-      font-family: "Plus Jakarta Sans", sans-serif;
-      font-weight: 800;
-      font-size: 1.05rem;
+      gap: 10px;
+      font-family: "Space Grotesk", sans-serif;
+      font-weight: 700;
+      font-size: 1.02rem;
       letter-spacing: -0.02em;
     }
+
     .brand-mark {
-      width: 34px;
-      height: 34px;
-      border-radius: 11px;
+      width: 30px;
+      height: 30px;
+      border-radius: 9px;
       display: grid;
       place-items: center;
-      background: linear-gradient(135deg, #3b82f6, #8b5cf6, #ec4899);
-      box-shadow: 0 0 24px rgba(59, 130, 246, 0.55);
-      animation: pulseMark 4s ease-in-out infinite;
+      background: linear-gradient(145deg, #171a24, #0b0d12);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: 0 4px 14px rgba(229, 72, 77, 0.22);
     }
-    @keyframes pulseMark {
-      0%, 100% { box-shadow: 0 0 20px rgba(59, 130, 246, 0.45); transform: rotate(0deg); }
-      50% { box-shadow: 0 0 32px rgba(168, 85, 247, 0.7); transform: rotate(-4deg); }
-    }
+
     .nav-links {
       display: flex;
       align-items: center;
-      gap: 26px;
-      font-size: 0.92rem;
-      color: var(--muted);
+      gap: 6px;
+      color: var(--text-soft);
+      font-size: 0.88rem;
       font-weight: 500;
     }
-    .nav-links a {
-      position: relative;
-      transition: color 0.2s;
-    }
-    .nav-links a:hover { color: var(--text); }
-    .nav-links a::after {
-      content: "";
-      position: absolute;
-      left: 0; right: 0; bottom: -5px; height: 2px;
-      border-radius: 2px;
-      background: linear-gradient(90deg, var(--blue), var(--violet));
-      transform: scaleX(0);
-      transition: transform 0.25s cubic-bezier(.22,1,.36,1);
-    }
-    .nav-links a:hover::after { transform: scaleX(1); }
 
-    /* Buttons */
-    .btn {
+    .nav-links a {
+      padding: 7px 13px;
+      border-radius: 999px;
+      transition: color 0.2s ease, background 0.2s ease;
+    }
+
+    .nav-links a:hover {
+      color: var(--text);
+      background: rgba(255, 255, 255, 0.06);
+    }
+
+    .nav-cta {
       display: inline-flex;
       align-items: center;
-      justify-content: center;
-      gap: 9px;
-      padding: 13px 24px;
+      gap: 8px;
+      padding: 8px 16px;
       border-radius: 999px;
-      font-weight: 700;
-      font-size: 0.95rem;
-      transition: transform 0.25s cubic-bezier(.22,1,.36,1), box-shadow 0.25s ease, background 0.25s ease;
+      font-size: 0.85rem;
+      font-weight: 600;
+      background: linear-gradient(135deg, #f4f6fb, #d6dce8);
+      color: #07080c;
+      transition: transform 0.22s var(--ease-spring), box-shadow 0.22s ease;
     }
-    .btn-primary {
-      background: linear-gradient(135deg, #2563eb, #7c3aed);
-      color: #fff;
-      box-shadow: 0 10px 30px rgba(59, 130, 246, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+
+    .nav-cta:hover {
+      transform: translateY(-1px) scale(1.02);
+      box-shadow: 0 10px 26px rgba(255, 255, 255, 0.16);
     }
-    .btn-primary:hover {
-      transform: translateY(-2px) scale(1.02);
-      box-shadow: 0 16px 40px rgba(124, 58, 237, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+
+    /* Main Container */
+    main {
+      position: relative;
+      z-index: 10;
+      width: min(calc(100% - 32px), var(--max-w));
+      margin: 0 auto;
     }
-    .btn-ghost {
-      background: rgba(255, 255, 255, 0.05);
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      color: var(--text);
-      backdrop-filter: blur(10px);
-    }
-    .btn-ghost:hover {
-      transform: translateY(-2px);
-      background: rgba(255, 255, 255, 0.10);
-      border-color: rgba(96, 165, 250, 0.45);
-    }
-    .nav .btn-primary { padding: 9px 18px; font-size: 0.88rem; }
 
     /* Hero */
     .hero {
-      padding: 84px 0 64px;
+      padding: 162px 0 92px;
       text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
     }
-    .badge-pill {
+
+    .hero-pill {
       display: inline-flex;
       align-items: center;
-      gap: 9px;
-      padding: 7px 15px;
+      gap: 10px;
+      padding: 7px 16px;
       border-radius: 999px;
-      background: rgba(59, 130, 246, 0.12);
-      border: 1px solid rgba(96, 165, 250, 0.35);
-      color: #93c5fd;
-      font-size: 0.82rem;
-      font-weight: 600;
-      letter-spacing: 0.02em;
-      margin-bottom: 24px;
-      animation: fadeUp 0.8s cubic-bezier(.22,1,.36,1) both;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--border-strong);
+      font-size: 0.8rem;
+      font-weight: 500;
+      color: var(--text-soft);
+      backdrop-filter: blur(12px);
+      margin-bottom: 28px;
+      animation: fadeSlideUp 0.7s var(--ease-spring) both;
     }
-    .badge-dot {
-      width: 8px; height: 8px; border-radius: 50%;
-      background: #10b981;
-      box-shadow: 0 0 12px #10b981;
-      animation: pingDot 2s ease-in-out infinite;
+
+    .hero-pill .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 12px var(--accent);
+      animation: pulseDot 2.2s ease-in-out infinite;
     }
-    @keyframes pingDot {
+
+    @keyframes pulseDot {
       0%, 100% { transform: scale(1); opacity: 1; }
       50% { transform: scale(1.45); opacity: 0.65; }
     }
 
-    h1 {
-      margin: 0 auto 20px;
-      max-width: 15ch;
-      font-family: "Plus Jakarta Sans", sans-serif;
-      font-size: clamp(2.9rem, 7.2vw, 5.8rem);
-      font-weight: 800;
-      line-height: 0.98;
-      letter-spacing: -0.045em;
-      animation: fadeUp 0.9s 0.08s cubic-bezier(.22,1,.36,1) both;
-    }
-    .gradient-text {
-      background: linear-gradient(120deg, #60a5fa 0%, #c084fc 38%, #f472b6 70%, #fbbf24 100%);
-      background-size: 200% auto;
+    .hero h1 {
+      margin: 0;
+      max-width: 880px;
+      font-family: "Space Grotesk", sans-serif;
+      font-weight: 700;
+      font-size: clamp(2.55rem, 6.2vw, 4.95rem);
+      line-height: 1.03;
+      letter-spacing: -0.042em;
+      background: linear-gradient(180deg, #ffffff 10%, #cfd6e4 62%, #7f899c 100%);
       -webkit-background-clip: text;
       background-clip: text;
       color: transparent;
-      animation: gradFlow 6s linear infinite;
-    }
-    @keyframes gradFlow {
-      to { background-position: 200% center; }
+      animation: fadeSlideUp 0.8s var(--ease-spring) 0.06s both;
     }
 
     .hero-sub {
-      margin: 0 auto 32px;
-      max-width: 60ch;
-      color: var(--muted);
-      font-size: clamp(1rem, 2.2vw, 1.2rem);
-      animation: fadeUp 0.9s 0.16s cubic-bezier(.22,1,.36,1) both;
-    }
-    .hero-actions {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 14px;
-      flex-wrap: wrap;
-      animation: fadeUp 0.9s 0.24s cubic-bezier(.22,1,.36,1) both;
-    }
-    .release-meta {
-      margin-top: 14px;
-      font-family: "JetBrains Mono", monospace;
-      font-size: 0.78rem;
-      color: var(--muted);
-      opacity: 0.9;
+      margin: 24px auto 0;
+      max-width: 680px;
+      font-size: clamp(1rem, 1.8vw, 1.18rem);
+      color: var(--text-soft);
+      font-weight: 400;
+      animation: fadeSlideUp 0.85s var(--ease-spring) 0.12s both;
     }
 
-    /* Interactive Hero Tablet Mockup */
-    .stage {
-      position: relative;
-      margin: 56px auto 0;
-      width: min(1020px, 100%);
-      perspective: 1400px;
-      animation: fadeUp 1s 0.3s cubic-bezier(.22,1,.36,1) both;
+    .hero-actions {
+      margin-top: 36px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 14px;
+      animation: fadeSlideUp 0.9s var(--ease-spring) 0.18s both;
     }
-    .tablet {
-      position: relative;
-      border-radius: 28px;
-      padding: 12px;
-      background: linear-gradient(145deg, rgba(255,255,255,0.14), rgba(255,255,255,0.03));
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      box-shadow:
-        0 40px 120px rgba(0, 0, 0, 0.8),
-        0 0 80px rgba(59, 130, 246, 0.16);
-      transform-style: preserve-3d;
-      transition: transform 0.25s ease-out;
+
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 14px 26px;
+      border-radius: 14px;
+      font-weight: 600;
+      font-size: 0.96rem;
+      background: linear-gradient(135deg, #ffffff 0%, #dbe2ee 100%);
+      color: #06080d;
+      box-shadow: 0 14px 36px rgba(255, 255, 255, 0.14), inset 0 1px 0 #fff;
+      transition: transform 0.25s var(--ease-spring), box-shadow 0.25s ease;
     }
-    .tablet-screen {
+
+    .btn-primary:hover {
+      transform: translateY(-2px) scale(1.015);
+      box-shadow: 0 20px 44px rgba(255, 255, 255, 0.2);
+    }
+
+    .btn-primary:active {
+      transform: scale(0.97);
+    }
+
+    .btn-secondary {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 14px 24px;
+      border-radius: 14px;
+      font-weight: 600;
+      font-size: 0.96rem;
+      color: var(--text);
+      background: rgba(255, 255, 255, 0.045);
+      border: 1px solid var(--border-strong);
+      backdrop-filter: blur(14px);
+      transition: transform 0.25s var(--ease-spring), background 0.2s ease, border-color 0.2s ease;
+    }
+
+    .btn-secondary:hover {
+      background: rgba(255, 255, 255, 0.09);
+      border-color: rgba(255, 255, 255, 0.28);
+      transform: translateY(-2px);
+    }
+
+    .release-meta {
+      margin-top: 16px;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      letter-spacing: 0.01em;
+      animation: fadeSlideUp 0.95s var(--ease-spring) 0.22s both;
+    }
+
+    /* Telemetry Strip (Replaces hero drawing canvas / paint widget cleanly) */
+    .telemetry-strip {
+      margin-top: 58px;
+      width: 100%;
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+      animation: fadeSlideUp 1s var(--ease-spring) 0.28s both;
+    }
+
+    .stat-card {
       position: relative;
-      border-radius: 18px;
+      text-align: left;
+      padding: 20px 22px;
+      border-radius: var(--radius-md);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(18px);
       overflow: hidden;
-      background:
-        radial-gradient(circle at 18% 20%, rgba(59, 130, 246, 0.12), transparent 50%),
-        radial-gradient(circle at 82% 75%, rgba(168, 85, 247, 0.12), transparent 50%),
-        #0a0d16;
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      min-height: 430px;
+      transition: transform 0.3s var(--ease-spring), border-color 0.3s ease;
     }
-    .studio-topbar {
+
+    .stat-card::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(240px circle at var(--mx, 50%) var(--my, 0%), rgba(255, 255, 255, 0.07), transparent 60%);
+      opacity: 0;
+      transition: opacity 0.25s ease;
+      pointer-events: none;
+    }
+
+    .stat-card:hover {
+      transform: translateY(-3px);
+      border-color: var(--border-strong);
+    }
+
+    .stat-card:hover::after {
+      opacity: 1;
+    }
+
+    .stat-value {
+      font-family: "Space Grotesk", sans-serif;
+      font-size: 1.65rem;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      color: #fff;
+    }
+
+    .stat-label {
+      margin-top: 4px;
+      font-size: 0.82rem;
+      color: var(--text-soft);
+    }
+
+    /* Section chrome */
+    section {
+      padding: 88px 0;
+    }
+
+    .section-head {
+      max-width: 680px;
+      margin-bottom: 44px;
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.14em;
+      color: var(--accent);
+      margin-bottom: 12px;
+    }
+
+    .section-head h2 {
+      margin: 0;
+      font-family: "Space Grotesk", sans-serif;
+      font-size: clamp(1.85rem, 3.6vw, 2.8rem);
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      line-height: 1.12;
+    }
+
+    .section-head p {
+      margin: 14px 0 0;
+      color: var(--text-soft);
+      font-size: 1rem;
+    }
+
+    /* Architectural Bento Grid */
+    .bento-grid {
+      display: grid;
+      grid-template-columns: repeat(12, minmax(0, 1fr));
+      gap: 18px;
+    }
+
+    .bento-card {
+      position: relative;
+      grid-column: span 4;
+      padding: 28px;
+      border-radius: var(--radius-lg);
+      background: linear-gradient(180deg, rgba(18, 22, 31, 0.84), rgba(10, 12, 18, 0.9));
+      border: 1px solid var(--border);
+      backdrop-filter: blur(20px);
+      overflow: hidden;
+      transition: transform 0.35s var(--ease-spring), border-color 0.3s ease, box-shadow 0.35s ease;
+    }
+
+    .bento-card.span-6 { grid-column: span 6; }
+    .bento-card.span-8 { grid-column: span 8; }
+
+    .bento-card::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(360px circle at var(--mx, 50%) var(--my, 20%), rgba(229, 72, 77, 0.12), transparent 65%);
+      opacity: 0;
+      transition: opacity 0.3s ease;
+      pointer-events: none;
+    }
+
+    .bento-card:hover {
+      transform: translateY(-4px);
+      border-color: var(--border-strong);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+    }
+
+    .bento-card:hover::before {
+      opacity: 1;
+    }
+
+    .bento-icon {
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      display: grid;
+      place-items: center;
+      margin-bottom: 18px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--border-strong);
+      color: #fff;
+    }
+
+    .bento-card h3 {
+      margin: 0 0 10px;
+      font-family: "Space Grotesk", sans-serif;
+      font-size: 1.22rem;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+    }
+
+    .bento-card p {
+      margin: 0;
+      color: var(--text-soft);
+      font-size: 0.93rem;
+      line-height: 1.62;
+    }
+
+    .tag-row {
+      margin-top: 18px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .pill-tag {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 0.72rem;
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.045);
+      border: 1px solid var(--border);
+      color: #cad2e0;
+    }
+
+    /* Animated Live Capabilities Ticker */
+    .capability-marquee {
+      margin-top: 24px;
+      position: relative;
+      overflow: hidden;
+      padding: 14px 0;
+      border-top: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+      mask-image: linear-gradient(to right, transparent, #000 10%, #000 90%, transparent);
+      -webkit-mask-image: linear-gradient(to right, transparent, #000 10%, #000 90%, transparent);
+    }
+
+    .marquee-track {
+      display: flex;
+      gap: 14px;
+      width: max-content;
+      animation: scrollTrack 38s linear infinite;
+    }
+
+    .marquee-track:hover {
+      animation-play-state: paused;
+    }
+
+    @keyframes scrollTrack {
+      0% { transform: translateX(0); }
+      100% { transform: translateX(-50%); }
+    }
+
+    .marquee-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 16px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.035);
+      border: 1px solid var(--border);
+      font-size: 0.84rem;
+      color: var(--text-soft);
+      white-space: nowrap;
+    }
+
+    .marquee-item span.kdot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--indigo);
+    }
+
+    /* Exhaustive Interactive Feature FAQ */
+    .faq-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      margin-bottom: 24px;
+    }
+
+    .faq-search-wrap {
+      position: relative;
+      flex: 1 1 280px;
+      max-width: 420px;
+    }
+
+    .faq-search {
+      width: 100%;
+      padding: 13px 16px 13px 42px;
+      border-radius: 14px;
+      background: var(--surface-strong);
+      border: 1px solid var(--border-strong);
+      color: var(--text);
+      font-size: 0.92rem;
+      outline: none;
+      transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .faq-search:focus {
+      border-color: rgba(229, 72, 77, 0.65);
+      box-shadow: 0 0 0 3px rgba(229, 72, 77, 0.16);
+    }
+
+    .faq-search-icon {
+      position: absolute;
+      left: 14px;
+      top: 50%;
+      transform: translateY(-50%);
+      color: var(--text-muted);
+      pointer-events: none;
+    }
+
+    .faq-filters {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .filter-chip {
+      padding: 8px 14px;
+      border-radius: 999px;
+      font-size: 0.82rem;
+      font-weight: 500;
+      color: var(--text-soft);
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--border);
+      transition: all 0.2s ease;
+    }
+
+    .filter-chip.active,
+    .filter-chip:hover {
+      color: #fff;
+      background: rgba(229, 72, 77, 0.18);
+      border-color: rgba(229, 72, 77, 0.48);
+    }
+
+    .faq-list {
+      display: grid;
+      gap: 12px;
+    }
+
+    .faq-item {
+      border-radius: var(--radius-md);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(18px);
+      overflow: hidden;
+      transition: border-color 0.25s ease, background 0.25s ease, transform 0.25s var(--ease-spring);
+    }
+
+    .faq-item[data-open="true"] {
+      background: var(--surface-strong);
+      border-color: var(--border-strong);
+    }
+
+    .faq-trigger {
+      width: 100%;
+      text-align: left;
+      padding: 20px 24px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 12px 18px;
-      background: rgba(12, 16, 28, 0.88);
-      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      gap: 16px;
+      font-weight: 600;
+      font-size: 1rem;
+      letter-spacing: -0.01em;
+    }
+
+    .faq-title-group {
+      display: flex;
+      align-items: center;
       gap: 12px;
       flex-wrap: wrap;
     }
-    .studio-title {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      font-weight: 700;
-      font-size: 0.9rem;
-    }
-    .studio-tools {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      background: rgba(255,255,255,0.05);
-      border: 1px solid rgba(255,255,255,0.08);
-      border-radius: 999px;
-      padding: 5px 10px;
-    }
-    .ink-dot {
-      width: 18px;
-      height: 18px;
-      border-radius: 50%;
-      border: 2px solid transparent;
-      transition: transform 0.2s, border-color 0.2s;
-    }
-    .ink-dot.active { transform: scale(1.2); border-color: #fff; }
-    .clear-pad {
-      font-size: 0.75rem;
-      padding: 4px 10px;
-      border-radius: 999px;
-      background: rgba(255,255,255,0.08);
-      color: var(--muted);
-    }
-    .clear-pad:hover { color: #fff; background: rgba(255,255,255,0.15); }
-    .canvas-grid {
-      position: relative;
-      height: 375px;
-      background-image:
-        linear-gradient(rgba(255,255,255,0.035) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(255,255,255,0.035) 1px, transparent 1px);
-      background-size: 28px 28px;
-      cursor: crosshair;
-    }
-    #hero-draw {
-      position: absolute;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      display: block;
-    }
-    .canvas-hint {
-      position: absolute;
-      left: 18px;
-      bottom: 14px;
-      font-size: 0.78rem;
-      color: rgba(255, 255, 255, 0.45);
-      pointer-events: none;
-    }
 
-    /* Floating Notein Sticky Card on Hero */
-    .floating-sticky {
-      position: absolute;
-      right: 26px;
-      bottom: 26px;
-      width: 220px;
-      padding: 14px 16px;
-      border-radius: 16px;
-      background: #fef08a;
-      color: #1e293b;
-      text-align: left;
-      box-shadow: 0 22px 45px rgba(0, 0, 0, 0.55);
-      transform: rotate(-2.5deg);
-      animation: floatSticky 5.5s ease-in-out infinite;
-      pointer-events: none;
-    }
-    .floating-sticky h4 {
-      margin: 0 0 6px;
-      font-size: 0.85rem;
-      font-weight: 800;
-      display: flex;
-      justify-content: space-between;
-    }
-    .floating-sticky p {
-      margin: 0;
-      font-size: 0.78rem;
-      line-height: 1.45;
-      color: #334155;
-    }
-    @keyframes floatSticky {
-      0%, 100% { transform: translateY(0) rotate(-2.5deg); }
-      50% { transform: translateY(-10px) rotate(-0.8deg); }
-    }
-
-    /* Stats Strip */
-    .stats {
-      margin: 54px auto 0;
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 14px;
-    }
-    .stat-card {
-      padding: 20px;
-      border-radius: 20px;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      backdrop-filter: blur(14px);
-      text-align: center;
-      transition: transform 0.3s cubic-bezier(.22,1,.36,1), border-color 0.3s;
-    }
-    .stat-card:hover { transform: translateY(-4px); border-color: var(--border-glow); }
-    .stat-val {
-      font-family: "Plus Jakarta Sans", sans-serif;
-      font-size: 2rem;
-      font-weight: 800;
-      background: linear-gradient(135deg, #fff, #93c5fd);
-      -webkit-background-clip: text;
-      background-clip: text;
-      color: transparent;
-    }
-    .stat-lbl { font-size: 0.84rem; color: var(--muted); margin-top: 4px; }
-
-    /* Sections */
-    section { padding: 92px 0 0; }
-    .sec-head {
-      display: flex;
-      align-items: flex-end;
-      justify-content: space-between;
-      gap: 24px;
-      flex-wrap: wrap;
-      margin-bottom: 36px;
-    }
-    .sec-kicker {
+    .faq-cat {
       font-family: "JetBrains Mono", monospace;
-      font-size: 0.78rem;
+      font-size: 0.68rem;
       text-transform: uppercase;
-      letter-spacing: 0.14em;
-      color: #60a5fa;
-      margin-bottom: 10px;
-    }
-    h2 {
-      margin: 0;
-      font-family: "Plus Jakarta Sans", sans-serif;
-      font-size: clamp(2rem, 4.2vw, 3.3rem);
-      font-weight: 800;
-      line-height: 1.04;
-      letter-spacing: -0.035em;
-    }
-    .sec-desc {
-      max-width: 44ch;
-      color: var(--muted);
-      margin: 0;
+      letter-spacing: 0.08em;
+      padding: 4px 9px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text-soft);
+      border: 1px solid var(--border);
     }
 
-    /* Bento Features */
-    .bento {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 16px;
-    }
-    .bento-card {
-      position: relative;
-      overflow: hidden;
-      padding: 28px;
-      border-radius: var(--radius);
-      background: var(--surface);
-      border: 1px solid var(--border);
-      backdrop-filter: blur(18px);
-      transition: transform 0.35s cubic-bezier(.22,1,.36,1), border-color 0.35s, box-shadow 0.35s;
-    }
-    .bento-card.wide { grid-column: span 2; }
-    .bento-card:hover {
-      transform: translateY(-6px);
-      border-color: var(--border-glow);
-      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55), 0 0 36px rgba(59, 130, 246, 0.14);
-    }
-    .bento-icon {
-      width: 48px;
-      height: 48px;
-      border-radius: 14px;
+    .faq-chevron {
+      flex: 0 0 auto;
+      width: 28px;
+      height: 28px;
+      border-radius: 999px;
       display: grid;
       place-items: center;
-      font-size: 1.35rem;
-      margin-bottom: 20px;
-      background: rgba(59, 130, 246, 0.14);
-      border: 1px solid rgba(96, 165, 250, 0.25);
+      background: rgba(255, 255, 255, 0.05);
+      transition: transform 0.3s var(--ease-spring), background 0.2s ease;
     }
-    .bento-card:nth-child(2) .bento-icon { background: rgba(245, 158, 11, 0.14); border-color: rgba(245, 158, 11, 0.3); }
-    .bento-card:nth-child(3) .bento-icon { background: rgba(168, 85, 247, 0.14); border-color: rgba(168, 85, 247, 0.3); }
-    .bento-card:nth-child(4) .bento-icon { background: rgba(16, 185, 129, 0.14); border-color: rgba(16, 185, 129, 0.3); }
-    .bento-card:nth-child(5) .bento-icon { background: rgba(236, 72, 153, 0.14); border-color: rgba(236, 72, 153, 0.3); }
-    .bento-card h3 { margin: 0 0 8px; font-size: 1.24rem; font-weight: 700; }
-    .bento-card p { margin: 0; color: var(--muted); font-size: 0.94rem; }
 
-    /* Interactive Tabs */
-    .tab-bar {
-      display: flex;
-      gap: 8px;
-      flex-wrap: wrap;
-      margin-bottom: 24px;
-    }
-    .tab-btn {
-      padding: 10px 18px;
-      border-radius: 999px;
-      background: rgba(255,255,255,0.04);
-      border: 1px solid var(--border);
-      color: var(--muted);
-      font-weight: 600;
-      font-size: 0.9rem;
-      transition: all 0.25s cubic-bezier(.22,1,.36,1);
-    }
-    .tab-btn.active {
-      background: linear-gradient(135deg, rgba(59,130,246,0.25), rgba(168,85,247,0.25));
-      border-color: rgba(96, 165, 250, 0.6);
+    .faq-item[data-open="true"] .faq-chevron {
+      transform: rotate(180deg);
+      background: var(--accent-soft);
       color: #fff;
-      box-shadow: 0 8px 24px rgba(59, 130, 246, 0.22);
-    }
-    .tab-panel {
-      display: grid;
-      grid-template-columns: 1.1fr 0.9fr;
-      gap: 28px;
-      align-items: center;
-      padding: 32px;
-      border-radius: 28px;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      backdrop-filter: blur(18px);
-    }
-    .tab-panel h3 { margin: 0 0 12px; font-size: 1.65rem; font-weight: 800; }
-    .tab-panel p { margin: 0 0 18px; color: var(--muted); }
-    .tab-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
-    .tab-list li {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      font-size: 0.93rem;
-      color: #dbe4f5;
-    }
-    .tab-list li::before {
-      content: "✦";
-      color: #60a5fa;
-      font-weight: 800;
-    }
-    .tab-visual {
-      border-radius: 20px;
-      overflow: hidden;
-      border: 1px solid rgba(255,255,255,0.12);
-      background: #070911;
-      aspect-ratio: 16 / 10;
-    }
-    .tab-visual img {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      display: block;
-      transition: transform 0.5s cubic-bezier(.22,1,.36,1);
-    }
-    .tab-panel:hover .tab-visual img { transform: scale(1.03); }
-
-    /* Screenshot Marquee / Gallery */
-    .gallery-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-      gap: 16px;
-    }
-    .shot {
-      position: relative;
-      border-radius: 20px;
-      overflow: hidden;
-      border: 1px solid var(--border);
-      background: var(--bg-elev);
-      aspect-ratio: 16 / 10;
-      cursor: zoom-in;
-      transition: transform 0.35s cubic-bezier(.22,1,.36,1), border-color 0.35s;
-    }
-    .shot:hover {
-      transform: translateY(-5px) scale(1.015);
-      border-color: var(--border-glow);
-    }
-    .shot img {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      display: block;
     }
 
-    /* Download CTA */
-    .cta-box {
-      margin: 92px 0 64px;
-      padding: 56px 32px;
-      border-radius: 32px;
+    .faq-body {
+      display: grid;
+      grid-template-rows: 0fr;
+      transition: grid-template-rows 0.34s var(--ease-spring);
+    }
+
+    .faq-item[data-open="true"] .faq-body {
+      grid-template-rows: 1fr;
+    }
+
+    .faq-body-inner {
+      overflow: hidden;
+    }
+
+    .faq-content {
+      padding: 0 24px 22px;
+      color: var(--text-soft);
+      font-size: 0.94rem;
+      line-height: 1.7;
+      border-top: 1px solid rgba(255, 255, 255, 0.05);
+      padding-top: 16px;
+    }
+
+    .faq-content ul {
+      margin: 10px 0 0;
+      padding-left: 18px;
+      display: grid;
+      gap: 6px;
+    }
+
+    .faq-empty {
+      display: none;
+      padding: 28px;
       text-align: center;
-      background:
-        radial-gradient(60% 80% at 50% 0%, rgba(59, 130, 246, 0.22), transparent 70%),
-        radial-gradient(50% 70% at 85% 100%, rgba(168, 85, 247, 0.20), transparent 70%),
-        var(--surface-strong);
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      box-shadow: 0 30px 90px rgba(0, 0, 0, 0.65);
-    }
-    .cta-box p {
-      margin: 14px auto 28px;
-      max-width: 52ch;
-      color: var(--muted);
-    }
-    .release-notes-box {
-      margin: 28px auto 0;
-      max-width: 640px;
-      text-align: left;
-      padding: 18px 22px;
-      border-radius: 18px;
-      background: rgba(4, 5, 10, 0.65);
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      font-size: 0.88rem;
-      color: #cbd5e1;
-      white-space: pre-wrap;
+      border-radius: var(--radius-md);
+      background: var(--surface);
+      border: 1px dashed var(--border-strong);
+      color: var(--text-soft);
     }
 
     /* Footer */
     footer {
+      position: relative;
+      z-index: 10;
+      width: min(calc(100% - 32px), var(--max-w));
+      margin: 24px auto 0;
+      padding: 36px 0 92px;
       border-top: 1px solid var(--border);
-      padding: 28px 0 42px;
-      color: var(--muted);
-      font-size: 0.9rem;
-    }
-    .foot-row {
       display: flex;
-      justify-content: space-between;
-      align-items: center;
       flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
       gap: 16px;
+      color: var(--text-muted);
+      font-size: 0.86rem;
     }
-    .foot-links { display: flex; gap: 22px; flex-wrap: wrap; }
-    .foot-links a:hover { color: var(--text); }
 
-    /* Lightbox */
-    .lightbox {
-      position: fixed;
-      inset: 0;
-      z-index: 100;
-      display: none;
-      place-items: center;
-      padding: 24px;
-      background: rgba(4, 5, 10, 0.88);
-      backdrop-filter: blur(16px);
+    .footer-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 20px;
     }
-    .lightbox.open { display: grid; }
-    .lightbox img {
-      max-width: min(1100px, 95vw);
-      max-height: 86vh;
-      border-radius: 20px;
-      border: 1px solid rgba(255,255,255,0.16);
-      box-shadow: 0 30px 90px #000;
+
+    .footer-links a:hover {
+      color: var(--text);
     }
 
     /* Reveal Animations */
     .reveal {
       opacity: 0;
-      transform: translateY(24px);
-      transition: opacity 0.7s cubic-bezier(.22,1,.36,1), transform 0.7s cubic-bezier(.22,1,.36,1);
+      transform: translateY(20px);
+      transition: opacity 0.65s var(--ease-spring), transform 0.65s var(--ease-spring);
     }
+
     .reveal.in {
       opacity: 1;
       transform: translateY(0);
     }
-    @keyframes fadeUp {
-      from { opacity: 0; transform: translateY(22px); }
+
+    @keyframes fadeSlideUp {
+      from { opacity: 0; transform: translateY(18px); }
       to { opacity: 1; transform: translateY(0); }
     }
 
-    @media (max-width: 900px) {
-      .bento { grid-template-columns: 1fr; }
-      .bento-card.wide { grid-column: auto; }
-      .tab-panel { grid-template-columns: 1fr; padding: 22px; }
-      .stats { grid-template-columns: repeat(2, 1fr); }
+    /* Responsive */
+    @media (max-width: 960px) {
+      .telemetry-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .bento-card,
+      .bento-card.span-6,
+      .bento-card.span-8 { grid-column: span 12; }
     }
-    @media (max-width: 640px) {
+
+    @media (max-width: 680px) {
       .nav-links { display: none; }
-      .hero { padding-top: 52px; }
-      .floating-sticky { display: none; }
-      .tablet-screen { min-height: 320px; }
-      .canvas-grid { height: 260px; }
+      .hero { padding-top: 132px; }
+      .telemetry-strip { grid-template-columns: 1fr; }
+      .faq-trigger { padding: 18px; }
+      .faq-content { padding: 14px 18px 18px; }
     }
+
     @media (prefers-reduced-motion: reduce) {
-      *, *::before, *::after { animation: none !important; transition: none !important; }
+      *, *::before, *::after {
+        animation: none !important;
+        transition: none !important;
+      }
       .reveal { opacity: 1; transform: none; }
     }
   </style>
 </head>
 <body>
-  <div class="aurora" aria-hidden="true"></div>
-  <canvas id="bg-particles" aria-hidden="true"></canvas>
-  <div class="cursor-glow" id="cursor-glow" aria-hidden="true"></div>
-
-  <div class="nav-shell">
-    <nav class="nav wrap" aria-label="Primary navigation">
-      <a class="brand" href="#">
-        <span class="brand-mark" aria-hidden="true">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 19l7-7 3 3-7 7-3-3z"></path>
-            <path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"></path>
-            <path d="M2 2l7.586 7.586"></path>
-          </svg>
-        </span>
-        <span>Pro Notes</span>
-      </a>
-      <div class="nav-links">
-        <a href="#features">Features</a>
-        <a href="#studio">Studio</a>
-        <a href="#gallery">Screenshots</a>
-        <a href="#download">Download</a>
-      </div>
-      <a class="btn btn-primary" id="nav-dl" href="https://github.com/ItzNikk/ProNotes/releases/latest/download/ProNotes.apk">Download APK</a>
-    </nav>
+  <!-- Ambient Architectural Layers -->
+  <div class="ambient-stage" aria-hidden="true">
+    <div class="ambient-grid"></div>
+    <div class="orb orb-a"></div>
+    <div class="orb orb-b"></div>
+    <div class="orb orb-c"></div>
   </div>
 
-  <main class="wrap">
+  <!-- Real Multi-Layer Progressive Blur Vignettes -->
+  <div class="progressive-blur-top" aria-hidden="true">
+    <div class="pblur-layer pblur-1"></div>
+    <div class="pblur-layer pblur-2"></div>
+    <div class="pblur-layer pblur-3"></div>
+  </div>
+  <div class="progressive-blur-bottom" aria-hidden="true">
+    <div class="pblur-layer pblur-1"></div>
+    <div class="pblur-layer pblur-2"></div>
+  </div>
+
+  <!-- Floating Navigation -->
+  <header class="site-nav" id="siteNav">
+    <a class="brand" href="#top" aria-label="ProNotes Home">
+      <span class="brand-mark">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#f5f7fb" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 20h9" />
+          <path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" />
+        </svg>
+      </span>
+      <span>ProNotes</span>
+    </a>
+    <nav class="nav-links" aria-label="Primary">
+      <a href="#architecture">Architecture</a>
+      <a href="#workflow">Workflow</a>
+      <a href="#faq">Feature FAQ</a>
+      <a href="https://github.com/ItzNikk/ProNotes" target="_blank" rel="noopener">GitHub</a>
+    </nav>
+    <a class="nav-cta" id="navDownloadBtn" href="https://github.com/ItzNikk/ProNotes/releases/latest" target="_blank" rel="noopener">
+      Download APK
+    </a>
+  </header>
+
+  <main id="top">
+    <!-- Hero Section -->
     <section class="hero">
-      <div class="badge-pill">
-        <span class="badge-dot"></span>
-        <span id="hero-version-badge">Android Studio Edition · Jetpack Ink 120Hz</span>
+      <div class="hero-pill">
+        <span class="dot"></span>
+        <span>Native Android Stylus Studio &bull; Jetpack Ink + On-Device ML</span>
       </div>
-      <h1>Think in ink.<br /><span class="gradient-text">Built for flow.</span></h1>
+      <h1>Precision ink, documents, and reading built to vanish under your hand.</h1>
       <p class="hero-sub">
-        Pro Notes pairs zero-latency Jetpack Ink handwriting, Notein-inspired sticky notes, infinite extendable pages,
-        PDF annotation, mind maps, and encrypted cloud sync in one obsidian-dark Android workspace.
+        ProNotes unifies hardware-predicted stylus ink, Circle-to-Lasso selection, expandable side-wing pages,
+        distraction-free PDF &amp; EPUB reading, and offline handwriting-to-text inside an ultra-responsive dark workspace.
       </p>
       <div class="hero-actions">
-        <a class="btn btn-primary" id="hero-dl" href="https://github.com/ItzNikk/ProNotes/releases/latest/download/ProNotes.apk">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-          Download Latest APK
+        <a class="btn-primary" id="heroDownloadBtn" href="https://github.com/ItzNikk/ProNotes/releases/latest" target="_blank" rel="noopener">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <polyline points="7 10 12 15 17 10" />
+            <line x1="12" y1="15" x2="12" y2="3" />
+          </svg>
+          <span id="downloadLabel">Get Latest APK</span>
         </a>
-        <a class="btn btn-ghost" href="https://github.com/ItzNikk/ProNotes" target="_blank" rel="noopener">
-          View on GitHub ↗
+        <a class="btn-secondary" href="#faq">
+          <span>Explore Every Feature</span>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="6 9 12 15 18 9" />
+          </svg>
         </a>
       </div>
-      <div class="release-meta" id="release-meta">Fetching latest release info…</div>
+      <div class="release-meta" id="releaseMeta">Resolving latest signed release from GitHub&hellip;</div>
 
-      <div class="stage">
-        <div class="tablet" id="tilt-tablet">
-          <div class="tablet-screen">
-            <div class="studio-topbar">
-              <div class="studio-title">
-                <span style="width:10px;height:10px;border-radius:50%;background:#3b82f6;display:inline-block;"></span>
-                Lecture Notes · Quantum Mechanics
-              </div>
-              <div class="studio-tools">
-                <button class="ink-dot active" data-color="#60a5fa" style="background:#60a5fa" aria-label="Blue ink"></button>
-                <button class="ink-dot" data-color="#c084fc" style="background:#c084fc" aria-label="Violet ink"></button>
-                <button class="ink-dot" data-color="#34d399" style="background:#34d399" aria-label="Emerald ink"></button>
-                <button class="ink-dot" data-color="#fbbf24" style="background:#fbbf24" aria-label="Amber ink"></button>
-                <button class="clear-pad" id="clear-pad">Clear</button>
+      <div class="telemetry-strip">
+        <div class="stat-card spotlight">
+          <div class="stat-value">8 Nibs</div>
+          <div class="stat-label">Ballpoint, Fountain, Brush, Chalk, Dashed &amp; Calligraphy</div>
+        </div>
+        <div class="stat-card spotlight">
+          <div class="stat-value">58+ Langs</div>
+          <div class="stat-label">Offline ML Kit handwriting recognition &amp; math solver</div>
+        </div>
+        <div class="stat-card spotlight">
+          <div class="stat-value">5 Themes</div>
+          <div class="stat-label">Minimal Dark monochrome+red, Expressive, Midnight &amp; more</div>
+        </div>
+        <div class="stat-card spotlight">
+          <div class="stat-value">100% Local</div>
+          <div class="stat-label">No mandatory accounts &bull; AES-encrypted .pnbak backups</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Architecture Bento Section -->
+    <section id="architecture">
+      <div class="section-head reveal">
+        <div class="eyebrow">01 // Core Engine</div>
+        <h2>Zero-noise canvas architecture tuned for speed and focus.</h2>
+        <p>
+          Every subsystem is engineered for sub-frame latency on high-refresh-rate Android screens while keeping RAM usage lean during multi-hundred-page PDF sessions.
+        </p>
+      </div>
+
+      <div class="bento-grid">
+        <article class="bento-card span-6 spotlight reveal">
+          <div class="bento-icon">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 19l7-7 3 3-7 7-3-3z" />
+              <path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z" />
+              <path d="M2 2l7.586 7.586" />
+            </svg>
+          </div>
+          <h3>Jetpack Ink Wet-to-Dry Rendering</h3>
+          <p>
+            Hardware motion prediction streams strokes onto the front buffer while settled geometry promotes into resolution-independent vector splines with pressure, tilt, and taper fidelity.
+          </p>
+          <div class="tag-row">
+            <span class="pill-tag">Stylus-Only Mode</span>
+            <span class="pill-tag">S Pen Air Actions</span>
+            <span class="pill-tag">Stroke Stabilizer</span>
+          </div>
+        </article>
+
+        <article class="bento-card span-6 spotlight reveal">
+          <div class="bento-icon">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9" stroke-dasharray="4 3" />
+              <path d="M9 12l2 2 4-4" />
+            </svg>
+          </div>
+          <h3>Circle-to-Lasso &amp; Hold-Anywhere Selection</h3>
+          <p>
+            Draw a raw loop with your pen and hold anywhere along its perimeter for a moment to convert the shape directly into an active luminous selection — no target dots or extra mode switches.
+          </p>
+          <div class="tag-row">
+            <span class="pill-tag">Gradient Contour</span>
+            <span class="pill-tag">Scale &amp; Rotate</span>
+            <span class="pill-tag">Instant Copy as Text</span>
+          </div>
+        </article>
+
+        <article class="bento-card span-4 spotlight reveal">
+          <div class="bento-icon">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="18" height="18" rx="3" />
+              <path d="M9 3v18" />
+              <path d="M15 3v18" />
+            </svg>
+          </div>
+          <h3>Extendable Side Wings</h3>
+          <p>
+            Expand any fixed PDF or notebook page dynamically to the Left, Right, Both sides, or Bottom right from the top bar while keeping imported PDF content crisp and aligned.
+          </p>
+        </article>
+
+        <article class="bento-card span-4 spotlight reveal">
+          <div class="bento-icon">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+              <polyline points="14 2 14 8 20 8" />
+              <line x1="8" y1="13" x2="16" y2="13" />
+            </svg>
+          </div>
+          <h3>Auto-Collapsing Sticky Notes</h3>
+          <p>
+            Choose Pen or Text mode on the toolbar icon and open anchored sticky cards sized to optimal readable proportions. Tap anywhere outside an unpinned card to collapse it back cleanly.
+          </p>
+        </article>
+
+        <article class="bento-card span-4 spotlight reveal">
+          <div class="bento-icon">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="5" />
+              <line x1="12" y1="1" x2="12" y2="3" />
+              <line x1="12" y1="21" x2="12" y2="23" />
+              <line x1="4.22" y1="4.22" x2="5.64" y2="5.64" />
+            </svg>
+          </div>
+          <h3>Minimal Dark &amp; M3 Expressive</h3>
+          <p>
+            Switch between an Obsidian Minimal Dark UI (monochrome black, cool slate, and deliberate crimson accents around pure paper canvases) or tactile Material 3 Expressive geometry.
+          </p>
+        </article>
+      </div>
+
+      <div class="capability-marquee" aria-label="Included subsystems">
+        <div class="marquee-track">
+          <span class="marquee-item"><span class="kdot"></span>RGB_565 Low-RAM PDF Cache</span>
+          <span class="marquee-item"><span class="kdot"></span>3D Page-Curl Book Reader</span>
+          <span class="marquee-item"><span class="kdot"></span>Custom Workspace Wallpapers</span>
+          <span class="marquee-item"><span class="kdot"></span>Dark-Mode Adaptive Launcher Icons</span>
+          <span class="marquee-item"><span class="kdot"></span>Drag-to-Reorder Floating Toolbar</span>
+          <span class="marquee-item"><span class="kdot"></span>Per-Tool Saved Presets</span>
+          <span class="marquee-item"><span class="kdot"></span>Offline Math Formula Evaluator</span>
+          <span class="marquee-item"><span class="kdot"></span>Auto Crash-to-GitHub Diagnostics</span>
+          <span class="marquee-item"><span class="kdot"></span>Encrypted .pnbak Vault</span>
+          <!-- duplicated for seamless loop -->
+          <span class="marquee-item"><span class="kdot"></span>RGB_565 Low-RAM PDF Cache</span>
+          <span class="marquee-item"><span class="kdot"></span>3D Page-Curl Book Reader</span>
+          <span class="marquee-item"><span class="kdot"></span>Custom Workspace Wallpapers</span>
+          <span class="marquee-item"><span class="kdot"></span>Dark-Mode Adaptive Launcher Icons</span>
+          <span class="marquee-item"><span class="kdot"></span>Drag-to-Reorder Floating Toolbar</span>
+          <span class="marquee-item"><span class="kdot"></span>Per-Tool Saved Presets</span>
+          <span class="marquee-item"><span class="kdot"></span>Offline Math Formula Evaluator</span>
+          <span class="marquee-item"><span class="kdot"></span>Auto Crash-to-GitHub Diagnostics</span>
+          <span class="marquee-item"><span class="kdot"></span>Encrypted .pnbak Vault</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Workflow Section -->
+    <section id="workflow">
+      <div class="section-head reveal">
+        <div class="eyebrow">02 // Designed Workspace</div>
+        <h2>Custom look outside. Untouched clarity on the page.</h2>
+        <p>
+          Configure app chrome, toolbar ergonomics, and per-tool defaults without disturbing the fidelity of your notebooks, textbooks, and exported PDFs.
+        </p>
+      </div>
+
+      <div class="bento-grid">
+        <article class="bento-card span-4 spotlight reveal">
+          <h3>Connected Contextual Menus</h3>
+          <p>
+            Overflow dropdowns and tool popovers anchor flush to the control that summoned them, open and close with synchronized spring motion, and group actions cleanly without clutter.
+          </p>
+        </article>
+        <article class="bento-card span-4 spotlight reveal">
+          <h3>Instant Reading Mode</h3>
+          <p>
+            Open EPUB and book-style documents directly into page-curl or continuous reading layouts with zero shimmer placeholders or disruptive page-loading overlays between turns.
+          </p>
+        </article>
+        <article class="bento-card span-4 spotlight reveal">
+          <h3>Switchable Launcher Identities</h3>
+          <p>
+            Pick between Classic, Minimal Dark, Crimson Studio, Blueprint, and Slate Monochrome app icons inside Settings, plus automatic night-variant adaptive icons in Android dark mode.
+          </p>
+        </article>
+      </div>
+    </section>
+
+    <!-- Comprehensive Features FAQ -->
+    <section id="faq">
+      <div class="section-head reveal">
+        <div class="eyebrow">03 // Feature Reference &amp; FAQ</div>
+        <h2>Everything inside ProNotes, explained in detail.</h2>
+        <p>
+          Browse by subsystem or search any capability below to inspect how every tool, gesture, file format, and customization setting behaves.
+        </p>
+      </div>
+
+      <div class="faq-controls reveal">
+        <div class="faq-search-wrap">
+          <svg class="faq-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="11" cy="11" r="8" />
+            <line x1="21" y1="21" x2="16.65" y2="16.65" />
+          </svg>
+          <input
+            type="search"
+            id="faqSearch"
+            class="faq-search"
+            placeholder="Search features (e.g., lasso, sticky note, math, icon, PDF)..."
+            aria-label="Search features FAQ"
+          />
+        </div>
+        <div class="faq-filters" id="faqFilters" role="tablist" aria-label="FAQ categories">
+          <button class="filter-chip active" data-cat="all">All</button>
+          <button class="filter-chip" data-cat="ink">Ink &amp; Tools</button>
+          <button class="filter-chip" data-cat="docs">PDF, Pages &amp; Reader</button>
+          <button class="filter-chip" data-cat="ai">Handwriting &amp; Sticky</button>
+          <button class="filter-chip" data-cat="ui">Themes, UI &amp; Icons</button>
+          <button class="filter-chip" data-cat="sync">Sync, Backups &amp; Updates</button>
+        </div>
+      </div>
+
+      <div class="faq-list" id="faqList">
+        <div class="faq-item reveal" data-cat="ink" data-open="true">
+          <button class="faq-trigger" aria-expanded="true">
+            <span class="faq-title-group">
+              <span class="faq-cat">Ink &amp; Tools</span>
+              <span>What nibs, erasers, and precision drawing tools are built in?</span>
+            </span>
+            <span class="faq-chevron">&#9662;</span>
+          </button>
+          <div class="faq-body">
+            <div class="faq-body-inner">
+              <div class="faq-content">
+                ProNotes renders strokes using Jetpack Ink wet-to-dry prediction paired with a customizable vector spline engine:
+                <ul>
+                  <li><strong>8 specialized pen nibs:</strong> Ballpoint, Fountain, Mechanical Pencil, Calligraphy, Monoline, Watercolor Brush, Chalk/Crayon, and Dashed Line — each supporting fine width, opacity, and up to 5 saved preset swatches.</li>
+                  <li><strong>Smart Highlighter:</strong> Straight-line lock on pause, automatic behind-text blending, and uniform stroke smoothing so PDF highlights never turn muddy.</li>
+                  <li><strong>Pixel &amp; Stroke Erasers:</strong> Erase whole ink objects on touch, slice partial segments with precision, or filter eraser targets to Highlighter-only or Ink-only.</li>
+                  <li><strong>Shape Recognition &amp; Pen Geometry:</strong> Pause at the end of a rough circle, rectangle, triangle, arrow, star, or line to snap it cleanly into editable vector geometry with hold-to-adjust vertices.</li>
+                  <li><strong>Ruler, Laser Pointer, Tape &amp; Stickers:</strong> Built-in calibrated angle ruler, fading presentation laser trails, study recall cover-tape strips, and custom image/SVG sticker packs.</li>
+                </ul>
               </div>
             </div>
-            <div class="canvas-grid">
-              <canvas id="hero-draw"></canvas>
-              <div class="canvas-hint">Try drawing directly on the live canvas above ✨</div>
-              <div class="floating-sticky">
-                <h4>Sticky Note <span>📌</span></h4>
-                <p>• Pressure-sensitive fountain pen<br>• Hold-to-shape &amp; circle lasso<br>• Auto-fit typography</p>
+          </div>
+        </div>
+
+        <div class="faq-item reveal" data-cat="ink">
+          <button class="faq-trigger" aria-expanded="false">
+            <span class="faq-title-group">
+              <span class="faq-cat">Ink &amp; Tools</span>
+              <span>How does Circle-to-Lasso &amp; Hold-Anywhere shape selection work?</span>
+            </span>
+            <span class="faq-chevron">&#9662;</span>
+          </button>
+          <div class="faq-body">
+            <div class="faq-body-inner">
+              <div class="faq-content">
+                Instead of switching back and forth to the Lasso icon on every edit:
+                <ul>
+                  <li><strong>Loop while writing:</strong> With your Pen active, draw a rough closed loop around words or diagrams and keep your stylus held gently over <em>any segment along that closed shape</em> for ~680 ms.</li>
+                  <li><strong>Luminous feedback:</strong> A glowing multi-stop gradient sweep traces your loop so you know immediately when the selection is about to lock in — with zero stationary target dots cluttering the page.</li>
+                  <li><strong>Dedicated Circle-to-Lasso tool:</strong> Selecting the Lasso tool uses a luminous Circle-to-Search style trail with flexible enclosure detection (including ink, images, sticky notes, and text boxes) for instant move, resize, rotate, color swap, duplicate, or Copy-as-Text actions.</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="faq-item reveal" data-cat="ai">
+          <button class="faq-trigger" aria-expanded="false">
+            <span class="faq-title-group">
+              <span class="faq-cat">Handwriting &amp; Sticky</span>
+              <span>How do Sticky Notes behave when tapping the toolbar icon or tapping outside?</span>
+            </span>
+            <span class="faq-chevron">&#9662;</span>
+          </button>
+          <div class="faq-body">
+            <div class="faq-body-inner">
+              <div class="faq-content">
+                Sticky Notes are tuned for rapid margin annotations without interrupting flow:
+                <ul>
+                  <li><strong>Persistent Pen or Text mode:</strong> Choose Pen or Text directly on the sticky note toolbar control; your choice stays sticky across cards without nagging confirmation popups.</li>
+                  <li><strong>Optimal automatic typography:</strong> Font scaling adapts automatically inside each note card so short reminders and longer paragraphs stay legible without manual point-size fiddling.</li>
+                  <li><strong>Auto-collapse on outside tap:</strong> Whenever an expanded sticky note is unpinned, tapping anywhere outside it on the page automatically collapses it back into its clean colored anchor badge.</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="faq-item reveal" data-cat="ai">
+          <button class="faq-trigger" aria-expanded="false">
+            <span class="faq-title-group">
+              <span class="faq-cat">Handwriting &amp; Sticky</span>
+              <span>Does handwriting-to-text, ink straightening, and math recognition run offline?</span>
+            </span>
+            <span class="faq-chevron">&#9662;</span>
+          </button>
+          <div class="faq-body">
+            <div class="faq-body-inner">
+              <div class="faq-content">
+                Yes. All ink recognition runs locally on-device using serialized, crash-hardened Google ML Kit Digital Ink models plus a custom local math expression analyzer:
+                <ul>
+                  <li><strong>58+ recognition languages:</strong> Download compact offline packs inside Settings and convert lassoed notes or Auto-Text boxes directly into editable rich text.</li>
+                  <li><strong>Straighten original handwriting:</strong> Baseline-align and neaten loose handwritten lines while preserving your personal pen style.</li>
+                  <li><strong>Handwritten math &amp; plotting:</strong> Recognize equations, compute numeric answers inline, export clean LaTeX/text, and render quick function plots.</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="faq-item reveal" data-cat="docs">
+          <button class="faq-trigger" aria-expanded="false">
+            <span class="faq-title-group">
+              <span class="faq-cat">PDF, Pages &amp; Reader</span>
+              <span>How do Extendable Page Wings, Infinite Canvas, and Templates work?</span>
+            </span>
+            <span class="faq-chevron">&#9662;</span>
+          </button>
+          <div class="faq-body">
+            <div class="faq-body-inner">
+              <div class="faq-content">
+                <ul>
+                  <li><strong>Top-bar Extend Page control:</strong> Tap the compact Expand icon in the top toolbar to add extra ruled, grid, dotted, or blank margin wings to the Left, Right, Both sides, or Bottom of any notebook page or imported PDF — without distorting underlying PDF coordinates.</li>
+                  <li><strong>Document &amp; Infinite modes:</strong> Create structured multi-page notebooks (A4, Letter, Legal, Cornell, Planners, Music Staff, Isometric) or boundless infinite canvases with zoom from 25% to 500%.</li>
+                  <li><strong>PDF &amp; Image Import/Export:</strong> Import multi-hundred-page PDFs with bookmarks/outline navigation, memory-efficient <code>RGB_565</code> tile caching, flattened or layered vector PDF export, and PNG/Markdown export.</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="faq-item reveal" data-cat="docs">
+          <button class="faq-trigger" aria-expanded="false">
+            <span class="faq-title-group">
+              <span class="faq-cat">PDF, Pages &amp; Reader</span>
+              <span>What is included in Reading Mode and the Reader Hub?</span>
+            </span>
+            <span class="faq-chevron">&#9662;</span>
+          </button>
+          <div class="faq-body">
+            <div class="faq-body-inner">
+              <div class="faq-content">
+                ProNotes includes a dedicated book and long-form document reader built for studying alongside notes:
+                <ul>
+                  <li><strong>EPUB, TXT &amp; PDF books:</strong> Organize textbooks and reading material separately inside the Reader shelf, track reading progress, and look up passages quickly.</li>
+                  <li><strong>3D Page-Curl &amp; Instant Turn Rendering:</strong> Realistic finger/stylus page curl, two-page landscape spreads, sepia/slate/obsidian themes, adjustable serif typography, and zero mid-turn page loader overlays.</li>
+                  <li><strong>Tabbed Multi-Document Bar &amp; Split Study:</strong> Pin multiple notebooks and PDFs across top tabs or open two views side by side.</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="faq-item reveal" data-cat="ui">
+          <button class="faq-trigger" aria-expanded="false">
+            <span class="faq-title-group">
+              <span class="faq-cat">Themes, UI &amp; Icons</span>
+              <span>What do Minimal Dark, Material 3 Expressive, Wallpapers, and Custom Icons change?</span>
+            </span>
+            <span class="faq-chevron">&#9662;</span>
+          </button>
+          <div class="faq-body">
+            <div class="faq-body-inner">
+              <div class="faq-content">
+                <ul>
+                  <li><strong>Minimal Dark Mode:</strong> Replaces colorful chrome across Documents, Settings, Reader Hub, bottom docks, and editor toolbars with a high-contrast monochrome black/charcoal palette punctuated by crisp crimson accents — while keeping actual note paper and ink colors 100% accurate.</li>
+                  <li><strong>Material 3 Expressive Mode:</strong> Applies fuller spring physics, distinct squircle/pill container geometry, saturated tonal surface contrast, and expressive switches &amp; buttons across the entire interface.</li>
+                  <li><strong>Custom Screen Wallpapers:</strong> Pick any image from your device to sit subtly behind Documents, Favorites, Reader Hub, and Settings with adjustable opacity.</li>
+                  <li><strong>Custom &amp; Night Adaptive App Icons:</strong> Choose between Classic, Minimal Dark, Crimson Studio, Blueprint, and Monochrome launcher icons in Settings, alongside an automatic night adaptive icon when Android Dark Theme is active.</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="faq-item reveal" data-cat="ui">
+          <button class="faq-trigger" aria-expanded="false">
+            <span class="faq-title-group">
+              <span class="faq-cat">Themes, UI &amp; Icons</span>
+              <span>Can I customize the floating toolbar order and per-tool defaults?</span>
+            </span>
+            <span class="faq-chevron">&#9662;</span>
+          </button>
+          <div class="faq-body">
+            <div class="faq-body-inner">
+              <div class="faq-content">
+                Yes. Inside <strong>Settings &rarr; Editor &amp; Input</strong>:
+                <ul>
+                  <li><strong>Drag-to-Reorder Toolbar:</strong> Grab the drag handle on any tool row and slide it vertically to rearrange your active toolbar items or hide tools you rarely touch, plus swap Pen / Quick Swatches / Main Toolbar order or move the bar to Top, Bottom, Left, or Right.</li>
+                  <li><strong>Per-Tool Default Settings:</strong> Expand any tool (Ballpoint, Fountain, Brush, Highlighter, Eraser, Lasso, Text, Sticky Note, Shapes, and more) to lock in its default nib, size, color, opacity, and tool-specific behavior across fresh notebooks.</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="faq-item reveal" data-cat="sync">
+          <button class="faq-trigger" aria-expanded="false">
+            <span class="faq-title-group">
+              <span class="faq-cat">Sync, Backups &amp; Updates</span>
+              <span>How do Local Vaults, Cloud Sync, Crash Reports, and In-App Updates work?</span>
+            </span>
+            <span class="faq-chevron">&#9662;</span>
+          </button>
+          <div class="faq-body">
+            <div class="faq-body-inner">
+              <div class="faq-content">
+                <ul>
+                  <li><strong>Local-first + Encrypted Backups:</strong> Notebooks stay in fast local storage with one-tap AES-protected <code>.pnbak</code> archive export/restore, Trash recovery, and optional WebDAV / Google Drive / Dropbox / OneDrive sync.</li>
+                  <li><strong>In-App GitHub Updater:</strong> Checks official GitHub Releases inside Settings &rarr; About, shows rich formatted release notes, downloads signed release APKs with live progress, and hands off safely to Android's package installer.</li>
+                  <li><strong>Crash Reports as GitHub Issues:</strong> Uncaught crashes are captured cleanly to atomic local storage; when enabled in Settings, ProNotes dispatches anonymized crash diagnostics on next launch and provides a one-tap pre-filled <em>Open GitHub Issue</em> action with stacktrace &amp; device details.</li>
+                </ul>
               </div>
             </div>
           </div>
         </div>
       </div>
 
-      <div class="stats reveal">
-        <div class="stat-card">
-          <div class="stat-val" data-count="120" data-suffix="Hz">0Hz</div>
-          <div class="stat-lbl">Adaptive Refresh &amp; Motion Prediction</div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-val" data-count="58" data-suffix="+">0+</div>
-          <div class="stat-lbl">On-Device Handwriting Languages</div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-val">AES-256</div>
-          <div class="stat-lbl">Hardware Keystore Local Encryption</div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-val">100%</div>
-          <div class="stat-lbl">Free &amp; Open Source (Apache 2.0)</div>
-        </div>
-      </div>
-    </section>
-
-    <section id="features" class="reveal">
-      <div class="sec-head">
-        <div>
-          <div class="sec-kicker">Architecture &amp; Craft</div>
-          <h2>Everything a power notebook<br />should feel like.</h2>
-        </div>
-        <p class="sec-desc">Engineered with Jetpack Ink, hardware-accelerated progressive blur, and silky spring physics.</p>
-      </div>
-
-      <div class="bento">
-        <article class="bento-card wide">
-          <div class="bento-icon">✒️</div>
-          <h3>Jetpack Ink + Universal Stylus Engine</h3>
-          <p>Sample-rate-independent 1€ smoothing, pressure &amp; tilt dynamics for S Pen, Wacom EMR, USI, MPP, and Lenovo pens. Scribble-to-erase, draw-and-hold shapes, and circle-to-lasso feel instantaneous.</p>
-        </article>
-        <article class="bento-card">
-          <div class="bento-icon">🟨</div>
-          <h3>Notein-Inspired Sticky Notes</h3>
-          <p>Choose Text or Write mode once and stay in flow without prompts. Smart auto-fit typography, fold-to-badge, pin lock, and checklist support.</p>
-        </article>
-        <article class="bento-card">
-          <div class="bento-icon">📐</div>
-          <h3>Extendable Infinite Margins</h3>
-          <p>Pull any page edge—Left, Right, Top, or Bottom—with live percentage handles and quick +25% / +Pages expansion whenever you run out of room.</p>
-        </article>
-        <article class="bento-card">
-          <div class="bento-icon">🎧</div>
-          <h3>Voice Memos &amp; Read Aloud</h3>
-          <p>Record synced audio while writing, transcribe on device, or follow along as Read Aloud animates each spoken line on your PDF or notebook.</p>
-        </article>
-        <article class="bento-card">
-          <div class="bento-icon">☁️</div>
-          <h3>Encrypted Backup &amp; Sync</h3>
-          <p>Back up to Google Drive, OneDrive, iCloud Drive, or WebDAV, with AES-256-GCM hardware Keystore encryption for local notes and OAuth tokens.</p>
-        </article>
-      </div>
-    </section>
-
-    <section id="studio" class="reveal">
-      <div class="sec-head">
-        <div>
-          <div class="sec-kicker">Interactive Tour</div>
-          <h2>Designed for deep work.</h2>
-        </div>
-      </div>
-      <div class="tab-bar" role="tablist">
-        <button class="tab-btn active" data-tab="ink">Handwriting &amp; Ink</button>
-        <button class="tab-btn" data-tab="pdf">PDF &amp; Book Reader</button>
-        <button class="tab-btn" data-tab="mind">Mind Maps &amp; Study</button>
-        <button class="tab-btn" data-tab="ui">Material 3 Expressive</button>
-      </div>
-      <div class="tab-panel" id="tab-panel">
-        <div>
-          <h3 id="tab-title">Zero-Lag Jetpack Ink</h3>
-          <p id="tab-desc">Every stroke uses unbuffered motion prediction and custom nib profiles—Fountain, Ballpoint, Brush, Pencil, Calligraphy, Crayon, and Highlighter.</p>
-          <ul class="tab-list" id="tab-list">
-            <li>S Pen side-button quick radial wheel &amp; lasso transform</li>
-            <li>On-device ML Kit handwriting-to-text across 58+ languages</li>
-            <li>Custom trained handwriting font studio</li>
-          </ul>
-        </div>
-        <div class="tab-visual">
-          <img id="tab-img" src="screenshots/IMG_0562.jpeg" alt="Pro Notes workspace screenshot" loading="lazy" />
-        </div>
-      </div>
-    </section>
-
-    <section id="gallery" class="reveal">
-      <div class="sec-head">
-        <div>
-          <div class="sec-kicker">Real App Screenshots</div>
-          <h2>Crafted pixel by pixel.</h2>
-        </div>
-        <p class="sec-desc">Tap any screenshot to inspect Pro Notes in full clarity.</p>
-      </div>
-      <div class="gallery-grid" id="gallery-grid">
-        <div class="shot"><img src="screenshots/IMG_0562.jpeg" alt="Pro Notes screenshot 1" loading="lazy" /></div>
-        <div class="shot"><img src="screenshots/IMG_0563.jpeg" alt="Pro Notes screenshot 2" loading="lazy" /></div>
-        <div class="shot"><img src="screenshots/IMG_0564.jpeg" alt="Pro Notes screenshot 3" loading="lazy" /></div>
-        <div class="shot"><img src="screenshots/IMG_0565.jpeg" alt="Pro Notes screenshot 4" loading="lazy" /></div>
-        <div class="shot"><img src="screenshots/IMG_0566.jpeg" alt="Pro Notes screenshot 5" loading="lazy" /></div>
-        <div class="shot"><img src="screenshots/IMG_0567.jpeg" alt="Pro Notes screenshot 6" loading="lazy" /></div>
-        <div class="shot"><img src="screenshots/IMG_0568.jpeg" alt="Pro Notes screenshot 7" loading="lazy" /></div>
-        <div class="shot"><img src="screenshots/IMG_0569.jpeg" alt="Pro Notes screenshot 8" loading="lazy" /></div>
-      </div>
-    </section>
-
-    <section id="download" class="reveal">
-      <div class="cta-box">
-        <div class="sec-kicker">Ready for Android 8.0+</div>
-        <h2>Start writing in seconds.</h2>
-        <p>Download the signed release APK directly from GitHub Releases, with seamless resumable in-app updates built right into Settings → About.</p>
-        <div class="hero-actions">
-          <a class="btn btn-primary" id="cta-dl" href="https://github.com/ItzNikk/ProNotes/releases/latest/download/ProNotes.apk">Download ProNotes.apk</a>
-          <a class="btn btn-ghost" id="cta-rel" href="https://github.com/ItzNikk/ProNotes/releases/latest" target="_blank" rel="noopener">Release Notes ↗</a>
-        </div>
-        <div class="release-notes-box" id="release-notes-box">Loading latest release changelog…</div>
-      </div>
+      <div class="faq-empty" id="faqEmpty">No features matched your filter. Clear the search query to inspect all ProNotes capabilities.</div>
     </section>
   </main>
 
   <footer>
-    <div class="wrap foot-row">
-      <span>© 2026 Pro Notes · Precision Note-Taking &amp; PDF Studio</span>
-      <div class="foot-links">
-        <a href="https://github.com/ItzNikk/ProNotes" target="_blank" rel="noopener">GitHub</a>
-        <a href="https://github.com/ItzNikk/ProNotes/releases" target="_blank" rel="noopener">Releases</a>
-        <a href="https://github.com/ItzNikk/ProNotes/blob/main/LICENSE" target="_blank" rel="noopener">Apache 2.0 License</a>
-      </div>
+    <div>ProNotes &bull; Native Android Stylus &amp; Document Studio</div>
+    <div class="footer-links">
+      <a href="https://github.com/ItzNikk/ProNotes" target="_blank" rel="noopener">Source Repository</a>
+      <a href="https://github.com/ItzNikk/ProNotes/releases/latest" target="_blank" rel="noopener">Releases</a>
+      <a href="https://github.com/ItzNikk/ProNotes/issues/new" target="_blank" rel="noopener">Report Issue</a>
     </div>
   </footer>
 
-  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Screenshot preview">
-    <img id="lightbox-img" src="" alt="Expanded screenshot" />
-  </div>
-
   <script>
-    // 1. Cursor ambient glow & 3D tablet tilt
-    const glow = document.getElementById('cursor-glow');
-    const tablet = document.getElementById('tilt-tablet');
-    window.addEventListener('pointermove', (e) => {
-      glow.style.left = e.clientX + 'px';
-      glow.style.top = e.clientY + 'px';
-      if (tablet && window.innerWidth > 900) {
-        const rect = tablet.getBoundingClientRect();
-        if (e.clientY >= rect.top - 120 && e.clientY <= rect.bottom + 120) {
-          const rx = ((e.clientY - (rect.top + rect.height / 2)) / rect.height) * -4;
-          const ry = ((e.clientX - (rect.left + rect.width / 2)) / rect.width) * 5;
-          tablet.style.transform = `rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg)`;
-        } else {
-          tablet.style.transform = '';
-        }
-      }
-    }, { passive: true });
+    (function () {
+      // Top navbar scroll state
+      const nav = document.getElementById("siteNav");
+      const onScroll = () => {
+        if (!nav) return;
+        nav.classList.toggle("scrolled", window.scrollY > 24);
+      };
+      window.addEventListener("scroll", onScroll, { passive: true });
+      onScroll();
 
-    // 2. Ambient particle constellation
-    const bgCanvas = document.getElementById('bg-particles');
-    const bgCtx = bgCanvas.getContext('2d');
-    let particles = [];
-    function resizeBg() {
-      bgCanvas.width = window.innerWidth;
-      bgCanvas.height = window.innerHeight;
-      const count = Math.min(52, Math.floor((bgCanvas.width * bgCanvas.height) / 26000));
-      particles = Array.from({ length: count }, () => ({
-        x: Math.random() * bgCanvas.width,
-        y: Math.random() * bgCanvas.height,
-        vx: (Math.random() - 0.5) * 0.35,
-        vy: (Math.random() - 0.5) * 0.35,
-        r: Math.random() * 1.6 + 0.6,
-      }));
-    }
-    resizeBg();
-    window.addEventListener('resize', resizeBg);
-    function tickParticles() {
-      bgCtx.clearRect(0, 0, bgCanvas.width, bgCanvas.height);
-      for (let i = 0; i < particles.length; i++) {
-        const p = particles[i];
-        p.x += p.vx; p.y += p.vy;
-        if (p.x < 0 || p.x > bgCanvas.width) p.vx *= -1;
-        if (p.y < 0 || p.y > bgCanvas.height) p.vy *= -1;
-        bgCtx.fillStyle = 'rgba(147, 197, 253, 0.42)';
-        bgCtx.beginPath();
-        bgCtx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-        bgCtx.fill();
-        for (let j = i + 1; j < particles.length; j++) {
-          const q = particles[j];
-          const dx = p.x - q.x, dy = p.y - q.y;
-          const dist = Math.hypot(dx, dy);
-          if (dist < 130) {
-            bgCtx.strokeStyle = `rgba(96, 165, 250, ${(1 - dist / 130) * 0.14})`;
-            bgCtx.lineWidth = 1;
-            bgCtx.beginPath();
-            bgCtx.moveTo(p.x, p.y);
-            bgCtx.lineTo(q.x, q.y);
-            bgCtx.stroke();
+      // Intersection reveal observer
+      const reveals = document.querySelectorAll(".reveal");
+      if ("IntersectionObserver" in window) {
+        const io = new IntersectionObserver(
+          (entries) => {
+            for (const entry of entries) {
+              if (entry.isIntersecting) {
+                entry.target.classList.add("in");
+                io.unobserve(entry.target);
+              }
+            }
+          },
+          { threshold: 0.08, rootMargin: "0px 0px -30px 0px" }
+        );
+        reveals.forEach((el) => io.observe(el));
+      } else {
+        reveals.forEach((el) => el.classList.add("in"));
+      }
+
+      // Spotlight pointer hover tracking
+      document.querySelectorAll(".spotlight").forEach((card) => {
+        card.addEventListener("pointermove", (e) => {
+          const rect = card.getBoundingClientRect();
+          card.style.setProperty("--mx", `${e.clientX - rect.left}px`);
+          card.style.setProperty("--my", `${e.clientY - rect.top}px`);
+        });
+      });
+
+      // FAQ accordion + category filter + search
+      const items = Array.from(document.querySelectorAll(".faq-item"));
+      const chips = Array.from(document.querySelectorAll(".filter-chip"));
+      const searchInput = document.getElementById("faqSearch");
+      const emptyBox = document.getElementById("faqEmpty");
+      let activeCat = "all";
+
+      items.forEach((item) => {
+        const btn = item.querySelector(".faq-trigger");
+        if (!btn) return;
+        btn.addEventListener("click", () => {
+          const isOpen = item.getAttribute("data-open") === "true";
+          const next = !isOpen;
+          item.setAttribute("data-open", String(next));
+          btn.setAttribute("aria-expanded", String(next));
+        });
+      });
+
+      function filterFaq() {
+        const q = (searchInput?.value || "").trim().toLowerCase();
+        let visibleCount = 0;
+        for (const item of items) {
+          const cat = item.getAttribute("data-cat") || "";
+          const catMatch = activeCat === "all" || cat === activeCat;
+          const text = item.textContent.toLowerCase();
+          const textMatch = !q || text.includes(q);
+          const show = catMatch && textMatch;
+          item.style.display = show ? "" : "none";
+          if (show) {
+            visibleCount++;
+            if (q && item.getAttribute("data-open") !== "true") {
+              item.setAttribute("data-open", "true");
+              item.querySelector(".faq-trigger")?.setAttribute("aria-expanded", "true");
+            }
           }
         }
-      }
-      requestAnimationFrame(tickParticles);
-    }
-    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) tickParticles();
-
-    // 3. Interactive hero ink canvas with animated initial calligraphy demo
-    const drawCanvas = document.getElementById('hero-draw');
-    const dCtx = drawCanvas.getContext('2d');
-    let penColor = '#60a5fa';
-    let drawing = false;
-    let lastPt = null;
-    function setupDrawCanvas() {
-      const rect = drawCanvas.getBoundingClientRect();
-      const dpr = window.devicePixelRatio || 1;
-      drawCanvas.width = rect.width * dpr;
-      drawCanvas.height = rect.height * dpr;
-      dCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      drawDemoWave();
-    }
-    function drawDemoWave() {
-      const w = drawCanvas.clientWidth, h = drawCanvas.clientHeight;
-      dCtx.save();
-      dCtx.lineCap = 'round';
-      dCtx.lineJoin = 'round';
-      dCtx.strokeStyle = '#60a5fa';
-      dCtx.shadowColor = 'rgba(96,165,250,0.45)';
-      dCtx.shadowBlur = 12;
-      dCtx.lineWidth = 4;
-      dCtx.beginPath();
-      for (let x = 40; x <= Math.min(w - 260, 560); x += 4) {
-        const t = (x - 40) / 140;
-        const y = h * 0.45 + Math.sin(t * 2.2) * 34 + Math.cos(t * 0.9) * 14;
-        if (x === 40) dCtx.moveTo(x, y);
-        else dCtx.lineTo(x, y);
-      }
-      dCtx.stroke();
-      dCtx.font = '700 28px "Plus Jakarta Sans", sans-serif';
-      dCtx.fillStyle = 'rgba(243, 246, 252, 0.88)';
-      dCtx.fillText('E = ħω  ·  ψ(x,t)', 48, h * 0.28);
-      dCtx.restore();
-    }
-    setupDrawCanvas();
-    window.addEventListener('resize', setupDrawCanvas);
-
-    drawCanvas.addEventListener('pointerdown', (e) => {
-      drawing = true;
-      const r = drawCanvas.getBoundingClientRect();
-      lastPt = { x: e.clientX - r.left, y: e.clientY - r.top };
-      drawCanvas.setPointerCapture(e.pointerId);
-    });
-    drawCanvas.addEventListener('pointermove', (e) => {
-      if (!drawing || !lastPt) return;
-      const r = drawCanvas.getBoundingClientRect();
-      const pt = { x: e.clientX - r.left, y: e.clientY - r.top };
-      dCtx.strokeStyle = penColor;
-      dCtx.lineWidth = 3.5;
-      dCtx.lineCap = 'round';
-      dCtx.shadowColor = penColor;
-      dCtx.shadowBlur = 10;
-      dCtx.beginPath();
-      dCtx.moveTo(lastPt.x, lastPt.y);
-      dCtx.lineTo(pt.x, pt.y);
-      dCtx.stroke();
-      lastPt = pt;
-    });
-    drawCanvas.addEventListener('pointerup', () => { drawing = false; lastPt = null; });
-    document.querySelectorAll('.ink-dot').forEach(btn => {
-      btn.addEventListener('click', () => {
-        document.querySelectorAll('.ink-dot').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-        penColor = btn.dataset.color;
-      });
-    });
-    document.getElementById('clear-pad').addEventListener('click', () => {
-      dCtx.clearRect(0, 0, drawCanvas.width, drawCanvas.height);
-    });
-
-    // 4. Scroll reveal & animated counters
-    const observer = new IntersectionObserver((entries) => {
-      entries.forEach(entry => {
-        if (entry.isIntersecting) {
-          entry.target.classList.add('in');
-          entry.target.querySelectorAll('[data-count]').forEach(el => {
-            if (el.dataset.done) return;
-            el.dataset.done = '1';
-            const target = parseInt(el.dataset.count, 10);
-            const suffix = el.dataset.suffix || '';
-            let start = 0;
-            const step = Math.max(1, Math.ceil(target / 28));
-            const timer = setInterval(() => {
-              start = Math.min(target, start + step);
-              el.textContent = start + suffix;
-              if (start >= target) clearInterval(timer);
-            }, 24);
-          });
+        if (emptyBox) {
+          emptyBox.style.display = visibleCount === 0 ? "block" : "none";
         }
-      });
-    }, { threshold: 0.14 });
-    document.querySelectorAll('.reveal').forEach(el => observer.observe(el));
+      }
 
-    // 5. Interactive feature tabs
-    const tabData = {
-      ink: {
-        title: 'Zero-Lag Jetpack Ink',
-        desc: 'Every stroke uses unbuffered motion prediction and custom nib profiles—Fountain, Ballpoint, Brush, Pencil, Calligraphy, Crayon, and Highlighter.',
-        items: ['S Pen side-button quick radial wheel & lasso transform', 'On-device ML Kit handwriting-to-text across 58+ languages', 'Custom trained handwriting font studio'],
-        img: 'screenshots/IMG_0562.jpeg',
-      },
-      pdf: {
-        title: 'Desktop-Class PDF & Book Reader',
-        desc: 'Open massive textbooks and lecture slides with progressive region rendering, dark PDF night mode, text search, and Read Aloud line tracking.',
-        items: ['Instant adjacent-page prefetching & sharp detail zoom', 'Highlight under ink & attach sticky notes to slides', 'Book Reader hub with bookmarks & voice narration'],
-        img: 'screenshots/IMG_0564.jpeg',
-      },
-      mind: {
-        title: 'Mind Maps, Flashcards & Study Timer',
-        desc: 'Turn radial/tree mind maps into spaced-repetition flashcards in one tap and track focused sessions with Live Activities.',
-        items: ['Radial, Tree, and Org Chart auto-layouts', 'Voice memos synced to the exact page you wrote on', 'Pomodoro focus timer with Now Bar / Live Updates'],
-        img: 'screenshots/IMG_0566.jpeg',
-      },
-      ui: {
-        title: 'Material 3 Expressive & Smooth Motion',
-        desc: 'Experimental Material 3 Expressive theme with playful spring physics, deep obsidian studio themes, and customizable toolbar docks.',
-        items: ['9 curated light & dark color studio themes', 'Hardware-accelerated progressive top blur & card stacking', 'Silky 60–120Hz directional screen transitions'],
-        img: 'screenshots/IMG_0568.jpeg',
-      },
-    };
-    document.querySelectorAll('.tab-btn').forEach(btn => {
-      btn.addEventListener('click', () => {
-        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-        const d = tabData[btn.dataset.tab];
-        if (!d) return;
-        document.getElementById('tab-title').textContent = d.title;
-        document.getElementById('tab-desc').textContent = d.desc;
-        document.getElementById('tab-img').src = d.img;
-        document.getElementById('tab-list').innerHTML = d.items.map(i => `<li>${i}</li>`).join('');
-      });
-    });
-
-    // 6. Lightbox for screenshots
-    const lb = document.getElementById('lightbox');
-    const lbImg = document.getElementById('lightbox-img');
-    document.querySelectorAll('.shot img').forEach(img => {
-      img.addEventListener('click', () => {
-        lbImg.src = img.src;
-        lb.classList.add('open');
-      });
-    });
-    lb.addEventListener('click', () => lb.classList.remove('open'));
-    window.addEventListener('keydown', (e) => { if (e.key === 'Escape') lb.classList.remove('open'); });
-
-    // 7. Live GitHub Release metadata
-    fetch('https://api.github.com/repos/ItzNikk/ProNotes/releases/latest')
-      .then(r => r.ok ? r.json() : Promise.reject(r.status))
-      .then(rel => {
-        const asset = (rel.assets || []).find(a => a.name && a.name.endsWith('.apk'));
-        const url = asset ? asset.browser_download_url : 'https://github.com/ItzNikk/ProNotes/releases/latest/download/ProNotes.apk';
-        const mb = asset && asset.size ? ` · ${(asset.size / 1048576).toFixed(1)} MB` : '';
-        const tag = rel.tag_name || 'Latest';
-        ['nav-dl', 'hero-dl', 'cta-dl'].forEach(id => {
-          const el = document.getElementById(id);
-          if (el) el.href = url;
+      chips.forEach((chip) => {
+        chip.addEventListener("click", () => {
+          chips.forEach((c) => c.classList.remove("active"));
+          chip.classList.add("active");
+          activeCat = chip.getAttribute("data-cat") || "all";
+          filterFaq();
         });
-        document.getElementById('hero-version-badge').textContent = `Latest ${tag} · Jetpack Ink 120Hz`;
-        document.getElementById('release-meta').textContent = `Signed Release ${tag}${mb} · Android 8.0+`;
-        document.getElementById('cta-rel').href = rel.html_url || 'https://github.com/ItzNikk/ProNotes/releases/latest';
-        const notes = (rel.body || '').trim();
-        document.getElementById('release-notes-box').textContent = notes || 'Performance improvements, stability fixes, and new studio features.';
-      })
-      .catch(() => {
-        document.getElementById('release-meta').textContent = 'Signed Android APK · Android 8.0+';
-        document.getElementById('release-notes-box').textContent = 'View full release notes directly on GitHub Releases.';
       });
+
+      searchInput?.addEventListener("input", filterFaq);
+
+      // Fetch live latest release metadata from GitHub Releases
+      fetch("https://api.github.com/repos/ItzNikk/ProNotes/releases/latest", {
+        headers: { Accept: "application/vnd.github+json" }
+      })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (!data || !data.tag_name) return;
+          const apk = (data.assets || []).find((a) => /\.apk$/i.test(a.name || ""));
+          const url = apk?.browser_download_url || data.html_url;
+          const heroBtn = document.getElementById("heroDownloadBtn");
+          const navBtn = document.getElementById("navDownloadBtn");
+          const label = document.getElementById("downloadLabel");
+          const meta = document.getElementById("releaseMeta");
+
+          if (url && heroBtn) heroBtn.href = url;
+          if (url && navBtn) navBtn.href = url;
+          if (label) label.textContent = `Download ${data.tag_name} APK`;
+          if (meta) {
+            const sizeMb = apk?.size ? `${(apk.size / (1024 * 1024)).toFixed(1)} MB` : "Signed universal APK";
+            const dateStr = data.published_at ? new Date(data.published_at).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : "";
+            meta.textContent = [data.tag_name, sizeStrClean(sizeMb), dateStr].filter(Boolean).join(" \u2022 ");
+          }
+        })
+        .catch(() => {
+          const meta = document.getElementById("releaseMeta");
+          if (meta) meta.textContent = "Signed Android APK available via GitHub Releases";
+        });
+
+      function sizeStrClean(v) {
+        return v || "";
+      }
+    })();
   </script>
 </body>
 </html>

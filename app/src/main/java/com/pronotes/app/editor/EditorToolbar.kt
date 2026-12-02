@@ -719,6 +719,7 @@ private fun OverflowToolsButton(
 ) {
     var open by remember { mutableStateOf(false) }
     var lastDismissMs by remember { mutableStateOf(0L) }
+    var anchorBounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
     val desc = stringResource(R.string.toolbar_more_tools)
     val hasActiveOverflow = tools.any { it == vm.tool }
     val interaction = remember { MutableInteractionSource() }
@@ -741,6 +742,7 @@ private fun OverflowToolsButton(
         Box(
             modifier = Modifier
                 .defaultMinSize(minWidth = 46.dp, minHeight = 46.dp)
+                .onGloballyPositioned { if (it.isAttached) anchorBounds = it.boundsInWindow() }
                 .tactilePressScale(interaction, pressedScale = 0.90f)
                 .clip(RoundedCornerShape(14.dp))
                 .background(if (hasActiveOverflow) ProButtonPalette.ElectricBlue.copy(alpha = 0.14f) else Color.Transparent)
@@ -784,6 +786,7 @@ private fun OverflowToolsButton(
                 lastDismissMs = android.os.SystemClock.uptimeMillis()
             },
             items = menuItems,
+            anchorBoundsInWindow = anchorBounds,
         )
     }
 }
@@ -800,12 +803,14 @@ private fun ToolbarLayoutMenuButton(
     var open by remember { mutableStateOf(false) }
     var lastDismissMs by remember { mutableStateOf(0L) }
     var showCustomize by remember { mutableStateOf(false) }
+    var anchorBounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
     val desc = stringResource(R.string.toolbar_layout_menu)
     val interaction = remember { MutableInteractionSource() }
     Box {
         Box(
             modifier = Modifier
                 .defaultMinSize(minWidth = 46.dp, minHeight = 46.dp)
+                .onGloballyPositioned { if (it.isAttached) anchorBounds = it.boundsInWindow() }
                 .tactilePressScale(interaction, pressedScale = 0.90f)
                 .clip(CircleShape)
                 .semantics { contentDescription = desc }
@@ -834,6 +839,7 @@ private fun ToolbarLayoutMenuButton(
                 open = false
                 lastDismissMs = android.os.SystemClock.uptimeMillis()
             },
+            anchorBoundsInWindow = anchorBounds,
             items = listOf(
                 AppMenuItem("Customize tools…") { showCustomize = true },
                 AppMenuItem(stringResource(R.string.toolbar_style_fixed), selected = settings.toolbarStyle == ToolbarStyle.FIXED_BAR) {
@@ -1054,19 +1060,29 @@ fun ToolButton(
 
     val dragReorderMod = Modifier
 
+    val expressive = com.pronotes.app.ui.LocalMaterial3Expressive.current
+    val minimalMono = com.pronotes.app.ui.LocalUiColorScheme.current == com.pronotes.app.data.UiColorScheme.MINIMAL_DARK
+    val scheme = MaterialTheme.colorScheme
     val pedestalBg = WorkbenchDarkElevated
+    val activeAccent = if (minimalMono) scheme.primary else accent
     val targetSlotBg = when {
-        dragging -> ProButtonPalette.ElectricBlue.copy(alpha = 0.22f)
-        selected -> androidx.compose.ui.graphics.lerp(pedestalBg, accent, 0.15f)
+        dragging -> activeAccent.copy(alpha = 0.28f)
+        selected && expressive -> activeAccent.copy(alpha = 0.30f)
+        selected -> androidx.compose.ui.graphics.lerp(pedestalBg, activeAccent, 0.18f)
         hovered -> barFg.copy(alpha = 0.06f)
         else -> Color.Transparent
     }
     val animatedSlotBg by animateColorAsState(
         targetValue = targetSlotBg,
-        animationSpec = if (reduceMotion) snap() else spring(stiffness = Spring.StiffnessMediumLow),
+        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = if (expressive) 0.58f else 0.78f, stiffness = Spring.StiffnessMediumLow),
         label = "slotBg",
     )
-    val pedestalShape = RoundedCornerShape(14.dp)
+    val selectedScale by animateFloatAsState(
+        targetValue = if (expressive && selected) 1.07f else 1f,
+        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.54f, stiffness = 420f),
+        label = "toolExpressiveScale",
+    )
+    val pedestalShape = if (expressive) CircleShape else RoundedCornerShape(14.dp)
     val buttonInteraction = remember { MutableInteractionSource() }
     val toolAnchorRegistry = LocalToolAnchorRegistry.current
 
@@ -1105,10 +1121,9 @@ fun ToolButton(
                 .graphicsLayer {
                     translationX = offsetX
                     translationY = offsetY + liftDp.toPx()
-                    if (dragging && !reduceMotion) {
-                        scaleX = 1.07f
-                        scaleY = 1.07f
-                    }
+                    val sc = if (dragging && !reduceMotion) 1.09f else selectedScale
+                    scaleX = sc
+                    scaleY = sc
                 }
                 .then(
                     if ((selected || dragging) && !reduceEffects) {

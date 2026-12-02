@@ -584,13 +584,15 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
             val union = RectF(selectedInk.first().bounds)
             selectedInk.forEach { union.union(it.bounds) }
             val timedStrokes = extractTimedStrokes(selectedInk)
-            val result = HandwritingRecognizer.recognize(
-                strokes = timedStrokes,
-                writingWidth = union.width().coerceAtLeast(64f),
-                writingHeight = union.height().coerceAtLeast(48f),
-                languageTag = settingsFlow.value.toolDefaults.handwritingLanguage,
-                allowFallback = true,
-            )
+            val result = runCatching {
+                HandwritingRecognizer.recognize(
+                    strokes = timedStrokes,
+                    writingWidth = union.width().coerceAtLeast(64f),
+                    writingHeight = union.height().coerceAtLeast(48f),
+                    languageTag = settingsFlow.value.toolDefaults.handwritingLanguage,
+                    allowFallback = true,
+                )
+            }.getOrNull() ?: HandwritingRecognitionResult("")
             val recognized = result.text.trim()
             val combined = (existingText + listOfNotNull(recognized.takeIf { it.isNotBlank() })).joinToString("\n\n").trim()
             if (combined.isBlank()) {
@@ -1539,7 +1541,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
                 return@launch
             }
             val font = TextFont.entries.find { it.name == options.autoScript } ?: TextFont.CURSIVE
-            for ((id, strokes) in pendingInk.toMap()) {
+            for ((id, strokes) in pendingInk.entries.map { it.key to it.value.toList() }) {
                 val current = pages.firstOrNull { it.id == id }
                 val surviving = strokes.filter { current?.items?.contains(it) == true }
                 for (line in handwritingLines(surviving)) {
@@ -1591,28 +1593,32 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         overrideCustomFontPath: String? = null,
         onConverted: (Long) -> Unit,
     ) {
-        if (handwritingBusy || readOnly) return
+        if (handwritingBusy || readOnly || selectedInk.isEmpty()) return
         val union = RectF(selectedInk.first().bounds)
         selectedInk.forEach { union.union(it.bounds) }
         val timedStrokes = extractTimedStrokes(selectedInk)
-        val estimatedSize = HandwritingRecognizer.estimateFontSize(timedStrokes, fallback = textSize)
-        val idxPre = pages.indexOfFirst { it.id == pageId }
-        val pagePre = pages.getOrNull(idxPre)
-        val targetStickyPre = pagePre?.items?.filterIsInstance<StickyItem>()?.lastOrNull { s ->
-            !s.collapsed && (s.bounds.contains(union.centerX(), union.centerY()) || RectF.intersects(s.bounds, union))
+        if (timedStrokes.isEmpty()) {
+            if (!automatic) say("Could not read handwritten ink")
+            return
         }
+        val estimatedSize = HandwritingRecognizer.estimateFontSize(timedStrokes, fallback = textSize)
         handwritingBusy = true
         val showGlow = animateHandwritingConversion
         val started = android.os.SystemClock.uptimeMillis()
         if (showGlow) handwritingGlow = pageId to union
         try {
-            val result = HandwritingRecognizer.recognize(
-                strokes = timedStrokes,
-                writingWidth = union.width().coerceAtLeast(64f),
-                writingHeight = union.height().coerceAtLeast(48f),
-                languageTag = settingsFlow.value.toolDefaults.handwritingLanguage,
-                allowFallback = true,
-            )
+            val result = runCatching {
+                HandwritingRecognizer.recognize(
+                    strokes = timedStrokes,
+                    writingWidth = union.width().coerceAtLeast(64f),
+                    writingHeight = union.height().coerceAtLeast(48f),
+                    languageTag = settingsFlow.value.toolDefaults.handwritingLanguage,
+                    allowFallback = true,
+                )
+            }.getOrElse {
+                if (!automatic) say("Handwriting recognition failed safely")
+                return
+            }
             if (showGlow && result.text.isNotBlank()) {
                 val remaining = 100L - (android.os.SystemClock.uptimeMillis() - started)
                 if (remaining > 0L) delay(remaining)
@@ -1632,29 +1638,23 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
                 !s.collapsed && (s.bounds.contains(union.centerX(), union.centerY()) || RectF.intersects(s.bounds, union))
             }
             if (targetSticky != null) {
-                // Writing on an expanded sticky note with Auto Handwriting converts straight into the sticky note's active page!
+                // Writing on an expanded sticky note with Auto Handwriting converts straight into the sticky note!
                 if (automatic && ((!options.autoHandwriting && tool != Tool.AUTO_TEXT) || penActive)) return
                 if (text.isBlank() || (automatic && !hasRecognizableContent)) return
                 val ids = selectedInk.map { it.id }.toSet()
-                val curIdx = targetSticky.activePageIndex()
-                val curPages = targetSticky.resolvedPages().toMutableList()
-                val existingText = curPages.getOrElse(curIdx) { targetSticky.text }.trimEnd()
+                val existingText = targetSticky.allText().ifBlank { targetSticky.text }.trimEnd()
                 val sep = when {
                     existingText.isEmpty() -> ""
                     union.top > targetSticky.y + 88f && existingText.isNotEmpty() && !existingText.endsWith("\n") -> "\n"
                     else -> " "
                 }
-                curPages[curIdx] = existingText + sep + text
-                val finalPages = if (store.settings.value.stickyAutoPaginate) {
-                    StickyPagination.autoPaginatePages(curPages, targetSticky.w, targetSticky.h, targetSticky.fontSize, targetSticky.font)
-                } else curPages
-                val finalIdx = if (store.settings.value.stickyAutoPaginate && finalPages.size > curPages.size) {
-                    (finalPages.size - 1).coerceAtLeast(curIdx)
-                } else curIdx.coerceIn(0, (finalPages.size - 1).coerceAtLeast(0))
+                val mergedText = existingText + sep + text
+                val optFont = StickyPagination.optimalFontSize(mergedText, targetSticky.w, targetSticky.h, targetSticky.font)
                 val updatedSticky = targetSticky.copy(
-                    text = finalPages.getOrElse(finalIdx) { "" },
-                    pages = finalPages,
-                    currentPage = finalIdx,
+                    text = mergedText,
+                    fontSize = optFont,
+                    pages = listOf(mergedText),
+                    currentPage = 0,
                 )
                 beginEdit(idx)
                 applyItems(
@@ -1832,6 +1832,9 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
                 handwritingReview = HandwritingReview(page.id, item, selectedInk, alternatives)
             }
             onConverted(item.id)
+        } catch (t: Throwable) {
+            if (t is kotlinx.coroutines.CancellationException) throw t
+            if (!automatic) say("Handwriting conversion failed safely")
         } finally {
             handwritingBusy = false
             handwritingGlow = null
@@ -2023,6 +2026,22 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         val updated = sticky.copy(collapsed = !sticky.collapsed)
         beginEdit(page)
         applyItems(page, p.items.map { if (it.id == sticky.id) updated else it })
+    }
+
+    fun collapseExpandedStickiesOutside(page: Int, x: Float, y: Float) {
+        if (readOnly) return
+        pages.forEachIndexed { idx, pg ->
+            var changed = false
+            val nextItems = pg.items.map { item ->
+                if (item is StickyItem && !item.collapsed && !item.pinned &&
+                    (idx != page || !item.bounds.contains(x, y))
+                ) {
+                    changed = true
+                    item.copy(collapsed = true)
+                } else item
+            }
+            if (changed) applyItems(idx, nextItems)
+        }
     }
 
     fun toggleStickyPin(page: Int, sticky: StickyItem) {

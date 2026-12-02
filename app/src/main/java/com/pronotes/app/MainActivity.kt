@@ -135,6 +135,9 @@ class MainActivity : ComponentActivity() {
         // Clean only obsolete/old update APKs; never delete a newer downloaded update waiting to install.
         if (savedInstanceState == null) {
             Thread { com.pronotes.app.data.Updater.cleanupObsoleteUpdates(this) }.start()
+            lifecycleScope.launch {
+                com.pronotes.app.support.CrashReporter.processPendingOnStartup(this@MainActivity)
+            }
         }
         setContent {
             ProNotesTheme {
@@ -164,7 +167,9 @@ class MainActivity : ComponentActivity() {
                             .fillMaxSize()
                             .background(com.pronotes.app.ui.workspaceBackground()),
                     ) {
+                        com.pronotes.app.ui.WorkspaceBackdropWallpaper(androidx.compose.ui.Modifier.fillMaxSize())
                         com.pronotes.app.ui.UpdateDialogHost()
+                        com.pronotes.app.support.CrashReportDialogHost()
                         com.pronotes.app.data.CloudSignInDialogHost()
                         val nav = rememberNavController()
                         val settingsStore = androidx.compose.runtime.remember { SettingsStore.get(this@MainActivity) }

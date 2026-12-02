@@ -16,7 +16,12 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -67,14 +72,17 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DragHandle
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.EnhancedEncryption
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material.icons.outlined.Translate
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
@@ -236,8 +244,10 @@ private val SettingsSearchIndex = listOf(
     SettingSearchEntry("Pressure sensitivity & nibs", "S Pen pressure curve and stroke feel", Category.STYLUS, "spen pressure"),
     SettingSearchEntry("Your pens & side button", "Hold to erase, click, double-click mapping", Category.STYLUS, "eraser quick actions s pen"),
     SettingSearchEntry("Eraser filters", "Ink, highlighter, shapes, text, images", Category.STYLUS, "pixel word erase"),
+    SettingSearchEntry("Personal handwriting & align", "Stroke style, spell check, guide lines", Category.STYLUS, "font guide spell"),
+    SettingSearchEntry("Default tool settings", "Configure defaults per tool (pen, lasso, laser, sticky, tape)", Category.STYLUS, "defaults pen highlighter eraser shape lasso laser text sticky tape image sticker"),
     SettingSearchEntry("Scribble to erase", "Sensitivity and toggle for pen scribble erase", Category.GESTURES, "delete scratch"),
-    SettingSearchEntry("Circle to lasso", "Circle ink to select and transform", Category.GESTURES, "select loop"),
+    SettingSearchEntry("Circle to select", "Circle ink, then hold any part of the shape to select", Category.GESTURES, "select loop lasso"),
     SettingSearchEntry("Hold to shape", "Snap and adjust drawn shapes", Category.GESTURES, "line rectangle triangle"),
     SettingSearchEntry("Two & three finger tap undo/redo", "Quick undo and redo taps", Category.GESTURES, "undo redo"),
     SettingSearchEntry("Dynamic bold handwriting", "Auto-bold headings when converting handwriting", Category.GESTURES, "convert text auto bold"),
@@ -248,7 +258,9 @@ private val SettingsSearchIndex = listOf(
     SettingSearchEntry("Tools in the toolbar", "Reorder and show/hide drawing tools", Category.TOOLBAR, "pen highlighter eraser laser"),
     SettingSearchEntry("Floating video player", "In-screen video overlay button in toolbar", Category.TOOLBAR, "video watch"),
     SettingSearchEntry("Notebook tabs & study timer", "Multi-tab editing and Pomodoro timer", Category.TOOLBAR, "tabs pomodoro"),
-    SettingSearchEntry("Theme & color schemes", "Light, dark, system, accent themes", Category.LOOK, "dark mode accent palette"),
+    SettingSearchEntry("Theme & color schemes", "Light, dark, Minimal Dark, accent themes", Category.LOOK, "dark mode minimal monochrome red black palette"),
+    SettingSearchEntry("Custom app icon & dark icon", "Switch launcher icon and dark mode adaptive icon", Category.LOOK, "launcher icon dark mode custom"),
+    SettingSearchEntry("Screen background wallpaper", "Set a custom background photo for Documents and Settings", Category.LOOK, "wallpaper photo background image documents"),
     SettingSearchEntry("Material 3 Expressive (Experimental)", "Playful spring physics, extra-rounded pill containers, expressive typography", Category.LOOK, "material3 expressive experimental rounded spring"),
     SettingSearchEntry("Live blur & corner roundness", "Glass blur effects, scroll blur, corner radius", Category.LOOK, "glass slider gradient"),
     SettingSearchEntry("Scroll card stacking", "Stack cards smoothly at top and bottom as you scroll", Category.LOOK, "ios stack cards scroll deck"),
@@ -259,7 +271,7 @@ private val SettingsSearchIndex = listOf(
     SettingSearchEntry("Cloud storage & sync", "Google Drive, OneDrive, iCloud Drive, auto backup", Category.LIBRARY, "backup export sync drive"),
     SettingSearchEntry("Local encryption & .pnbak", "Android Keystore AES-256-GCM encryption and encrypted backups", Category.LIBRARY, "security keystore encrypt password"),
     SettingSearchEntry("Library covers & backups", "Page 1 thumbnails, export/import backup zip", Category.LIBRARY, "cover restore"),
-    SettingSearchEntry("App version & updates", "Check for updates, changelog, feedback", Category.ABOUT, "update version support"),
+    SettingSearchEntry("App version & updates", "Check for updates, changelog, official website, feedback", Category.ABOUT, "update version support website crash github"),
 )
 
 @Composable
@@ -1252,6 +1264,7 @@ private fun Detail(
                             )
                         }
                     }
+                    PerToolDefaultsSection(s, up)
                     PensSection(store)
                 }
                 Category.GESTURES -> {
@@ -1267,7 +1280,7 @@ private fun Detail(
                             }
                         }
                         Toggle("Draw and hold for shapes", "Hold the pen still at the end of a line", s.holdToShape) { v -> up { it.copy(holdToShape = v) } }
-                        Toggle("Circle and hold to select", "Loop around ink, lift, then press and hold the circle dot", s.circleToLasso) { v -> up { it.copy(circleToLasso = v) } }
+                        Toggle("Circle to select", "Draw a closed shape around content, then press and hold any part of that shape", s.circleToLasso) { v -> up { it.copy(circleToLasso = v) } }
                     }
                     Section("Finger gestures") {
                         Toggle("Tap to undo / redo", "Two-finger tap undo, three-finger tap redo", s.fingerTapUndo) { v -> up { it.copy(fingerTapUndo = v) } }
@@ -1466,7 +1479,14 @@ private fun Detail(
                                                     color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
                                                     shape = RoundedCornerShape(14.dp),
                                                 )
-                                                .clickable { up { it.copy(uiColorScheme = scheme) } }
+                                                .clickable {
+                                                    up {
+                                                        it.copy(
+                                                            uiColorScheme = scheme,
+                                                            themeMode = if (scheme == UiColorScheme.MINIMAL_DARK) ThemeMode.DARK else it.themeMode,
+                                                        )
+                                                    }
+                                                }
                                                 .padding(12.dp),
                                         ) {
                                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1570,6 +1590,152 @@ private fun Detail(
                         HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
                         FlowRow(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             DeskColor.entries.forEach { d -> Swatchy(Color(d.argb), d.label, s.deskColor == d) { up { it.copy(deskColor = d) } } }
+                        }
+                    }
+                    Section("App icon & dark mode icon") {
+                        Info("Adaptive Auto switches between light & dark mode icons automatically. Pick a custom launcher icon below:")
+                        FlowRow(
+                            Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            com.pronotes.app.data.AppIconStyle.entries.forEach { iconStyle ->
+                                val active = s.appIcon == iconStyle
+                                val iconInteraction = remember { MutableInteractionSource() }
+                                Row(
+                                    modifier = Modifier
+                                        .tactilePressScale(iconInteraction, pressedScale = 0.94f)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(
+                                            if (active) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+                                            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                        )
+                                        .border(
+                                            width = if (active) 2.dp else 1.dp,
+                                            color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                            shape = RoundedCornerShape(16.dp),
+                                        )
+                                        .clickable(
+                                            interactionSource = iconInteraction,
+                                            indication = androidx.compose.foundation.LocalIndication.current,
+                                        ) {
+                                            com.pronotes.app.ui.AppIconManager.apply(context, iconStyle)
+                                            up { it.copy(appIcon = iconStyle) }
+                                            Toast.makeText(context, "Launcher icon: ${iconStyle.label}", Toast.LENGTH_SHORT).show()
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(Color(iconStyle.previewBg))
+                                            .border(1.dp, Color(iconStyle.previewAccent).copy(alpha = 0.7f), RoundedCornerShape(10.dp)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Box(
+                                            Modifier
+                                                .size(16.dp)
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .background(Color(iconStyle.previewFg)),
+                                        )
+                                        Box(
+                                            Modifier
+                                                .align(Alignment.BottomEnd)
+                                                .padding(4.dp)
+                                                .size(7.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(iconStyle.previewAccent)),
+                                        )
+                                    }
+                                    Column {
+                                        Text(iconStyle.label, style = MaterialTheme.typography.labelLarge, fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold)
+                                        Text(iconStyle.subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Section("Screen background wallpaper") {
+                        val bgScope = rememberCoroutineScope()
+                        val bgPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+                            if (uri != null) {
+                                bgScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                                    val saved = runCatching {
+                                        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                                        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+                                        var sample = 1
+                                        while (opts.outWidth / sample > 1600 || opts.outHeight / sample > 1600) sample *= 2
+                                        val decOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+                                        val bmp = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, decOpts) }
+                                            ?: return@runCatching null
+                                        val outFile = File(context.filesDir, "workspace_bg_${System.currentTimeMillis()}.jpg")
+                                        FileOutputStream(outFile).use { bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, it) }
+                                        bmp.recycle()
+                                        outFile.absolutePath
+                                    }.getOrNull()
+                                    if (saved != null) {
+                                        up { it.copy(workspaceBgImage = saved) }
+                                    }
+                                }
+                            }
+                        }
+                        val hasBg = s.workspaceBgImage.isNotBlank() && File(s.workspaceBgImage).exists()
+                        val bgThumb = remember(s.workspaceBgImage) {
+                            if (hasBg) runCatching {
+                                val dec = BitmapFactory.Options().apply { inSampleSize = 4 }
+                                BitmapFactory.decodeFile(s.workspaceBgImage, dec)?.asImageBitmap()
+                            }.getOrNull() else null
+                        }
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable { bgPicker.launch("image/*") }
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f))
+                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (bgThumb != null) {
+                                    Image(bgThumb, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                                } else {
+                                    Icon(Icons.Outlined.Image, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+                                }
+                            }
+                            Spacer(Modifier.width(14.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text("Documents & outer UI background", fontWeight = FontWeight.Medium)
+                                Text(
+                                    if (hasBg) "Custom image active across library & settings (pages stay untouched)"
+                                    else "Choose a photo or texture for Documents, Settings, and Reader Hub",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            if (hasBg) {
+                                IconButton(onClick = { up { it.copy(workspaceBgImage = "") } }) {
+                                    Icon(Icons.Outlined.DeleteOutline, contentDescription = "Remove wallpaper", tint = MaterialTheme.colorScheme.error)
+                                }
+                            }
+                        }
+                        if (hasBg) {
+                            Box(Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
+                                AppSliderRow(
+                                    title = "Background visibility",
+                                    valueText = "${(s.workspaceBgOpacity * 100).toInt()}%",
+                                    value = s.workspaceBgOpacity.coerceIn(0.1f, 0.85f),
+                                    valueRange = 0.1f..0.85f,
+                                    onValueChange = { v -> up { it.copy(workspaceBgOpacity = v.coerceIn(0.1f, 0.85f)) } },
+                                )
+                            }
                         }
                     }
                 }
@@ -1962,6 +2128,59 @@ private fun Detail(
                             )
                         }
                         HorizontalDivider(Modifier.padding(start = 56.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    runCatching {
+                                        context.startActivity(
+                                            android.content.Intent(
+                                                android.content.Intent.ACTION_VIEW,
+                                                android.net.Uri.parse("https://itznikk.github.io/ProNotes/"),
+                                            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                                        )
+                                    }
+                                }
+                                .padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Outlined.Language, contentDescription = null, tint = ProButtonPalette.SkyCyan, modifier = Modifier.size(22.dp))
+                            Spacer(Modifier.size(16.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text("Official Website & FAQ", fontWeight = FontWeight.SemiBold)
+                                Text("itznikk.github.io/ProNotes · Feature guides & releases", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Icon(Icons.Outlined.OpenInNew, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                        }
+                        HorizontalDivider(Modifier.padding(start = 56.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                        Toggle(
+                            "Auto-send crash reports",
+                            "Automatically send crash traces on relaunch so bugs get fixed faster",
+                            s.autoSendCrashReports,
+                        ) { v -> up { it.copy(autoSendCrashReports = v) } }
+                        val lastCrash = remember(context) { com.pronotes.app.support.CrashReporter.lastRecordedCrash(context) }
+                        if (lastCrash != null) {
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        runCatching {
+                                            context.startActivity(com.pronotes.app.support.CrashReporter.buildGitHubIssueIntent(lastCrash))
+                                        }
+                                    }
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Outlined.BugReport, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp))
+                                Spacer(Modifier.size(16.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text("Submit last crash as GitHub Issue", fontWeight = FontWeight.Medium)
+                                    Text(lastCrash.summary.ifBlank { lastCrash.title }, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+                                }
+                                Icon(Icons.Outlined.OpenInNew, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                        HorizontalDivider(Modifier.padding(start = 56.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
                         UpdateRow()
                         HorizontalDivider(Modifier.padding(start = 56.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
                         Toggle("Check for updates automatically", "Check when the library opens", s.autoUpdateCheck) { v -> up { it.copy(autoUpdateCheck = v) } }
@@ -2035,28 +2254,248 @@ private fun SettingsJsonRows(store: SettingsStore) {
 
 @Composable
 private fun Section(title: String, content: @Composable () -> Unit) {
+    val expressive = com.pronotes.app.ui.LocalMaterial3Expressive.current
+    val minimalMono = com.pronotes.app.ui.LocalUiColorScheme.current == com.pronotes.app.data.UiColorScheme.MINIMAL_DARK
+    val scheme = MaterialTheme.colorScheme
     Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) {
         Text(
             title,
             style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.primary,
+            fontWeight = if (expressive) FontWeight.Bold else FontWeight.SemiBold,
+            color = scheme.primary,
             modifier = Modifier.padding(start = 16.dp, bottom = 10.dp).semantics { heading() },
         )
         OutlinedCard(
-            shape = RoundedCornerShape(24.dp),
-            colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.09f)),
+            shape = RoundedCornerShape(if (expressive) 28.dp else 24.dp),
+            colors = CardDefaults.outlinedCardColors(
+                containerColor = when {
+                    minimalMono -> scheme.surfaceContainerLow
+                    expressive -> androidx.compose.ui.graphics.lerp(scheme.surfaceContainerLow, scheme.primaryContainer, 0.14f)
+                    else -> scheme.surfaceContainerLow
+                },
+            ),
+            border = BorderStroke(
+                if (expressive) 1.4.dp else 1.dp,
+                if (expressive && !minimalMono) scheme.primary.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.09f),
+            ),
         ) {
             Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) { content() }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PerToolDefaultsSection(
+    s: AppSettings,
+    up: ((AppSettings) -> AppSettings) -> Unit,
+) {
+    val td = s.toolDefaults
+    val tools = remember {
+        listOf(
+            "Pen",
+            "Highlighter",
+            "Eraser",
+            "Shapes",
+            "Lasso",
+            "Laser",
+            "Text",
+            "Tape",
+            "Image & Sticker",
+        )
+    }
+    var selectedTool by remember { mutableStateOf(0) }
+    Section("Default tool settings") {
+        FlowRow(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            tools.forEachIndexed { idx, name ->
+                AppChip(
+                    selected = selectedTool == idx,
+                    onClick = { selectedTool = idx },
+                    label = name,
+                )
+            }
+        }
+        HorizontalDivider(Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+        when (selectedTool) {
+            0 -> { // Pen
+                Toggle("Pressure sensitivity", "Vary stroke width with stylus tip pressure", td.pressureEnabled) { v ->
+                    up { it.copy(toolDefaults = it.toolDefaults.copy(pressureEnabled = v)) }
+                }
+                Toggle("Tilt shading", "Respond to stylus tilt angle for pencil/brush pens", td.penTiltShading) { v ->
+                    up { it.copy(toolDefaults = it.toolDefaults.copy(penTiltShading = v)) }
+                }
+                Toggle("Tap ink with pen to select", "Single-tap existing items while using Pen tool", td.tapSelect) { v ->
+                    up { it.copy(toolDefaults = it.toolDefaults.copy(tapSelect = v)) }
+                }
+                Box(Modifier.padding(horizontal = 14.dp, vertical = 4.dp)) {
+                    AppSliderRow(
+                        title = "Pen opacity",
+                        valueText = "${(td.penOpacity * 100).toInt()}%",
+                        value = td.penOpacity.coerceIn(0.2f, 1f),
+                        valueRange = 0.2f..1f,
+                        onValueChange = { v -> up { it.copy(toolDefaults = it.toolDefaults.copy(penOpacity = v.coerceIn(0.2f, 1f))) } },
+                    )
+                }
+                Box(Modifier.padding(horizontal = 14.dp, vertical = 4.dp)) {
+                    AppSliderRow(
+                        title = "Stroke stabilization",
+                        valueText = "${(td.penStabilization * 100).toInt()}%",
+                        value = td.penStabilization.coerceIn(0f, 1f),
+                        valueRange = 0f..1f,
+                        onValueChange = { v -> up { it.copy(toolDefaults = it.toolDefaults.copy(penStabilization = v.coerceIn(0f, 1f))) } },
+                    )
+                }
+                Box(Modifier.padding(horizontal = 14.dp, vertical = 4.dp)) {
+                    AppSliderRow(
+                        title = "Stroke taper",
+                        valueText = "${(td.penTaper * 100).toInt()}%",
+                        value = td.penTaper.coerceIn(0f, 1f),
+                        valueRange = 0f..1f,
+                        onValueChange = { v -> up { it.copy(toolDefaults = it.toolDefaults.copy(penTaper = v.coerceIn(0f, 1f))) } },
+                    )
+                }
+            }
+            1 -> { // Highlighter
+                Segmented(HighlighterMode.entries.map { it.label }, s.highlighterMode.ordinal) { i ->
+                    up { it.copy(highlighterMode = HighlighterMode.entries[i]) }
+                }
+                Toggle("Highlight behind ink", "Keep ink crisp above highlighter strokes", s.highlighterBehind) { v ->
+                    up { it.copy(highlighterBehind = v) }
+                }
+                Box(Modifier.padding(horizontal = 14.dp, vertical = 4.dp)) {
+                    AppSliderRow(
+                        title = "Default highlighter opacity",
+                        valueText = "${(s.highlighterOpacity * 100).toInt()}%",
+                        value = s.highlighterOpacity.coerceIn(0.2f, 0.9f),
+                        valueRange = 0.2f..0.9f,
+                        onValueChange = { v -> up { it.copy(highlighterOpacity = v.coerceIn(0.2f, 0.9f)) } },
+                    )
+                }
+            }
+            2 -> { // Eraser
+                Segmented(EraserMode.entries.map { it.label }, s.eraserMode.ordinal) { i ->
+                    up { it.copy(eraserMode = EraserMode.entries[i]) }
+                }
+                Toggle("Auto-switch back to pen", "Return to previous tool when lifting eraser", s.eraserAutoSwitch) { v ->
+                    up { it.copy(eraserAutoSwitch = v) }
+                }
+                Toggle("Erase highlighter only", "Protect ink & text when erasing highlights", s.eraseHighlighterOnly) { v ->
+                    up { it.copy(eraseHighlighterOnly = v) }
+                }
+            }
+            3 -> { // Shapes
+                Toggle("Draw & hold for shapes", "Auto-snap held freehand lines into geometric shapes", s.holdToShape) { v ->
+                    up { it.copy(holdToShape = v) }
+                }
+                Toggle("Select immediately after shape", "Open transform handles right after placing a shape", s.lassoAfterShape) { v ->
+                    up { it.copy(lassoAfterShape = v) }
+                }
+                Box(Modifier.padding(horizontal = 14.dp, vertical = 4.dp)) {
+                    AppSliderRow(
+                        title = "Shape opacity",
+                        valueText = "${(td.shapeOpacity * 100).toInt()}%",
+                        value = td.shapeOpacity.coerceIn(0.2f, 1f),
+                        valueRange = 0.2f..1f,
+                        onValueChange = { v -> up { it.copy(toolDefaults = it.toolDefaults.copy(shapeOpacity = v.coerceIn(0.2f, 1f))) } },
+                    )
+                }
+            }
+            4 -> { // Lasso
+                Segmented(LassoMode.entries.map { it.label }, s.lassoMode.ordinal) { i ->
+                    up { it.copy(lassoMode = LassoMode.entries[i]) }
+                }
+                Toggle("Select anything touched", "Grab items even if only touched by the lasso loop", s.lassoTouching) { v ->
+                    up { it.copy(lassoTouching = v) }
+                }
+                Toggle("Circle to select (hold shape)", "Hold any part of a closed raw loop to select content inside", s.circleToLasso) { v ->
+                    up { it.copy(circleToLasso = v) }
+                }
+            }
+            5 -> { // Laser
+                Box(Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
+                    AppSliderRow(
+                        title = "Laser trail duration",
+                        valueText = "${"%.1f".format(s.laserSeconds)} s",
+                        value = s.laserSeconds.coerceIn(1f, 8f),
+                        valueRange = 1f..8f,
+                        onValueChange = { v -> up { it.copy(laserSeconds = v.coerceIn(1f, 8f)) } },
+                    )
+                }
+            }
+            6 -> { // Text & Auto-Text
+                Toggle("Auto-convert handwriting", "Turn written lines into editable text automatically", td.autoHandwriting) { v ->
+                    up { it.copy(toolDefaults = it.toolDefaults.copy(autoHandwriting = v)) }
+                }
+                Toggle("Align handwriting to lines", "Snap converted text lines straight to paper rules", td.alignHandwriting) { v ->
+                    up { it.copy(toolDefaults = it.toolDefaults.copy(alignHandwriting = v)) }
+                }
+                Box(Modifier.padding(horizontal = 14.dp, vertical = 4.dp)) {
+                    AppSliderRow(
+                        title = "Text opacity",
+                        valueText = "${(td.textOpacity * 100).toInt()}%",
+                        value = td.textOpacity.coerceIn(0.2f, 1f),
+                        valueRange = 0.2f..1f,
+                        onValueChange = { v -> up { it.copy(toolDefaults = it.toolDefaults.copy(textOpacity = v.coerceIn(0.2f, 1f))) } },
+                    )
+                }
+            }
+            7 -> { // Tape
+                Toggle("Freehand tape default", "Start Masking Tape in freehand path mode", s.tapeFreehand) { v ->
+                    up { it.copy(tapeFreehand = v) }
+                }
+            }
+            8 -> { // Image & Sticker
+                Toggle("Lock image aspect ratio", "Keep natural proportions when resizing images", td.imageLockAspect) { v ->
+                    up { it.copy(toolDefaults = it.toolDefaults.copy(imageLockAspect = v)) }
+                }
+                Toggle("Image frame border", "Draw a clean frame border around newly inserted images", td.imageBorder) { v ->
+                    up { it.copy(toolDefaults = it.toolDefaults.copy(imageBorder = v)) }
+                }
+                Toggle("Lock sticker aspect ratio", "Keep proportions when scaling stickers", td.stickerLockAspect) { v ->
+                    up { it.copy(toolDefaults = it.toolDefaults.copy(stickerLockAspect = v)) }
+                }
+                Box(Modifier.padding(horizontal = 14.dp, vertical = 4.dp)) {
+                    AppSliderRow(
+                        title = "Default image width",
+                        valueText = "${(td.imageWidthRatio * 100).toInt()}%",
+                        value = td.imageWidthRatio.coerceIn(0.25f, 0.95f),
+                        valueRange = 0.25f..0.95f,
+                        onValueChange = { v -> up { it.copy(toolDefaults = it.toolDefaults.copy(imageWidthRatio = v.coerceIn(0.25f, 0.95f))) } },
+                    )
+                }
+                Box(Modifier.padding(horizontal = 14.dp, vertical = 4.dp)) {
+                    AppSliderRow(
+                        title = "Default sticker scale",
+                        valueText = "${(td.stickerScale * 100).toInt()}%",
+                        value = td.stickerScale.coerceIn(0.4f, 2.0f),
+                        valueRange = 0.4f..2.0f,
+                        onValueChange = { v -> up { it.copy(toolDefaults = it.toolDefaults.copy(stickerScale = v.coerceIn(0.4f, 2.0f))) } },
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun Toggle(title: String, sub: String, value: Boolean, onChange: (Boolean) -> Unit) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val expressive = com.pronotes.app.ui.LocalMaterial3Expressive.current
     ListItem(
-        modifier = Modifier.fillMaxWidth().toggleable(value = value, role = Role.Switch, onValueChange = onChange),
+        modifier = Modifier
+            .fillMaxWidth()
+            .tactilePressScale(interactionSource, pressedScale = if (expressive) 0.975f else 0.988f)
+            .toggleable(
+                value = value,
+                interactionSource = interactionSource,
+                indication = androidx.compose.foundation.LocalIndication.current,
+                role = Role.Switch,
+                onValueChange = onChange,
+            ),
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         headlineContent = { Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium) },
         supportingContent = { Text(sub, style = MaterialTheme.typography.bodySmall) },
@@ -2132,20 +2571,100 @@ private fun Info(text: String) {
 @Composable
 private fun ToolbarEditor(spec: String, onChange: (String) -> Unit) {
     val entries = remember(spec) { ToolbarOrder.parse(spec) }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val haptics = LocalHapticFeedback.current
+    val rowStepPx = remember(density) { with(density) { 54.dp.toPx() } }
+    var draggingTool by remember { mutableStateOf<Tool?>(null) }
+    var dragAccumY by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+
     Column(Modifier.fillMaxWidth()) {
         entries.forEachIndexed { i, (tool, visible) ->
-            if (i > 0) {
+            val isDragging = draggingTool == tool
+            if (i > 0 && !isDragging) {
                 HorizontalDivider(Modifier.padding(start = 54.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
             }
+            val rowInteraction = remember { MutableInteractionSource() }
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .clickable {
+                    .zIndex(if (isDragging) 10f else 0f)
+                    .graphicsLayer {
+                        if (isDragging) {
+                            translationY = dragAccumY
+                            scaleX = 1.02f
+                            scaleY = 1.02f
+                        }
+                    }
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(
+                        if (isDragging) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                        else Color.Transparent,
+                    )
+                    .tactilePressScale(rowInteraction, pressedScale = 0.985f)
+                    .clickable(
+                        interactionSource = rowInteraction,
+                        indication = androidx.compose.foundation.LocalIndication.current,
+                    ) {
                         onChange(ToolbarOrder.setVisible(spec, tool, !visible))
                     }
                     .padding(horizontal = 14.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .pointerInput(tool, entries) {
+                            detectVerticalDragGestures(
+                                onDragStart = {
+                                    draggingTool = tool
+                                    dragAccumY = 0f
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                },
+                                onVerticalDrag = { change, dragAmount ->
+                                    change.consume()
+                                    dragAccumY += dragAmount
+                                    val curList = ToolbarOrder.parse(spec).toMutableList()
+                                    val curIdx = curList.indexOfFirst { it.first == tool }
+                                    if (curIdx >= 0) {
+                                        while (dragAccumY > rowStepPx * 0.65f && curIdx < curList.lastIndex) {
+                                            val item = curList.removeAt(curIdx)
+                                            curList.add(curIdx + 1, item)
+                                            dragAccumY -= rowStepPx
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onChange(ToolbarOrder.encode(curList))
+                                            break
+                                        }
+                                        while (dragAccumY < -rowStepPx * 0.65f && curIdx > 0) {
+                                            val item = curList.removeAt(curIdx)
+                                            curList.add(curIdx - 1, item)
+                                            dragAccumY += rowStepPx
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onChange(ToolbarOrder.encode(curList))
+                                            break
+                                        }
+                                    }
+                                },
+                                onDragEnd = {
+                                    draggingTool = null
+                                    dragAccumY = 0f
+                                },
+                                onDragCancel = {
+                                    draggingTool = null
+                                    dragAccumY = 0f
+                                },
+                            )
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Outlined.DragHandle,
+                        contentDescription = "Drag to reorder",
+                        tint = if (isDragging) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Spacer(Modifier.width(6.dp))
                 ProIconView(iconFor(tool), MaterialTheme.colorScheme.onSurface, Modifier.size(22.dp))
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
@@ -2168,33 +2687,7 @@ private fun ToolbarEditor(spec: String, onChange: (String) -> Unit) {
                         )
                     }
                 }
-                IconButton(
-                    enabled = i > 0,
-                    onClick = {
-                        val next = entries.toMutableList().apply {
-                            val item = removeAt(i)
-                            add(i - 1, item)
-                        }
-                        onChange(ToolbarOrder.encode(next))
-                    },
-                    modifier = Modifier.size(34.dp),
-                ) {
-                    Icon(Icons.Filled.KeyboardArrowUp, contentDescription = "Move up", modifier = Modifier.size(18.dp))
-                }
-                IconButton(
-                    enabled = i < entries.lastIndex,
-                    onClick = {
-                        val next = entries.toMutableList().apply {
-                            val item = removeAt(i)
-                            add(i + 1, item)
-                        }
-                        onChange(ToolbarOrder.encode(next))
-                    },
-                    modifier = Modifier.size(34.dp),
-                ) {
-                    Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Move down", modifier = Modifier.size(18.dp))
-                }
-                Spacer(Modifier.width(4.dp))
+                Spacer(Modifier.width(6.dp))
                 AppToggle(
                     checked = visible,
                     onCheckedChange = { v ->

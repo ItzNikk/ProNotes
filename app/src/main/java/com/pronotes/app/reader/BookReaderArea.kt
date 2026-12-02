@@ -1250,17 +1250,7 @@ fun BookReaderScreen(
         val nextLeftBmp = if (turnDir != 0) cachedPageBmp(targetPageIdx) else null
         val nextRightBmp = if (turnDir != 0 && effectiveSpread && targetPageIdx + 1 < totalPages) cachedPageBmp(targetPageIdx + 1) else null
 
-        val shimmer = if (reduceMotion || (curLeftBmp != null && (!effectiveSpread || currentPage + 1 >= totalPages || curRightBmp != null))) {
-            0f
-        } else {
-            val animatedShimmer by rememberInfiniteTransition(label = "bookLoader").animateFloat(
-                initialValue = 0f,
-                targetValue = 1f,
-                animationSpec = infiniteRepeatable(tween(1150, easing = LinearEasing), RepeatMode.Restart),
-                label = "sweep",
-            )
-            animatedShimmer
-        }
+        val shimmer = 0f
 
         // Main Interactive Book Stage
         Box(

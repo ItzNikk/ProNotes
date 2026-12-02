@@ -49,6 +49,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AllInclusive
+import androidx.compose.material.icons.outlined.AspectRatio
 import androidx.compose.material.icons.outlined.BookmarkAdd
 import androidx.compose.material.icons.outlined.ContentCut
 import androidx.compose.material.icons.outlined.ContentPaste
@@ -64,6 +65,7 @@ import androidx.compose.material.icons.outlined.IosShare
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.PictureAsPdf
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material.icons.outlined.Subtitles
 import androidx.compose.material.icons.outlined.SwapVert
@@ -373,12 +375,19 @@ internal fun TopBar(
 
         val recState by vm.voiceRecorder.state.collectAsState()
         val readAloudState by com.pronotes.app.audio.ReadAloudEngine.state.collectAsState()
+        val voiceInteraction = remember { MutableInteractionSource() }
         Box(
             modifier = Modifier
                 .size(34.dp)
+                .tactilePressScale(voiceInteraction, pressedScale = 0.88f)
                 .clip(RoundedCornerShape(10.dp))
                 .background(if (recState.isRecording) Color(0xFFDC2626).copy(alpha = 0.24f) else Color.White.copy(alpha = 0.08f))
-                .clickable(role = Role.Button, onClickLabel = "Voice note recording") {
+                .clickable(
+                    interactionSource = voiceInteraction,
+                    indication = androidx.compose.foundation.LocalIndication.current,
+                    role = Role.Button,
+                    onClickLabel = "Voice note recording",
+                ) {
                     if (recState.isRecording) vm.stopVoiceRecordingAndSave() else onVoiceRecord()
                 },
             contentAlignment = Alignment.Center,
@@ -392,18 +401,54 @@ internal fun TopBar(
         }
         Spacer(Modifier.width(3.dp))
         if (!compact) {
+            val readInteraction = remember { MutableInteractionSource() }
             Box(
                 modifier = Modifier
                     .size(34.dp)
+                    .tactilePressScale(readInteraction, pressedScale = 0.88f)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(if (readAloudState.isActive) ProButtonPalette.ElectricBlue.copy(alpha = 0.26f) else Color.White.copy(alpha = 0.08f))
-                    .clickable(role = Role.Button, onClickLabel = "Read page aloud") { onReadAloud() },
+                    .background(if (readAloudState.isActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.26f) else Color.White.copy(alpha = 0.08f))
+                    .clickable(
+                        interactionSource = readInteraction,
+                        indication = androidx.compose.foundation.LocalIndication.current,
+                        role = Role.Button,
+                        onClickLabel = "Read page aloud",
+                    ) { onReadAloud() },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     Icons.Outlined.RecordVoiceOver,
                     contentDescription = "Read page aloud",
-                    tint = if (readAloudState.isActive) ProButtonPalette.ElectricBlue else fgColor,
+                    tint = if (readAloudState.isActive) MaterialTheme.colorScheme.primary else fgColor,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            Spacer(Modifier.width(3.dp))
+        }
+
+        if (!vm.readOnly && vm.currentPage?.isWhiteboard != true) {
+            val extendInteraction = remember { MutableInteractionSource() }
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .tactilePressScale(extendInteraction, pressedScale = 0.88f)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(
+                        if (vm.manualExtendMode) MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
+                        else Color.White.copy(alpha = 0.08f),
+                    )
+                    .clickable(
+                        interactionSource = extendInteraction,
+                        indication = androidx.compose.foundation.LocalIndication.current,
+                        role = Role.Button,
+                        onClickLabel = "Extend page",
+                    ) { vm.manualExtendMode = !vm.manualExtendMode },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Outlined.AspectRatio,
+                    contentDescription = "Extend page",
+                    tint = if (vm.manualExtendMode) MaterialTheme.colorScheme.primary else fgColor,
                     modifier = Modifier.size(18.dp),
                 )
             }
@@ -414,6 +459,7 @@ internal fun TopBar(
 
         val isBookmarked = vm.currentPage?.bookmarked == true
         val bmHaptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+        val bmInteraction = remember { MutableInteractionSource() }
         val bmScale by animateFloatAsState(
             targetValue = if (isBookmarked) 1.08f else 1f,
             animationSpec = spring(dampingRatio = 0.65f, stiffness = 520f),
@@ -422,10 +468,13 @@ internal fun TopBar(
         Box(
             modifier = Modifier
                 .size(34.dp)
+                .tactilePressScale(bmInteraction, pressedScale = 0.88f)
                 .graphicsLayer { scaleX = bmScale; scaleY = bmScale }
                 .clip(RoundedCornerShape(10.dp))
                 .background(if (isBookmarked) Color(0xFFE34948).copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f))
                 .clickable(
+                    interactionSource = bmInteraction,
+                    indication = androidx.compose.foundation.LocalIndication.current,
                     role = Role.Button,
                     onClickLabel = if (isBookmarked) "Remove page bookmark" else "Bookmark this page",
                 ) {
@@ -447,17 +496,17 @@ internal fun TopBar(
         val hasPageExtension = vm.currentPage?.hasExtension == true
         val insertItems = remember(vm, onImportFiles, onAddWebLink, onVideo, onTemplates, hasPageExtension, strings) {
             buildList {
-                add(AppMenuItem(strings.addPageAfter) { vm.addPage() })
+                add(AppMenuItem(strings.addPageAfter, sectionLabel = "Insert Page") { vm.addPage() })
                 add(AppMenuItem(strings.addPageBefore) { vm.addPage(before = true) })
                 add(AppMenuItem(strings.addPagesBothSides) { vm.addPagesBothSides() })
                 add(AppMenuItem(strings.addPageAtEnd) { vm.addPage(atEnd = true) })
                 if (vm.currentPage?.isWhiteboard != true) {
-                    add(AppMenuItem("⇄ ${strings.manualPageExtend}") { vm.manualExtendMode = true })
+                    add(AppMenuItem(strings.manualPageExtend, iconVector = Icons.Outlined.AspectRatio) { vm.manualExtendMode = true })
                 }
                 if (hasPageExtension) {
                     add(AppMenuItem(strings.resetExtensions) { vm.resetPageExtensions() })
                 }
-                add(AppMenuItem(strings.addTable) { vm.openAddTable() })
+                add(AppMenuItem(strings.addTable, dividerBefore = true, sectionLabel = "Objects & Templates") { vm.openAddTable() })
                 add(AppMenuItem(strings.addWebPage) { onAddWebLink() })
                 add(AppMenuItem(strings.addWriteBox) { vm.addWriteBox() })
                 add(AppMenuItem(strings.importFile) { onImportFiles() })
@@ -494,177 +543,135 @@ internal fun TopBar(
         )
         Spacer(Modifier.width(3.dp))
         val moreEntries = buildList {
-            if (!vm.readOnly) add(AppMenuItem("Straighten original handwriting", selected = vm.straightenInk) { vm.toggleInkStraightening() })
-            val widgetManager = android.appwidget.AppWidgetManager.getInstance(context)
-            if (widgetManager.isRequestPinAppWidgetSupported) add(AppMenuItem("Pin notebook widget") {
-                com.pronotes.app.NotebookWidget.pin(context, vm.noteId)
-            })
-            if (!vm.readOnly) add(AppMenuItem(strings.stylusOnly, selected = vm.settingsFlow.value.stylusOnly) {
-                store.update { it.copy(stylusOnly = !it.stylusOnly) }
-            })
-            if (!vm.readOnly) add(AppMenuItem(
-                strings.toolAutoText, selected = automaticHandwriting,
-            ) { vm.setAutoHandwriting(!automaticHandwriting) })
+            if (!vm.readOnly) {
+                add(
+                    AppMenuItem(
+                        label = strings.stylusOnly,
+                        selected = vm.settingsFlow.value.stylusOnly,
+                        iconVector = Icons.Outlined.Edit,
+                        sectionLabel = "Canvas & Stylus",
+                    ) {
+                        store.update { it.copy(stylusOnly = !it.stylusOnly) }
+                    },
+                )
+                add(
+                    AppMenuItem(
+                        label = "Straighten handwriting",
+                        selected = vm.straightenInk,
+                        iconVector = Icons.Outlined.AutoFixHigh,
+                    ) { vm.toggleInkStraightening() },
+                )
+                if (vm.handwritingReview != null) {
+                    add(AppMenuItem("Review last conversion", iconVector = Icons.Outlined.Subtitles) { onReviewHandwriting() })
+                }
+            }
+
             if (compact) {
-                add(AppMenuItem(strings.searchInNote, selected = showSearch) { onSearch() })
+                add(AppMenuItem(strings.searchInNote, selected = showSearch, dividerBefore = true, sectionLabel = "Navigation") { onSearch() })
                 add(AppMenuItem(strings.goToPage) { onGoTo() })
-                add(AppMenuItem(strings.exportPdf) { onExport() })
-                add(AppMenuItem("${strings.share} PDF") { onShare() })
-                add(AppMenuItem("${strings.share} ${strings.toolImage}") { onSharePage() })
+                add(AppMenuItem(strings.exportPdf, iconVector = Icons.Outlined.PictureAsPdf) { onExport() })
+                add(AppMenuItem("${strings.share} PDF", iconVector = Icons.Outlined.IosShare) { onShare() })
+                add(AppMenuItem("${strings.share} ${strings.toolImage}", iconVector = Icons.Outlined.Image) { onSharePage() })
             }
+
             add(
                 AppMenuItem(
-                    strings.keyboardMode,
-                    selected = vm.keyboardMode,
-                    icon = { ProIconView(ProIcon.KEYBOARD, MaterialTheme.colorScheme.onSurface, Modifier.size(18.dp), ink = if (vm.keyboardMode) ProButtonPalette.ElectricBlue else null) },
-                ) { vm.toggleKeyboardMode() },
-            )
-            add(
-                AppMenuItem(
-                    strings.addWriteBox,
-                    icon = { ProIconView(ProIcon.WRITE_BOX, MaterialTheme.colorScheme.onSurface, Modifier.size(18.dp), ink = ProButtonPalette.ElectricBlue) },
-                ) {
-                    vm.tool = Tool.TEXT
-                    vm.addWriteBox(vm.pageIndex)
-                },
-            )
-            if (!vm.readOnly && vm.handwritingReview != null) {
-                add(AppMenuItem("Review last handwriting conversion") { onReviewHandwriting() })
-            }
-            vm.pages.forEachIndexed { index, page ->
-                if (page.bookmarked) add(AppMenuItem("${strings.bookmarkAction} · ${strings.pageLabel} " + (index + 1)) { vm.goToPage(index) })
-            }
-            add(AppMenuItem(strings.toolSticky) { onStickyBoard() })
-            add(
-                AppMenuItem(
-                    strings.voiceMemo,
-                    selected = vm.voiceRecorder.state.value.isRecording,
-                    icon = { Icon(Icons.Outlined.Mic, null, Modifier.size(18.dp), tint = if (vm.voiceRecorder.state.value.isRecording) Color(0xFFDC2626) else MaterialTheme.colorScheme.onSurface) },
-                ) {
-                    if (vm.voiceRecorder.state.value.isRecording) vm.stopVoiceRecordingAndSave() else onVoiceRecord()
-                },
-            )
-            add(
-                AppMenuItem(
-                    "${strings.voiceMemo} (${vm.voiceMemos.size})",
-                    icon = { Icon(Icons.Outlined.GraphicEq, null, Modifier.size(18.dp), tint = ProButtonPalette.ElectricBlue) },
-                ) { onVoiceMemos() },
-            )
-            add(
-                AppMenuItem(
-                    strings.readAloud,
-                    icon = { Icon(Icons.Outlined.RecordVoiceOver, null, Modifier.size(18.dp), tint = ProButtonPalette.Emerald) },
-                ) { onReadAloud() },
-            )
-            add(
-                AppMenuItem(
-                    strings.flashcards,
-                    icon = { ProIconView(ProIcon.FLASHCARDS, MaterialTheme.colorScheme.onSurface, Modifier.size(18.dp), ink = ProButtonPalette.RoyalBlue.copy(alpha = 0.22f)) },
-                ) { onCards() },
-            )
-            add(
-                AppMenuItem(
-                    "${strings.flashcards} (${strings.add})",
-                    icon = { ProIconView(ProIcon.FLASHCARDS, ProButtonPalette.WarmAmber, Modifier.size(18.dp)) },
-                ) {
-                    vm.autoGenerateFlashcards()
-                    onCards()
-                },
-            )
-            add(
-                AppMenuItem(
-                    strings.cut,
-                    icon = { Icon(Icons.Outlined.ContentCut, null, Modifier.size(18.dp)) },
-                ) { vm.capturingCard = true },
-            )
-            add(
-                AppMenuItem(
-                    strings.studyFriendsAndFiles,
-                    icon = { Icon(Icons.Outlined.Groups, null, Modifier.size(18.dp), tint = ProButtonPalette.ElectricBlue) },
-                ) { onCollabRoom() },
-            )
-            add(
-                AppMenuItem(
-                    strings.toolWebLink,
-                    icon = { Icon(Icons.Outlined.Link, null, Modifier.size(18.dp)) },
-                ) { vm.beginLinkFlow() },
-            )
-            add(
-                AppMenuItem(
-                    if (vm.settingsFlow.value.scroll == ScrollDirection.HORIZONTAL) "${strings.scrollDirection}: ${strings.vertical}" else "${strings.scrollDirection}: ${strings.horizontal}",
-                ) { onScrollToggle() },
-            )
-            add(
-                AppMenuItem(
-                    strings.splitView,
+                    label = strings.splitView,
+                    dividerBefore = isNotEmpty(),
+                    sectionLabel = "Page & View",
                     icon = { ProIconView(ProIcon.SPLIT, MaterialTheme.colorScheme.onSurface, Modifier.size(18.dp)) },
                 ) { onSplit() },
             )
             add(
                 AppMenuItem(
-                    strings.paperTemplate,
-                    icon = { ProIconView(ProIcon.TEMPLATE, MaterialTheme.colorScheme.onSurface, Modifier.size(18.dp)) },
-                ) { onTemplates() },
-            )
-            add(
-                AppMenuItem(
-                    "Cycle UI Colour Scheme (${settings.uiColorScheme.label})",
-                    icon = { ProIconView(ProIcon.PALETTE, ProButtonPalette.MagentaPink, Modifier.size(18.dp)) },
-                ) {
-                    val schemes = UiColorScheme.entries
-                    val nextScheme = schemes[(settings.uiColorScheme.ordinal + 1) % schemes.size]
-                    store.update { it.copy(uiColorScheme = nextScheme) }
-                    vm.showHint("Theme: ${nextScheme.label}")
-                },
-            )
-            add(
-                AppMenuItem(
-                    if (vm.currentPage?.isWhiteboard == true) "Switch to standard page" else "Infinite whiteboard",
-                    icon = { Icon(Icons.Outlined.AllInclusive, null, Modifier.size(18.dp)) },
-                ) { vm.toggleCurrentWhiteboard() },
-            )
-            add(
-                AppMenuItem(
-                    "Page colour…",
-                    icon = { ProIconView(ProIcon.PALETTE, MaterialTheme.colorScheme.onSurface, Modifier.size(18.dp)) },
-                ) { onPageColor() },
-            )
-            add(
-                AppMenuItem(
-                    if (vm.currentPage?.bookmarked == true) "Remove bookmark" else "Bookmark page",
-                    icon = {
-                        ProIconView(
-                            ProIcon.BOOKMARK,
-                            if (vm.currentPage?.bookmarked == true) Color(0xFFE34948) else MaterialTheme.colorScheme.onSurface,
-                            Modifier.size(18.dp),
-                            ink = if (vm.currentPage?.bookmarked == true) Color(0xFFE34948) else null,
-                        )
-                    },
-                ) { vm.toggleBookmark() },
-            )
-            if (vm.hasAnyClipboardContent()) {
-                add(
-                    AppMenuItem(
-                        "Paste",
-                        icon = { Icon(Icons.Outlined.ContentPaste, null, Modifier.size(18.dp)) },
-                    ) { onPaste() },
-                )
-            }
-            add(
-                AppMenuItem(
-                    "Duplicate page",
-                    icon = { ProIconView(ProIcon.COPY, MaterialTheme.colorScheme.onSurface, Modifier.size(18.dp)) },
-                ) { vm.duplicatePage() },
-            )
-            add(
-                AppMenuItem(
-                    "Focus mode",
+                    label = "Focus mode",
                     icon = { ProIconView(ProIcon.FOCUS, MaterialTheme.colorScheme.onSurface, Modifier.size(18.dp)) },
                 ) { onFocus() },
             )
             add(
                 AppMenuItem(
-                    if (vm.readOnly) "Turn off read only" else "Read only",
+                    label = if (vm.settingsFlow.value.scroll == ScrollDirection.HORIZONTAL) "${strings.scrollDirection}: ${strings.vertical}" else "${strings.scrollDirection}: ${strings.horizontal}",
+                    iconVector = Icons.Outlined.SwapVert,
+                ) { onScrollToggle() },
+            )
+            add(
+                AppMenuItem(
+                    label = if (vm.currentPage?.isWhiteboard == true) "Standard page" else "Infinite whiteboard",
+                    iconVector = Icons.Outlined.AllInclusive,
+                ) { vm.toggleCurrentWhiteboard() },
+            )
+            add(
+                AppMenuItem(
+                    label = strings.paperTemplate,
+                    icon = { ProIconView(ProIcon.TEMPLATE, MaterialTheme.colorScheme.onSurface, Modifier.size(18.dp)) },
+                ) { onTemplates() },
+            )
+            add(
+                AppMenuItem(
+                    label = "Page colour…",
+                    icon = { ProIconView(ProIcon.PALETTE, MaterialTheme.colorScheme.onSurface, Modifier.size(18.dp)) },
+                ) { onPageColor() },
+            )
+            if (vm.hasAnyClipboardContent()) {
+                add(
+                    AppMenuItem(
+                        label = "Paste",
+                        iconVector = Icons.Outlined.ContentPaste,
+                    ) { onPaste() },
+                )
+            }
+            add(
+                AppMenuItem(
+                    label = "Duplicate page",
+                    icon = { ProIconView(ProIcon.COPY, MaterialTheme.colorScheme.onSurface, Modifier.size(18.dp)) },
+                ) { vm.duplicatePage() },
+            )
+
+            add(
+                AppMenuItem(
+                    label = "Sticky Notes Board",
+                    dividerBefore = true,
+                    sectionLabel = "Study & Audio",
+                    icon = { ProIconView(ProIcon.STICKY, MaterialTheme.colorScheme.onSurface, Modifier.size(18.dp)) },
+                ) { onStickyBoard() },
+            )
+            add(
+                AppMenuItem(
+                    label = "${strings.voiceMemo} (${vm.voiceMemos.size})",
+                    icon = { Icon(Icons.Outlined.GraphicEq, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary) },
+                ) { onVoiceMemos() },
+            )
+            add(
+                AppMenuItem(
+                    label = strings.flashcards,
+                    icon = { ProIconView(ProIcon.FLASHCARDS, MaterialTheme.colorScheme.onSurface, Modifier.size(18.dp), ink = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)) },
+                ) { onCards() },
+            )
+            add(
+                AppMenuItem(
+                    label = strings.studyFriendsAndFiles,
+                    iconVector = Icons.Outlined.Groups,
+                ) { onCollabRoom() },
+            )
+            add(
+                AppMenuItem(
+                    label = strings.cut,
+                    iconVector = Icons.Outlined.ContentCut,
+                ) { vm.capturingCard = true },
+            )
+            add(
+                AppMenuItem(
+                    label = strings.toolWebLink,
+                    iconVector = Icons.Outlined.Link,
+                ) { vm.beginLinkFlow() },
+            )
+
+            add(
+                AppMenuItem(
+                    label = if (vm.readOnly) "Turn off read only" else "Read only",
+                    dividerBefore = true,
+                    sectionLabel = "Notebook",
+                    selected = vm.readOnly,
                     icon = {
                         ProIconView(
                             ProIcon.LOCK,
@@ -677,20 +684,29 @@ internal fun TopBar(
             )
             add(
                 AppMenuItem(
-                    "Rename notebook",
+                    label = "Rename notebook",
                     icon = { ProIconView(ProIcon.RENAME, MaterialTheme.colorScheme.onSurface, Modifier.size(18.dp)) },
                 ) { onRename() },
             )
+            val widgetManager = android.appwidget.AppWidgetManager.getInstance(context)
+            if (widgetManager.isRequestPinAppWidgetSupported) {
+                add(
+                    AppMenuItem(
+                        label = "Pin notebook widget",
+                        iconVector = Icons.Outlined.PushPin,
+                    ) { com.pronotes.app.NotebookWidget.pin(context, vm.noteId) },
+                )
+            }
             add(
                 AppMenuItem(
-                    "Settings",
+                    label = "Settings",
                     icon = { ProIconView(ProIcon.SETTINGS, MaterialTheme.colorScheme.onSurface, Modifier.size(18.dp)) },
                 ) { onSettings() },
             )
             if (vm.pages.size > 1 && !vm.readOnly) {
                 add(
                     AppMenuItem(
-                        "Delete page",
+                        label = "Delete page",
                         destructive = true,
                         icon = { ProIconView(ProIcon.TRASH, MaterialTheme.colorScheme.error, Modifier.size(18.dp)) },
                     ) { pendingPageDelete = vm.currentPage?.id },

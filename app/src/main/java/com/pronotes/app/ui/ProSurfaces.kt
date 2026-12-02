@@ -326,9 +326,13 @@ fun AppCard(
     val scheme = MaterialTheme.colorScheme
     val reduceEffects = LocalReduceEffects.current
     val expressive = LocalMaterial3Expressive.current
+    val minimalMono = LocalUiColorScheme.current == com.pronotes.app.data.UiColorScheme.MINIMAL_DARK
+    val resolvedShape = if (expressive && shape == appCardShape()) RoundedCornerShape(28.dp) else shape
     val bg = containerColor ?: when {
-        expressive && hero -> scheme.primaryContainer.copy(alpha = 0.45f)
-        expressive -> scheme.surfaceContainerLow
+        minimalMono && hero -> Color(0xFF141418)
+        minimalMono -> scheme.surfaceContainerLow
+        expressive && hero -> lerp(scheme.primaryContainer, scheme.tertiaryContainer, 0.35f)
+        expressive -> lerp(scheme.surfaceContainerHigh, scheme.primaryContainer, 0.22f)
         hero -> scheme.surfaceContainerHigh
         else -> scheme.surface
     }
@@ -336,9 +340,9 @@ fun AppCard(
 
     val interactionSource = remember { MutableInteractionSource() }
     val cardMod = modifier
-        .then(if (onClick != null) Modifier.tactilePressScale(interactionSource, pressedScale = if (expressive) 0.96f else 0.985f) else Modifier)
-        .then(if (!reduceEffects) Modifier.shadow(if (hero) 4.dp else if (expressive) 2.dp else 1.dp, shape, clip = false) else Modifier)
-        .clip(shape)
+        .then(if (onClick != null) Modifier.tactilePressScale(interactionSource, pressedScale = if (expressive) 0.94f else 0.98f) else Modifier)
+        .then(if (!reduceEffects) Modifier.shadow(if (hero) 6.dp else if (expressive) 4.dp else 1.dp, resolvedShape, clip = false) else Modifier)
+        .clip(resolvedShape)
         .then(
             if (onClick != null) {
                 Modifier.clickable(
@@ -352,10 +356,18 @@ fun AppCard(
 
     Surface(
         modifier = cardMod,
-        shape = shape,
+        shape = resolvedShape,
         color = bg,
         contentColor = fg,
-        border = BorderStroke(1.dp, if (expressive && hero) scheme.primary.copy(alpha = 0.35f) else scheme.outlineVariant),
+        border = BorderStroke(
+            if (expressive) 1.5.dp else 1.dp,
+            when {
+                minimalMono && hero -> scheme.primary.copy(alpha = 0.42f)
+                minimalMono -> scheme.outlineVariant
+                expressive -> scheme.primary.copy(alpha = if (hero) 0.48f else 0.24f)
+                else -> scheme.outlineVariant
+            },
+        ),
     ) {
         CompositionLocalProvider(LocalContentColor provides fg) {
             Column(Modifier.padding(contentPadding), content = content)
@@ -637,12 +649,17 @@ fun AppActionButton(
     content: @Composable RowScope.() -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val expressive = LocalMaterial3Expressive.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressMod = modifier.tactilePressScale(interactionSource, enabled = enabled, pressedScale = 0.94f)
+    val btnShape = if (expressive) RoundedCornerShape(18.dp) else CircleShape
     if (outlined) {
         OutlinedButton(
             onClick = onClick,
-            modifier = modifier,
+            modifier = pressMod,
             enabled = enabled,
-            shape = CircleShape,
+            shape = btnShape,
+            interactionSource = interactionSource,
             colors = if (destructive) {
                 ButtonDefaults.outlinedButtonColors(contentColor = scheme.error)
             } else {
@@ -658,9 +675,10 @@ fun AppActionButton(
     } else {
         Button(
             onClick = onClick,
-            modifier = modifier,
+            modifier = pressMod,
             enabled = enabled,
-            shape = CircleShape,
+            shape = btnShape,
+            interactionSource = interactionSource,
             colors = if (destructive) {
                 ButtonDefaults.buttonColors(
                     containerColor = scheme.error,
@@ -1015,7 +1033,9 @@ fun AppChip(
     tint: Color? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val expressive = LocalMaterial3Expressive.current
     val activeTint = tint ?: scheme.primary
+    val interactionSource = remember { MutableInteractionSource() }
     val selectedContent = if (contrastRatio(activeTint, Color(0xFF0F172A)) > contrastRatio(activeTint, Color.White)) {
         Color(0xFF0F172A)
     } else {
@@ -1024,16 +1044,17 @@ fun AppChip(
     FilterChip(
         selected = selected,
         onClick = onClick,
+        interactionSource = interactionSource,
         label = {
             Text(
                 label,
                 style = MaterialTheme.typography.labelLarge,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         },
-        modifier = modifier,
+        modifier = modifier.tactilePressScale(interactionSource, pressedScale = 0.93f),
         leadingIcon = when {
             leadingIcon != null -> leadingIcon
             selected -> {
@@ -1049,7 +1070,7 @@ fun AppChip(
         },
         shape = appPillShape(),
         colors = FilterChipDefaults.filterChipColors(
-            containerColor = scheme.surfaceContainerHigh,
+            containerColor = if (expressive) scheme.primaryContainer.copy(alpha = 0.38f) else scheme.surfaceContainerHigh,
             labelColor = scheme.onSurface,
             iconColor = scheme.onSurfaceVariant,
             selectedContainerColor = activeTint,
@@ -1072,11 +1093,29 @@ fun AppToggle(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
+    val expressive = LocalMaterial3Expressive.current
+    val reduceMotion = LocalReduceMotion.current
+    val scheme = MaterialTheme.colorScheme
+    val thumbScale by animateFloatAsState(
+        targetValue = if (expressive && checked) 1.08f else 1f,
+        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.52f, stiffness = 420f),
+        label = "toggleScale",
+    )
     Switch(
         checked = checked,
         onCheckedChange = onCheckedChange,
-        modifier = modifier,
+        modifier = modifier.graphicsLayer { scaleX = thumbScale; scaleY = thumbScale },
         enabled = enabled,
+        colors = if (expressive) {
+            SwitchDefaults.colors(
+                checkedThumbColor = scheme.onPrimary,
+                checkedTrackColor = scheme.primary,
+                uncheckedTrackColor = scheme.primaryContainer.copy(alpha = 0.35f),
+                uncheckedBorderColor = scheme.primary.copy(alpha = 0.45f),
+            )
+        } else {
+            SwitchDefaults.colors()
+        },
         thumbContent = if (checked) {
             {
                 Icon(
@@ -1225,11 +1264,35 @@ data class AppMenuItem(
     val enabled: Boolean = true,
     val icon: (@Composable () -> Unit)? = null,
     val iconVector: ImageVector? = null,
+    val dividerBefore: Boolean = false,
+    val sectionLabel: String? = null,
     val onClick: () -> Unit,
 )
 
-private val ContextMenuShape = RoundedCornerShape(18.dp)
-private val ContextMenuRowShape = RoundedCornerShape(11.dp)
+internal object PopupMenuCoordinator {
+    private var currentDismiss: (() -> Unit)? = null
+    private var currentOwner: Any? = null
+
+    fun activate(owner: Any, dismiss: () -> Unit) {
+        if (currentOwner !== owner) {
+            runCatching { currentDismiss?.invoke() }
+        }
+        currentOwner = owner
+        currentDismiss = dismiss
+    }
+
+    fun release(owner: Any) {
+        if (currentOwner === owner) {
+            currentOwner = null
+            currentDismiss = null
+        }
+    }
+}
+
+private val ContextMenuShape = RoundedCornerShape(20.dp)
+private val ContextMenuExpressiveShape = RoundedCornerShape(26.dp)
+private val ContextMenuRowShape = RoundedCornerShape(12.dp)
+private val ContextMenuExpressiveRowShape = RoundedCornerShape(16.dp)
 
 /**
  * Applies native Android 12+ blur-behind to a Compose Popup window and requests high refresh
@@ -1280,14 +1343,22 @@ fun AppContextMenu(
     caretEndPadding: Dp = 14.dp,
     anchorBoundsInWindow: Rect? = null,
 ) {
+    val menuOwner = remember { Any() }
     var mounted by remember { mutableStateOf(expanded) }
     val reduceMotion = LocalReduceMotion.current
     val reduceEffects = LocalReduceEffects.current
     val scrollStacking = LocalScrollStacking.current
+    val expressive = LocalMaterial3Expressive.current
+    val minimalMonoDark = LocalUiColorScheme.current == com.pronotes.app.data.UiColorScheme.MINIMAL_DARK
     val progress = remember { Animatable(if (expanded) 1f else 0f) }
 
-    LaunchedEffect(expanded, reduceMotion) {
+    DisposableEffect(menuOwner) {
+        onDispose { PopupMenuCoordinator.release(menuOwner) }
+    }
+
+    LaunchedEffect(expanded, reduceMotion, expressive) {
         if (expanded) {
+            PopupMenuCoordinator.activate(menuOwner, onDismissRequest)
             mounted = true
             if (reduceMotion) {
                 progress.snapTo(1f)
@@ -1295,18 +1366,19 @@ fun AppContextMenu(
                 progress.animateTo(
                     targetValue = 1f,
                     animationSpec = spring(
-                        dampingRatio = 0.82f,
-                        stiffness = 620f,
+                        dampingRatio = if (expressive) 0.68f else 0.80f,
+                        stiffness = if (expressive) 480f else 580f,
                     ),
                 )
             }
         } else if (mounted) {
+            PopupMenuCoordinator.release(menuOwner)
             if (reduceMotion) {
                 progress.snapTo(0f)
             } else {
                 progress.animateTo(
                     targetValue = 0f,
-                    animationSpec = tween(145, easing = FastOutSlowInEasing),
+                    animationSpec = tween(155, easing = FastOutSlowInEasing),
                 )
             }
             mounted = false
@@ -1318,33 +1390,77 @@ fun AppContextMenu(
     val scheme = MaterialTheme.colorScheme
     val isDark = scheme.background.luminance() < 0.45f
     val density = LocalDensity.current
-    val yOffsetPx = remember(density, showCaret) { with(density) { (if (showCaret) 38.dp else 44.dp).roundToPx() } }
+    val config = androidx.compose.ui.platform.LocalConfiguration.current
+    val screenW = config.screenWidthDp
+    val screenH = config.screenHeightDp
+    val menuWidthDp = remember(screenW) {
+        if (screenW < 420) 276.dp else 304.dp
+    }
+    val maxMenuHeightDp = remember(screenH) {
+        (screenH * 0.72f).coerceIn(340f, 580f).dp
+    }
+
+    val anchorH = anchorBoundsInWindow?.height ?: with(density) { 40.dp.toPx() }
+    val winSize = WindowAnchorTracker.windowSize
+    val screenHPx = if (winSize.height > 0) winSize.height.toFloat() else with(density) { screenH.dp.toPx() }
+    val screenWPx = if (winSize.width > 0) winSize.width.toFloat() else with(density) { screenW.dp.toPx() }
+    val openUpward = anchorBoundsInWindow != null && anchorBoundsInWindow.bottom > screenHPx * 0.62f
+    val alignLeft = anchorBoundsInWindow != null && anchorBoundsInWindow.center.x < screenWPx * 0.48f
+    val popupAlignment = when {
+        openUpward && alignLeft -> Alignment.BottomStart
+        openUpward && !alignLeft -> Alignment.BottomEnd
+        !openUpward && alignLeft -> Alignment.TopStart
+        else -> Alignment.TopEnd
+    }
+    val yGapPx = with(density) { (if (showCaret) 2.dp else 4.dp).toPx() }
+    val yOffsetPx = if (openUpward) {
+        -(anchorH + yGapPx).toInt()
+    } else {
+        (anchorH + yGapPx).toInt()
+    }
+
     val bottomInsetPx = remember(density) { with(density) { 8.dp.toPx() } }
     val itemGapPx = remember(density) { with(density) { 3.dp.toPx() } }
     val peekStepPx = remember(density) { with(density) { 5.dp.toPx() } }
+    val menuShape = if (expressive) ContextMenuExpressiveShape else ContextMenuShape
+    val rowShape = if (expressive) ContextMenuExpressiveRowShape else ContextMenuRowShape
 
-    // Frosted translucent surface with subtle ambient glass rim
-    val glassBg = remember(isDark, reduceEffects, scheme.surfaceContainerHigh) {
+    val glassBg = remember(isDark, reduceEffects, minimalMonoDark, scheme.surfaceContainerHigh) {
         when {
             reduceEffects -> scheme.surfaceContainerHigh
-            isDark -> Color(0xDC0B0D14)
-            else -> Color(0xEAF8FAFF)
+            minimalMonoDark -> Color(0xF20B0B0D)
+            isDark -> Color(0xEE0B0E16)
+            else -> Color(0xF5F8FAFF)
         }
     }
-    val rowBg = remember(isDark) {
-        if (isDark) Color(0xFF141824).copy(alpha = 0.72f) else Color.White.copy(alpha = 0.76f)
+    val rowBg = remember(isDark, minimalMonoDark) {
+        when {
+            minimalMonoDark -> Color(0xFF141418).copy(alpha = 0.85f)
+            isDark -> Color(0xFF141824).copy(alpha = 0.72f)
+            else -> Color.White.copy(alpha = 0.78f)
+        }
     }
-    val borderCol = remember(isDark, scheme.outlineVariant) {
-        if (isDark) Color.White.copy(alpha = 0.13f) else scheme.outlineVariant.copy(alpha = 0.55f)
+    val borderCol = remember(isDark, minimalMonoDark, expressive, scheme.primary, scheme.outlineVariant) {
+        when {
+            minimalMonoDark -> Color.White.copy(alpha = 0.12f)
+            expressive -> scheme.primary.copy(alpha = 0.34f)
+            isDark -> Color.White.copy(alpha = 0.14f)
+            else -> scheme.outlineVariant.copy(alpha = 0.55f)
+        }
     }
-    val topHighlight = remember(isDark) {
-        if (isDark) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.90f)
+    val topHighlight = remember(isDark, minimalMonoDark) {
+        when {
+            minimalMonoDark -> Color.White.copy(alpha = 0.06f)
+            isDark -> Color.White.copy(alpha = 0.09f)
+            else -> Color.White.copy(alpha = 0.90f)
+        }
     }
-    val selectedRowBg = remember { ProButtonPalette.ElectricBlue.copy(alpha = 0.16f) }
+    val selectedColor = if (minimalMonoDark) scheme.primary else ProButtonPalette.ElectricBlue
+    val selectedRowBg = remember(selectedColor) { selectedColor.copy(alpha = 0.16f) }
     val disabledColor = scheme.onSurface.copy(alpha = 0.38f)
 
     Popup(
-        alignment = Alignment.TopEnd,
+        alignment = popupAlignment,
         offset = IntOffset(0, yOffsetPx),
         onDismissRequest = onDismissRequest,
         properties = PopupProperties(focusable = true),
@@ -1353,68 +1469,90 @@ fun AppContextMenu(
         val listState = rememberLazyListState()
         val canScrollDown by remember(listState) { derivedStateOf { listState.canScrollForward } }
         var actionFired by remember(expanded) { mutableStateOf(false) }
-        val stackEnabled = scrollStacking && items.size >= 2
+        val stackEnabled = scrollStacking && items.size >= 3
         val menuBoundsHolder = remember { AnchorBoundsHolder() }
 
+        val dynamicCaretPadDp = remember(anchorBoundsInWindow, menuBoundsHolder.rect, alignLeft, density) {
+            val a = anchorBoundsInWindow
+            val m = menuBoundsHolder.rect
+            if (a != null && m != null && m.width > 1f) {
+                val distPx = if (alignLeft) (a.center.x - m.left - with(density) { 9.dp.toPx() })
+                else (m.right - a.center.x - with(density) { 9.dp.toPx() })
+                with(density) { distPx.toDp() }.coerceIn(8.dp, menuWidthDp - 28.dp)
+            } else {
+                caretEndPadding
+            }
+        }
+
         Column(
-            horizontalAlignment = Alignment.End,
+            horizontalAlignment = if (alignLeft) Alignment.Start else Alignment.End,
             modifier = modifier
-                .width(238.dp)
+                .width(menuWidthDp)
                 .onGloballyPositioned { coords ->
                     if (coords.isAttached) {
                         val size = coords.size
-                        if (size.width > 0 && size.height > 0 && menuBoundsHolder.rect == null) {
+                        if (size.width > 0 && size.height > 0) {
                             val pos = coords.localToWindow(Offset.Zero)
                             menuBoundsHolder.rect = Rect(pos.x, pos.y, pos.x + size.width, pos.y + size.height)
                         }
                     }
                 }
                 .graphicsLayer {
-                    val p = progress.value.coerceIn(0f, 1f)
-                    alpha = (p / 0.65f).coerceIn(0f, 1f)
-                    val sc = 0.22f + 0.78f * p
+                    val p = progress.value.coerceIn(0f, 1.04f)
+                    alpha = (p / 0.55f).coerceIn(0f, 1f)
+                    val sc = 0.18f + 0.82f * p
                     scaleX = sc
                     scaleY = sc
                     val a = anchorBoundsInWindow
                     val m = menuBoundsHolder.rect
-                    val pivotX: Float
-                    val pivotY: Float
-                    val dx: Float
-                    val dy: Float
-                    if (a != null && m != null && m.width > 1f && m.height > 1f) {
-                        pivotX = ((a.center.x - m.left) / m.width).coerceIn(0.04f, 0.96f)
-                        pivotY = ((a.center.y - m.top) / m.height).coerceIn(0f, 1f)
-                        dx = (a.center.x - m.center.x) * 0.22f
-                        dy = (a.center.y - m.center.y) * 0.22f
+                    val pivotX = if (a != null && m != null && m.width > 1f) {
+                        ((a.center.x - m.left) / m.width).coerceIn(0.06f, 0.94f)
+                    } else if (alignLeft) {
+                        0.08f
                     } else {
-                        pivotX = 0.92f
-                        pivotY = 0f
-                        dx = 0f
-                        dy = -22f
+                        0.92f
                     }
-                    translationX = (1f - p) * dx
+                    val pivotY = if (openUpward) 1f else 0f
+                    val dy = if (openUpward) 18f else -18f
                     translationY = (1f - p) * dy
                     transformOrigin = TransformOrigin(pivotX, pivotY)
                     compositingStrategy = CompositingStrategy.Offscreen
                 },
         ) {
-            if (showCaret) {
+            @Composable
+            fun CaretArrow(pointingUp: Boolean) {
+                if (!showCaret) return
                 Canvas(
                     modifier = Modifier
-                        .padding(end = caretEndPadding)
+                        .padding(
+                            start = if (alignLeft) dynamicCaretPadDp else 0.dp,
+                            end = if (alignLeft) 0.dp else dynamicCaretPadDp,
+                        )
                         .size(width = 18.dp, height = 8.dp),
                 ) {
                     val tri = Path().apply {
-                        moveTo(0f, size.height + 1f)
-                        lineTo(size.width * 0.5f, 0f)
-                        lineTo(size.width, size.height + 1f)
+                        if (pointingUp) {
+                            moveTo(0f, size.height + 1.5f)
+                            lineTo(size.width * 0.5f, 0f)
+                            lineTo(size.width, size.height + 1.5f)
+                        } else {
+                            moveTo(0f, -1.5f)
+                            lineTo(size.width * 0.5f, size.height)
+                            lineTo(size.width, -1.5f)
+                        }
                         close()
                     }
                     drawPath(tri, glassBg)
                     val strokePath = Path().apply {
-                        moveTo(0.5f, size.height)
-                        lineTo(size.width * 0.5f, 0.5f)
-                        lineTo(size.width - 0.5f, size.height)
+                        if (pointingUp) {
+                            moveTo(0.5f, size.height)
+                            lineTo(size.width * 0.5f, 0.5f)
+                            lineTo(size.width - 0.5f, size.height)
+                        } else {
+                            moveTo(0.5f, 0f)
+                            lineTo(size.width * 0.5f, size.height - 0.5f)
+                            lineTo(size.width - 0.5f, 0f)
+                        }
                     }
                     drawPath(
                         strokePath,
@@ -1424,6 +1562,8 @@ fun AppContextMenu(
                 }
             }
 
+            if (!openUpward) CaretArrow(pointingUp = true)
+
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -1431,36 +1571,36 @@ fun AppContextMenu(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 288.dp)
+                        .heightIn(max = maxMenuHeightDp)
                         .shadow(
-                            elevation = if (reduceEffects) 2.dp else 14.dp,
-                            shape = ContextMenuShape,
+                            elevation = if (reduceEffects) 2.dp else 16.dp,
+                            shape = menuShape,
                             ambientColor = Color.Black.copy(alpha = if (isDark) 0.65f else 0.16f),
                             spotColor = Color.Black.copy(alpha = if (isDark) 0.72f else 0.22f),
                         )
-                        .clip(ContextMenuShape)
+                        .clip(menuShape)
                         .background(glassBg)
                         .background(
                             remember(topHighlight, isDark) {
                                 Brush.verticalGradient(
                                     colorStops = arrayOf(
                                         0f to topHighlight,
-                                        0.18f to Color.Transparent,
-                                        1f to Color.Black.copy(alpha = if (isDark) 0.20f else 0.04f),
+                                        0.16f to Color.Transparent,
+                                        1f to Color.Black.copy(alpha = if (isDark) 0.18f else 0.03f),
                                     ),
                                 )
                             },
                         )
-                        .border(BorderStroke(1.dp, borderCol), ContextMenuShape),
+                        .border(BorderStroke(1.dp, borderCol), menuShape),
                 ) {
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxWidth(),
                         contentPadding = PaddingValues(
-                            top = 7.dp,
-                            bottom = if (canScrollDown) 14.dp else 7.dp,
-                            start = 6.dp,
-                            end = 6.dp,
+                            top = 8.dp,
+                            bottom = if (canScrollDown) 16.dp else 8.dp,
+                            start = 7.dp,
+                            end = 7.dp,
                         ),
                         verticalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
@@ -1468,9 +1608,25 @@ fun AppContextMenu(
                             val color = when {
                                 !item.enabled -> disabledColor
                                 item.destructive -> scheme.error
-                                item.selected -> ProButtonPalette.ElectricBlue
+                                item.selected -> selectedColor
                                 else -> scheme.onSurface
                             }
+                            if (item.dividerBefore && idx > 0) {
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    color = scheme.onSurface.copy(alpha = 0.09f),
+                                )
+                            }
+                            if (!item.sectionLabel.isNullOrBlank()) {
+                                Text(
+                                    text = item.sectionLabel.uppercase(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = scheme.onSurfaceVariant.copy(alpha = 0.75f),
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(start = 10.dp, top = if (idx == 0) 2.dp else 6.dp, bottom = 2.dp),
+                                )
+                            }
+                            val rowInteraction = remember { MutableInteractionSource() }
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1482,8 +1638,9 @@ fun AppContextMenu(
                                         itemGapPx = itemGapPx,
                                         peekStepPx = peekStepPx,
                                     )
-                                    .heightIn(min = 42.dp)
-                                    .clip(ContextMenuRowShape)
+                                    .tactilePressScale(rowInteraction, enabled = item.enabled, pressedScale = 0.965f)
+                                    .heightIn(min = 44.dp)
+                                    .clip(rowShape)
                                     .background(
                                         when {
                                             item.selected -> selectedRowBg
@@ -1491,16 +1648,20 @@ fun AppContextMenu(
                                             else -> Color.Transparent
                                         },
                                     )
-                                    .clickable(enabled = item.enabled) {
+                                    .clickable(
+                                        interactionSource = rowInteraction,
+                                        indication = androidx.compose.foundation.LocalIndication.current,
+                                        enabled = item.enabled,
+                                    ) {
                                         if (!actionFired) {
                                             actionFired = true
                                             onDismissRequest()
                                             item.onClick()
                                         }
                                     }
-                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    .padding(horizontal = 12.dp, vertical = 9.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(11.dp),
                             ) {
                                 when {
                                     item.iconVector != null -> {
@@ -1508,7 +1669,7 @@ fun AppContextMenu(
                                             imageVector = item.iconVector,
                                             contentDescription = null,
                                             tint = color,
-                                            modifier = Modifier.size(18.dp),
+                                            modifier = Modifier.size(19.dp),
                                         )
                                     }
                                     item.icon != null -> {
@@ -1522,7 +1683,7 @@ fun AppContextMenu(
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = if (item.selected) FontWeight.SemiBold else FontWeight.Medium,
                                     color = color,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f),
                                 )
@@ -1530,15 +1691,14 @@ fun AppContextMenu(
                                     Icon(
                                         Icons.Outlined.Check,
                                         contentDescription = null,
-                                        tint = ProButtonPalette.ElectricBlue,
-                                        modifier = Modifier.size(16.dp),
+                                        tint = selectedColor,
+                                        modifier = Modifier.size(17.dp),
                                     )
                                 }
                             }
                         }
                     }
 
-                    // Soft frosted fade along the bottom edge while more stacked items lie below (never at top)
                     if (canScrollDown) {
                         Box(
                             modifier = Modifier
@@ -1554,7 +1714,6 @@ fun AppContextMenu(
                     }
                 }
 
-                // Bottom-only stacked deck layers peeking neatly beneath EVERY dropdown (never at top)
                 if (stackEnabled) {
                     val deckShape = RoundedCornerShape(bottomStart = 14.dp, bottomEnd = 14.dp)
                     Box(
@@ -1577,6 +1736,8 @@ fun AppContextMenu(
                     }
                 }
             }
+
+            if (openUpward) CaretArrow(pointingUp = false)
         }
     }
 }
@@ -1660,14 +1821,19 @@ fun AppChoiceRow(
         animationSpec = if (reduceMotion) snap() else tween(140),
         label = "choiceBg",
     )
+    val rowInteraction = remember { MutableInteractionSource() }
     Box(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .onGloballyPositioned { if (it.isAttached) anchorHolder.rect = it.boundsInWindow() }
+                .tactilePressScale(rowInteraction, pressedScale = 0.98f)
                 .clip(RoundedCornerShape(12.dp))
                 .background(rowBg)
-                .clickable { expanded = !expanded }
+                .clickable(
+                    interactionSource = rowInteraction,
+                    indication = androidx.compose.foundation.LocalIndication.current,
+                ) { expanded = !expanded }
                 .padding(horizontal = 6.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -1740,6 +1906,9 @@ fun AppNavigationBar(
     applyBottomInset: Boolean = false,
 ) {
     val navPad = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val expressive = LocalMaterial3Expressive.current
+    val minimalMono = LocalUiColorScheme.current == com.pronotes.app.data.UiColorScheme.MINIMAL_DARK
+    val scheme = MaterialTheme.colorScheme
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -1750,23 +1919,29 @@ fun AppNavigationBar(
         AppSurface(
             role = SurfaceRole.Chrome,
             shape = appPillShape(),
-            shadowElevation = 10.dp,
-            contentPadding = PaddingValues(6.dp),
+            containerColor = if (expressive && !minimalMono) lerp(scheme.surfaceContainerHigh, scheme.primaryContainer, 0.32f) else null,
+            borderColor = if (expressive && !minimalMono) scheme.primary.copy(alpha = 0.42f) else null,
+            shadowElevation = if (expressive) 14.dp else 10.dp,
+            contentPadding = PaddingValues(if (expressive) 8.dp else 6.dp),
         ) {
-            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(if (expressive) 6.dp else 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 tabs.forEachIndexed { idx, tab ->
-                    val accent = listOf(ProButtonPalette.ElectricBlue, ProButtonPalette.MintTeal, ProButtonPalette.Violet, ProButtonPalette.WarmAmber, MaterialTheme.colorScheme.error)[idx % 5]
+                    val accent = if (minimalMono) {
+                        scheme.primary
+                    } else {
+                        listOf(ProButtonPalette.ElectricBlue, ProButtonPalette.MintTeal, ProButtonPalette.Violet, ProButtonPalette.WarmAmber, scheme.error)[idx % 5]
+                    }
                     AppPill(
                         selected = idx == selectedIndex,
                         tint = accent,
                         onClick = { onSelect(idx) },
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp),
+                        contentPadding = PaddingValues(horizontal = if (expressive) 16.dp else 14.dp, vertical = if (expressive) 11.dp else 9.dp),
                     ) {
                         if (tab.icon != null) {
                             tab.icon.invoke()
                             Spacer(Modifier.width(6.dp))
                         }
-                        Text(tab.label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                        Text(tab.label, style = MaterialTheme.typography.labelLarge, fontWeight = if (expressive) FontWeight.Bold else FontWeight.SemiBold, maxLines = 1)
                     }
                 }
             }

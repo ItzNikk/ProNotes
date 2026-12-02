@@ -58,9 +58,9 @@ private object Api29PageRendererHelper {
 class PdfPages(private val file: File) {
     private var renderer: PdfRenderer? = null
     @Volatile private var closed = false
-    // Limited by memory, not by page count, so large pages still stay cached.
+    // Limited by memory, not by page count, and RGB_565 halves PDF RAM & GPU upload cost.
     private val cache = object : LruCache<Int, Bitmap>(
-        (Runtime.getRuntime().maxMemory() / 6).coerceIn(32L * 1024 * 1024, 160L * 1024 * 1024).toInt(),
+        (Runtime.getRuntime().maxMemory() / 10).coerceIn(18L * 1024 * 1024, 80L * 1024 * 1024).toInt(),
     ) {
         override fun sizeOf(key: Int, value: Bitmap) = value.allocationByteCount
     }
@@ -101,7 +101,7 @@ class PdfPages(private val file: File) {
         if (index !in 0 until r.pageCount) return null
         return runCatching {
             r.openPage(index).use { page ->
-                val bmp = Bitmap.createBitmap(width.coerceAtLeast(1), height.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+                val bmp = Bitmap.createBitmap(width.coerceAtLeast(1), height.coerceAtLeast(1), Bitmap.Config.RGB_565)
                 bmp.eraseColor(Color.WHITE)
                 page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                 if (useCache && !closed) {
@@ -131,7 +131,7 @@ class PdfPages(private val file: File) {
                     setTranslate(-region.left * u2p, -region.top * u2p)
                     postScale(s, s)
                 }
-                val bmp = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+                val bmp = Bitmap.createBitmap(outW, outH, Bitmap.Config.RGB_565)
                 bmp.eraseColor(Color.WHITE)
                 page.render(bmp, null, m, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                 bmp.prepareToDraw()
@@ -161,7 +161,7 @@ class PageRenderer(
         val rect: RectF,
     )
 
-    private val pageBitmapCache = LruCache<String, CachedPageBitmap>(6)
+    private val pageBitmapCache = LruCache<String, CachedPageBitmap>(4)
     private val pageCacheInFlight = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val bgExecutor: java.util.concurrent.ExecutorService? = if (isBackgroundRenderer) null else {
         java.util.concurrent.Executors.newSingleThreadExecutor { r ->
@@ -309,7 +309,11 @@ class PageRenderer(
     private val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x66FFD60A }
     private val activeHighlight = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x99FF9F0A.toInt() }
     private val images = object : LruCache<String, Bitmap>(
-        (Runtime.getRuntime().maxMemory() / 8).coerceIn(24L * 1024 * 1024, 48L * 1024 * 1024).toInt(),
+        if (isBackgroundRenderer) {
+            (Runtime.getRuntime().maxMemory() / 24).coerceIn(6L * 1024 * 1024, 12L * 1024 * 1024).toInt()
+        } else {
+            (Runtime.getRuntime().maxMemory() / 12).coerceIn(16L * 1024 * 1024, 36L * 1024 * 1024).toInt()
+        },
     ) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
@@ -1703,11 +1707,12 @@ class PageRenderer(
             }
             if (item is TextItem && item.id == hiddenTextItemId) continue
             if (item is StickyItem && item.id == hiddenStickyItemId) continue
-            val moved = transform != null && item.id in transformIds
+            val activeTransform = transform
+            val moved = activeTransform != null && item.id in transformIds
             if (!moved && !onScreen(item)) continue
-            if (moved) {
+            if (moved && activeTransform != null) {
                 canvas.save()
-                canvas.concat(transform!!)
+                canvas.concat(activeTransform)
             }
             when (item) {
                 is InkItem -> {
@@ -1716,10 +1721,10 @@ class PageRenderer(
                     when {
                         item.isCrayon -> drawCrayonStroke(canvas, item)
                         item.isPencil -> drawPencilStroke(canvas, item)
-                        item.isBrushPen -> drawBrushStroke(canvas, item, worldToScreen, transform, moved)
+                        item.isBrushPen -> drawBrushStroke(canvas, item, worldToScreen, activeTransform, moved)
                         else -> {
                             scratch.set(worldToScreen)
-                            if (moved) scratch.preConcat(transform!!)
+                            if (moved && activeTransform != null) scratch.preConcat(activeTransform)
                             scratch.preTranslate(item.dx, item.dy)
                             strokeRendererOrNull?.draw(canvas, item.stroke, scratch)
                         }
@@ -2011,7 +2016,7 @@ class PageRenderer(
             canvas.drawPath(brushWashPath, brushWashPaint)
         }
         scratch.set(worldToScreen)
-        if (moved) scratch.preConcat(transform!!)
+        if (moved && transform != null) scratch.preConcat(transform)
         scratch.preTranslate(item.dx, item.dy)
         strokeRendererOrNull?.draw(canvas, item.stroke, scratch)
     }

@@ -4,6 +4,12 @@ All notable changes to Pro Notes are documented here.
 
 ## Unreleased
 
+- **Minimal Dark & Material 3 Expressive Themes**: Added true Minimal Dark mode (obsidian monochrome black/charcoal chrome with crimson accents while leaving note paper/ink untouched) and upgraded Material 3 Expressive typography, dynamic shapes, switches, navigation dock, and tactile touch scaling across the entire UI.
+- **Circle-to-Lasso & Hold-Anywhere Shape Selection**: Replaced the old loop target dot with Circle-to-Lasso gradient contours and hold-anywhere perimeter detection to convert closed raw shapes directly into selections.
+- **Sticky Notes Auto-Collapse & Persistent Mode**: Tapping outside an unpinned expanded sticky note now auto-collapses it; sticky Pen/Text mode persists without extra prompts and uses automatic optimal font sizing.
+- **Top-Bar Extend Page Icon & Reformed Menus**: Moved Extend Page into a compact TopBar icon, cleaned up and enlarged the editor overflow menu, synchronized popover open/close transitions, and anchored dropdowns cleanly to their triggers.
+- **Performance, RAM & Reader Mode**: Switched PDF bitmap tiles to `RGB_565` with tighter `LruCache` caps, eliminated infinite Book Reader shimmer/page-loader overlays, and hardened ML Kit Digital Ink handwriting-to-text & math recognition against crashes.
+- **Custom Screen Wallpapers, App Icons & Settings Overhaul**: Added custom background wallpaper support for Library/Settings/Reader screens, Dark Mode adaptive + 5 switchable launcher icons, expandable per-tool default settings, vertical drag-to-reorder toolbar customization, official website link (`https://itznikk.github.io/ProNotes/`), and automatic crash diagnostics with 1-tap GitHub Issue creation.
 - The library dock now opens Documents, Recent, Favorites and Settings. Documents shows notebooks and folders together. The dock can be enabled independently of Liquid Glass.
 - The dock shares one glass surface across its tabs. Scrolling cards and inactive pills do less backdrop rendering.
 - Canceled pen and finger gestures now release editor input state. Pages can reuse cached artwork after a selection, and scrolling avoids repeatedly scanning unchanged page items for embedded web content.

@@ -208,6 +208,7 @@ import com.pronotes.app.ui.ProButtonPalette
 import com.pronotes.app.ui.ProIcon
 import com.pronotes.app.ui.WorkspaceIcon as ProIconView
 import com.pronotes.app.ui.SurfaceRole
+import com.pronotes.app.ui.tactilePressScale
 import com.pronotes.app.ui.Swatch
 import com.pronotes.app.ui.appCardShape
 import com.pronotes.app.ui.appContentBottomPadding
@@ -274,19 +275,48 @@ private fun DockTab(
     onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val tint = if (selected) scheme.onSecondaryContainer else scheme.onSurfaceVariant
+    val expressive = com.pronotes.app.ui.LocalMaterial3Expressive.current
+    val minimalMono = com.pronotes.app.ui.LocalUiColorScheme.current == com.pronotes.app.data.UiColorScheme.MINIMAL_DARK
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val tint = when {
+        selected && minimalMono -> scheme.primary
+        selected && expressive -> scheme.onPrimaryContainer
+        selected -> scheme.onSecondaryContainer
+        else -> scheme.onSurfaceVariant
+    }
+    val pillBg = when {
+        selected && minimalMono -> scheme.primary.copy(alpha = 0.16f)
+        selected && expressive -> scheme.primaryContainer
+        selected -> scheme.secondaryContainer
+        else -> Color.Transparent
+    }
+    val tabShape = if (expressive) CircleShape else RoundedCornerShape(26.dp)
     Column(
-        modifier = modifier.clip(RoundedCornerShape(26.dp))
-            .background(if (selected) scheme.secondaryContainer else Color.Transparent)
-            .selectable(selected = selected, role = Role.Tab, onClick = onClick)
-            .heightIn(min = 52.dp)
+        modifier = modifier
+            .tactilePressScale(interaction, pressedScale = 0.92f)
+            .clip(tabShape)
+            .background(pillBg)
+            .selectable(
+                selected = selected,
+                interactionSource = interaction,
+                indication = androidx.compose.foundation.LocalIndication.current,
+                role = Role.Tab,
+                onClick = onClick,
+            )
+            .heightIn(min = if (expressive) 56.dp else 52.dp)
             .padding(horizontal = 2.dp, vertical = 3.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(19.dp))
-        Text(label, style = MaterialTheme.typography.labelSmall, color = tint,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(if (expressive) 21.dp else 19.dp))
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = if (selected || expressive) FontWeight.Bold else FontWeight.Medium,
+            color = tint,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 private enum class SortBy(val label: String) {
@@ -2215,7 +2245,9 @@ private fun NotebookTile(note: NotebookMeta, repo: Repository, a: TileActions) {
                 }
             }
         }
-        val formattedDate = remember(note.modified) { libraryDateFormat.get()!!.format(Date(note.modified)) }
+        val formattedDate = remember(note.modified) {
+            (libraryDateFormat.get() ?: SimpleDateFormat("MMM d", Locale.getDefault())).format(Date(note.modified))
+        }
         Caption(
             note.title,
             formattedDate,
@@ -2365,7 +2397,10 @@ private fun ListRow(e: Entry, repo: Repository, a: TileActions) {
                 }
                 val subLabel = remember(e) {
                     if (e is Entry.F) "${e.count} items"
-                    else (e as Entry.N).note.let { "${it.pageCount} pages · " + libraryDateFormat.get()!!.format(Date(it.modified)) }
+                    else (e as Entry.N).note.let {
+                        val fmt = libraryDateFormat.get() ?: SimpleDateFormat("MMM d", Locale.getDefault())
+                        "${it.pageCount} pages · " + fmt.format(Date(it.modified))
+                    }
                 }
                 Text(
                     subLabel,

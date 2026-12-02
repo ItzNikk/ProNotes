@@ -418,6 +418,23 @@ fun ChangelogContent(text: String) {
 
 /** Built-in summary of the latest release highlights for the Settings -> What's New dialog. */
 internal const val BUILT_IN_CHANGELOG_MD: String = """
+## v18.3.0 — Minimal Dark, Circle-to-Lasso & Studio Polish
+
+### Appearance & Customization
+- **Minimal Dark Theme:** High-contrast obsidian black and cool slate chrome with deliberate crimson accents around untouched document canvases.
+- **Material 3 Expressive Upgrade:** Enhanced spring physics, rounded expressive geometry, tactile press reactions, and synchronized open/close menu animations.
+- **Custom App Icons & Wallpapers:** Choose among 5 switchable launcher icons (plus automatic Dark Mode icon support) and set a custom background wallpaper behind Documents, Reader Hub, and Settings.
+- **Drag-to-Reorder & Per-Tool Defaults:** Reorder toolbar buttons by dragging handles directly inside Settings and configure default settings per tool.
+
+### Ink, Lasso & Sticky Notes
+- **Circle-to-Lasso & Hold-Anywhere Loop Selection:** Hold any segment along a closed raw stroke to convert it cleanly into a luminous selection — with guided blue dots removed.
+- **Sticky Notes Overhaul:** Auto-collapses unpinned cards when tapping outside, preserves Pen/Text choice, and manages optimal legible sizing automatically.
+- **Top-Bar Extend Page & Connected Menus:** Compact icon-only Extend control moved to the top bar, alongside wider, organized dropdowns anchored cleanly to their source button.
+
+### Stability, Performance & Diagnostics
+- **Leaner RAM & Instant Reading Mode:** `RGB_565` PDF caching cuts memory usage and Reading Mode now turns pages without a blocking loader overlay.
+- **Crash-Hardened Handwriting & GitHub Issue Reporting:** Serialized ML Kit Digital Ink recognition prevents crashes and uncaught crash reports can be dispatched automatically or filed as pre-filled GitHub Issues in one tap.
+
 ## v18.2.0 — Live Activities, Page Extensions & Motion
 
 ### Pages & Canvas

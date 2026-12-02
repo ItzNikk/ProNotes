@@ -48,11 +48,19 @@ object ProMotion {
         reduceMotion: Boolean,
         mode: PerformanceMode = PerformanceMode.BALANCED,
         style: MotionStyle = MotionStyle.SPRING,
+        expressive: Boolean = false,
     ): FiniteAnimationSpec<T> =
         if (reduceMotion) snap()
         else spring(
-            dampingRatio = if (style == MotionStyle.MINIMAL_CRISP) 0.88f else 0.72f,
-            stiffness = 460f * stiffnessMultiplier(mode, style),
+            dampingRatio = when {
+                expressive -> 0.58f
+                style == MotionStyle.MINIMAL_CRISP -> 0.88f
+                else -> 0.74f
+            },
+            stiffness = when {
+                expressive -> 420f
+                else -> 480f
+            } * stiffnessMultiplier(mode, style),
         )
 
     /** Silky connected spring for dialogs, floating popovers, and sheets. */
@@ -60,11 +68,19 @@ object ProMotion {
         reduceMotion: Boolean,
         mode: PerformanceMode = PerformanceMode.BALANCED,
         style: MotionStyle = MotionStyle.SPRING,
+        expressive: Boolean = false,
     ): FiniteAnimationSpec<T> =
         if (reduceMotion) snap()
         else spring(
-            dampingRatio = if (style == MotionStyle.MINIMAL_CRISP) 0.90f else 0.76f,
-            stiffness = 380f * stiffnessMultiplier(mode, style),
+            dampingRatio = when {
+                expressive -> 0.64f
+                style == MotionStyle.MINIMAL_CRISP -> 0.90f
+                else -> 0.78f
+            },
+            stiffness = when {
+                expressive -> 360f
+                else -> 400f
+            } * stiffnessMultiplier(mode, style),
         )
 
     /** Expressive yet controlled spring for cards, reorder lifts, and selection pops. */
@@ -72,11 +88,16 @@ object ProMotion {
         reduceMotion: Boolean,
         mode: PerformanceMode = PerformanceMode.BALANCED,
         style: MotionStyle = MotionStyle.SPRING,
+        expressive: Boolean = false,
     ): FiniteAnimationSpec<T> =
         if (reduceMotion) snap()
         else spring(
-            dampingRatio = if (style == MotionStyle.MINIMAL_CRISP) 0.88f else 0.70f,
-            stiffness = 360f * stiffnessMultiplier(mode, style),
+            dampingRatio = when {
+                expressive -> 0.60f
+                style == MotionStyle.MINIMAL_CRISP -> 0.88f
+                else -> 0.72f
+            },
+            stiffness = 380f * stiffnessMultiplier(mode, style),
         )
 
     /** Smooth directional slide spring for screen and section transitions. */
@@ -343,11 +364,11 @@ fun Modifier.tactilePressScale(
         this
     } else {
         val pressed by interactionSource.collectIsPressedAsState()
-        val targetScale = if (pressed) (if (expressive) (pressedScale - 0.02f).coerceAtLeast(0.88f) else pressedScale) else 1f
+        val targetScale = if (pressed) (if (expressive) (pressedScale - 0.035f).coerceAtLeast(0.86f) else pressedScale) else 1f
         val scaleState = animateFloatAsState(
             targetValue = targetScale,
             animationSpec = if (expressive) {
-                spring(dampingRatio = 0.54f, stiffness = 420f)
+                spring(dampingRatio = 0.50f, stiffness = 400f)
             } else {
                 ProMotion.snappySpring(false, mode, style)
             },

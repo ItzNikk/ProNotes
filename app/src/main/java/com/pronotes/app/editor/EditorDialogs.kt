@@ -1483,7 +1483,7 @@ internal fun InlineStickyNoteEditor(
         imm?.hideSoftInputFromWindow(et.windowToken, 0)
     }
 
-    fun commitAndClose() {
+    fun commitAndClose(collapseAfter: Boolean = false) {
         hideStickyKeyboard()
         val liveText = editTextRef?.text?.toString() ?: text
         val optFont = StickyPagination.optimalFontSize(liveText, item.w, item.h, font)
@@ -1493,7 +1493,7 @@ internal fun InlineStickyNoteEditor(
             color = color,
             fontSize = optFont,
             font = font,
-            collapsed = collapsed,
+            collapsed = if (collapseAfter && !pinned) true else collapsed,
             pinned = pinned,
             title = title,
             style = style,
@@ -1602,12 +1602,12 @@ internal fun InlineStickyNoteEditor(
     }
 
     Box(Modifier.fillMaxSize()) {
-        // Tapping outside commits cleanly
+        // Tapping outside commits cleanly and auto-collapses the sticky note
         Box(
             Modifier
                 .fillMaxSize()
                 .pointerInput(edit) {
-                    detectTapGestures { commitAndClose() }
+                    detectTapGestures { commitAndClose(collapseAfter = true) }
                 },
         )
 

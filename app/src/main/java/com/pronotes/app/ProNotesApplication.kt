@@ -5,6 +5,11 @@ import android.content.ComponentCallbacks2
 import com.pronotes.app.data.MemoryTrimRegistry
 
 class ProNotesApplication : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        com.pronotes.app.support.CrashReporter.install(this)
+    }
+
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         MemoryTrimRegistry.dispatch(level)

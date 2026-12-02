@@ -82,6 +82,7 @@ interface CanvasHost {
     fun onPageTap(page: Int, x: Float, y: Float) {}
     fun onStickyTap(page: Int, x: Float, y: Float, existing: StickyItem?)
     fun onStickyToggleCollapse(page: Int, sticky: StickyItem) {}
+    fun onStickyAutoCollapseOutside(page: Int, x: Float, y: Float) {}
     fun onStickyTogglePin(page: Int, sticky: StickyItem) {}
     fun onStickyFlipPage(page: Int, sticky: StickyItem, delta: Int) {}
     fun onStickyAddPage(page: Int, sticky: StickyItem) {}
@@ -1874,6 +1875,9 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                     return
                 }
             }
+            if (!readOnly && pages.getOrNull(activePage)?.items?.any { it is StickyItem && !it.collapsed && !it.pinned } == true) {
+                host.onStickyAutoCollapseOutside(activePage, wx, wy)
+            }
         }
 
         when (t) {
@@ -1996,11 +2000,11 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                 requestUnbufferedDispatch(e)
                 activePointer = pid
                 val now = SystemClock.uptimeMillis()
-                // Circle to select: press and hold the pulsing blue circle at the end of a closed loop.
+                // Circle to select: press and hold ANY part of the raw closed shape to convert it to a lasso selection.
                 // Never intercept when the stylus side button or eraser end is active!
                 val sideActionActive = e.getToolType(pIdx) == MotionEvent.TOOL_TYPE_ERASER ||
                     (isSideButtonActiveOnDown(e, pIdx) && resolvedSideButtonAction() != SideButton.NONE)
-                val armed = !sideActionActive && circleDetector.tryArmHold(
+                val armed = settings.circleToLasso && !sideActionActive && circleDetector.tryArmHold(
                     px = px,
                     py = py,
                     nowMs = now,
@@ -2305,7 +2309,7 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                                 val outlinePts = local.takeIf { settings.lassoMode != com.pronotes.app.data.LassoMode.RECT }
                                 select(
                                     activePage,
-                                    Lasso(local, settings.lassoTouching),
+                                    Lasso(local, settings.lassoTouching, minInside = 0.24f),
                                     outline = outlinePts,
                                 )
                                 if (drawnScreen.size >= 4) {

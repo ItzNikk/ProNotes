@@ -183,7 +183,7 @@ fun LiveCollabRoomDialog(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 GradientTitle(
-                    if (activeRoom != null) activeRoom!!.title else "Study Friends & File Share",
+                    activeRoom?.title ?: "Study Friends & File Share",
                     MaterialTheme.typography.titleLarge,
                     modifier = Modifier.weight(1f),
                 )
@@ -193,7 +193,7 @@ fun LiveCollabRoomDialog(
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                 ) {
                     Text(
-                        if (activeRoom != null) activeRoom!!.roomId else "100% Free",
+                        activeRoom?.roomId ?: "100% Free",
                         style = MaterialTheme.typography.labelSmall,
                         color = Color.White,
                     )
@@ -303,7 +303,7 @@ fun LiveCollabRoomDialog(
                         }
                     }
                 } else {
-                    val room = activeRoom!!
+                    val room = activeRoom ?: return@Column
                     val participantNames = if (members.isEmpty()) {
                         CloudSync.ensureRoomParticipant(context, displayName).displayName
                     } else {

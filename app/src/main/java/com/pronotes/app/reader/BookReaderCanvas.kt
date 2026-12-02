@@ -891,67 +891,6 @@ private fun BookPageSurface(
                 colorFilter = colorFilter,
                 modifier = Modifier.fillMaxSize(),
             )
-        } else {
-            BookPageLoaderPreview(
-                theme = theme,
-                pageNum = pageNum,
-                shimmer = shimmer,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-    }
-}
-
-/** Animated book page skeleton wireframe displayed while high-res PDF/note pages render. */
-@Composable
-private fun BookPageLoaderPreview(
-    theme: BookTheme,
-    pageNum: Int,
-    shimmer: Float,
-    modifier: Modifier = Modifier,
-) {
-    Box(modifier.background(theme.pageBg), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-            val padX = w * 0.11f
-            val padY = h * 0.10f
-            val lineCol = theme.mutedText.copy(alpha = 0.14f)
-            val accentCol = theme.accent.copy(alpha = 0.20f)
-            val cardCol = theme.mutedText.copy(alpha = 0.08f)
-
-            drawRoundRect(accentCol, Offset(padX, padY), Size((w - padX * 2f) * 0.45f, h * 0.032f), CornerRadius(8f))
-            val ratios = listOf(0.92f, 0.96f, 0.85f, 0.94f, 0.68f, 0.90f, 0.93f, 0.78f, 0.91f, 0.56f)
-            var y = padY + h * 0.08f
-            val step = h * 0.055f
-            for (r in ratios) {
-                if (y > h - padY * 2f) break
-                drawRoundRect(lineCol, Offset(padX, y), Size((w - padX * 2f) * r, h * 0.018f), CornerRadius(6f))
-                y += step
-            }
-            drawRoundRect(cardCol, Offset(padX, h * 0.68f), Size(w - padX * 2f, h * 0.18f), CornerRadius(12f))
-
-            val sweepX = -w * 0.3f + w * 1.6f * shimmer
-            drawRect(
-                color = if (theme.isDark) Color.White.copy(alpha = 0.05f) else Color.White.copy(alpha = 0.42f),
-                topLeft = Offset(sweepX, 0f),
-                size = Size(w * 0.25f, h),
-            )
-        }
-        AppSurface(
-            role = SurfaceRole.Popover,
-            containerColor = theme.chromeBg,
-            contentColor = theme.inkText,
-            shape = appPillShape(),
-            borderColor = theme.mutedText.copy(alpha = 0.22f),
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp),
-        ) {
-            Text(
-                "Loading Page $pageNum…",
-                style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Serif),
-                color = theme.inkText,
-                fontWeight = FontWeight.Medium,
-            )
         }
     }
 }

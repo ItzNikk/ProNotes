@@ -55,6 +55,7 @@ fun WorkspaceGlow(
     paused: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val minimalMono = LocalUiColorScheme.current == com.pronotes.app.data.UiColorScheme.MINIMAL_DARK
     val dark = scheme.background.luminance() < 0.5f
     val reduceMotion = LocalReduceMotion.current
     val reduceEffects = LocalReduceEffects.current
@@ -86,30 +87,43 @@ fun WorkspaceGlow(
     val accentPrimary = scheme.primary
     val accentSecondary = scheme.secondary
 
-    val baseFill = remember(scheme.background, dark) {
-        if (dark) {
-            // Deep obsidian black base with subtle atmospheric depth
-            Brush.verticalGradient(
-                0.00f to Color(0xFF04050A),
-                0.50f to Color(0xFF06080F),
-                1.00f to Color(0xFF030408),
+    val baseFill = remember(scheme.background, dark, minimalMono) {
+        when {
+            minimalMono && dark -> Brush.verticalGradient(
+                0.00f to Color(0xFF000000),
+                0.55f to Color(0xFF070709),
+                1.00f to Color(0xFF000000),
             )
-        } else {
-            val bg = scheme.background
-            Brush.verticalGradient(
-                0.00f to bg,
-                0.55f to lerp(bg, Color.White, 0.14f),
-                1.00f to bg,
-            )
+            dark -> {
+                // Deep obsidian black base with subtle atmospheric depth
+                Brush.verticalGradient(
+                    0.00f to Color(0xFF04050A),
+                    0.50f to Color(0xFF06080F),
+                    1.00f to Color(0xFF030408),
+                )
+            }
+            else -> {
+                val bg = scheme.background
+                Brush.verticalGradient(
+                    0.00f to bg,
+                    0.55f to lerp(bg, Color.White, 0.14f),
+                    1.00f to bg,
+                )
+            }
         }
     }
 
-    val orbs = remember(accentPrimary, accentSecondary, dark, k) {
-        val cSapphire = if (dark) lerp(accentPrimary, Color(0xFF2563EB), 0.35f) else lerp(accentPrimary, Color(0xFF3B82F6), 0.35f)
-        val cViolet = if (dark) Color(0xFF7C3AED) else Color(0xFF8B5CF6)
-        val cCyan = if (dark) Color(0xFF06B6D4) else Color(0xFF0EA5E9)
-        val cRose = if (dark) Color(0xFFDB2777) else Color(0xFFEC4899)
-        val cEmerald = if (dark) Color(0xFF10B981) else Color(0xFF14B8A6)
+    val orbs = remember(accentPrimary, accentSecondary, dark, k, minimalMono) {
+        val cSapphire = when {
+            minimalMono -> Color(0xFF27272A)
+            dark -> lerp(accentPrimary, Color(0xFF2563EB), 0.35f)
+            else -> lerp(accentPrimary, Color(0xFF3B82F6), 0.35f)
+        }
+        val cViolet = if (minimalMono) Color(0xFF18181B) else if (dark) Color(0xFF7C3AED) else Color(0xFF8B5CF6)
+        val cCyan = if (minimalMono) Color(0xFF27272A) else if (dark) Color(0xFF06B6D4) else Color(0xFF0EA5E9)
+        val cRose = if (minimalMono) Color(0xFFEF4444) else if (dark) Color(0xFFDB2777) else Color(0xFFEC4899)
+        val cEmerald = if (minimalMono) Color(0xFF3F3F46) else if (dark) Color(0xFF10B981) else Color(0xFF14B8A6)
+        val alphaBoost = if (minimalMono) 0.38f else 1f
         listOf(
             // 1. Upper-left sapphire blue ambient glow
             GlowOrbSpec(
@@ -117,7 +131,7 @@ fun WorkspaceGlow(
                 ampX = 0.06f, ampY = 0.05f,
                 freqX = 1f, freqY = 1f, phaseOff = 0.25f,
                 radiusFactor = 0.68f, useMinDim = false, breatheAmp = 0.055f,
-                color = cSapphire, coreAlpha = (if (dark) 0.22f else 0.14f) * k,
+                color = cSapphire, coreAlpha = (if (dark) 0.22f else 0.14f) * k * alphaBoost,
             ),
             // 2. Upper-right luminous violet-indigo wash
             GlowOrbSpec(
@@ -125,7 +139,7 @@ fun WorkspaceGlow(
                 ampX = 0.055f, ampY = 0.05f,
                 freqX = 2f, freqY = 1f, phaseOff = 1.85f,
                 radiusFactor = 0.62f, useMinDim = false, breatheAmp = 0.05f,
-                color = cViolet, coreAlpha = (if (dark) 0.19f else 0.12f) * k,
+                color = cViolet, coreAlpha = (if (dark) 0.19f else 0.12f) * k * alphaBoost,
             ),
             // 3. Center-left cool cyan-teal glow across mid screen
             GlowOrbSpec(
@@ -212,6 +226,7 @@ fun GlowingWorkspace(
 ) {
     BoxWithConstraints(modifier.fillMaxSize()) {
         WorkspaceGlow(intensity = intensity, paused = paused)
+        WorkspaceBackdropWallpaper(Modifier.fillMaxSize())
         content()
     }
 }
