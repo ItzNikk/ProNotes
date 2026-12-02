@@ -688,9 +688,9 @@ fun BookReaderHubScreen(
         if (com.pronotes.app.ui.LocalIosBottomNavBarExperimental.current) {
             com.pronotes.app.library.LibraryDock(
                 section = com.pronotes.app.library.Section.DOCUMENTS,
-                searching = showSearchSheet,
+                searching = query.isNotBlank(),
                 onSection = { onBackToLibrary() },
-                onSearch = { showSearchSheet = !showSearchSheet },
+                onSearch = { if (query.isNotBlank()) query = "" },
                 onSettings = onSettings,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)

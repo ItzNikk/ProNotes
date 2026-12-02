@@ -151,7 +151,7 @@ internal fun LibraryCreateMenu(
         animationSpec = if (reduceMotion) snap() else tween(140),
         label = "createBtnBg",
     )
-    val cardShape = if (expressive) CircleShape else appCardShape()
+    val cardShape = if (expressive) androidx.compose.foundation.shape.CircleShape else appCardShape()
     val glowModifier = Modifier
     val density = LocalDensity.current
     val yOffsetPx = remember(density) { with(density) { 46.dp.roundToPx() } }

@@ -1004,7 +1004,7 @@ private fun Detail(
     val context = LocalContext.current
     fun up(block: (AppSettings) -> AppSettings) = store.update(block)
     val detailListState = rememberLazyListState()
-    LaunchedEffect(scrollToTopTick) {
+    androidx.compose.runtime.LaunchedEffect(scrollToTopTick) {
         if (scrollToTopTick > 0) detailListState.animateScrollToItem(0)
     }
     Box(Modifier.fillMaxSize()) {
