@@ -16,6 +16,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -1062,7 +1063,7 @@ fun ToolButton(
     val latestReorder by androidx.compose.runtime.rememberUpdatedState(onReorderStep)
     val dragReorderMod = if (onReorderStep == null) Modifier else Modifier.pointerInput(t, verticalBar, density) {
         val stepPx = 36f * density
-        androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress(
+        detectDragGesturesAfterLongPress(
             onDragStart = {
                 dragging = true
                 dragAccum = 0f

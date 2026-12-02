@@ -538,24 +538,25 @@ internal class NoteCanvasDocLayer(
     /** Quickly reveals newly converted Auto-Text letter-by-letter right as handwriting fades. */
     fun playTextReveal(itemId: Long, totalChars: Int) {
         if (totalChars <= 0) return
+        val r = owner.renderer ?: return
         textRevealAnimator?.cancel()
-        renderer.textRevealLimits[itemId] = 0
+        r.textRevealLimits[itemId] = 0
         invalidate()
         textRevealAnimator = ValueAnimator.ofInt(0, totalChars).apply {
             duration = (totalChars * 12L).coerceIn(140L, 260L)
             interpolator = DecelerateInterpolator(1.25f)
             addUpdateListener { anim ->
-                renderer.textRevealLimits[itemId] = anim.animatedValue as Int
+                r.textRevealLimits[itemId] = anim.animatedValue as Int
                 invalidate()
             }
             addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
-                    renderer.textRevealLimits.remove(itemId)
+                    r.textRevealLimits.remove(itemId)
                     textRevealAnimator = null
                     invalidate()
                 }
                 override fun onAnimationCancel(animation: Animator) {
-                    renderer.textRevealLimits.remove(itemId)
+                    r.textRevealLimits.remove(itemId)
                     textRevealAnimator = null
                 }
             })
