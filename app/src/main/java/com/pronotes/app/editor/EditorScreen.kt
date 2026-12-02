@@ -207,7 +207,6 @@ import com.pronotes.app.ui.AppContextMenu
 import com.pronotes.app.ui.AppDialog
 import com.pronotes.app.ui.AppMenuButton
 import com.pronotes.app.ui.AppMenuItem
-import com.pronotes.app.ui.LocalLiquidGlassExperimental
 import com.pronotes.app.ui.AppPill
 import com.pronotes.app.ui.AppSegmentedControl
 import com.pronotes.app.ui.AppSheet

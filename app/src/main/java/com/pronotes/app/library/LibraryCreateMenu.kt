@@ -74,15 +74,11 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import com.pronotes.app.ui.AppMenuItem
 import com.pronotes.app.ui.ApplySmoothBlurredPopupWindow
-import com.pronotes.app.ui.LocalLiquidGlassExperimental
-import com.pronotes.app.ui.LocalLiquidGlassGlow
-import com.pronotes.app.ui.LocalLiquidGlassTransparency
 import com.pronotes.app.ui.LocalReduceEffects
 import com.pronotes.app.ui.LocalReduceMotion
 import com.pronotes.app.ui.LocalScrollStacking
 import com.pronotes.app.ui.appCardShape
 import com.pronotes.app.ui.bottomOnlyDropdownStack
-import com.pronotes.app.ui.liquidGlassGlow
 import com.pronotes.app.ui.tactilePressScale
 
 private val CreateMenuAccents = listOf(
@@ -124,10 +120,6 @@ internal fun LibraryCreateMenu(
     expandedState.targetState = expanded
 
     val reduceMotion = LocalReduceMotion.current
-    val reduceEffects = LocalReduceEffects.current
-    val liquidGlass = LocalLiquidGlassExperimental.current
-    val glassTransparency = LocalLiquidGlassTransparency.current.coerceIn(0.1f, 1.0f)
-    val glassGlow = LocalLiquidGlassGlow.current.coerceIn(0.0f, 1.0f)
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     val plusRotation by animateFloatAsState(
@@ -140,30 +132,14 @@ internal fun LibraryCreateMenu(
         animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.80f, stiffness = 540f),
         label = "createBtnScale",
     )
-    val targetBtnBg = if (liquidGlass) {
-        if (expanded) Color(0xFF3464E0).copy(alpha = (0.72f + 0.24f * glassTransparency).coerceIn(0.72f, 0.96f))
-        else Color(0xFF254DB5).copy(alpha = (0.68f + 0.26f * glassTransparency).coerceIn(0.68f, 0.94f))
-    } else {
-        if (expanded) Color(0xFF3464E0) else Color(0xFF254DB5)
-    }
+    val targetBtnBg = if (expanded) Color(0xFF3464E0) else Color(0xFF254DB5)
     val btnBg by animateColorAsState(
         targetValue = targetBtnBg,
         animationSpec = if (reduceMotion) snap() else tween(140),
         label = "createBtnBg",
     )
     val cardShape = appCardShape()
-    val glowModifier = if (liquidGlass) {
-        Modifier.liquidGlassGlow(
-            glow = glassGlow * 0.9f,
-            shape = cardShape,
-            color = Color(0xFF60A5FA),
-            reduceEffects = reduceEffects,
-            maxElevation = 10.dp,
-            borderWidth = 0.75.dp,
-        )
-    } else {
-        Modifier
-    }
+    val glowModifier = Modifier
     val scheme = MaterialTheme.colorScheme
     val density = LocalDensity.current
     val yOffsetPx = remember(density) { with(density) { 46.dp.roundToPx() } }

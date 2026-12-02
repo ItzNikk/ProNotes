@@ -143,7 +143,6 @@ private fun com.pronotes.app.data.AppSettings.toThemeSlice() = ThemeSlice(
     appLanguage = appLanguage,
 )
 
-@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ProNotesTheme(content: @Composable () -> Unit) {
     val context = LocalContext.current
@@ -330,7 +329,7 @@ fun ProNotesTheme(content: @Composable () -> Unit) {
         LocalAppLanguage provides appLanguageOpt,
         LocalLayoutDirection provides layoutDirection,
     ) {
-        androidx.compose.material3.MaterialExpressiveTheme(
+        androidx.compose.material3.MaterialTheme(
             colorScheme = activeScheme,
             typography = typography,
             shapes = shapes,

@@ -201,9 +201,6 @@ import com.pronotes.app.ui.AppToggle
 import com.pronotes.app.ui.ColorEditorDialog
 import androidx.compose.ui.zIndex
 import com.pronotes.app.ui.LocalIosBottomNavBarExperimental
-import com.pronotes.app.ui.LocalLiquidGlassExperimental
-import com.pronotes.app.ui.LocalLiquidGlassGlow
-import com.pronotes.app.ui.LocalLiquidGlassTransparency
 import com.pronotes.app.ui.LocalReduceMotion
 import com.pronotes.app.ui.LocalScrollStacking
 import com.pronotes.app.ui.GlowingWorkspace
@@ -249,47 +246,6 @@ private fun LibraryDock(
     modifier: Modifier = Modifier,
 ) {
     val strings = com.pronotes.app.data.LocalAppStrings.current
-    val useGlasmioNav = LocalLiquidGlassExperimental.current &&
-        com.pronotes.app.ui.LocalIosBottomNavBarExperimental.current
-    if (useGlasmioNav) {
-        val selectedIndex = when {
-            searching -> 2
-            section == Section.DOCUMENTS -> 0
-            else -> 1
-        }
-        io.github.neoruaa.glasmio.ui.GlasmioNavigationBar(
-            selectedKey = selectedIndex,
-            onSelected = { idx ->
-                when (idx) {
-                    0 -> onSection(Section.DOCUMENTS)
-                    1 -> onSection(Section.RECENT)
-                    2 -> onSearch()
-                }
-            },
-            onExpand = {},
-            compactProgress = remember { mutableFloatStateOf(0f) },
-            compactSize = 64.dp,
-            items = listOf(
-                io.github.neoruaa.glasmio.ui.GlasmioTabItem(
-                    key = 0,
-                    label = strings.documents,
-                    symbol = io.github.neoruaa.glasmio.icons.SfSymbol.Layers,
-                ),
-                io.github.neoruaa.glasmio.ui.GlasmioTabItem(
-                    key = 1,
-                    label = strings.recent,
-                    symbol = io.github.neoruaa.glasmio.icons.SfSymbol.Sparkles,
-                ),
-                io.github.neoruaa.glasmio.ui.GlasmioTabItem(
-                    key = 2,
-                    label = "Search",
-                    symbol = io.github.neoruaa.glasmio.icons.SfSymbol.Search,
-                ),
-            ),
-            modifier = modifier,
-        )
-        return
-    }
     AppSurface(
         modifier = modifier,
         role = SurfaceRole.Chrome,
@@ -1564,22 +1520,9 @@ fun LibraryScreen(
                     val dragState = rememberDraggableState { delta ->
                         sidebarDragOffsetPx = (sidebarDragOffsetPx + delta).coerceIn(-drawerWidthPx, 0f)
                     }
-                    val useLiquidGlass = LocalLiquidGlassExperimental.current
-                    val glassTransparency = LocalLiquidGlassTransparency.current.coerceIn(0.1f, 1.0f)
-                    val glassGlow = LocalLiquidGlassGlow.current.coerceIn(0.0f, 1.0f)
                     val drawerDark = barScheme.surface.luminance() < 0.4f
-                    val drawerBg = if (useLiquidGlass) {
-                        barScheme.surface.copy(alpha = (0.35f + glassTransparency * 0.55f).coerceIn(0.32f, 0.94f))
-                    } else {
-                        barScheme.surface
-                    }
-                    val drawerBorderAlpha = if (useLiquidGlass) {
-                        (0.18f + glassGlow * 0.36f).coerceIn(0.15f, 0.65f)
-                    } else if (drawerDark) {
-                        0.36f
-                    } else {
-                        0.28f
-                    }
+                    val drawerBg = barScheme.surface
+                    val drawerBorderAlpha = if (drawerDark) 0.36f else 0.28f
                     Surface(
                         shape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp),
                         color = drawerBg,
@@ -2332,16 +2275,7 @@ private fun ListRow(e: Entry, repo: Repository, a: TileActions) {
         is Entry.N -> Color(e.note.coverColor)
     }
     // High-opacity frosted deck surface matching Settings iOS stack cards so overlapping cards stay crisp
-    val useLiquidGlass = LocalLiquidGlassExperimental.current
-    val glassTransparency = LocalLiquidGlassTransparency.current.coerceIn(0.1f, 1.0f)
-    val glassGlow = LocalLiquidGlassGlow.current.coerceIn(0.0f, 1.0f)
-    val cardAlpha = if (useLiquidGlass) {
-        (0.28f + glassTransparency * 0.62f).coerceIn(0.25f, 0.96f)
-    } else if (dark) {
-        0.97f
-    } else {
-        0.98f
-    }
+    val cardAlpha = if (dark) 0.97f else 0.98f
     val cardBg = if (selected) {
         lerp(scheme.surfaceContainerHigh, scheme.primary, if (dark) 0.22f else 0.14f).copy(alpha = if (useLiquidGlass) (cardAlpha + 0.06f).coerceAtMost(0.98f) else 0.98f)
     } else if (dark) {
