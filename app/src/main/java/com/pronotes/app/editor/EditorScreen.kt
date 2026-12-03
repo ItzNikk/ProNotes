@@ -125,7 +125,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.draw.blur
-import com.pronotes.app.ui.AiParticlesOverlay
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -2328,52 +2327,10 @@ private fun EditorHandwritingGlowOverlay(
     reduceMotion: Boolean,
     reduceEffects: Boolean,
 ) {
-    val inkGlow = vm.handwritingGlow
-    LaunchedEffect(vm.lastConvertedTextReveal, canvas, reduceMotion) {
-        if (reduceMotion) return@LaunchedEffect
+    LaunchedEffect(vm.lastConvertedTextReveal, canvas, reduceMotion, reduceEffects) {
+        if (reduceMotion || reduceEffects) return@LaunchedEffect
         val reveal = vm.lastConvertedTextReveal ?: return@LaunchedEffect
-        canvas?.layer?.playTextReveal(reveal.first, reveal.second)
-    }
-    if ((inkGlow == null && !vm.handwritingBusy) || reduceMotion || reduceEffects) return
-    if (vm.handwritingBusy && inkGlow != null) {
-        AiParticlesOverlay(modifier = Modifier.fillMaxSize(), intensity = 0.45f)
-    }
-    if (inkGlow == null) return
-    val sweep = remember(inkGlow) { androidx.compose.animation.core.Animatable(0f) }
-    LaunchedEffect(inkGlow) {
-        sweep.snapTo(0f)
-        sweep.animateTo(
-            targetValue = 1f,
-            animationSpec = tween(durationMillis = 380, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-        )
-    }
-    val glowColor = MaterialTheme.colorScheme.primary
-    val cyanAccent = Color(0xFF38BDF8)
-    val page = vm.pages.indexOfFirst { it.id == inkGlow.first }
-    Canvas(Modifier.fillMaxSize()) {
-        val bounds = canvas?.pageToScreen(page, inkGlow.second) ?: return@Canvas
-        val t = sweep.value.coerceIn(0f, 1f)
-        val pad = 8.dp.toPx()
-        val left = bounds.left - pad
-        val top = bounds.top - pad
-        val width = (bounds.width() + pad * 2f).coerceAtLeast(24f)
-        val height = (bounds.height() + pad * 2f).coerceAtLeast(18f)
-        // Phase 1 (0..0.55): Left-to-right glow sweep; Phase 2 (0.45..1.0): Previous fades while new text pops out
-        val sweepT = (t / 0.65f).coerceIn(0f, 1f)
-        val oldFade = (1f - ((t - 0.35f) / 0.50f).coerceIn(0f, 1f))
-        if (oldFade > 0.02f) {
-            val beamX = left + width * sweepT
-            val beamHalf = 22.dp.toPx()
-            drawRect(
-                brush = Brush.horizontalGradient(
-                    listOf(Color.Transparent, glowColor.copy(alpha = 0.48f * oldFade), cyanAccent.copy(alpha = 0.86f * oldFade), Color.Transparent),
-                    startX = beamX - beamHalf,
-                    endX = beamX + beamHalf,
-                ),
-                topLeft = Offset(beamX - beamHalf, top - 2.dp.toPx()),
-                size = androidx.compose.ui.geometry.Size(beamHalf * 2f, height + 4.dp.toPx()),
-            )
-        }
+        canvas?.layer?.playTextReveal(reveal.itemId, reveal.characters, reveal.convertedInk)
     }
 }
 

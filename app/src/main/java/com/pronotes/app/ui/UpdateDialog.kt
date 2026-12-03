@@ -418,6 +418,13 @@ fun ChangelogContent(text: String) {
 
 /** Built-in summary of the latest release highlights for the Settings -> What's New dialog. */
 internal const val BUILT_IN_CHANGELOG_MD: String = """
+## v21.4.1 - 2026-12-03
+
+- Handwritten math recognizes more operator forms, responds sooner, and recalculates after edits to the original ink. Answers use smaller rounded type, and the lasso math action has a new square-root sparkle icon.
+- Handwriting-to-text uses a faster version of the orange ink sweep.
+- Enable **Workbench (Experimental)** in Appearance settings to reveal a pickaxe in supported screen top bars. Tap a control in edit mode to resize, tint, hide, or drag it, and restore hidden controls from the editing strip.
+
+
 ## v21.4.0 - 2026-12-03
 
 - Handwritten math briefly lights up orange from left to right, then reveals the orange answer beside the equation. Erasing a source stroke clears its answer. The offline solver accepts square roots and postfix percentages.

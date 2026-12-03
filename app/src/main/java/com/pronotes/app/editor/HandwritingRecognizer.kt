@@ -281,6 +281,7 @@ object HandwritingRecognizer {
         preContext: String = "",
         languageTag: String = "en-US",
         allowFallback: Boolean = true,
+        singleLine: Boolean = false,
     ): HandwritingRecognitionResult = withContext(Dispatchers.Default) {
         runCatching {
             val cleaned = preprocessStrokes(strokes)
@@ -289,7 +290,7 @@ object HandwritingRecognizer {
             val isLatinOrMathFriendly = findLanguage(languageTag).let { !it.isRtl }
 
             // Split multi-line ink blocks cleanly so ML Kit never merges lines or loses symbols/numbers
-            val lineGroups = splitIntoReadingLines(cleaned)
+            val lineGroups = if (singleLine) listOf(cleaned) else splitIntoReadingLines(cleaned)
             if (lineGroups.size > 1) {
                 val lineTexts = ArrayList<String>(lineGroups.size)
                 val altPerLine = ArrayList<List<String>>(lineGroups.size)

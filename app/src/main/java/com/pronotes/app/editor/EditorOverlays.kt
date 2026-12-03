@@ -38,7 +38,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Bookmark
 import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.Calculate
+import com.pronotes.app.ui.MathSparkIcon
 import androidx.compose.material.icons.outlined.ColorLens
 import androidx.compose.material.icons.outlined.Create
 import androidx.compose.material.icons.outlined.Keyboard
@@ -259,7 +259,7 @@ fun SelectionMenu(
                         Icon(Icons.Outlined.TextFields, contentDescription = null, Modifier.size(19.dp), tint = ProButtonPalette.ElectricBlue)
                     }
                     SelectionActionIcon(label = "Solve Math", onClick = { vm.solveSelectionMath() }) {
-                        Icon(Icons.Outlined.Calculate, contentDescription = null, Modifier.size(19.dp), tint = MaterialTheme.colorScheme.tertiary)
+                        MathSparkIcon(Modifier.size(21.dp), ProButtonPalette.VibrantOrange)
                     }
                 }
                 SelectionActionIcon(label = "Save as sticker", onClick = { vm.saveSelectionAsSticker() }) {
@@ -317,7 +317,7 @@ fun SelectionMenu(
                                 add(
                                     AppMenuItem(
                                         "Solve Math",
-                                        icon = { Icon(Icons.Outlined.Calculate, contentDescription = null, Modifier.size(18.dp)) },
+                                        icon = { MathSparkIcon(Modifier.size(19.dp), ProButtonPalette.VibrantOrange) },
                                     ) {
                                         vm.solveSelectionMath()
                                     },

@@ -1488,6 +1488,7 @@ fun LibraryScreen(
                           .padding(horizontal = 12.dp, vertical = 8.dp),
                       verticalAlignment = Alignment.CenterVertically,
                   ) {
+                      com.pronotes.app.ui.WorkbenchButton()
                       AppSurface(
                           role = SurfaceRole.Control,
                           containerColor = barScheme.surfaceContainerHigh.copy(alpha = 0.72f),

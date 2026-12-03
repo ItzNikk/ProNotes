@@ -265,6 +265,7 @@ private val SettingsSearchIndex = listOf(
     SettingSearchEntry("Theme & color schemes", "Light, dark, Minimal Dark, accent themes", Category.LOOK, "dark mode minimal monochrome red black palette"),
     SettingSearchEntry("Custom app icon & dark icon", "Switch launcher icon and dark mode adaptive icon", Category.LOOK, "launcher icon dark mode custom"),
     SettingSearchEntry("Screen background wallpaper", "Set a custom background photo for Documents and Settings", Category.LOOK, "wallpaper photo background image documents"),
+    SettingSearchEntry("Workbench (Experimental)", "Edit UI elements directly from the top bar", Category.LOOK, "procraft pickaxe layout"),
     SettingSearchEntry("Material 3 Expressive (Experimental)", "Playful spring physics, extra-rounded pill containers, expressive typography", Category.LOOK, "material3 expressive experimental rounded spring"),
     SettingSearchEntry("Live blur & corner roundness", "Glass blur effects, scroll blur, corner radius", Category.LOOK, "glass slider gradient"),
     SettingSearchEntry("Scroll card stacking", "Stack cards smoothly at top and bottom as you scroll", Category.LOOK, "ios stack cards scroll deck"),
@@ -415,6 +416,7 @@ fun SettingsScreen(onBack: () -> Unit, onSupport: () -> Unit = {}) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                com.pronotes.app.ui.WorkbenchButton()
                 AppSurface(
                     role = SurfaceRole.Control,
                     containerColor = scheme.surfaceContainerHigh.copy(alpha = 0.72f),
@@ -1419,6 +1421,11 @@ private fun Detail(
                             "Playful spring physics, extra-rounded pill containers, and emphasized typography",
                             s.material3ExpressiveExperimental,
                         ) { enabled -> up { it.copy(material3ExpressiveExperimental = enabled) } }
+                        Toggle(
+                            "Workbench (Experimental)",
+                            "Show the pickaxe in screen top bars to rearrange, resize, recolor, or hide controls",
+                            s.proCraftEnabled,
+                        ) { enabled -> up { it.copy(proCraftEnabled = enabled) } }
                         Toggle(
                             "Animate elements on scroll (Experimental)",
                             "Cards and settings rows glide smoothly into view while scrolling",

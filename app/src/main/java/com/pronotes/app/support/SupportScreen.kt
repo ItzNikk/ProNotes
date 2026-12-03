@@ -286,6 +286,7 @@ fun SupportScreen(onBack: () -> Unit) {
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            com.pronotes.app.ui.WorkbenchButton()
             AppSurface(
                 role = SurfaceRole.Control,
                 containerColor = supportScheme.surfaceContainerHigh.copy(alpha = 0.72f),

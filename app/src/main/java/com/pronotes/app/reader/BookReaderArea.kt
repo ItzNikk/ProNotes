@@ -639,6 +639,7 @@ fun BookReaderHubScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            com.pronotes.app.ui.WorkbenchButton()
             IconButton(onClick = onBackToLibrary) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to library", tint = readerScheme.onSurface)
             }
@@ -1479,6 +1480,7 @@ fun BookReaderScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
+                    com.pronotes.app.ui.WorkbenchButton()
                     IconButton(
                         onClick = onBack,
                         modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),

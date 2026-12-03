@@ -511,6 +511,7 @@ internal class NoteCanvasDocLayer(
     private var textRevealAnimator: ValueAnimator? = null
 
     private var revealPage: String? = null
+    private var revealItemId: Long? = null
     private var equationInk = emptyList<InkItem>()
     private val equationBounds = RectF()
     private var sweep = 0f
@@ -520,36 +521,43 @@ internal class NoteCanvasDocLayer(
         )
     }
 
-    /** Tint the original ink temporarily, then reveal the linked answer. */
-    fun playTextReveal(itemId: Long, totalChars: Int) {
+    /** Sweep orange over the original ink before revealing converted text or a math answer. */
+    fun playTextReveal(itemId: Long, totalChars: Int, convertedInk: List<InkItem>) {
         if (totalChars <= 0) return
         val r = owner.renderer ?: return
         textRevealAnimator?.cancel()
         val page = owner.pages.firstOrNull { p -> p.items.any { it.id == itemId } } ?: return
         val answer = page.items.firstOrNull { it.id == itemId } as? TextItem ?: return
         val sources = answer.equationInkIds.toHashSet()
-        equationInk = if (sources.isEmpty()) emptyList() else
+        equationInk = if (sources.isEmpty()) convertedInk else
             page.items.filterIsInstance<InkItem>().filter { it.id in sources }
         revealPage = page.id
+        revealItemId = itemId
         equationBounds.setEmpty()
         equationInk.forEach { equationBounds.union(it.bounds) }
-        val math = equationInk.isNotEmpty()
+        val hasInk = equationInk.isNotEmpty()
+        val converted = convertedInk.isNotEmpty()
         sweep = 0f
         r.textRevealLimits[itemId] = 0
         invalidate()
         textRevealAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = if (math) (460L + 22L * sources.size).coerceAtMost(1100L)
-                else (totalChars * 12L).coerceIn(140L, 260L)
+            duration = when {
+                converted -> 205L
+                hasInk -> (270L + 13L * sources.size).coerceAtMost(650L)
+                else -> 140L
+            }
             interpolator = android.view.animation.LinearInterpolator()
             addUpdateListener { anim ->
                 sweep = anim.animatedValue as Float
-                val shown = if (math) ((sweep - 0.7f) / 0.3f).coerceIn(0f, 1f) else sweep
+                val revealAt = if (converted) 0.48f else 0.7f
+                val shown = if (hasInk) ((sweep - revealAt) / (1f - revealAt)).coerceIn(0f, 1f) else sweep
                 r.textRevealLimits[itemId] = (totalChars * shown).roundToInt()
                 invalidate()
             }
             addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
                     revealPage = null
+                    revealItemId = null
                     equationInk = emptyList()
                     r.textRevealLimits.remove(itemId)
                     textRevealAnimator = null
@@ -557,6 +565,7 @@ internal class NoteCanvasDocLayer(
                 }
                 override fun onAnimationCancel(animation: Animator) {
                     revealPage = null
+                    revealItemId = null
                     equationInk = emptyList()
                     r.textRevealLimits.remove(itemId)
                     textRevealAnimator = null
@@ -711,7 +720,7 @@ internal class NoteCanvasDocLayer(
                 sourceItems != null -> r.drawPageItemsCached(canvas, p, remainingItems, m)
                 else -> r.drawItems(canvas, p.items, m, transform = owner.liveMatrix, transformIds = owner.selection)
             }
-            if (p.id == revealPage && equationInk.isNotEmpty() && p.items.containsAll(equationInk)) {
+            if (p.id == revealPage && equationInk.isNotEmpty() && p.items.any { it.id == revealItemId }) {
                 val save = canvas.save()
                 val edge = equationBounds.left + equationBounds.width() * (sweep / 0.7f).coerceAtMost(1f)
                 canvas.clipRect(equationBounds.left, equationBounds.top, edge, equationBounds.bottom)

@@ -14,13 +14,32 @@ import kotlin.math.tan
  * Lightweight offline math evaluator for handwritten "Write to Math" recognition.
  */
 object MathSolver {
+    private val multiplicationX = Regex("(?<=[0-9)])\\s+[xX]\\s+(?=[0-9(])")
+    private val implicitProduct = Regex("(?<=[0-9)])\\s*(?=\\(|sqrt\\b|cbrt\\b|pi\\b)")
+    private val variable = Regex("(?<![a-z])[a-z](?![a-z])", RegexOption.IGNORE_CASE)
+
+    internal fun solveHandwritten(raw: String): String? {
+        val input = raw.trim().trimEnd('?', '\uFF1F').trimEnd().replace('\uFF1D', '=')
+        if ('=' !in input || input.length > 200) return null
+        val solution = solveExpression(input) ?: return null
+        return solution.substringAfterLast('=').trim()
+    }
+
     fun solveExpression(raw: String): String? {
         val trimmed = raw.trim()
+            .replace('\u2215', '/').replace('\u2044', '/').replace('\uFF0F', '/')
+            .replace('\uFF0B', '+').replace('\uFF0D', '-').replace('\uFF1D', '=')
+            .replace('\u22C5', '*').replace('\u2217', '*')
+            .replace("\u221B", "cbrt").replace("\u2074", "^4")
+            .replace(Regex("(?<=\\d),(?=\\d{3}(?!\\d))"), "")
+            .replace(Regex("(?<=\\d)\\s*:\\s*(?=\\d)"), "/")
+            .replace(Regex("%\\s*of\\s*", RegexOption.IGNORE_CASE), "%*")
+            .replace(multiplicationX, "*")
             .replace('−', '-').replace('–', '-').replace('—', '-')
             .replace('×', '*').replace('÷', '/').replace('·', '*')
             .replace("²", "^2").replace("³", "^3")
             .replace("√", "sqrt").replace("π", "pi")
-        if (trimmed.isBlank()) return null
+        if (trimmed.isBlank() || trimmed.length > 200) return null
 
         // Percentage helper: e.g. "20% of 150"
         Regex("^([0-9]+(?:\\.[0-9]+)?)\\s*%\\s*of\\s*([0-9]+(?:\\.[0-9]+)?)$", RegexOption.IGNORE_CASE)
@@ -38,7 +57,7 @@ object MathSolver {
         val cleaned = trimmed
             .replace(Regex("(?<=\\d)[lI](?=\\d)|(?<=^)[lI](?=\\s*[+\\-*/])"), "1")
             .replace(Regex("(\\d|\\))\\s*[xX]\\s*(\\d|\\()"), "$1 * $2")
-            .replace(Regex("(\\d)\\s*\\("), "$1*(")
+            .replace(implicitProduct, "*")
             .removeSuffix("?").trimEnd().removeSuffix("=")
             .trim()
         if (cleaned.isBlank() || !Regex("\\d").containsMatchIn(cleaned)) return null
@@ -57,7 +76,7 @@ object MathSolver {
     private fun solveLinearEquation(eq: String): String? {
         val parts = eq.split("=", limit = 2)
         if (parts.size != 2) return null
-        val varChar = Regex("[a-zA-Z]").find(eq)?.value?.firstOrNull() ?: return null
+        val varChar = variable.find(eq)?.value?.singleOrNull() ?: return null
         val lhs = parts[0].trim()
         val rhs = parts[1].trim()
         if (lhs.isBlank() || rhs.isBlank()) return null
@@ -153,6 +172,7 @@ object MathSolver {
                         val arg = parseFactor()
                         when (func) {
                             "sqrt" -> sqrt(arg)
+                            "cbrt" -> Math.cbrt(arg)
                             "sin" -> sin(Math.toRadians(arg))
                             "cos" -> cos(Math.toRadians(arg))
                             "tan" -> tan(Math.toRadians(arg))

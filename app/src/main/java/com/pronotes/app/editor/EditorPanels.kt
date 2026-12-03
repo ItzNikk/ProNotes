@@ -355,6 +355,7 @@ internal fun TopBar(
         if (!showTabs) {
             BarIcon(ProIcon.HOME, "Library", fgColor = fgColor, onClick = onHome)
         }
+        com.pronotes.app.ui.WorkbenchButton()
         BarIcon(ProIcon.SIDEBAR, "Pages", active = showPages, fgColor = fgColor, onClick = onPages)
         if (!compact) BarIcon(ProIcon.SEARCH, "Search", active = showSearch, fgColor = fgColor, onClick = onSearch)
         if (!compact) BarIcon(ProIcon.PAGES, "Jump to page", fgColor = fgColor, onClick = onGoTo)

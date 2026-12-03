@@ -573,7 +573,7 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         val p = pages.getOrNull(index) ?: return
         val validItems = items.withValidMathAnswers(p.items)
         pages = pages.toMutableList().also { it[index] = p.copy(items = validItems) }
-        host.setItems(index, validItems)
+        host.setItems(index, items)
         layer.invalidate()
     }
 

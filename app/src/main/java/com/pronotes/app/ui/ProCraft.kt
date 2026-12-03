@@ -6,14 +6,22 @@ import com.pronotes.app.data.LibraryDockAction
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.positionChange
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Tune
+
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.semantics.contentDescription
@@ -28,6 +36,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import org.json.JSONObject
 
@@ -39,6 +48,7 @@ private data class ElementStyle(
 private class CraftScreen(val prefs: SharedPreferences, val route: String, val legacy: com.pronotes.app.data.AppSettings) {
     val elements = mutableStateMapOf<String, ElementStyle>()
     private val instances = mutableMapOf<String, Int>()
+    val visibleBounds = mutableMapOf<Any, Pair<String, Rect>>()
     var editing by mutableStateOf(false)
     var selected by mutableStateOf("")
     var dockOrder by mutableStateOf(prefs.getString("$route/dock-order", legacy.proCraftDockOrder.takeIf { legacy.proCraftEnabled }.orEmpty()).orEmpty())
@@ -107,16 +117,20 @@ internal fun craftDockActions(actions: List<LibraryDockAction>): List<LibraryDoc
 
 internal fun Modifier.craftElement(name: String): Modifier = composed {
     val screen = LocalCraft.current ?: return@composed this
+    val instance = remember { Any() }
     DisposableEffect(screen, name) {
         screen.register(name)
-        onDispose { screen.unregister(name) }
+        onDispose {
+            screen.visibleBounds.remove(instance)
+            screen.unregister(name)
+        }
     }
     val style = screen.elements[name] ?: ElementStyle()
     if (style.hidden) return@composed this.layout { _, constraints ->
         layout(constraints.minWidth, constraints.minHeight) {}
     }
     val bounds = LocalConfiguration.current
-    val editMode = screen.editing && screen.selected == name
+    val editMode = screen.editing
     val position = Modifier.graphicsLayer {
         translationX = style.x.coerceIn(-bounds.screenWidthDp * 0.8f, bounds.screenWidthDp * 0.8f).dp.toPx()
         translationY = style.y.coerceIn(-bounds.screenHeightDp * 0.8f, bounds.screenHeightDp * 0.8f).dp.toPx()
@@ -124,100 +138,196 @@ internal fun Modifier.craftElement(name: String): Modifier = composed {
         scaleX = style.scale
         scaleY = style.scale
     }
-    val drag = if (editMode) Modifier.border(1.dp, MaterialTheme.colorScheme.primary)
-        .pointerInput(screen, name, bounds.screenWidthDp, bounds.screenHeightDp) {
-            awaitEachGesture {
-                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                down.consume()
-                do {
-                    val change = awaitPointerEvent(PointerEventPass.Initial).changes
-                        .firstOrNull { it.id == down.id } ?: break
-                    val delta = change.positionChange()
-                    change.consume()
-                    val old = screen.elements[name] ?: break
-                    if (delta.x != 0f || delta.y != 0f) {
-                        screen.elements[name] = old.copy(
-                            x = (old.x + delta.x.toDp().value * old.scale)
-                                .coerceIn(-bounds.screenWidthDp * 0.8f, bounds.screenWidthDp * 0.8f),
-                            y = (old.y + delta.y.toDp().value * old.scale)
-                                .coerceIn(-bounds.screenHeightDp * 0.8f, bounds.screenHeightDp * 0.8f),
-                        )
-                    }
-                } while (change.pressed)
-                screen.elements[name]?.let { screen.save(name, it) }
-            }
-        } else Modifier
+    val outline = if (editMode) Modifier.border(
+        1.dp, if (screen.selected == name) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+    ) else Modifier
+    val track = if (editMode) Modifier.onGloballyPositioned {
+        screen.visibleBounds[instance] = name to it.boundsInWindow()
+    } else Modifier
     val tint = if (style.tint == 0L) Modifier else Modifier.drawWithContent {
         drawContent()
         drawRect(Color(style.tint).copy(alpha = 0.38f), blendMode = androidx.compose.ui.graphics.BlendMode.SrcAtop)
     }
-    this.then(position).then(drag).then(tint)
+    this.then(position).then(track).then(outline).then(tint)
 }
 
 @Composable
-internal fun ProCraftWorkspace(route: String, content: @Composable () -> Unit) {
+internal fun WorkbenchButton() {
+    val screen = LocalCraft.current ?: return
+    IconButton(onClick = { screen.editing = !screen.editing }) {
+        val tint = if (screen.editing) MaterialTheme.colorScheme.primary else LocalContentColor.current
+        Canvas(Modifier.size(22.dp).semantics { contentDescription = "Workbench" }) {
+            val w = size.width
+            val h = size.height
+            drawLine(tint, Offset(w * .23f, h * .84f), Offset(w * .69f, h * .37f),
+                strokeWidth = w * .16f, cap = StrokeCap.Round)
+            val head = Path().apply {
+                moveTo(w * .19f, h * .19f)
+                quadraticTo(w * .63f, h * .01f, w * .85f, h * .26f)
+                quadraticTo(w * .99f, h * .44f, w * .9f, h * .7f)
+                quadraticTo(w * .84f, h * .45f, w * .65f, h * .33f)
+                quadraticTo(w * .45f, h * .18f, w * .19f, h * .19f)
+                close()
+            }
+            drawPath(head, tint)
+        }
+    }
+}
+
+@Composable
+internal fun MathSparkIcon(modifier: Modifier, tint: Color) {
+    Canvas(modifier) {
+        val unit = size.minDimension
+        val cx = unit * .7f
+        val cy = unit * .28f
+        val star = Path().apply {
+            moveTo(cx, cy - unit * .22f)
+            lineTo(cx + unit * .07f, cy - unit * .07f)
+            lineTo(cx + unit * .22f, cy)
+            lineTo(cx + unit * .07f, cy + unit * .07f)
+            lineTo(cx, cy + unit * .22f)
+            lineTo(cx - unit * .07f, cy + unit * .07f)
+            lineTo(cx - unit * .22f, cy)
+            lineTo(cx - unit * .07f, cy - unit * .07f)
+            close()
+        }
+        drawPath(star, tint)
+        val mark = Path().apply {
+            moveTo(unit * .08f, unit * .63f)
+            lineTo(unit * .24f, unit * .63f)
+            lineTo(unit * .37f, unit * .89f)
+            lineTo(unit * .52f, unit * .47f)
+        }
+        drawPath(mark, tint, style = Stroke(unit * .10f, cap = StrokeCap.Round))
+    }
+}
+
+@Composable
+internal fun ProCraftWorkspace(route: String, enabled: Boolean, content: @Composable () -> Unit) {
+    if (!enabled) {
+        content()
+        return
+    }
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("procraft_elements", 0) }
-    val screen = remember(route, prefs) { CraftScreen(prefs, route, com.pronotes.app.data.SettingsStore.get(context).settings.value) }
-    var panel by remember(screen) { mutableStateOf(false) }
-    Box(Modifier.fillMaxSize()) {
-        CompositionLocalProvider(LocalCraft provides screen) { content() }
-        FilledTonalIconButton(
-            onClick = { panel = true },
-            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 3.dp).size(40.dp),
-        ) { Icon(Icons.Outlined.Tune, "ProCraft · edit this screen") }
+    val screen = remember(route, prefs) {
+        CraftScreen(prefs, route, com.pronotes.app.data.SettingsStore.get(context).settings.value)
     }
-    if (panel) AlertDialog(
-        onDismissRequest = { panel = false },
-        title = { Text("Edit this screen") },
-        text = {
-            val names = screen.elements.keys.sorted()
-            val name = screen.selected.takeIf { it in names } ?: names.firstOrNull()
-            val style = name?.let { screen.elements[it] }
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                names.forEach { element ->
-                    TextButton(onClick = { screen.selected = element }) {
-                        Text((if (element == name) "✓ " else "") + element +
-                            (if (screen.elements[element]?.hidden == true) " (hidden)" else ""))
-                    }
-                }
-                if (name != null && style != null) {
-                    HorizontalDivider()
-                    Text("Size · ${(style.scale * 100).toInt()}%")
-                    Slider(value = style.scale, valueRange = 0.65f..1.5f,
-                        onValueChange = { screen.elements[name] = style.copy(scale = it) },
-                        onValueChangeFinished = { screen.elements[name]?.let { screen.save(name, it) } })
-                    val dock = LibraryDockAction.ordered(screen.dockOrder).filter { it.title in screen.elements }
-                    val index = dock.indexOfFirst { it.title == name }
-                    if (index >= 0) Row {
-                        TextButton(enabled = index > 0, onClick = { screen.moveDockAction(name, -1) }) { Text("Earlier") }
-                        TextButton(enabled = index < dock.lastIndex, onClick = { screen.moveDockAction(name, 1) }) { Text("Later") }
-                    }
-                    Text("Tint")
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        listOf(0L to "Default", 0xFFFF9500L to "Orange", 0xFF489CFFL to "Blue",
-                            0xFFAD79FFL to "Violet", 0xFF43CB9AL to "Green").forEach { (rgb, label) ->
-                            IconButton(onClick = { screen.save(name, style.copy(tint = rgb)) }, modifier = Modifier.size(38.dp)) {
-                                androidx.compose.foundation.Canvas(Modifier.size(24.dp)) {
-                                    drawCircle(if (rgb == 0L) Color.Gray else Color(rgb))
-                                }
-                                if (style.tint == rgb) Text("✓")
-                                Spacer(Modifier.semantics { contentDescription = label })
-                            }
-                        }
-                    }
-                    Row {
-                        TextButton(onClick = { screen.save(name, style.copy(hidden = !style.hidden)) }) {
-                            Text(if (style.hidden) "Show" else "Hide")
-                        }
-                        TextButton(onClick = { screen.save(name, ElementStyle()) }) { Text("Reset element") }
-                    }
+    BackHandler(enabled = screen.editing) { screen.editing = false }
+    CompositionLocalProvider(LocalCraft provides screen) {
+        Box(Modifier.fillMaxSize()) {
+            content()
+            if (screen.elements.any { (name, style) -> name.endsWith("header") && style.hidden }) {
+                Box(Modifier.align(Alignment.TopEnd).statusBarsPadding()) { WorkbenchButton() }
+            }
+            if (screen.editing) {
+                WorkbenchCanvas(screen, Modifier.matchParentSize())
+                Surface(
+                    modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
+                        .padding(8.dp).widthIn(max = 540.dp).fillMaxWidth(),
+                    shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    tonalElevation = 6.dp,
+                    shadowElevation = 6.dp,
+                ) {
+                    WorkbenchControls(screen)
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = { screen.editing = false; panel = false }) { Text("Done") } },
-        dismissButton = { TextButton(onClick = { if (screen.selected !in screen.elements) screen.selected = screen.elements.keys.minOrNull().orEmpty()
-            screen.editing = true
-            panel = false }) { Text("Drag to arrange") } },
-    )
+        }
+    }
+}
+
+@Composable
+private fun WorkbenchCanvas(screen: CraftScreen, modifier: Modifier) {
+    val density = LocalDensity.current
+    val bounds = LocalConfiguration.current
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    Box(modifier.onGloballyPositioned { origin = it.positionInWindow() }
+        .pointerInput(screen, density, bounds.screenWidthDp, bounds.screenHeightDp) {
+            awaitEachGesture {
+                val down = awaitFirstDown()
+                val anchor = origin + down.position
+                val name = screen.visibleBounds.values.asSequence()
+                    .filter { (name, rect) -> screen.elements[name]?.hidden == false && rect.contains(anchor) }
+                    .minByOrNull { (_, rect) -> rect.width * rect.height }?.first
+                    ?: return@awaitEachGesture
+                screen.selected = name
+                down.consume()
+                val initial = screen.elements[name] ?: return@awaitEachGesture
+                var moved = false
+                do {
+                    val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                    val delta = change.position - down.position
+                    change.consume()
+                    if (delta.getDistance() >= viewConfiguration.touchSlop || moved) {
+                        moved = true
+                        screen.elements[name] = initial.copy(
+                            x = (initial.x + with(density) { delta.x.toDp().value })
+                                .coerceIn(-bounds.screenWidthDp * 0.8f, bounds.screenWidthDp * 0.8f),
+                            y = (initial.y + with(density) { delta.y.toDp().value })
+                                .coerceIn(-bounds.screenHeightDp * 0.8f, bounds.screenHeightDp * 0.8f),
+                        )
+                    }
+                } while (change.pressed)
+                if (moved) screen.elements[name]?.let { screen.save(name, it) }
+            }
+        })
+}
+
+@Composable
+private fun WorkbenchControls(screen: CraftScreen) {
+    val style = screen.elements[screen.selected]
+    val selected = screen.selected
+    Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(if (style == null) "Tap or drag a control to edit" else selected,
+                Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            TextButton(onClick = { screen.editing = false }) { Text("Done") }
+        }
+        if (style != null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Size")
+                Slider(
+                    value = style.scale,
+                    valueRange = 0.65f..1.5f,
+                    onValueChange = { screen.elements[selected] = style.copy(scale = it) },
+                    onValueChangeFinished = { screen.elements[selected]?.let { screen.save(selected, it) } },
+                    modifier = Modifier.weight(1f).padding(horizontal = 10.dp)
+                        .semantics { contentDescription = "Control size" },
+                )
+                Text("${(style.scale * 100).toInt()}%")
+            }
+            Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                listOf(0L to "Default color", 0xFFFF9500L to "Orange", 0xFF489CFFL to "Blue",
+                    0xFFAD79FFL to "Violet", 0xFF43CB9AL to "Green").forEach { (rgb, label) ->
+                    IconButton(onClick = { screen.save(selected, style.copy(tint = rgb)) },
+                        modifier = Modifier.size(40.dp).semantics { contentDescription = label }) {
+                        val outline = MaterialTheme.colorScheme.onSurface
+                        Canvas(Modifier.size(20.dp)) {
+                            drawCircle(if (rgb == 0L) Color.Gray else Color(rgb))
+                            if (style.tint == rgb) drawCircle(outline, style = Stroke(width = 2.dp.toPx()))
+                        }
+                    }
+                }
+                TextButton(onClick = { screen.save(selected, style.copy(hidden = !style.hidden)) }) {
+                    Text(if (style.hidden) "Show" else "Hide")
+                }
+                TextButton(onClick = { screen.save(selected, ElementStyle()) }) { Text("Reset") }
+                val dock = LibraryDockAction.ordered(screen.dockOrder).filter { it.title in screen.elements }
+                val index = dock.indexOfFirst { it.title == selected }
+                if (index >= 0) {
+                    TextButton(enabled = index > 0, onClick = { screen.moveDockAction(selected, -1) }) { Text("Earlier") }
+                    TextButton(enabled = index < dock.lastIndex, onClick = { screen.moveDockAction(selected, 1) }) { Text("Later") }
+                }
+            }
+        }
+        val hidden = screen.elements.filterValues { it.hidden }.keys.sorted()
+        if (hidden.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState())) {
+            hidden.forEach { name ->
+                TextButton(onClick = { screen.elements[name]?.let { screen.save(name, it.copy(hidden = false)) } }) {
+                    Text("Show $name")
+                }
+            }
+        }
+    }
 }

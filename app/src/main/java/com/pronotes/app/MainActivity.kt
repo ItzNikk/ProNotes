@@ -275,7 +275,7 @@ class MainActivity : ComponentActivity() {
                                 ),
                         ) {
                             val craftRoute by nav.currentBackStackEntryAsState()
-                            com.pronotes.app.ui.ProCraftWorkspace(craftRoute?.destination?.route.orEmpty()) {
+                            com.pronotes.app.ui.ProCraftWorkspace(craftRoute?.destination?.route.orEmpty(), currentSettings.proCraftEnabled) {
                             @OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
                             androidx.compose.animation.SharedTransitionLayout {
                             androidx.compose.runtime.CompositionLocalProvider(

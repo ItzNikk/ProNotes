@@ -718,25 +718,11 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
             return
         }
         viewModelScope.launch {
-            val hwText = if (selectedInk.isNotEmpty()) {
-                val union = RectF(selectedInk.first().bounds)
-                selectedInk.forEach { union.union(it.bounds) }
-                val timed = extractTimedStrokes(selectedInk)
-                runCatching {
-                    HandwritingRecognizer.recognize(
-                        strokes = timed,
-                        writingWidth = union.width().coerceAtLeast(64f),
-                        writingHeight = union.height().coerceAtLeast(48f),
-                        languageTag = settingsFlow.value.toolDefaults.handwritingLanguage,
-                        allowFallback = true,
-                    ).text.trim()
-                }.getOrDefault("")
-            } else ""
-            val candidates = (selectedText + listOfNotNull(hwText.takeIf { it.isNotBlank() }))
-                .flatMap { it.lines() }
-                .map { it.trim() }
-                .filter { it.isNotBlank() }
-            val solved = candidates.mapNotNull { MathSolver.solveExpression(it) }.distinct()
+            val inkSolutions = equationGroups(selectedInk).mapNotNull { line ->
+                recognizeEquationInk(line).firstNotNullOfOrNull(MathSolver::solveExpression)
+            }
+            val solved = (selectedText.flatMap { it.lines() }.mapNotNull(MathSolver::solveExpression) +
+                inkSolutions).distinct()
             if (solved.isEmpty()) {
                 say("Could not solve selection as math")
             } else {
@@ -754,14 +740,14 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
                         y = union.top.coerceIn(24f, (p.height - 80f).coerceAtLeast(24f)),
                         text = result.substringAfterLast('=').trim().ifBlank { result },
                         color = 0xFFFF9500.toInt(),
-                        size = (union.height() * 1.25f).coerceIn(10f, 180f),
-                        style = TextStyleSpec(font = TextFont.CURSIVE),
+                        size = (union.height() * 1.05f).coerceIn(9f, 144f),
+                        style = TextStyleSpec(font = TextFont.ROUNDED),
                         equationInkIds = selectedInk.map { it.id },
                     )
                     val previous = p.items.filterNot { it is TextItem && it.equationInkIds.isNotEmpty() &&
                         it.equationInkIds.toSet() == item.equationInkIds.toSet() }
                     applyItems(idx, previous + item)
-                    lastConvertedTextReveal = item.id to item.text.length
+                    lastConvertedTextReveal = InkReveal(item.id, item.text.length)
                 }
                 say(result)
             }
@@ -1197,7 +1183,14 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
     fun setItems(page: Int, items0: List<PageItem>) {
         touched()
         val p = pages.getOrNull(page) ?: return
-        pages[page] = p.copy(items = items0.withValidMathAnswers(p.items))
+        val valid = items0.withValidMathAnswers(p.items)
+        pages[page] = p.copy(items = valid)
+        if (settingsFlow.value.toolDefaults.writeToMath && valid !== items0) {
+            val ids = valid.mapTo(hashSetOf()) { it.id }
+            val affected = p.items.filterIsInstance<TextItem>().filter { it.id !in ids }
+                .flatMap { it.equationInkIds }.toHashSet()
+            if (affected.isNotEmpty()) queueHandwriting(page, valid.filterIsInstance<InkItem>().filter { it.id in affected })
+        }
         dirtyPageIds += p.id
         scheduleSave()
     }
@@ -1511,13 +1504,45 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         private set
     var handwritingBusy by mutableStateOf(false)
         private set
-    var handwritingGlow by mutableStateOf<Pair<String, RectF>?>(null)
-    var lastConvertedTextReveal by mutableStateOf<Pair<Long, Int>?>(null)
+    data class InkReveal(val itemId: Long, val characters: Int, val convertedInk: List<InkItem> = emptyList())
+    var lastConvertedTextReveal by mutableStateOf<InkReveal?>(null)
     internal var animateHandwritingConversion = false
 
-    suspend fun recognizePageHandwriting(page: Page): String {
-        val ink = page.items.filterIsInstance<InkItem>()
-        if (ink.isEmpty()) return ""
+    private suspend fun recognizeEquation(ink: List<InkItem>, spatialOrder: Boolean, freshIds: Set<Long>): String? {
+        if (ink.isEmpty()) return null
+        if (spatialOrder) {
+            val groups = equationGlyphs(ink)
+            val division = groups.indexOfFirst { glyph ->
+                glyph.size == 3 && glyph.any { it.id in freshIds } &&
+                    GeometricSymbolClassifier.classifyIsolated(extractTimedStrokes(glyph))?.symbol == "\u00F7"
+            }
+            if (division in 1 until groups.lastIndex) {
+                val left = groups.take(division).flatten()
+                val right = groups.drop(division + 1).flatten()
+                val leftText = recognizeEquationInk(left).firstOrNull()
+                val rightText = recognizeEquationInk(right).firstOrNull()
+                if (leftText != null && rightText != null) {
+                    MathSolver.solveHandwritten("$leftText/$rightText")?.let { return it }
+                }
+            }
+        }
+        return recognizeEquationInk(if (spatialOrder) equationGlyphs(ink).flatten() else ink)
+            .mapNotNull(MathSolver::solveHandwritten).firstOrNull()
+    }
+
+    private fun equationGlyphs(ink: List<InkItem>): List<List<InkItem>> {
+        val groups = mutableListOf<MutableList<InkItem>>()
+        var right = Float.NEGATIVE_INFINITY
+        for (stroke in ink.sortedBy { it.bounds.left }) {
+            if (stroke.bounds.left >= right) groups.add(mutableListOf())
+            groups.last().add(stroke)
+            right = maxOf(right, stroke.bounds.right)
+        }
+        val order = ink.withIndex().associate { (index, stroke) -> stroke.id to index }
+        return groups.map { glyph -> glyph.sortedBy { order.getValue(it.id) } }
+    }
+
+    private suspend fun recognizeEquationInk(ink: List<InkItem>): List<String> {
         val union = RectF(ink.first().bounds)
         ink.forEach { union.union(it.bounds) }
         val timed = extractTimedStrokes(ink)
@@ -1527,10 +1552,12 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
                 writingWidth = union.width().coerceAtLeast(64f),
                 writingHeight = union.height().coerceAtLeast(48f),
                 languageTag = settingsFlow.value.toolDefaults.handwritingLanguage,
-                allowFallback = true,
+                singleLine = true,
             )
-        }.getOrNull()
-        return res?.text?.trim().orEmpty()
+        }.getOrNull() ?: return emptyList()
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        return (sequenceOf(res.text) + res.candidates.asSequence()).filter { it.isNotBlank() }
+            .distinct().take(5).toList()
     }
 
     internal fun extractTimedStrokes(
@@ -1637,7 +1664,8 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         pendingInk.getOrPut(sheet.id) { mutableListOf() }.addAll(ink)
         writingPause?.cancel()
         writingPause = viewModelScope.launch {
-            do { delay(700) } while (penActive || handwritingBusy)
+            delay(if (optsNow.writeToMath) 360 else 700)
+            while (penActive || handwritingBusy) delay(50)
             val options = settingsFlow.value.toolDefaults
             if ((!options.autoHandwriting && tool != Tool.AUTO_TEXT && !options.writeToMath) || readOnly) {
                 pendingInk.clear()
@@ -1650,35 +1678,51 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
                 val solvedIds = mutableSetOf<Long>()
                 if (options.writeToMath && current != null && surviving.isNotEmpty()) {
                     val freshIds = surviving.mapTo(hashSetOf()) { it.id }
-                    val ink = current.items.filterIsInstance<InkItem>().filterNot { it.isHighlighter }
+                    val region = RectF(surviving.first().bounds)
+                    surviving.forEach { region.union(it.bounds) }
+                    region.inset(0f, -maxOf(96f, region.height() * 0.6f))
+                    val ink = current.items.filterIsInstance<InkItem>().filter {
+                        !it.isHighlighter && it.bounds.bottom >= region.top && it.bounds.top <= region.bottom
+                    }
                     for (line in equationGroups(ink).filter { group -> group.any { it.id in freshIds } }) {
-                        val equation = recognizePageHandwriting(current.copy(items = line))
-                        val expression = equation.removeSuffix("=").trim()
-                        val solved = if (equation.endsWith("=") && '=' !in expression) {
-                            MathSolver.solveExpression(expression)
-                        } else if (equation.matches(Regex("[^=]+=[^=]+")) &&
-                            Regex("[a-zA-Z]").containsMatchIn(equation)) {
-                            MathSolver.solveExpression(equation)
-                        } else null
-                        if (solved == null) continue
+                        val before = line.mapTo(hashSetOf()) { it.id }
+                        val edited = current.items.filterIsInstance<TextItem>().any {
+                            it.equationInkIds.any(before::contains)
+                        }
+                        val solved = recognizeEquation(line, spatialOrder = edited, freshIds = freshIds)
+                            ?: if (edited) recognizeEquation(line, spatialOrder = false, freshIds = freshIds) else null
+                        kotlinx.coroutines.currentCoroutineContext().ensureActive()
                         val idx = pages.indexOfFirst { it.id == id }
                         val latest = pages.getOrNull(idx) ?: continue
                         if (penActive || !latest.items.containsAll(line)) continue
                         val sources = line.map { it.id }
+                        val previous = latest.items.filterIsInstance<TextItem>().filter {
+                            it.equationInkIds.any(sources::contains)
+                        }
+                        if (solved == null) {
+                            if (previous.isNotEmpty()) applyItems(idx, latest.items - previous.toSet())
+                            continue
+                        }
+                        if (previous.singleOrNull()?.let {
+                                it.text == solved && it.equationInkIds.toSet() == sources.toSet()
+                            } == true) {
+                            solvedIds.addAll(sources)
+                            continue
+                        }
                         val bounds = RectF(line.first().bounds)
                         line.forEach { bounds.union(it.bounds) }
                         val heights = line.map { it.bounds.height() }
                             .filter { it >= bounds.height() * 0.35f }.sorted()
-                        val size = ((heights.getOrNull(heights.size / 2) ?: bounds.height()) * 1.3f)
-                            .coerceIn(10f, 180f)
+                        val size = ((heights.getOrNull(heights.size / 2) ?: bounds.height()) * 1.05f)
+                            .coerceIn(9f, 144f)
                         var item = TextItem(
                             id = ItemIds.next(),
                             x = bounds.right + size * 0.24f,
                             y = bounds.bottom - size,
-                            text = solved.substringAfterLast('=').trim(),
+                            text = solved,
                             color = 0xFFFF9500.toInt(),
                             size = size,
-                            style = TextStyleSpec(font = TextFont.CURSIVE),
+                            style = TextStyleSpec(font = TextFont.ROUNDED),
                             equationInkIds = sources,
                         )
                         if (!latest.isWhiteboard && item.bounds.right > latest.width) {
@@ -1691,7 +1735,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
                         beginEdit(idx)
                         applyItems(idx, items + item)
                         solvedIds.addAll(sources)
-                        lastConvertedTextReveal = item.id to item.text.length
+                        lastConvertedTextReveal = InkReveal(item.id, item.text.length)
                     }
                 }
                 if (options.autoHandwriting || tool == Tool.AUTO_TEXT) {
@@ -1749,7 +1793,6 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         handwritingBusy = true
         val showGlow = animateHandwritingConversion
         val started = android.os.SystemClock.uptimeMillis()
-        if (showGlow) handwritingGlow = pageId to union
         try {
             val result = runCatching {
                 HandwritingRecognizer.recognize(
@@ -1975,14 +2018,13 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
                     .filter { it.isNotBlank() && it != item.text }.distinct().take(4)
                 handwritingReview = HandwritingReview(page.id, item, selectedInk, alternatives)
             }
-            if (showGlow) lastConvertedTextReveal = item.id to item.text.length
+            if (showGlow) lastConvertedTextReveal = InkReveal(item.id, item.text.length, selectedInk)
             onConverted(item.id)
         } catch (t: Throwable) {
             if (t is kotlinx.coroutines.CancellationException) throw t
             if (!automatic) say("Handwriting conversion failed safely")
         } finally {
             handwritingBusy = false
-            handwritingGlow = null
         }
     }
 
