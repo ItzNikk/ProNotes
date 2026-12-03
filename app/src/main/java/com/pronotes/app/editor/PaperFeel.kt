@@ -72,7 +72,7 @@ class PaperFeel(context: Context, private val view: View) {
     fun start(kind: Texture) {
         texture = kind
         travelled = 0f
-        tickEvery = when (kind) { Texture.PENCIL -> 24f; Texture.MARKER -> 40f; Texture.ERASER -> 18f }
+        tickEvery = when (kind) { Texture.PENCIL -> 20f; Texture.MARKER -> 34f; Texture.ERASER -> 16f }
         lastActive = SystemClock.uptimeMillis()
         if (sound) ensureAudio()
     }
@@ -84,13 +84,13 @@ class PaperFeel(context: Context, private val view: View) {
         if (sound) {
             if (!running) ensureAudio()
             val speed = distPx / dtMs.coerceAtLeast(1)
-            target = min(1f, speed / if (texture == Texture.ERASER) 0.9f else 2.0f)
+            target = min(1f, speed / if (texture == Texture.ERASER) 0.85f else 1.85f)
         }
         if (haptics) {
             travelled += distPx
-            if (travelled > tickEvery && now - lastTick > 24) {
+            if (travelled > tickEvery && now - lastTick > 20) {
                 travelled = 0f; lastTick = now
-                tick(if (texture == Texture.ERASER) 0.55f else 0.4f)
+                tick(if (texture == Texture.ERASER) 0.65f else 0.45f)
             }
         }
     }
@@ -100,11 +100,11 @@ class PaperFeel(context: Context, private val view: View) {
     /** A short sound and buzz for an event. */
     fun cue(c: Cue) {
         if (haptics) when (c) {
-            Cue.PAGE -> tick(0.5f)
+            Cue.PAGE -> tick(0.55f)
             Cue.SNAP, Cue.ADD -> click()
-            Cue.SELECT -> tick(0.7f)
-            Cue.TAP -> tick(0.3f)
-            Cue.UNDO -> tick(0.45f)
+            Cue.SELECT -> tick(0.75f)
+            Cue.TAP -> tick(0.35f)
+            Cue.UNDO -> click()
             Cue.LIFT -> Unit
         }
         if (!sound) return

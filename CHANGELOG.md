@@ -2,6 +2,16 @@
 
 All notable changes to Pro Notes are documented here.
 
+## v21.0.0 - 2026-12-03
+
+Here's what's new in **ProNotes v21** (Phases A & B):
+- **Auto-Straighten Handwriting fixed:** Toggling Straighten Handwriting now immediately aligns your existing handwritten lines onto clean horizontal baselines, and continues leveling new lines as you write.
+- **No more missing dots:** Removed the triple-tap-to-text gesture that could swallow quick stylus dots (`i`, `.`, `:`).
+- **Physical shared-element transitions:** Powered by Compose `SharedTransitionLayout`, the bottom dock and screens physically glide and morph between Documents and Reading Mode, alongside an experimental **Animate elements on scroll** option in Settings.
+- **Setup & Post-Update Welcome screens:** First-time users get a quick look & stylus setup sheet, and returning users get a concise "Welcome to v21" summary after updating.
+- **External keyboard shortcuts:** Added `Ctrl+Z` / `Ctrl+Y` / `Ctrl+Shift+Z` (Undo/Redo), `Ctrl+A` (Select all), `Delete` (Delete selection), `PageUp` / `PageDown` (Turn pages), `Esc`, and `1–9` quick tool switching.
+- **Live Activities, Haptics & Sound polish:** Upgraded the Live Activities notification channel to `IMPORTANCE_DEFAULT` with `canPostPromotedNotifications()` support for Samsung Now Bar, OnePlus Live Alerts, and Android Live Updates, plus crisper writing haptics and audio feedback.
+
 ## v20.2.1 - 2026-12-03
 
 - **Fixed Expressive `+` Create menu clipping:** The `+` dropdown menu on the Documents screen now stays a clean rounded rectangle instead of inheriting the circular `+` button shape when Material 3 Expressive is enabled.

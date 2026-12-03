@@ -1,6 +1,7 @@
 package com.pronotes.app.library
 
 import android.net.Uri
+import com.pronotes.app.ui.sharedDockElement
 import java.text.SimpleDateFormat
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -316,7 +317,7 @@ internal fun LibraryDock(
     }
 
     AppSurface(
-        modifier = modifier,
+        modifier = modifier.sharedDockElement("shared-bottom-dock"),
         role = SurfaceRole.Chrome,
         shape = RoundedCornerShape(30.dp),
         containerColor = if (minimalMono) scheme.surfaceContainerLow else scheme.surfaceContainerHigh,

@@ -2870,64 +2870,6 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
             toggleTapeAt(activePage, tx, ty)
             return
         }
-        if (!settings.tripleTapToText || !isTap) penTapCount = 0
-        if (settings.tripleTapToText && isTap && e.getToolType(e.actionIndex) == MotionEvent.TOOL_TYPE_STYLUS && e.eventTime - e.downTime < 180L && (strokeTool == Tool.PEN || strokeTool == Tool.AUTO_TEXT)) {
-            val nowMs = SystemClock.uptimeMillis()
-            val hitPad = (12f / scale.coerceAtLeast(0.35f)).coerceIn(6f, 24f)
-            val sameSpot = lastPenTapPage == activePage &&
-                nowMs - lastPenTapAt in 35L..420L &&
-                hypot(e.x - lastPenTapX, e.y - lastPenTapY) < effectiveTouchSlop * 1.5f
-            penTapCount = if (sameSpot) penTapCount + 1 else 1
-            if (penTapCount >= 3) {
-                // Triple-tap with stylus on handwritten ink: cluster baseline & convert to text
-                val seedInk = p.items.filterIsInstance<InkItem>().filter { item ->
-                    val b = item.bounds
-                    tx in (b.left - hitPad)..(b.right + hitPad) &&
-                        ty in (b.top - hitPad)..(b.bottom + hitPad) &&
-                        (b.width() > 6f || b.height() > 6f)
-                }
-                if (seedInk.isNotEmpty()) {
-                    penTapCount = 0
-                    lastPenTapAt = 0L
-                    cancelActiveWetStroke(e)
-                    val cluster = seedInk.toMutableList()
-                    val allInk = p.items.filterIsInstance<InkItem>().filter { it.bounds.width() > 6f || it.bounds.height() > 6f }
-                    val baseline = RectF(cluster.first().bounds).apply { cluster.drop(1).forEach { union(it.bounds) } }
-                    val clusterIds = cluster.mapTo(HashSet()) { it.id }
-                    var passes = 0
-                    var expanded = true
-                    while (expanded && passes++ < 4 && cluster.size < 256) {
-                        expanded = false
-                        val union = RectF(cluster.first().bounds).apply { cluster.drop(1).forEach { union(it.bounds) } }
-                        val lineTol = (baseline.height() * 0.5f).coerceIn(12f, 40f)
-                        for (cand in allInk) {
-                            if (cand.id in clusterIds) continue
-                            val cb = cand.bounds
-                            val verticalOverlap = cb.centerY() in (baseline.top - lineTol)..(baseline.bottom + lineTol)
-                            val horizontalNear = cb.right >= union.left - 72f && cb.left <= union.right + 72f
-                            if (verticalOverlap && horizontalNear) {
-                                cluster += cand
-                                clusterIds += cand.id
-                                expanded = true
-                            }
-                        }
-                    }
-                    val ids = cluster.map { it.id }.toSet()
-                    selectItems(activePage, ids, outline = null)
-                    buzz(HapticFeedbackConstants.LONG_PRESS)
-                    host.onQuickConvertInk(activePage, ids)
-                    return
-                }
-            }
-            lastPenTapAt = nowMs
-            lastPenTapX = e.x
-            lastPenTapY = e.y
-            lastPenTapPage = activePage
-            if (p.items.any { it is InkItem && !it.isHighlighter && it.bounds.contains(tx, ty) }) {
-                cancelActiveWetStroke(e)
-                return
-            }
-        }
         if (isTap && strokeTool == Tool.PEN && settings.toolDefaults.tapSelect) {
             topSelectableItemAt(activePage, tx, ty)?.let { hit ->
                 cancelActiveWetStroke(e)

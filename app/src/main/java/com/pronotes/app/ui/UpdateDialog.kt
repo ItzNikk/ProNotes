@@ -418,6 +418,14 @@ fun ChangelogContent(text: String) {
 
 /** Built-in summary of the latest release highlights for the Settings -> What's New dialog. */
 internal const val BUILT_IN_CHANGELOG_MD: String = """
+## v21.0.0 — Physical Motion, Auto-Straighten Fix & Keyboard Power
+
+- **Auto-Straighten Handwriting fixed:** Immediately aligns existing handwritten lines onto a clean horizontal baseline and keeps new lines level as you write.
+- **Removed Triple-Tap-to-Text:** Eliminates accidental dot/punctuation loss while writing.
+- **Shared-Element Physical Transitions:** Bottom dock and navigation elements now physically glide between Documents and Reading Mode, plus an optional **Animate elements on scroll** toggle in Settings.
+- **Setup & Post-Update Welcome:** Interactive first-run theme & stylus setup plus a post-update Welcome summary on launch.
+- **Hardware Keyboard Shortcuts & Live Activities:** Added `Ctrl+Z/Y`, `Ctrl+A`, `Delete`, `PageUp/Down`, `1–9` tool shortcuts, upgraded Live Activities for Samsung Now Bar / Live Alerts, and crisper writing haptics & audio.
+
 ## v20.2.1 — Expressive Create Menu Hotfix
 
 - **Fixed `+` Create menu clipping:** Kept the `+` dropdown menu as a clean rounded card when Material 3 Expressive is enabled instead of clipping it into a circle.

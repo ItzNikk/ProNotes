@@ -233,37 +233,51 @@ internal fun singleLineLayout(
 
 // Estimate the baseline from similarly sized strokes, excluding dots and long underlines.
 internal fun levelInkLine(page: Page, line: List<InkItem>): Map<Long, PageItem>? {
-    if (line.size !in 5..160 || line.any { it !in page.items }) return null
-    val heights = line.map { it.bounds.height() }.sorted()
-    val height = heights[heights.size / 2]
-    if (height < 5f) return null
-    val anchors = line.map { it.bounds }.filter { it.height() in height * 0.65f..height * 1.5f && it.width() < height * 3 }
-    if (anchors.size < 5) return null
-    val left = anchors.minOf { it.centerX() }
-    val right = anchors.maxOf { it.centerX() }
-    if (right - left < height * 3) return null
-    val slopes = mutableListOf<Float>()
-    for ((i, a) in anchors.withIndex()) for (j in i + 1 until anchors.size) {
-        val b = anchors[j]
-        val dx = b.centerX() - a.centerX()
-        if (abs(dx) > (right - left) / 3) slopes += (b.bottom - a.bottom) / dx
+    if (line.size < 2 || line.size > 240 || line.any { it !in page.items }) return null
+    val sorted = line.sortedBy { it.bounds.centerX() }
+    val heights = sorted.map { it.bounds.height().coerceAtLeast(1f) }.sorted()
+    val medHeight = heights[heights.size / 2]
+    if (medHeight < 4f) return null
+
+    // Linear regression over stroke baselines to detect overall line slant.
+    val pts = sorted.map { it.bounds.centerX() to it.bounds.bottom }
+    val meanX = pts.map { it.first }.average().toFloat()
+    val meanY = pts.map { it.second }.average().toFloat()
+    var num = 0f
+    var den = 0f
+    for ((x, y) in pts) {
+        val dx = x - meanX
+        num += dx * (y - meanY)
+        den += dx * dx
     }
-    if (slopes.size < 3) return null
-    slopes.sort()
-    val slope = slopes[slopes.size / 2]
-    if (abs(slope) !in 0.025f..0.18f) return null
-    val offsets = anchors.map { it.bottom - slope * (it.centerX() - left) }.sorted()
-    val baseline = offsets[offsets.size / 2]
-    if (offsets.count { abs(it - baseline) <= height * 0.18f } < anchors.size * 0.8f) return null
-    val degrees = -Math.toDegrees(kotlin.math.atan(slope.toDouble())).toFloat()
-    val matrix = android.graphics.Matrix().apply { setRotate(degrees, left, baseline) }
-    val corrected = line.associate { it.id to it.transformed(matrix, 1f, degrees) }
-    val bounds = RectF(0f, 0f, page.width, page.height)
-    if (corrected.values.any { !bounds.contains(it.bounds) }) return null
-    val previous = RectF(line.first().bounds)
-    val next = RectF(corrected.values.first().bounds)
-    line.forEach { previous.union(it.bounds) }
-    corrected.values.forEach { next.union(it.bounds) }
-    if (page.items.any { it.id !in corrected && RectF.intersects(next, it.bounds) && !RectF.intersects(previous, it.bounds) }) return null
-    return corrected
+    val slope = if (den > 16f) (num / den).coerceIn(-0.35f, 0.35f) else 0f
+    val degrees = if (abs(slope) > 0.008f) {
+        -Math.toDegrees(kotlin.math.atan(slope.toDouble())).toFloat()
+    } else 0f
+
+    val pivotX = sorted.first().bounds.left
+    val targetBaseline = sorted.map { it.bounds.bottom }.sorted()[sorted.size / 2]
+
+    val rotMatrix = android.graphics.Matrix().apply { setRotate(degrees, pivotX, targetBaseline) }
+    val corrected = HashMap<Long, PageItem>(sorted.size)
+    for (item in sorted) {
+        val rotated = if (abs(degrees) > 0.25f) item.transformed(rotMatrix, 1f, degrees) else item
+        val rb = rotated.bounds
+        // Pull each stroke smoothly onto the shared horizontal baseline while preserving punctuation/dots relative height.
+        val isTinyDot = rb.height() < medHeight * 0.42f && rb.width() < medHeight * 0.55f
+        val dy = if (isTinyDot) 0f else (targetBaseline - rb.bottom).coerceIn(-medHeight * 0.85f, medHeight * 0.85f)
+        val aligned = if (abs(dy) > 0.5f) {
+            val trans = android.graphics.Matrix().apply { setTranslate(0f, dy) }
+            rotated.transformed(trans, 1f, 0f)
+        } else {
+            rotated
+        }
+        val ab = aligned.bounds
+        if (ab.left >= 0f && ab.top >= 0f && ab.right <= page.width && ab.bottom <= page.height) {
+            corrected[item.id] = aligned
+        } else {
+            corrected[item.id] = rotated
+        }
+    }
+    return corrected.takeIf { it.isNotEmpty() }
 }

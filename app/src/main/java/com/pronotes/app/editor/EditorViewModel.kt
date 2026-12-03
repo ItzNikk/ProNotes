@@ -1532,6 +1532,24 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         straightenInk = !straightenInk
         if (straightenInk && settingsFlow.value.toolDefaults.autoHandwriting) setAutoHandwriting(false)
         store.setPref("straightenInk_$noteId", straightenInk.toString())
+        if (straightenInk && !readOnly) {
+            val idx = pageIndex
+            val page = pages.getOrNull(idx) ?: return
+            val targetInk = if (selectionPage == idx && selection.isNotEmpty()) {
+                page.items.filterIsInstance<InkItem>().filter { it.id in selection && !it.isHighlighter }
+            } else {
+                page.items.filterIsInstance<InkItem>().filter { !it.isHighlighter }
+            }
+            val updates = HashMap<Long, PageItem>()
+            for (line in handwritingLines(targetInk)) {
+                levelInkLine(page, line)?.let { updates.putAll(it) }
+            }
+            if (updates.isNotEmpty()) {
+                beginEdit(idx)
+                applyItems(idx, page.items.map { updates[it.id] ?: it })
+                say("Handwriting aligned")
+            }
+        }
     }
 
     fun queueHandwriting(page: Int, ink: List<InkItem>) {

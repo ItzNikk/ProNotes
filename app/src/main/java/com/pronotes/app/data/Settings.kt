@@ -463,6 +463,8 @@ data class AppSettings(
     val reduceEffects: Boolean = false,
     val iosBottomNavBarExperimental: Boolean = true,
     val material3ExpressiveExperimental: Boolean = false,
+    val scrollRevealExperimental: Boolean = false,
+    val lastSeenVersionCode: Int = 0,
     val showHoverTooltips: Boolean = true,
     val appIcon: AppIconStyle = AppIconStyle.AUTO,
     val autoSendCrashReports: Boolean = true,
@@ -773,6 +775,8 @@ class SettingsStore private constructor(context: Context, file: String = "settin
             reduceEffects = b("reduceEffects", d.reduceEffects),
             iosBottomNavBarExperimental = b("iosBottomNavBarExperimental", d.iosBottomNavBarExperimental),
             material3ExpressiveExperimental = b("material3ExpressiveExperimental", d.material3ExpressiveExperimental),
+            scrollRevealExperimental = b("scrollRevealExperimental", d.scrollRevealExperimental),
+            lastSeenVersionCode = prefs.getInt("lastSeenVersionCode", d.lastSeenVersionCode),
             showHoverTooltips = b("showHoverTooltips", d.showHoverTooltips),
             appIcon = enumOf("appIcon", d.appIcon),
             autoSendCrashReports = b("autoSendCrashReports", d.autoSendCrashReports),
@@ -940,6 +944,8 @@ class SettingsStore private constructor(context: Context, file: String = "settin
         putB("reduceEffects", prev.reduceEffects, s.reduceEffects)
         putB("iosBottomNavBarExperimental", prev.iosBottomNavBarExperimental, s.iosBottomNavBarExperimental)
         putB("material3ExpressiveExperimental", prev.material3ExpressiveExperimental, s.material3ExpressiveExperimental)
+        putB("scrollRevealExperimental", prev.scrollRevealExperimental, s.scrollRevealExperimental)
+        putI("lastSeenVersionCode", prev.lastSeenVersionCode, s.lastSeenVersionCode)
         putB("showHoverTooltips", prev.showHoverTooltips, s.showHoverTooltips)
         putS("appIcon", prev.appIcon.name, s.appIcon.name)
         putB("autoSendCrashReports", prev.autoSendCrashReports, s.autoSendCrashReports)

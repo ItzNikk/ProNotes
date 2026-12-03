@@ -60,6 +60,10 @@ val LocalReduceEffects = compositionLocalOf { false }
 val LocalReduceMotion = compositionLocalOf { false }
 val LocalIosBottomNavBarExperimental = compositionLocalOf { false }
 val LocalMaterial3Expressive = compositionLocalOf { false }
+val LocalScrollRevealExperimental = compositionLocalOf { false }
+@OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
+val LocalSharedTransitionScope = compositionLocalOf<androidx.compose.animation.SharedTransitionScope?> { null }
+val LocalAnimatedVisibilityScope = compositionLocalOf<androidx.compose.animation.AnimatedVisibilityScope?> { null }
 val LocalInDialogWindow = compositionLocalOf { false }
 
 /** Tracks the latest pointer tap in root-window coordinates so dialogs & popovers open from and return to their trigger. */
@@ -132,6 +136,7 @@ private data class ThemeSlice(
     val reduceEffects: Boolean,
     val iosBottomNavBarExperimental: Boolean,
     val material3ExpressiveExperimental: Boolean,
+    val scrollRevealExperimental: Boolean,
     val appLanguage: String,
 )
 
@@ -151,6 +156,7 @@ private fun com.pronotes.app.data.AppSettings.toThemeSlice() = ThemeSlice(
     reduceEffects = reduceEffects,
     iosBottomNavBarExperimental = iosBottomNavBarExperimental,
     material3ExpressiveExperimental = material3ExpressiveExperimental,
+    scrollRevealExperimental = scrollRevealExperimental,
     appLanguage = appLanguage,
 )
 
@@ -411,6 +417,7 @@ fun ProNotesTheme(content: @Composable () -> Unit) {
         LocalReduceMotion provides reduceMotion,
         LocalIosBottomNavBarExperimental provides settings.iosBottomNavBarExperimental,
         LocalMaterial3Expressive provides expressive,
+        LocalScrollRevealExperimental provides settings.scrollRevealExperimental,
         LocalAppStrings provides appStrings,
         LocalAppLanguage provides appLanguageOpt,
         LocalLayoutDirection provides layoutDirection,

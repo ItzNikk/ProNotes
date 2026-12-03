@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.defaultMinSize
+import com.pronotes.app.ui.scrollRevealItem
 import com.pronotes.app.ui.verticalLazyStackCard
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.spring
@@ -1280,9 +1281,6 @@ private fun Detail(
                     PensSection(store)
                 }
                 Category.GESTURES -> {
-                    Section("Handwriting conversion") {
-                        Toggle("Triple-tap ink to text", "Convert existing ink with three deliberate stylus taps", s.tripleTapToText) { value -> up { it.copy(tripleTapToText = value) } }
-                    }
                     Section("Pen gestures") {
                         Toggle("Scribble to erase", "Zig-zag or scrub over ink to delete it", s.scribbleToErase) { v -> up { it.copy(scribbleToErase = v) } }
                         if (s.scribbleToErase) {
@@ -1459,6 +1457,11 @@ private fun Detail(
                             "Playful spring physics, extra-rounded pill containers, and emphasized typography",
                             s.material3ExpressiveExperimental,
                         ) { enabled -> up { it.copy(material3ExpressiveExperimental = enabled) } }
+                        Toggle(
+                            "Animate elements on scroll (Experimental)",
+                            "Cards and settings rows glide smoothly into view while scrolling",
+                            s.scrollRevealExperimental,
+                        ) { enabled -> up { it.copy(scrollRevealExperimental = enabled) } }
                         Toggle("Colorful gradient text", "Vibrant multi-color gradients on titles, headers, and sections", s.colorfulUiText) { v ->
                             up { it.copy(colorfulUiText = v, gradientTitles = v) }
                         }
@@ -2278,6 +2281,7 @@ private fun Section(title: String, content: @Composable () -> Unit) {
             modifier = Modifier.padding(start = 16.dp, bottom = 10.dp).semantics { heading() },
         )
         OutlinedCard(
+            modifier = Modifier.fillMaxWidth().scrollRevealItem(0),
             shape = RoundedCornerShape(if (expressive) 28.dp else 24.dp),
             colors = CardDefaults.outlinedCardColors(
                 containerColor = when {

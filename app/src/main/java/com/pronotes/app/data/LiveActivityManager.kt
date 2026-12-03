@@ -137,11 +137,11 @@ object LiveActivityManager {
 
         val startedAt = if (sessionStartMs > 0L) sessionStartMs else System.currentTimeMillis()
         val builder = Notification.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentTitle(title)
             .setContentText(subtitle)
             .setSubText("Live Activity")
-            .setColor(0xFF0044EA.toInt())
+            .setColor(0xFF6D28D9.toInt())
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setUsesChronometer(true)
@@ -162,10 +162,13 @@ object LiveActivityManager {
         }
 
         if (Build.VERSION.SDK_INT >= 36) {
-            Api36LiveActivityHelper.applyPromoted(builder, shortChip)
+            Api36LiveActivityHelper.applyPromoted(nm, builder, shortChip)
         }
 
-        runCatching { nm.notify(NOTIF_ID, builder.build()) }
+        val notif = builder.build().apply {
+            flags = flags or Notification.FLAG_ONGOING_EVENT or Notification.FLAG_NO_CLEAR
+        }
+        runCatching { nm.notify(NOTIF_ID, notif) }
     }
 
     fun dismiss(context: Context) {
@@ -174,14 +177,17 @@ object LiveActivityManager {
     }
 
     private fun ensureChannel(nm: NotificationManager) {
-        if (nm.getNotificationChannel(CHANNEL_ID) != null) return
+        val existing = nm.getNotificationChannel(CHANNEL_ID)
+        if (existing != null && existing.importance >= NotificationManager.IMPORTANCE_DEFAULT) return
         val ch = NotificationChannel(
             CHANNEL_ID,
             "Live Activities (Now Bar & Live Alerts)",
-            NotificationManager.IMPORTANCE_LOW,
+            NotificationManager.IMPORTANCE_DEFAULT,
         ).apply {
             description = "Quick-resume Live Activity pill for Samsung Now Bar, OnePlus Live Alerts, and Android Live Updates"
             setShowBadge(false)
+            setSound(null, null)
+            enableVibration(false)
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         }
         nm.createNotificationChannel(ch)
@@ -190,8 +196,12 @@ object LiveActivityManager {
 
 @androidx.annotation.RequiresApi(36)
 private object Api36LiveActivityHelper {
-    fun applyPromoted(builder: Notification.Builder, shortText: String) {
-        builder.setShortCriticalText(shortText)
+    fun applyPromoted(nm: NotificationManager, builder: Notification.Builder, shortText: String) {
+        runCatching {
+            if (nm.canPostPromotedNotifications()) {
+                builder.setShortCriticalText(shortText)
+            }
+        }
     }
 }
 

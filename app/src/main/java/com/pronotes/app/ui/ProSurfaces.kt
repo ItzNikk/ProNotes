@@ -1977,6 +1977,42 @@ data class AppTabItem(
     val icon: (@Composable () -> Unit)? = null,
 )
 
+@OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
+@Composable
+fun Modifier.sharedDockElement(key: String): Modifier {
+    val sharedScope = LocalSharedTransitionScope.current ?: return this
+    val visScope = LocalAnimatedVisibilityScope.current ?: return this
+    return with(sharedScope) {
+        this@sharedDockElement.sharedBounds(
+            sharedContentState = rememberSharedContentState(key = key),
+            animatedVisibilityScope = visScope,
+            boundsTransform = { _, _ -> spring(dampingRatio = 0.84f, stiffness = 560f) },
+        )
+    }
+}
+
+@Composable
+fun Modifier.scrollRevealItem(index: Int): Modifier {
+    val enabled = LocalScrollRevealExperimental.current
+    val reduceMotion = LocalReduceMotion.current
+    if (!enabled || reduceMotion) return this
+    val reveal = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        reveal.animateTo(
+            targetValue = 1f,
+            animationSpec = spring(dampingRatio = 0.78f, stiffness = 440f),
+        )
+    }
+    return this.graphicsLayer {
+        val p = reveal.value.coerceIn(0f, 1f)
+        alpha = 0.25f + 0.75f * p
+        val s = 0.94f + 0.06f * p
+        scaleX = s
+        scaleY = s
+        translationY = (1f - p) * (18f + (index % 4) * 4f)
+    }
+}
+
 @Composable
 fun AppNavigationBar(
     tabs: List<AppTabItem>,
