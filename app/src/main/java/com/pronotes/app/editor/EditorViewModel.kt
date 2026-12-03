@@ -1612,14 +1612,14 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
 
     fun queueHandwriting(page: Int, ink: List<InkItem>) {
         val viaAutoTool = tool == Tool.AUTO_TEXT
-        if (ink.isEmpty() || readOnly || (!settingsFlow.value.toolDefaults.autoHandwriting && !viaAutoTool && !straightenInk)) return
+        if (ink.isEmpty() || readOnly || (!settingsFlow.value.toolDefaults.autoHandwriting && !viaAutoTool)) return
         val sheet = pages.getOrNull(page) ?: return
         pendingInk.getOrPut(sheet.id) { mutableListOf() }.addAll(ink)
         writingPause?.cancel()
         writingPause = viewModelScope.launch {
             do { delay(700) } while (penActive || handwritingBusy)
             val options = settingsFlow.value.toolDefaults
-            if ((!options.autoHandwriting && tool != Tool.AUTO_TEXT && !straightenInk) || readOnly) {
+            if ((!options.autoHandwriting && tool != Tool.AUTO_TEXT) || readOnly) {
                 pendingInk.clear()
                 return@launch
             }
@@ -1633,25 +1633,6 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
                         recognizeInk(id, line, font, automatic = true) {}
                         pendingInk[id]?.removeAll(line.toSet())
                     }
-                } else if (straightenInk && current != null) {
-                    while (penActive) delay(150)
-                    val idx = pages.indexOfFirst { it.id == id }
-                    val sheetNow = pages.getOrNull(idx)
-                    if (sheetNow != null) {
-                        val survivingIds = surviving.mapTo(HashSet()) { it.id }
-                        val allPageInk = sheetNow.items.filterIsInstance<InkItem>().filter { !it.isHighlighter }
-                        val updates = HashMap<Long, PageItem>()
-                        for (fullLine in handwritingLines(allPageInk)) {
-                            if (fullLine.any { it.id in survivingIds }) {
-                                levelInkLine(sheetNow, fullLine)?.let { updates.putAll(it) }
-                            }
-                        }
-                        if (updates.isNotEmpty()) {
-                            beginEdit(idx)
-                            applyItems(idx, sheetNow.items.map { updates[it.id] ?: it })
-                        }
-                    }
-                    pendingInk[id]?.removeAll(surviving.toSet())
                 }
                 pendingInk.remove(id)
             }

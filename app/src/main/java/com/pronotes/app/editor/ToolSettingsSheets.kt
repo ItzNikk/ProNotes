@@ -759,6 +759,20 @@ private fun PenCardContent(vm: EditorViewModel, darkUi: Boolean, fgColor: Color)
             SheetToggleLine("Tap objects with pen to select", s.toolDefaults.tapSelect, fgColor) { enabled ->
                 store.update { it.copy(toolDefaults = it.toolDefaults.copy(tapSelect = enabled)) }
             }
+            AppPill(
+                selected = false,
+                tint = MaterialTheme.colorScheme.tertiary,
+                onClick = { vm.showAiSheet = true },
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp),
+            ) {
+                Text(
+                    "Write to Math / Solve Page with AI",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = fgColor,
+                )
+            }
         }
     }
     if (section == 0) {

@@ -258,7 +258,6 @@ object OnDeviceAiModelManager {
     }
 
     fun activePack(context: Context): AiModelPack {
-        refresh(context)
         val id = _activeModelId.value
         return catalog.firstOrNull { it.id == id } ?: catalog.first()
     }

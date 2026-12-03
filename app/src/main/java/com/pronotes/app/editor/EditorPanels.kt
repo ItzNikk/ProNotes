@@ -434,6 +434,36 @@ internal fun TopBar(
             Spacer(Modifier.width(3.dp))
         }
 
+        if (settings.proCraftEnabled) {
+            var proMenu by remember { mutableStateOf(false) }
+            val store = com.pronotes.app.data.SettingsStore.get(androidx.compose.ui.platform.LocalContext.current)
+            val proItems = remember(settings.proCraftHiddenElements) {
+                val hiddenSet = settings.proCraftHiddenElements.split(',').filter { it.isNotBlank() }.toSet()
+                fun toggleKey(k: String) {
+                    val next = if (k in hiddenSet) hiddenSet - k else hiddenSet + k
+                    store.update { it.copy(proCraftHiddenElements = next.joinToString(",")) }
+                }
+                listOf(
+                    AppMenuItem("Pages button", selected = "editor_pages_btn" !in hiddenSet, sectionLabel = "ProCraft UI") { toggleKey("editor_pages_btn") },
+                    AppMenuItem("Study AI button", selected = "editor_ai_btn" !in hiddenSet) { toggleKey("editor_ai_btn") },
+                    AppMenuItem("Extend page button", selected = "editor_extend_btn" !in hiddenSet) { toggleKey("editor_extend_btn") },
+                    AppMenuItem("Library Reader tab", selected = "library_reader_tab" !in hiddenSet) { toggleKey("library_reader_tab") },
+                    AppMenuItem("Reset all visible", dividerBefore = true) {
+                        store.update { it.copy(proCraftHiddenElements = "") }
+                    },
+                )
+            }
+            Box {
+                BarIcon(ProIcon.SETTINGS, "ProCraft UI", active = proMenu, fgColor = MaterialTheme.colorScheme.tertiary, onClick = { proMenu = true })
+                AppContextMenu(
+                    expanded = proMenu,
+                    onDismissRequest = { proMenu = false },
+                    items = proItems,
+                )
+            }
+            Spacer(Modifier.width(3.dp))
+        }
+
         if ("editor_ai_btn" !in proHidden) {
             val aiInteraction = remember { MutableInteractionSource() }
             Box(
@@ -587,13 +617,6 @@ internal fun TopBar(
                     ) {
                         store.update { it.copy(stylusOnly = !it.stylusOnly) }
                     },
-                )
-                add(
-                    AppMenuItem(
-                        label = "Straighten handwriting",
-                        selected = vm.straightenInk,
-                        iconVector = Icons.Outlined.AutoFixHigh,
-                    ) { vm.toggleInkStraightening() },
                 )
                 if (vm.handwritingReview != null) {
                     add(AppMenuItem("Review last conversion", iconVector = Icons.Outlined.Subtitles) { onReviewHandwriting() })

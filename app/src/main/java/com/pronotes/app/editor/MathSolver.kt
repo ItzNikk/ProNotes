@@ -15,25 +15,67 @@ import kotlin.math.tan
  */
 object MathSolver {
     fun solveExpression(raw: String): String? {
-        val cleaned = raw
+        val trimmed = raw.trim()
+        if (trimmed.isBlank()) return null
+
+        // Percentage helper: e.g. "20% of 150"
+        Regex("^([0-9]+(?:\\.[0-9]+)?)\\s*%\\s*of\\s*([0-9]+(?:\\.[0-9]+)?)$", RegexOption.IGNORE_CASE)
+            .find(trimmed)?.let { m ->
+                val pct = m.groupValues[1].toDoubleOrNull() ?: return@let
+                val total = m.groupValues[2].toDoubleOrNull() ?: return@let
+                return "$trimmed = ${formatNum(pct / 100.0 * total)}"
+            }
+
+        // Linear equation helper: e.g. "2x + 3 = 7" or "x - 5 = 10"
+        if (trimmed.contains('=') && Regex("[a-zA-Z]").containsMatchIn(trimmed)) {
+            solveLinearEquation(trimmed)?.let { return it }
+        }
+
+        val cleaned = trimmed
             .replace('×', '*')
-            .replace('x', '*')
-            .replace('X', '*')
             .replace('÷', '/')
             .replace('−', '-')
             .replace('–', '-')
+            .replace(Regex("(\\d|\\))\\s*[xX]\\s*(\\d|\\()"), "$1 * $2")
+            .replace(Regex("(\\d)\\s*\\("), "$1*(")
             .replace("=", "")
             .replace("?", "")
             .trim()
-        if (cleaned.isBlank()) return null
+        if (cleaned.isBlank() || !Regex("\\d").containsMatchIn(cleaned)) return null
         val value = runCatching { Parser(cleaned).parse() }.getOrNull() ?: return null
         if (!value.isFinite()) return null
-        val formatted = if (abs(value - value.toLong()) < 1e-6) {
+        return "$cleaned = ${formatNum(value)}"
+    }
+
+    private fun formatNum(value: Double): String =
+        if (abs(value - value.toLong()) < 1e-6) {
             value.toLong().toString()
         } else {
             String.format(java.util.Locale.US, "%.4f", value).trimEnd('0').trimEnd('.')
         }
-        return "$cleaned = $formatted"
+
+    private fun solveLinearEquation(eq: String): String? {
+        val parts = eq.split("=", limit = 2)
+        if (parts.size != 2) return null
+        val varChar = Regex("[a-zA-Z]").find(eq)?.value?.firstOrNull() ?: return null
+        val lhs = parts[0].replace('−', '-').replace('–', '-').trim()
+        val rhs = parts[1].replace('−', '-').replace('–', '-').trim()
+        if (lhs.isBlank() || rhs.isBlank()) return null
+
+        fun evalAt(side: String, xVal: Double): Double? {
+            val sub = side
+                .replace(Regex("(\\d)\\s*$varChar"), "$1*($xVal)")
+                .replace(varChar.toString(), "($xVal)")
+            return runCatching { Parser(sub).parse() }.getOrNull()
+        }
+
+        val f0 = (evalAt(lhs, 0.0) ?: return null) - (evalAt(rhs, 0.0) ?: return null)
+        val f1 = (evalAt(lhs, 1.0) ?: return null) - (evalAt(rhs, 1.0) ?: return null)
+        val slope = f1 - f0
+        if (abs(slope) < 1e-9) return null
+        val root = -f0 / slope
+        if (!root.isFinite()) return null
+        return "$eq  ⇒  $varChar = ${formatNum(root)}"
     }
 
     private class Parser(private val s: String) {

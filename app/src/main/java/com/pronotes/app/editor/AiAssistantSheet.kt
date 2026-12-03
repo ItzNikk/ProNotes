@@ -287,41 +287,49 @@ fun AiAssistantSheet(
         statusNote = null
         output = ""
         scope.launch {
-            val source = collectNotebookContext()
-            val (cloud, cloudErr) = runGeminiIfConfigured(selectedTask, source, prompt)
-            if (cloud != null) {
-                output = cloud
-                busy = false
-                return@launch
-            }
-            if (!activePack.builtIn && source.isNotBlank()) {
-                val instruction = when (selectedTask) {
-                    AiTask.SUMMARIZE -> "Summarize these study notes clearly in concise bullet points."
-                    AiTask.REVISE -> "List the most important revision topics, definitions, and formulas from these notes."
-                    AiTask.FLASHCARDS -> "Create 5 concise Q&A flashcards from these notes."
-                    AiTask.MATH -> "Solve the math expressions or problems in these notes step by step. ${prompt.takeIf { it.isNotBlank() } ?: ""}"
-                    AiTask.ASK -> prompt.ifBlank { "Explain the key points of these notes." }
-                }
-                val (llmOut, llmErr) = OnDeviceAiModelManager.generateWithActiveLlm(
-                    context = context,
-                    systemPrompt = "You are a concise, helpful study assistant inside a note-taking app.",
-                    notesContext = source,
-                    userPrompt = instruction,
-                    onToken = { partial -> output = partial },
-                )
-                if (llmOut != null) {
-                    output = llmOut
-                    statusNote = cloudErr
+            try {
+                val source = collectNotebookContext()
+                val (cloud, cloudErr) = runGeminiIfConfigured(selectedTask, source, prompt)
+                if (cloud != null) {
+                    output = cloud
                     busy = false
                     return@launch
                 }
-                statusNote = listOfNotNull(cloudErr, llmErr).joinToString(" · ").takeIf { it.isNotBlank() }
-            } else {
-                delay(280)
-                statusNote = cloudErr
+                if (!activePack.builtIn && source.isNotBlank()) {
+                    val instruction = when (selectedTask) {
+                        AiTask.SUMMARIZE -> "Summarize these study notes clearly in concise bullet points."
+                        AiTask.REVISE -> "List the most important revision topics, definitions, and formulas from these notes."
+                        AiTask.FLASHCARDS -> "Create 5 concise Q&A flashcards from these notes."
+                        AiTask.MATH -> "Solve the math expressions or problems in these notes step by step. ${prompt.takeIf { it.isNotBlank() } ?: ""}"
+                        AiTask.ASK -> prompt.ifBlank { "Explain the key points of these notes." }
+                    }
+                    val (llmOut, llmErr) = OnDeviceAiModelManager.generateWithActiveLlm(
+                        context = context,
+                        systemPrompt = "You are a concise, helpful study assistant inside a note-taking app.",
+                        notesContext = source,
+                        userPrompt = instruction,
+                        onToken = { partial -> output = partial },
+                    )
+                    if (llmOut != null) {
+                        output = llmOut
+                        statusNote = cloudErr
+                        busy = false
+                        return@launch
+                    }
+                    statusNote = listOfNotNull(cloudErr, llmErr).joinToString(" · ").takeIf { it.isNotBlank() }
+                } else {
+                    delay(260)
+                    statusNote = cloudErr
+                }
+                output = runLocalStudyEngine(selectedTask, source, prompt)
+            } catch (t: Throwable) {
+                statusNote = "AI error: ${t.message ?: "unexpected error"}"
+                if (output.isBlank()) {
+                    output = "Switched to safe fallback. Try again or pick another model."
+                }
+            } finally {
+                busy = false
             }
-            output = runLocalStudyEngine(selectedTask, source, prompt)
-            busy = false
         }
     }
 

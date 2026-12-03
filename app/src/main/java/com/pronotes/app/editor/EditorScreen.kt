@@ -581,9 +581,8 @@ fun EditorScreen(
             else -> Unit
         }
     }
-    LaunchedEffect(settings, canvas, vm.straightenInk) {
+    LaunchedEffect(settings, canvas) {
         canvas?.settings = settings
-        canvas?.straightenPenInk = vm.straightenInk
     }
     val darkUi = MaterialTheme.colorScheme.background.luminance() < 0.4f
     LaunchedEffect(darkUi, canvas) { canvas?.darkUi = darkUi }
