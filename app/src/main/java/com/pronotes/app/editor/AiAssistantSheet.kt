@@ -233,27 +233,39 @@ fun AiAssistantSheet(
                         })
                     })
                 }
-                val conn = (URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=$key").openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"
-                    connectTimeout = 8000
-                    readTimeout = 15000
-                    setRequestProperty("Content-Type", "application/json")
-                    doOutput = true
+                val models = listOf("gemini-2.5-flash", "gemini-2.0-flash")
+                var lastErr = "Cloud AI unavailable"
+                for (model in models) {
+                    val conn = (URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=${java.net.URLEncoder.encode(key, "UTF-8")}").openConnection() as HttpURLConnection).apply {
+                        requestMethod = "POST"
+                        connectTimeout = 10000
+                        readTimeout = 25000
+                        setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                        doOutput = true
+                    }
+                    try {
+                        conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+                        if (conn.responseCode in 200..299) {
+                            val res = JSONObject(conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
+                            val text = res.optJSONArray("candidates")
+                                ?.optJSONObject(0)
+                                ?.optJSONObject("content")
+                                ?.optJSONArray("parts")
+                                ?.optJSONObject(0)
+                                ?.optString("text")
+                                ?.takeIf { it.isNotBlank() }
+                            if (text != null) return@withContext text to null
+                            lastErr = "Cloud AI returned empty response"
+                        } else {
+                            val errBody = runCatching { conn.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } }.getOrNull()
+                            val apiMsg = errBody?.let { runCatching { JSONObject(it).optJSONObject("error")?.optString("message") }.getOrNull() }
+                            lastErr = if (!apiMsg.isNullOrBlank()) "Gemini API: $apiMsg" else "Cloud AI HTTP ${conn.responseCode}"
+                        }
+                    } finally {
+                        conn.disconnect()
+                    }
                 }
-                conn.outputStream.use { it.write(body.toString().toByteArray()) }
-                if (conn.responseCode in 200..299) {
-                    val res = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
-                    val text = res.optJSONArray("candidates")
-                        ?.optJSONObject(0)
-                        ?.optJSONObject("content")
-                        ?.optJSONArray("parts")
-                        ?.optJSONObject(0)
-                        ?.optString("text")
-                        ?.takeIf { it.isNotBlank() }
-                    text to null
-                } else {
-                    null to "Cloud AI HTTP ${conn.responseCode} — using on-device engine"
-                }
+                null to "$lastErr — using on-device engine"
             }.getOrElse { null to "Cloud AI offline — using on-device engine" }
         }
     }
