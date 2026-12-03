@@ -203,6 +203,7 @@ private enum class Category(val label: String, val sub: String, val icon: ProIco
     PAGES("Pages & paper", "Scroll, templates, paper colour", ProIcon.DOCUMENT, 0xFF10B981),
     TOOLBAR("Toolbar", "Floating capsule, left/right dock, timer", ProIcon.TOOLBAR, 0xFFF01E6B),
     LOOK("Appearance & Theme", "UI colour schemes, palette, typography, motion", ProIcon.PALETTE, 0xFFFF8C00),
+    AI("AI & Smart Tools", "On-device Qwen / SmolLM2 models, Gemini API, Math", ProIcon.STAR, 0xFF8B5CF6),
     LANGUAGE("Language & Region", "App display language, 58+ handwriting packs, RTL", ProIcon.INFO, 0xFF0EA5E9),
     LIBRARY("Library & backup", "Covers, cloud sync, backup and restore", ProIcon.FOLDER, 0xFF7C3AED),
     ABOUT("About", "Version, resumable updates", ProIcon.INFO, 0xFF475569),
@@ -214,6 +215,7 @@ private fun Category.localizedLabel(strings: com.pronotes.app.data.AppStrings): 
     Category.PAGES -> strings.catPages
     Category.TOOLBAR -> strings.catToolbar
     Category.LOOK -> strings.catLook
+    Category.AI -> "AI & Smart Tools"
     Category.LANGUAGE -> strings.catLanguage
     Category.LIBRARY -> strings.catLibrary
     Category.ABOUT -> strings.catAbout
@@ -225,6 +227,7 @@ private fun Category.localizedSub(strings: com.pronotes.app.data.AppStrings): St
     Category.PAGES -> strings.catPagesSub
     Category.TOOLBAR -> strings.catToolbarSub
     Category.LOOK -> strings.catLookSub
+    Category.AI -> "On-device Qwen / SmolLM2 models, Gemini API, Math"
     Category.LANGUAGE -> strings.catLanguageSub
     Category.LIBRARY -> strings.catLibrarySub
     Category.ABOUT -> strings.catAboutSub
@@ -1481,44 +1484,21 @@ private fun Detail(
                             Toggle("Show Editor Extend button", "Display the Extend Page button in the editor top bar", "editor_extend_btn" !in hiddenSet) {
                                 toggleEl("editor_extend_btn")
                             }
+                            Toggle("Show Editor Pages button", "Display the Pages sidebar button in the editor top bar", "editor_pages_btn" !in hiddenSet) {
+                                toggleEl("editor_pages_btn")
+                            }
+                            Toggle("Show Library + Create button", "Display the quick + Create menu button in Documents", "library_fab_btn" !in hiddenSet) {
+                                toggleEl("library_fab_btn")
+                            }
+                            Toggle("Show Bottom Bar Reader tab", "Display the Reader tab in the bottom navigation dock", "library_reader_tab" !in hiddenSet) {
+                                toggleEl("library_reader_tab")
+                            }
                         }
                         Toggle(
                             "PDF Power Pack (Add-on)",
                             "Enable modular native PDF Merge, Split & Compress tools",
                             s.pdfPackInstalled,
                         ) { enabled -> up { it.copy(pdfPackInstalled = enabled) } }
-                        var showAiModelsDialog by remember { mutableStateOf(false) }
-                        if (showAiModelsDialog) {
-                            com.pronotes.app.editor.AiModelsDialog(onDismiss = { showAiModelsDialog = false })
-                        }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { showAiModelsDialog = true }
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                        ) {
-                            Column {
-                                Text(
-                                    "On-Device AI Models",
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    fontWeight = FontWeight.Medium,
-                                )
-                                Text(
-                                    "Download lightweight offline study models for Summarize, Revise, Quiz & Ask",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                        Box(Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
-                            androidx.compose.material3.OutlinedTextField(
-                                value = s.aiApiKey,
-                                onValueChange = { k -> up { it.copy(aiApiKey = k) } },
-                                label = { Text("Optional Gemini API Key (blank = On-Device AI)") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
                         Toggle("Colorful gradient text", "Vibrant multi-color gradients on titles, headers, and sections", s.colorfulUiText) { v ->
                             up { it.copy(colorfulUiText = v, gradientTitles = v) }
                         }
@@ -2136,6 +2116,61 @@ private fun Detail(
                     }
                     Section("Backup") { BackupRows() }
                     Section("Settings file") { SettingsJsonRows(store) }
+                }
+                Category.AI -> {
+                    var showAiModelsDialog by remember { mutableStateOf(false) }
+                    if (showAiModelsDialog) {
+                        com.pronotes.app.editor.AiModelsDialog(onDismiss = { showAiModelsDialog = false })
+                    }
+                    LaunchedEffect(Unit) { com.pronotes.app.editor.OnDeviceAiModelManager.refresh(context) }
+                    val activeModelId by com.pronotes.app.editor.OnDeviceAiModelManager.activeModelId.collectAsState()
+                    val activePack = remember(activeModelId) { com.pronotes.app.editor.OnDeviceAiModelManager.activePack(context) }
+                    Section("On-Device Open-Source Models") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showAiModelsDialog = true }
+                                .padding(horizontal = 14.dp, vertical = 14.dp),
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    "Download & Manage Models",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                                Text(
+                                    "Active: ${activePack.name} (${activePack.family})",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                                Text(
+                                    "Download free Qwen 2.5, SmolLM2, or TinyLlama GGUF models to run AI offline on your device.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                    Section("Cloud AI (Optional)") {
+                        Box(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                            androidx.compose.material3.OutlinedTextField(
+                                value = s.aiApiKey,
+                                onValueChange = { k -> up { it.copy(aiApiKey = k) } },
+                                label = { Text("Gemini API Key (leave blank for On-Device AI)") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                    Section("Smart Study & Math") {
+                        Box(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                            Text(
+                                "Study AI reads your current page (typed text, sticky notes, tables, mind maps, and handwritten ink) to Summarize, Revise Topics, build Quizzes/Flashcards, Solve Math, and Answer Questions.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                 }
                 Category.ABOUT -> {
                     var showFeedback by remember { mutableStateOf(false) }

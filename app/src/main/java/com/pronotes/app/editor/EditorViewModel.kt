@@ -1454,7 +1454,26 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
     var handwritingGlow by mutableStateOf<Pair<String, RectF>?>(null)
     var lastConvertedTextReveal by mutableStateOf<Pair<Long, Int>?>(null)
     var showAiSheet by mutableStateOf(false)
+    var aiBusy by mutableStateOf(false)
     internal var animateHandwritingConversion = false
+
+    suspend fun recognizePageHandwriting(page: Page): String {
+        val ink = page.items.filterIsInstance<InkItem>()
+        if (ink.isEmpty()) return ""
+        val union = RectF(ink.first().bounds)
+        ink.forEach { union.union(it.bounds) }
+        val timed = extractTimedStrokes(ink)
+        val res = runCatching {
+            HandwritingRecognizer.recognize(
+                strokes = timed,
+                writingWidth = union.width().coerceAtLeast(64f),
+                writingHeight = union.height().coerceAtLeast(48f),
+                languageTag = settingsFlow.value.toolDefaults.handwritingLanguage,
+                allowFallback = true,
+            )
+        }.getOrNull()
+        return res?.text?.trim().orEmpty()
+    }
 
     internal fun extractTimedStrokes(
         items: List<InkItem>,

@@ -297,13 +297,9 @@ fun ProNotesTheme(content: @Composable () -> Unit) {
             onPrimaryContainer = Color(0xFFFFFFFF),
             secondary = if (colorful || expressive) Color(0xFFC4B5FD) else Color(0xFFD4D4D8),
             onSecondary = Color(0xFF141418),
-            tertiary = when {
-                expressive -> Color(0xFFA78BFA)
-                colorful -> Color(0xFFC084FC)
-                else -> Color(0xFFE4E4E7)
-            },
-            tertiaryContainer = if (colorful || expressive) Color(0xFF2E1D4B) else darkVar,
-            onTertiaryContainer = Color(0xFFFFFFFF),
+            tertiary = Color(0xFFEF4444),
+            tertiaryContainer = Color(0xFF3A1519),
+            onTertiaryContainer = Color(0xFFFECACA),
             secondaryContainer = Color(0xFF232530),
             onSecondaryContainer = Color(0xFFF8FAFC),
             background = darkBg,

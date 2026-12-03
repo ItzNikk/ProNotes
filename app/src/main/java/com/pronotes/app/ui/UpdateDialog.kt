@@ -418,6 +418,13 @@ fun ChangelogContent(text: String) {
 
 /** Built-in summary of the latest release highlights for the Settings -> What's New dialog. */
 internal const val BUILT_IN_CHANGELOG_MD: String = """
+## v21.3.0 — Open-Source On-Device LLMs, Full-Page AI Glow, Welcome Redesign & Red+Purple Dark Mode
+
+- **Open-Source On-Device AI Models:** Download free Qwen 2.5 (0.5B / 1.5B), SmolLM2 (360M), and TinyLlama (1.1B) GGUF models directly in Settings -> AI & Smart Tools to run Study AI offline.
+- **Full-Page AI Glow, Rich Context & Write-to-Math:** Study AI now reads your full notebook & handwritten ink, animates particles across the full page, and includes a dedicated Solve Math mode.
+- **Redesigned Post-Update Welcome:** Full-screen blurred backdrop with large waving Welcome typography and a seamless arrow transition (changelog removed from welcome).
+- **Red + Purple Dark Mode & ProCraft Builder:** Balanced Crimson Red and Soft Purple accents across Dark Mode, expanded ProCraft UI element toggles, smoother screen transitions, and temporarily removed Split Notes.
+
 ## v21.2.0 — Study AI, ProCraft Builder, PDF Pack & Auto-Straighten Fix
 
 - **Auto-Straighten Handwriting fixed:** Now aligns the full reading line on the page (and snaps single strokes to ruled lines) so handwriting genuinely straightens as you write.

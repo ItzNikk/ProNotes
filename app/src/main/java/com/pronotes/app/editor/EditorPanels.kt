@@ -343,6 +343,10 @@ internal fun TopBar(
     val compact = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 540
     val automaticHandwriting = vm.settingsFlow.collectAsState().value.toolDefaults.autoHandwriting
 
+    val proHidden = remember(settings.proCraftEnabled, settings.proCraftHiddenElements) {
+        if (settings.proCraftEnabled) settings.proCraftHiddenElements.split(',').toSet() else emptySet()
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -354,7 +358,9 @@ internal fun TopBar(
         if (!showTabs) {
             BarIcon(ProIcon.HOME, "Library", fgColor = fgColor, onClick = onHome)
         }
-        BarIcon(ProIcon.SIDEBAR, "Pages", active = showPages, fgColor = fgColor, onClick = onPages)
+        if ("editor_pages_btn" !in proHidden) {
+            BarIcon(ProIcon.SIDEBAR, "Pages", active = showPages, fgColor = fgColor, onClick = onPages)
+        }
         if (!compact) BarIcon(ProIcon.SEARCH, "Search", active = showSearch, fgColor = fgColor, onClick = onSearch)
         if (!compact) BarIcon(ProIcon.PAGES, "Jump to page", fgColor = fgColor, onClick = onGoTo)
         BarIcon(ProIcon.KEYBOARD, "Keyboard Mode", active = vm.keyboardMode, fgColor = fgColor, onClick = { vm.toggleKeyboardMode() })
@@ -428,9 +434,6 @@ internal fun TopBar(
             Spacer(Modifier.width(3.dp))
         }
 
-        val proHidden = remember(settings.proCraftEnabled, settings.proCraftHiddenElements) {
-            if (settings.proCraftEnabled) settings.proCraftHiddenElements.split(',').toSet() else emptySet()
-        }
         if ("editor_ai_btn" !in proHidden) {
             val aiInteraction = remember { MutableInteractionSource() }
             Box(
@@ -438,7 +441,7 @@ internal fun TopBar(
                     .size(34.dp)
                     .tactilePressScale(aiInteraction, pressedScale = 0.88f)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f))
+                    .background(MaterialTheme.colorScheme.tertiary.copy(alpha = 0.18f))
                     .clickable(
                         interactionSource = aiInteraction,
                         indication = androidx.compose.foundation.LocalIndication.current,
@@ -450,7 +453,7 @@ internal fun TopBar(
                 Icon(
                     Icons.Outlined.AutoAwesome,
                     contentDescription = "Study AI",
-                    tint = MaterialTheme.colorScheme.primary,
+                    tint = MaterialTheme.colorScheme.tertiary,
                     modifier = Modifier.size(18.dp),
                 )
             }
@@ -607,15 +610,9 @@ internal fun TopBar(
 
             add(
                 AppMenuItem(
-                    label = strings.splitView,
+                    label = "Focus mode",
                     dividerBefore = isNotEmpty(),
                     sectionLabel = "Page & View",
-                    icon = { ProIconView(ProIcon.SPLIT, MaterialTheme.colorScheme.onSurface, Modifier.size(18.dp)) },
-                ) { onSplit() },
-            )
-            add(
-                AppMenuItem(
-                    label = "Focus mode",
                     icon = { ProIconView(ProIcon.FOCUS, MaterialTheme.colorScheme.onSurface, Modifier.size(18.dp)) },
                 ) { onFocus() },
             )

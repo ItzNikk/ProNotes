@@ -122,6 +122,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import com.pronotes.app.ui.AiParticlesOverlay
+import com.pronotes.app.ui.aiAuroraBorder
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -1107,6 +1109,19 @@ fun EditorScreen(
                         reduceMotion = reduceMotion,
                         reduceEffects = reduceEffects,
                     )
+
+                    if (vm.aiBusy && !reduceEffects) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .aiAuroraBorder(active = true, shape = RoundedCornerShape(0.dp)),
+                        ) {
+                            AiParticlesOverlay(
+                                modifier = Modifier.fillMaxSize(),
+                                intensity = 0.92f,
+                            )
+                        }
+                    }
 
                     // State<Float> is read ONLY inside graphicsLayer blocks below — zero recompositions on pen down/up!
                     val overlayFadeState = animateFloatAsState(

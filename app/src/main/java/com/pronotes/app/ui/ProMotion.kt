@@ -124,7 +124,7 @@ object ProMotion {
     fun <T> quickTween(reduceMotion: Boolean, durationMs: Int = 210): FiniteAnimationSpec<T> =
         if (reduceMotion) snap() else tween(durationMillis = durationMs, easing = FastOutSlowInEasing)
 
-    /** Forward screen navigation enter (butter-smooth directional glide + optional M3 Expressive spatial bounce). */
+    /** Forward screen navigation enter (butter-smooth directional glide without scale jitter). */
     fun screenEnter(
         reduceMotion: Boolean,
         mode: PerformanceMode = PerformanceMode.BALANCED,
@@ -132,18 +132,10 @@ object ProMotion {
         expressive: Boolean = false,
     ): EnterTransition {
         if (reduceMotion) return EnterTransition.None
-        val shift = if (expressive) 0.06f else 0.04f
-        val spec = spring<IntOffset>(dampingRatio = 0.90f, stiffness = 740f * stiffnessMultiplier(mode, style))
-        val base = fadeIn(tween(135, easing = FastOutSlowInEasing)) +
+        val shift = if (expressive) 0.05f else 0.035f
+        val spec = spring<IntOffset>(dampingRatio = 0.94f, stiffness = 780f * stiffnessMultiplier(mode, style))
+        return fadeIn(tween(150, easing = FastOutSlowInEasing)) +
             slideInHorizontally(animationSpec = spec) { (it * shift).toInt() }
-        return if (expressive) {
-            base + scaleIn(
-                initialScale = 0.985f,
-                animationSpec = spring(dampingRatio = 0.86f, stiffness = 680f),
-            )
-        } else {
-            base
-        }
     }
 
     /** Forward screen navigation exit (zero-lag parallax exit). */
@@ -154,14 +146,9 @@ object ProMotion {
         expressive: Boolean = false,
     ): ExitTransition {
         if (reduceMotion) return ExitTransition.None
-        val spec = spring<IntOffset>(dampingRatio = 0.92f, stiffness = 760f * stiffnessMultiplier(mode, style))
-        val base = fadeOut(tween(110, easing = FastOutLinearInEasing)) +
-            slideOutHorizontally(animationSpec = spec) { -(it * 0.04f).toInt() }
-        return if (expressive) {
-            base + scaleOut(targetScale = 0.99f, animationSpec = tween(115, easing = FastOutLinearInEasing))
-        } else {
-            base
-        }
+        val spec = spring<IntOffset>(dampingRatio = 0.94f, stiffness = 780f * stiffnessMultiplier(mode, style))
+        return fadeOut(tween(120, easing = FastOutLinearInEasing)) +
+            slideOutHorizontally(animationSpec = spec) { -(it * 0.035f).toInt() }
     }
 
     /** Back navigation re-enter (instant connected glide). */
@@ -172,17 +159,9 @@ object ProMotion {
         expressive: Boolean = false,
     ): EnterTransition {
         if (reduceMotion) return EnterTransition.None
-        val spec = spring<IntOffset>(dampingRatio = 0.90f, stiffness = 740f * stiffnessMultiplier(mode, style))
-        val base = fadeIn(tween(130, easing = FastOutSlowInEasing)) +
-            slideInHorizontally(animationSpec = spec) { -(it * 0.045f).toInt() }
-        return if (expressive) {
-            base + scaleIn(
-                initialScale = 0.985f,
-                animationSpec = spring(dampingRatio = 0.86f, stiffness = 680f),
-            )
-        } else {
-            base
-        }
+        val spec = spring<IntOffset>(dampingRatio = 0.94f, stiffness = 780f * stiffnessMultiplier(mode, style))
+        return fadeIn(tween(145, easing = FastOutSlowInEasing)) +
+            slideInHorizontally(animationSpec = spec) { -(it * 0.04f).toInt() }
     }
 
     /** Back navigation exit (crisp zero-delay slide-out + fade). */
@@ -193,15 +172,10 @@ object ProMotion {
         expressive: Boolean = false,
     ): ExitTransition {
         if (reduceMotion) return ExitTransition.None
-        val shift = if (expressive) 0.06f else 0.04f
-        val spec = spring<IntOffset>(dampingRatio = 0.92f, stiffness = 760f * stiffnessMultiplier(mode, style))
-        val base = fadeOut(tween(110, easing = FastOutLinearInEasing)) +
+        val shift = if (expressive) 0.05f else 0.035f
+        val spec = spring<IntOffset>(dampingRatio = 0.94f, stiffness = 780f * stiffnessMultiplier(mode, style))
+        return fadeOut(tween(120, easing = FastOutLinearInEasing)) +
             slideOutHorizontally(animationSpec = spec) { (it * shift).toInt() }
-        return if (expressive) {
-            base + scaleOut(targetScale = 0.99f, animationSpec = tween(115, easing = FastOutLinearInEasing))
-        } else {
-            base
-        }
     }
 
     /** Instant connected content swap for Library views, Settings categories, and sub-panels. */

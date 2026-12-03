@@ -34,6 +34,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -68,6 +69,7 @@ enum class AiTask(val label: String) {
     SUMMARIZE("Summarize"),
     REVISE("Revise Topics"),
     FLASHCARDS("Quiz / Flashcards"),
+    MATH("Solve Math"),
     ASK("Ask Notes"),
 }
 
@@ -90,20 +92,45 @@ fun AiAssistantSheet(
     var busy by remember { mutableStateOf(false) }
     var output by remember { mutableStateOf("") }
 
-    fun collectNotebookText(): String {
+    LaunchedEffect(busy) { vm.aiBusy = busy }
+    DisposableEffect(Unit) { onDispose { vm.aiBusy = false } }
+
+    suspend fun collectNotebookContext(): String {
         val sb = StringBuilder()
-        vm.pages.forEachIndexed { idx, p ->
-            val texts = p.items.mapNotNull { item ->
+        sb.append("Notebook: ").append(vm.title)
+            .append(" (Viewing Page ").append(vm.pageIndex + 1).append(" of ").append(vm.pages.size).append(")\n\n")
+        val orderedIndices = listOf(vm.pageIndex).filter { it in vm.pages.indices } +
+            vm.pages.indices.filter { it != vm.pageIndex }
+        for (idx in orderedIndices) {
+            val p = vm.pages[idx]
+            val texts = mutableListOf<String>()
+            p.items.forEach { item ->
                 when (item) {
-                    is TextItem -> item.text.trim().takeIf { it.isNotBlank() }
-                    is StickyItem -> item.allText().trim().takeIf { it.isNotBlank() }
-                    is WriteBoxItem -> item.convertedText.trim().takeIf { it.isNotBlank() }
-                    else -> null
+                    is TextItem -> item.text.trim().takeIf { it.isNotBlank() }?.let { texts += it }
+                    is StickyItem -> item.allText().trim().takeIf { it.isNotBlank() }?.let { texts += it }
+                    is WriteBoxItem -> item.convertedText.trim().takeIf { it.isNotBlank() }?.let { texts += it }
+                    is MindNodeItem -> listOfNotNull(
+                        item.label.trim().takeIf { it.isNotBlank() },
+                        item.notes.trim().takeIf { it.isNotBlank() },
+                    ).joinToString(": ").takeIf { it.isNotBlank() }?.let { texts += it }
+                    is TableItem -> item.cells.flatten().map { it.trim() }.filter { it.isNotBlank() }
+                        .joinToString(" | ").takeIf { it.isNotBlank() }?.let { texts += it }
+                    is WebLinkItem -> listOfNotNull(
+                        item.title.trim().takeIf { it.isNotBlank() },
+                        item.note.trim().takeIf { it.isNotBlank() },
+                    ).joinToString(" — ").takeIf { it.isNotBlank() }?.let { texts += it }
+                    else -> Unit
                 }
             }
+            if (idx == vm.pageIndex) {
+                val hw = vm.recognizePageHandwriting(p)
+                if (hw.isNotBlank()) texts += "[Handwritten]: $hw"
+            }
             if (texts.isNotEmpty()) {
-                sb.append("Page ${idx + 1}:\n")
+                val tag = if (idx == vm.pageIndex) " [Current Page]" else ""
+                sb.append("Page ${idx + 1}$tag:\n")
                 texts.forEach { sb.append("- ").append(it).append('\n') }
+                sb.append('\n')
             }
         }
         return sb.toString().trim()
@@ -158,6 +185,18 @@ fun AiAssistantSheet(
                 }
                 cards.joinToString("\n\n")
             }
+            AiTask.MATH -> {
+                val candidates = (listOf(question) + rawLines)
+                    .flatMap { it.removePrefix("[Handwritten]:").trim().lines() }
+                    .map { it.trim() }
+                    .filter { it.isNotBlank() }
+                val solved = candidates.mapNotNull { expr -> MathSolver.solveExpression(expr) }.distinct()
+                if (solved.isNotEmpty()) {
+                    "Solved Math:\n\n• ${solved.joinToString("\n• ")}"
+                } else {
+                    "No direct arithmetic expression found (e.g. 24 * 7 or sqrt(144)). Write an equation on the page or type it above."
+                }
+            }
             AiTask.ASK -> {
                 val qWords = question.lowercase().split(Regex("[^a-z0-9]+")).filter { it.length >= 3 && it !in stopWords }
                 val hits = if (qWords.isEmpty()) ranked.take(4)
@@ -182,6 +221,7 @@ fun AiAssistantSheet(
                     AiTask.SUMMARIZE -> "Summarize these study notes clearly in concise bullet points."
                     AiTask.REVISE -> "List the most important revision topics, definitions, and formulas from these notes."
                     AiTask.FLASHCARDS -> "Create 5 concise Q&A flashcards/quiz questions from these notes."
+                    AiTask.MATH -> "Solve the math equations or problems shown in these notes step by step. ${question.takeIf { it.isNotBlank() } ?: ""}"
                     AiTask.ASK -> "Answer this question clearly based on the notes: $question"
                 }
                 val body = JSONObject().apply {
@@ -222,11 +262,11 @@ fun AiAssistantSheet(
     val clipboard = LocalClipboardManager.current
 
     fun execute() {
-        val source = collectNotebookText()
         busy = true
         statusNote = null
         output = ""
         scope.launch {
+            val source = collectNotebookContext()
             val (cloud, cloudErr) = runGeminiIfConfigured(selectedTask, source, prompt)
             if (cloud != null) {
                 output = cloud
@@ -238,6 +278,7 @@ fun AiAssistantSheet(
                     AiTask.SUMMARIZE -> "Summarize these study notes clearly in concise bullet points."
                     AiTask.REVISE -> "List the most important revision topics, definitions, and formulas from these notes."
                     AiTask.FLASHCARDS -> "Create 5 concise Q&A flashcards from these notes."
+                    AiTask.MATH -> "Solve the math expressions or problems in these notes step by step. ${prompt.takeIf { it.isNotBlank() } ?: ""}"
                     AiTask.ASK -> prompt.ifBlank { "Explain the key points of these notes." }
                 }
                 val (llmOut, llmErr) = OnDeviceAiModelManager.generateWithActiveLlm(
@@ -332,11 +373,16 @@ fun AiAssistantSheet(
                     }
                 }
 
-                if (selectedTask == AiTask.ASK) {
+                if (selectedTask == AiTask.ASK || selectedTask == AiTask.MATH) {
                     OutlinedTextField(
                         value = prompt,
                         onValueChange = { prompt = it },
-                        label = { Text("Ask anything about this notebook") },
+                        label = {
+                            Text(
+                                if (selectedTask == AiTask.MATH) "Optional math expression (or leave blank to scan page)"
+                                else "Ask anything about this notebook",
+                            )
+                        },
                         singleLine = true,
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.fillMaxWidth(),

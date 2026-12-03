@@ -263,7 +263,11 @@ internal fun LibraryDock(
     val minimalMono = com.pronotes.app.ui.LocalUiColorScheme.current == com.pronotes.app.data.UiColorScheme.MINIMAL_DARK
     val reduceMotion = com.pronotes.app.ui.LocalReduceMotion.current
 
-    val hasReader = onReader != null || inReader
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val dockSettings by remember { SettingsStore.get(ctx).settings }.collectAsState(initial = SettingsStore.get(ctx).settings.value)
+    val readerHiddenByProCraft = dockSettings.proCraftEnabled &&
+        "library_reader_tab" in dockSettings.proCraftHiddenElements.split(',')
+    val hasReader = (onReader != null || inReader) && !readerHiddenByProCraft
     val tabCount = if (hasReader) 6 else 5
     val activeIndex = when {
         searching -> if (hasReader) 4 else 3

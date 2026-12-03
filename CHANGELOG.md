@@ -2,6 +2,14 @@
 
 All notable changes to Pro Notes are documented here.
 
+## v21.3.0 - 2026-12-03
+
+Here's what's new in **ProNotes v21.3.0**:
+- **Open-Source On-Device LLMs (Qwen 2.5, SmolLM2, TinyLlama):** Download free GGUF models directly in **Settings -> AI & Smart Tools** and run Study AI completely offline via `llama.cpp` (`Llamatik`).
+- **Full-Page AI Glow, Rich Context & Write-to-Math:** Study AI passes full notebook & handwritten ink context, renders the particle shimmer across the full page, and adds **Solve Math** (`MathSolver`).
+- **Redesigned Post-Update Welcome:** Full-screen blurred backdrop with large waving Welcome typography and a seamless arrow transition into the app (changelog removed from welcome).
+- **Red + Purple Dark Mode & ProCraft UI Builder:** Balanced Crimson Red and Soft Purple accents in Dark Mode, expanded ProCraft UI element toggles, smoother screen transitions, and temporarily removed Split Notes.
+
 ## v21.2.0 - 2026-12-03
 
 Here's what's new in **ProNotes v21.2.0** (Phase D + Auto-Straighten Fix):
