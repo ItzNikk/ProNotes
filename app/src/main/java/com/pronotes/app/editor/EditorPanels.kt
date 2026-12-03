@@ -112,6 +112,7 @@ import com.pronotes.app.data.UiColorScheme
 import com.pronotes.app.library.PdfSkeletonPreviewBox
 import com.pronotes.app.ui.AppCard
 import com.pronotes.app.ui.AppChip
+import com.pronotes.app.ui.AppContextMenu
 import com.pronotes.app.ui.AppDialog
 import com.pronotes.app.ui.AppMenuButton
 import com.pronotes.app.ui.AppMenuItem

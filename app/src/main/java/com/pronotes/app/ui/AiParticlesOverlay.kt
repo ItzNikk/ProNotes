@@ -128,6 +128,7 @@ fun AiParticlesOverlay(
 /**
  * Animated multi-color aurora border for AI-active cards and sheets.
  */
+@Composable
 fun Modifier.aiAuroraBorder(
     active: Boolean,
     shape: Shape = RoundedCornerShape(18.dp),
