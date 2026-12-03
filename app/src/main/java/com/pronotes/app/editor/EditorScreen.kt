@@ -1,5 +1,7 @@
 package com.pronotes.app.editor
 
+import com.pronotes.app.ui.craftElement
+
 import android.app.Application
 import android.content.Context
 import android.content.Intent
@@ -124,7 +126,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.draw.blur
 import com.pronotes.app.ui.AiParticlesOverlay
-import com.pronotes.app.ui.aiAuroraBorder
+
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -408,7 +410,6 @@ fun EditorScreen(
     }
     var stickyBoard by remember { mutableStateOf(false) }
     var showCards by remember { mutableStateOf(false) }
-    var showCollabRoom by remember { mutableStateOf(false) }
     var showVoiceModels by remember { mutableStateOf(false) }
     var activePopoverTool by remember { mutableStateOf<Tool?>(null) }
     var quickInsert by remember { mutableStateOf<QuickInsertRequest?>(null) }
@@ -815,7 +816,7 @@ fun EditorScreen(
                         shape = RoundedCornerShape(0.dp),
                         containerColor = topBarBg,
                         contentColor = topBarFg,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.craftElement("Editor header").fillMaxWidth(),
                     ) {
                         CompositionLocalProvider(LocalContentColor provides topBarFg) {
                             TopBar(
@@ -855,7 +856,6 @@ fun EditorScreen(
                                 onVideo = { videoUrl = "" },
                                 onReviewHandwriting = { reviewError = ""; reviewHandwriting = true },
                                 onStickyBoard = { stickyBoard = true },
-                                onCollabRoom = { showCollabRoom = true },
                                 onAddWebLink = {
                                     val p = vm.currentPage
                                     vm.openWebLink(vm.pageIndex, (p?.width ?: 1240f) / 2f, 340f, null)
@@ -1109,18 +1109,6 @@ fun EditorScreen(
                         reduceEffects = reduceEffects,
                     )
 
-                    if (vm.aiBusy && !reduceEffects) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .aiAuroraBorder(active = true, shape = RoundedCornerShape(0.dp)),
-                        ) {
-                            AiParticlesOverlay(
-                                modifier = Modifier.fillMaxSize(),
-                                intensity = 0.92f,
-                            )
-                        }
-                    }
 
                     // State<Float> is read ONLY inside graphicsLayer blocks below — zero recompositions on pen down/up!
                     val overlayFadeState = animateFloatAsState(
@@ -1214,38 +1202,6 @@ fun EditorScreen(
                     }
 
                     if (!hideTools && !isFixedBar) {
-                        val snapCandidate = if (dockDragging && areaSize.width > 0 && areaSize.height > 0) {
-                            val cx = (activeDockOffset.x + effDockW / 2f) / areaSize.width
-                            val cy = (activeDockOffset.y + effDockH / 2f) / areaSize.height
-                            val leftEdge = activeDockOffset.x <= marginPx + 48 * density
-                            val rightEdge = activeDockOffset.x + effDockW >= areaSize.width - marginPx - 48 * density
-                            val topEdge = activeDockOffset.y <= topSafePx + 40 * density
-                            val bottomEdge = activeDockOffset.y + effDockH >= areaSize.height - bottomSafePx - 40 * density
-                            when {
-                                leftEdge || cx < 0.25f -> ToolbarDock.LEFT
-                                rightEdge || cx > 0.75f -> ToolbarDock.RIGHT
-                                topEdge || cy < 0.14f -> ToolbarDock.TOP
-                                bottomEdge || cy > 0.86f -> ToolbarDock.BOTTOM
-                                else -> ToolbarDock.FREE
-                            }
-                        } else null
-
-                        if (snapCandidate != null && snapCandidate != ToolbarDock.FREE) {
-                            val guideColor = ProButtonPalette.ElectricBlue.copy(alpha = 0.24f)
-                            val guideBorder = ProButtonPalette.ElectricBlue.copy(alpha = 0.72f)
-                            val guideMod = when (snapCandidate) {
-                                ToolbarDock.LEFT -> Modifier.align(Alignment.CenterStart).padding(start = 8.dp).width(6.dp).fillMaxHeight(0.36f)
-                                ToolbarDock.RIGHT -> Modifier.align(Alignment.CenterEnd).padding(end = 8.dp).width(6.dp).fillMaxHeight(0.36f)
-                                ToolbarDock.TOP -> Modifier.align(Alignment.TopCenter).padding(top = 8.dp).height(6.dp).fillMaxWidth(0.32f)
-                                else -> Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp).height(6.dp).fillMaxWidth(0.32f)
-                            }
-                            Box(
-                                guideMod
-                                    .clip(CircleShape)
-                                    .background(guideColor)
-                                    .border(1.dp, guideBorder, CircleShape),
-                            )
-                        }
 
                         val animatedDockOffset = androidx.compose.animation.core.animateIntOffsetAsState(
                             targetValue = activeDockOffset,
@@ -2202,9 +2158,6 @@ fun EditorScreen(
         }
     }
 
-    if (showCollabRoom) {
-        LiveCollabRoomDialog(vm = vm, onDismiss = { showCollabRoom = false })
-    }
     if (vm.showVoiceMemosDialog) {
         VoiceMemosDialog(
             vm = vm,
@@ -2214,14 +2167,6 @@ fun EditorScreen(
     }
     if (showVoiceModels) {
         com.pronotes.app.audio.VoiceModelsDialog(onDismiss = { showVoiceModels = false })
-    }
-    if (vm.showAiSheet) {
-        AiAssistantSheet(
-            vm = vm,
-            apiKey = settings.aiApiKey,
-            modelName = settings.aiModelName,
-            onDismiss = { vm.showAiSheet = false },
-        )
     }
 }
 
@@ -2384,7 +2329,6 @@ private fun EditorHandwritingGlowOverlay(
     reduceEffects: Boolean,
 ) {
     val inkGlow = vm.handwritingGlow
-    val reduceMotion = LocalReduceMotion.current
     LaunchedEffect(vm.lastConvertedTextReveal, canvas, reduceMotion) {
         if (reduceMotion) return@LaunchedEffect
         val reveal = vm.lastConvertedTextReveal ?: return@LaunchedEffect

@@ -19,6 +19,7 @@ object MathSolver {
             .replace('−', '-').replace('–', '-').replace('—', '-')
             .replace('×', '*').replace('÷', '/').replace('·', '*')
             .replace("²", "^2").replace("³", "^3")
+            .replace("√", "sqrt").replace("π", "pi")
         if (trimmed.isBlank()) return null
 
         // Percentage helper: e.g. "20% of 150"
@@ -138,7 +139,7 @@ object MathSolver {
             val startPos = pos
             if (eat('('.code)) {
                 x = parseExpression()
-                eat(')'.code)
+                require(eat(')'.code))
             } else if ((ch in '0'.code..'9'.code) || ch == '.'.code) {
                 while ((ch in '0'.code..'9'.code) || ch == '.'.code) nextChar()
                 x = s.substring(startPos, pos).toDouble()
@@ -165,6 +166,7 @@ object MathSolver {
             } else {
                 error("Unexpected: $ch")
             }
+            if (eat('%'.code)) x /= 100.0
             if (eat('^'.code)) x = x.pow(parseFactor())
             return x
         }

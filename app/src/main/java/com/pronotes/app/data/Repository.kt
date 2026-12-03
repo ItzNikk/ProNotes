@@ -1167,26 +1167,19 @@ class Repository private constructor(private val context: Context) {
             })
         }
         val primaryTreeUri = SettingsStore.get(context).settings.value.storageFolderUri
-        val linkedCloudUris = CloudStorageStore.linkedFolderUris(context)
-        val allMirrorUris = buildList {
-            if (primaryTreeUri.isNotBlank()) add(primaryTreeUri)
-            linkedCloudUris.forEach { if (it.isNotBlank() && it != primaryTreeUri) add(it) }
-        }
-        if (allMirrorUris.isNotEmpty()) {
+        if (primaryTreeUri.isNotBlank()) {
             val title = meta(id)?.title ?: "Notebook"
             val libJson = readSerializedLibraryIndex()
             val noteJson = readSerializedNoteDoc(id)
             appScope.launch {
-                allMirrorUris.forEach { targetTreeUri ->
                     StorageFolderSync.mirrorNotebook(
                         context = context,
-                        treeUriStr = targetTreeUri,
+                        treeUriStr = primaryTreeUri,
                         libraryJson = libJson,
                         noteId = id,
                         noteTitle = title,
                         noteJson = noteJson,
                     )
-                }
             }
         }
     }

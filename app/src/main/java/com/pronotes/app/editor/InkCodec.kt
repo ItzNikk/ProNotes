@@ -466,7 +466,8 @@ object InkCodec {
                             )
                         }
                         is ItemDoc.Text -> TextItem(
-                            ItemIds.next(), item.text, item.x, item.y, item.size, item.color,
+                            ItemIds.next(), item.text, item.x, item.y, item.size,
+                            if (item.equationInkIndices.isEmpty()) item.color else 0xFFFF9500.toInt(),
                             TextStyleSpec(
                                 font = runCatching { TextFont.valueOf(item.font) }.getOrDefault(TextFont.SANS),
                                 bold = item.bold, italic = item.italic, underline = item.underline, gradient = item.gradient,

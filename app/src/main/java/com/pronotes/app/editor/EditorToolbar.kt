@@ -1,5 +1,7 @@
 package com.pronotes.app.editor
 
+import com.pronotes.app.ui.craftElement
+
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
@@ -193,7 +195,7 @@ fun AdaptiveFixedToolbar(
             horizontal = if (isVertical) 6.dp else 12.dp,
             vertical = if (isVertical) 8.dp else 5.dp,
         ),
-        modifier = modifier
+        modifier = modifier.craftElement("Drawing toolbar")
             .then(if (isVertical) Modifier.fillMaxHeight().width(68.dp) else Modifier.fillMaxWidth()),
     ) {
         BoxWithConstraints(
@@ -502,7 +504,7 @@ fun FloatingToolbarPill(
             horizontal = if (isVertical) 5.dp else 8.dp,
             vertical = if (isVertical) 6.dp else 5.dp,
         ),
-        modifier = modifier
+        modifier = modifier.craftElement("Drawing toolbar")
             .then(if (isVertical) Modifier.width(66.dp) else Modifier.widthIn(max = maxDockW))
             .then(if (isVertical) Modifier.heightIn(max = maxDockH) else Modifier.heightIn(min = 56.dp, max = 68.dp))
             .graphicsLayer { alpha = overlayFade() },
@@ -1140,7 +1142,7 @@ fun ToolButton(
     val toolAnchorRegistry = LocalToolAnchorRegistry.current
 
     Box(
-        modifier = Modifier
+        modifier = Modifier.craftElement(name)
             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
             .onGloballyPositioned { coords ->
                 if (coords.isAttached) {

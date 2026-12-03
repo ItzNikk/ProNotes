@@ -1,5 +1,7 @@
 package com.pronotes.app.editor
 
+import com.pronotes.app.ui.craftElement
+
 import android.graphics.Bitmap
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -272,7 +274,7 @@ internal fun BarIcon(
     }
     val interaction = remember { MutableInteractionSource() }
     Box(
-        modifier = Modifier
+        modifier = Modifier.craftElement(label)
             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
             .tactilePressScale(interaction, enabled = enabled, pressedScale = 0.90f)
             .clip(RoundedCornerShape(11.dp))
@@ -319,7 +321,6 @@ internal fun TopBar(
     onStickyBoard: () -> Unit,
     onReviewHandwriting: () -> Unit,
     onVideo: () -> Unit,
-    onCollabRoom: () -> Unit,
     onAddWebLink: () -> Unit,
     onTemplates: () -> Unit,
     onImportFiles: () -> Unit,
@@ -343,13 +344,6 @@ internal fun TopBar(
     val dividerColor = fgColor.copy(alpha = 0.20f)
     val compact = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 540
     val automaticHandwriting = vm.settingsFlow.collectAsState().value.toolDefaults.autoHandwriting
-    val craftScale = if (settings.proCraftEnabled) settings.proCraftControlSize.scale else 1f
-    val craftTint = settings.proCraftAccent?.takeIf { settings.proCraftEnabled }?.let { Color(it.argb) }
-
-    val proHidden = remember(settings.proCraftEnabled, settings.proCraftHiddenElements) {
-        if (settings.proCraftEnabled) settings.proCraftHiddenElements.split(',').toSet() else emptySet()
-    }
-
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -361,9 +355,7 @@ internal fun TopBar(
         if (!showTabs) {
             BarIcon(ProIcon.HOME, "Library", fgColor = fgColor, onClick = onHome)
         }
-        if ("editor_pages_btn" !in proHidden) {
-            BarIcon(ProIcon.SIDEBAR, "Pages", active = showPages, fgColor = fgColor, onClick = onPages)
-        }
+        BarIcon(ProIcon.SIDEBAR, "Pages", active = showPages, fgColor = fgColor, onClick = onPages)
         if (!compact) BarIcon(ProIcon.SEARCH, "Search", active = showSearch, fgColor = fgColor, onClick = onSearch)
         if (!compact) BarIcon(ProIcon.PAGES, "Jump to page", fgColor = fgColor, onClick = onGoTo)
         BarIcon(ProIcon.KEYBOARD, "Keyboard Mode", active = vm.keyboardMode, fgColor = fgColor, onClick = { vm.toggleKeyboardMode() })
@@ -437,69 +429,12 @@ internal fun TopBar(
             Spacer(Modifier.width(3.dp))
         }
 
-        if (settings.proCraftEnabled) {
-            var proMenu by remember { mutableStateOf(false) }
-            val store = com.pronotes.app.data.SettingsStore.get(androidx.compose.ui.platform.LocalContext.current)
-            val proItems = remember(settings.proCraftHiddenElements) {
-                val hiddenSet = settings.proCraftHiddenElements.split(',').filter { it.isNotBlank() }.toSet()
-                fun toggleKey(k: String) {
-                    val next = if (k in hiddenSet) hiddenSet - k else hiddenSet + k
-                    store.update { it.copy(proCraftHiddenElements = next.joinToString(",")) }
-                }
-                listOf(
-                    AppMenuItem("Pages button", selected = "editor_pages_btn" !in hiddenSet, sectionLabel = "ProCraft UI") { toggleKey("editor_pages_btn") },
-                    AppMenuItem("Study AI button", selected = "editor_ai_btn" !in hiddenSet) { toggleKey("editor_ai_btn") },
-                    AppMenuItem("Extend page button", selected = "editor_extend_btn" !in hiddenSet) { toggleKey("editor_extend_btn") },
-                    AppMenuItem("Library Reader tab", selected = "library_reader_tab" !in hiddenSet) { toggleKey("library_reader_tab") },
-                    AppMenuItem("Reset all visible", dividerBefore = true) {
-                        store.update { it.copy(proCraftHiddenElements = "") }
-                    },
-                )
-            }
-            Box {
-                BarIcon(ProIcon.SETTINGS, "ProCraft UI", active = proMenu, fgColor = MaterialTheme.colorScheme.tertiary, onClick = { proMenu = true })
-                AppContextMenu(
-                    expanded = proMenu,
-                    onDismissRequest = { proMenu = false },
-                    items = proItems,
-                )
-            }
-            Spacer(Modifier.width(3.dp))
-        }
-
-        val aiFirst = !settings.proCraftEnabled || !settings.proCraftExtendFirst
-        for (aiAction in listOf(aiFirst, !aiFirst)) {
-            if (aiAction && "editor_ai_btn" !in proHidden) {
-                val aiInteraction = remember { MutableInteractionSource() }
-                Box(
-                    modifier = Modifier
-                        .size((34 * craftScale).dp)
-                        .tactilePressScale(aiInteraction, pressedScale = 0.88f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(MaterialTheme.colorScheme.tertiary.copy(alpha = 0.18f))
-                        .clickable(
-                            interactionSource = aiInteraction,
-                            indication = androidx.compose.foundation.LocalIndication.current,
-                            role = Role.Button,
-                            onClickLabel = "Study AI",
-                        ) { vm.showAiSheet = true },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        Icons.Outlined.AutoAwesome,
-                        contentDescription = "Study AI",
-                        tint = craftTint ?: MaterialTheme.colorScheme.tertiary,
-                        modifier = Modifier.size((18 * craftScale).dp),
-                    )
-                }
-                Spacer(Modifier.width(3.dp))
-            }
-
-            if (!aiAction && !vm.readOnly && vm.currentPage?.isWhiteboard != true && "editor_extend_btn" !in proHidden) {
+            if (!vm.readOnly && vm.currentPage?.isWhiteboard != true) {
                 val extendInteraction = remember { MutableInteractionSource() }
                 Box(
                     modifier = Modifier
-                        .size((34 * craftScale).dp)
+                        .craftElement("Extend page")
+                        .size(34.dp)
                         .tactilePressScale(extendInteraction, pressedScale = 0.88f)
                         .clip(RoundedCornerShape(10.dp))
                         .background(
@@ -517,13 +452,12 @@ internal fun TopBar(
                     Icon(
                         if (vm.manualExtendMode) Icons.Filled.Check else Icons.Outlined.AspectRatio,
                         contentDescription = if (vm.manualExtendMode) "Done extending page" else "Extend page",
-                        tint = craftTint ?: if (vm.manualExtendMode) MaterialTheme.colorScheme.primary else fgColor,
-                        modifier = Modifier.size((18 * craftScale).dp),
+                        tint = if (vm.manualExtendMode) MaterialTheme.colorScheme.primary else fgColor,
+                        modifier = Modifier.size(18.dp),
                     )
                 }
                 Spacer(Modifier.width(3.dp))
             }
-        }
 
         Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(22.dp).background(dividerColor))
 
@@ -703,12 +637,6 @@ internal fun TopBar(
                     label = strings.flashcards,
                     icon = { ProIconView(ProIcon.FLASHCARDS, MaterialTheme.colorScheme.onSurface, Modifier.size(18.dp), ink = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)) },
                 ) { onCards() },
-            )
-            add(
-                AppMenuItem(
-                    label = strings.studyFriendsAndFiles,
-                    iconVector = Icons.Outlined.Groups,
-                ) { onCollabRoom() },
             )
             add(
                 AppMenuItem(

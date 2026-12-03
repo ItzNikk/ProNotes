@@ -2,6 +2,13 @@
 
 All notable changes to Pro Notes are documented here.
 
+## v21.4.0 - 2026-12-03
+
+- Handwritten math briefly lights up orange from left to right, then reveals the orange answer beside the equation. Erasing a source stroke clears its answer. The offline solver accepts square roots and postfix percentages.
+- Open ProCraft at the edge of the current screen to drag controls, resize them, change their tint, hide them, or restore their defaults. Each screen saves its own layout.
+- New installations now see the animated welcome before the initial setup choices. Removed the remaining handwriting practice guides and toolbar docking indicators.
+- Removed Study AI, downloadable language models, cloud sync, cloud provider backups, live study rooms, and room chat.
+
 ## v21.3.0 - 2026-12-03
 
 Here's what's new in **ProNotes v21.3.0**:
@@ -72,7 +79,7 @@ Here's what's new in this update:
 - **Seamless Extend Page & Auto-Text Glow**: Moved Extend Page into a compact TopBar icon, removed extension seam labels/borders, reworked Auto-Text conversion into a fast left-to-right glow with old ink fade and new text pop-out, and improved undo/redo state integrity.
 - **Sticky Notes, Reader Mode & Custom Icons**: Auto-collapse unpinned sticky notes on outside tap, removed Reading Mode page loader & title clutter (leaving only the icon), added custom screen wallpapers, per-tool default settings, drag-to-reorder toolbar editor, switchable launcher icons + dark mode icon, and auto crash diagnostics with 1-tap GitHub Issue creation.
 
-## Unreleased
+## v21.4.0 - 2026-12-03
 
 - **Minimal Dark & Material 3 Expressive Themes**: Added true Minimal Dark mode (obsidian monochrome black/charcoal chrome with crimson accents while leaving note paper/ink untouched) and upgraded Material 3 Expressive typography, dynamic shapes, switches, navigation dock, and tactile touch scaling across the entire UI.
 - **Circle-to-Lasso & Hold-Anywhere Shape Selection**: Replaced the old loop target dot with Circle-to-Lasso gradient contours and hold-anywhere perimeter detection to convert closed raw shapes directly into selections.

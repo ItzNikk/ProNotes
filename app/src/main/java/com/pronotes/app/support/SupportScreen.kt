@@ -1,5 +1,7 @@
 package com.pronotes.app.support
 
+import com.pronotes.app.ui.craftElement
+
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -120,6 +122,7 @@ fun SupportScreen(onBack: () -> Unit) {
         Column(
             Modifier
                 .fillMaxSize()
+                .craftElement("Support content")
                 .hazeSource(supportHazeState)
                 .verticalScroll(rememberScrollState())
                 .statusBarsPadding()
@@ -292,7 +295,7 @@ fun SupportScreen(onBack: () -> Unit) {
                 contentPadding = PaddingValues(10.dp),
                 onClick = onBack,
                 onClickLabel = "Back",
-                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                modifier = Modifier.craftElement("Back").defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
             ) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = supportScheme.onSurface)
             }

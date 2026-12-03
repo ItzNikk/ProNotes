@@ -79,7 +79,7 @@ Pro Notes brings low-latency handwriting, document annotation, and structured st
 - **Reader Mode:** Dedicated page-turn reading space with single-page and two-page tablet spread layouts, Paper/Sepia/Night themes, page-turn animations, progress scrubber, and optional paper-turn audio.
 - **Flashcards & Quiz:** Create cards from page regions, selections, or structured notes; study with 3D perspective flip cards, `Again / Hard / Good / Easy` spaced-repetition rating (with `Space` & `1`–`4` keyboard shortcuts), responsive tablet multiple-choice Quiz mode, hints, starred filters, and CSV export.
 - **Concept Maps:** Build node-and-branch diagrams on the page with radial, tree, and org-chart auto-layouts, subtree dragging, outline export, and flashcard conversion.
-- **Split View, Ink Links, and Study Timer:** Study two notes side by side with pan/zoom and writing tools, connect related regions across pages, attach Link Previews, collaborate in shared study rooms, or track sessions with a stopwatch or Pomodoro countdown.
+- **Split View, Ink Links, and Study Timer:** Study two notes side by side with pan/zoom and writing tools, connect related regions across pages, attach Link Previews, or track sessions with a stopwatch or Pomodoro countdown.
 
 <div align="center">
   <table>
@@ -113,7 +113,6 @@ cd ProNotes
 
 Optional build properties in `gradle.properties` or environment variables:
 - `SUPPORT_UPI` / `SUPPORT_UPI_NAME` (`pronotes.upi` / `pronotes.upiName`): enables optional UPI support on the Support screen.
-- `CLOUD_PROJECT_ID`, `CLOUD_DB_ID`, `CLOUD_API_KEY`, `GOOGLE_CLIENT_ID`: configures optional custom sync credentials.
 
 ## Project Structure
 

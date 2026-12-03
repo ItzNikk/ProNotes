@@ -1,5 +1,7 @@
 package com.pronotes.app.library
 
+import com.pronotes.app.ui.craftElement
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.MutableTransitionState
@@ -168,7 +170,7 @@ internal fun LibraryCreateMenu(
                 if (expanded) scheme.primary.copy(alpha = 0.85f) else scheme.outlineVariant.copy(alpha = 0.55f),
             ),
             shadowElevation = if (expanded) 6.dp else 4.dp,
-            modifier = Modifier
+            modifier = Modifier.craftElement("Create")
                 .onGloballyPositioned { if (it.isAttached) anchorHolder.rect = it.boundsInWindow() }
                 .then(glowModifier)
                 .graphicsLayer { scaleX = btnScale; scaleY = btnScale }

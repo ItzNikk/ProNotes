@@ -294,3 +294,18 @@ internal fun levelInkLine(page: Page, line: List<InkItem>): Map<Long, PageItem>?
     }
     return corrected.takeIf { it.isNotEmpty() }
 }
+
+/** Separate equations in neighboring columns while retaining the pen order used by recognition. */
+internal fun equationGroups(strokes: List<InkItem>): List<List<InkItem>> =
+    handwritingLines(strokes).flatMap { line ->
+        val heights = line.map { it.bounds.height() }.sorted()
+        val maxGap = (heights[heights.size / 2] * 2.5f).coerceAtLeast(48f)
+        val columns = mutableListOf<MutableSet<Long>>()
+        var right = Float.NEGATIVE_INFINITY
+        for (stroke in line.sortedBy { it.bounds.left }) {
+            if (stroke.bounds.left - right > maxGap) columns.add(mutableSetOf())
+            columns.last().add(stroke.id)
+            right = maxOf(right, stroke.bounds.right)
+        }
+        columns.map { ids -> line.filter { it.id in ids } }
+    }

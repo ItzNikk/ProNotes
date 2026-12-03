@@ -476,12 +476,9 @@ data class AppSettings(
     val scrollRevealExperimental: Boolean = false,
     val proCraftEnabled: Boolean = false,
     val proCraftDockOrder: String = "",
-    val proCraftExtendFirst: Boolean = false,
     val proCraftControlSize: ToolbarSize = ToolbarSize.REGULAR,
     val proCraftAccent: AccentColor? = null,
     val proCraftHiddenElements: String = "",
-    val aiApiKey: String = "",
-    val aiModelName: String = "gemini-2.5-flash",
     val pdfPackInstalled: Boolean = false,
     val lastSeenVersionCode: Int = 0,
     val showHoverTooltips: Boolean = true,
@@ -495,7 +492,6 @@ data class AppSettings(
     val googleUid: String = "",
     val googleEmail: String = "",
     val googleName: String = "",
-    val lastCloudSyncMs: Long = 0L,
     /** Optional Android SAF tree URI where notes are mirrored/saved inside user storage. */
     val storageFolderUri: String = "",
     val storageFolderLabel: String = "",
@@ -797,14 +793,11 @@ class SettingsStore private constructor(context: Context, file: String = "settin
             scrollRevealExperimental = b("scrollRevealExperimental", d.scrollRevealExperimental),
             proCraftEnabled = b("proCraftEnabled", d.proCraftEnabled),
             proCraftDockOrder = prefs.getString("proCraftDockOrder", "").orEmpty(),
-            proCraftExtendFirst = b("proCraftExtendFirst", false),
             proCraftControlSize = ToolbarSize.entries.firstOrNull {
                 it.name == prefs.getString("proCraftControlSize", null)
             } ?: ToolbarSize.REGULAR,
             proCraftAccent = AccentColor.entries.firstOrNull { it.name == prefs.getString("proCraftAccent", null) },
             proCraftHiddenElements = prefs.getString("proCraftHiddenElements", "") ?: "",
-            aiApiKey = prefs.getString("aiApiKey", "") ?: "",
-            aiModelName = prefs.getString("aiModelName", d.aiModelName) ?: d.aiModelName,
             pdfPackInstalled = b("pdfPackInstalled", d.pdfPackInstalled),
             lastSeenVersionCode = prefs.getInt("lastSeenVersionCode", d.lastSeenVersionCode),
             showHoverTooltips = b("showHoverTooltips", d.showHoverTooltips),
@@ -817,7 +810,6 @@ class SettingsStore private constructor(context: Context, file: String = "settin
             googleUid = prefs.getString("googleUid", "") ?: "",
             googleEmail = prefs.getString("googleEmail", "") ?: "",
             googleName = prefs.getString("googleName", "") ?: "",
-            lastCloudSyncMs = prefs.getLong("lastCloudSyncMs", 0L),
             storageFolderUri = prefs.getString("storageFolderUri", "") ?: "",
             storageFolderLabel = prefs.getString("storageFolderLabel", "") ?: "",
             appLanguage = prefs.getString("appLanguage", "") ?: "",
@@ -977,12 +969,9 @@ class SettingsStore private constructor(context: Context, file: String = "settin
         putB("scrollRevealExperimental", prev.scrollRevealExperimental, s.scrollRevealExperimental)
         putB("proCraftEnabled", prev.proCraftEnabled, s.proCraftEnabled)
         putS("proCraftDockOrder", prev.proCraftDockOrder, s.proCraftDockOrder)
-        putB("proCraftExtendFirst", prev.proCraftExtendFirst, s.proCraftExtendFirst)
         putS("proCraftControlSize", prev.proCraftControlSize.name, s.proCraftControlSize.name)
         putS("proCraftAccent", prev.proCraftAccent?.name.orEmpty(), s.proCraftAccent?.name.orEmpty())
         putS("proCraftHiddenElements", prev.proCraftHiddenElements, s.proCraftHiddenElements)
-        putS("aiApiKey", prev.aiApiKey, s.aiApiKey)
-        putS("aiModelName", prev.aiModelName, s.aiModelName)
         putB("pdfPackInstalled", prev.pdfPackInstalled, s.pdfPackInstalled)
         putI("lastSeenVersionCode", prev.lastSeenVersionCode, s.lastSeenVersionCode)
         putB("showHoverTooltips", prev.showHoverTooltips, s.showHoverTooltips)
@@ -995,7 +984,6 @@ class SettingsStore private constructor(context: Context, file: String = "settin
         putS("googleUid", prev.googleUid, s.googleUid)
         putS("googleEmail", prev.googleEmail, s.googleEmail)
         putS("googleName", prev.googleName, s.googleName)
-        putL("lastCloudSyncMs", prev.lastCloudSyncMs, s.lastCloudSyncMs)
         putS("storageFolderUri", prev.storageFolderUri, s.storageFolderUri)
         putS("storageFolderLabel", prev.storageFolderLabel, s.storageFolderLabel)
         putS("appLanguage", prev.appLanguage, s.appLanguage)

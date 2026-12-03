@@ -16,7 +16,7 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = (System.getenv("VERSION_CODE") ?: "31").toInt()
-        versionName = System.getenv("VERSION_NAME") ?: "21.3.0"
+        versionName = System.getenv("VERSION_NAME") ?: "21.4.0"
         ndk {
             // Keep APK lean by packaging 64-bit ARM native libs only (covers modern Android phones & tablets).
             abiFilters += listOf("arm64-v8a")
@@ -27,16 +27,8 @@ android {
         // (or SUPPORT_UPI / SUPPORT_UPI_NAME in CI). Empty hides UPI payment button, while support messages remain visible.
         val upi = System.getenv("SUPPORT_UPI") ?: (project.findProperty("pronotes.upi") as String? ?: "")
         val upiName = System.getenv("SUPPORT_UPI_NAME") ?: (project.findProperty("pronotes.upiName") as String? ?: "Pro Notes")
-        val cloudProjectId = System.getenv("CLOUD_PROJECT_ID") ?: (project.findProperty("pronotes.cloudProjectId") as String? ?: "")
-        val cloudDbId = System.getenv("CLOUD_DB_ID") ?: (project.findProperty("pronotes.cloudDbId") as String? ?: "(default)")
-        val cloudApiKey = System.getenv("CLOUD_API_KEY") ?: (project.findProperty("pronotes.cloudApiKey") as String? ?: "")
-        val googleClientId = System.getenv("GOOGLE_CLIENT_ID") ?: (project.findProperty("pronotes.googleClientId") as String? ?: "")
         buildConfigField("String", "SUPPORT_UPI", "\"$upi\"")
         buildConfigField("String", "SUPPORT_UPI_NAME", "\"$upiName\"")
-        buildConfigField("String", "CLOUD_PROJECT_ID", "\"$cloudProjectId\"")
-        buildConfigField("String", "CLOUD_DB_ID", "\"$cloudDbId\"")
-        buildConfigField("String", "CLOUD_API_KEY", "\"$cloudApiKey\"")
-        buildConfigField("String", "GOOGLE_CLIENT_ID", "\"$googleClientId\"")
     }
 
     signingConfigs {
@@ -163,8 +155,6 @@ dependencies {
     // On-device handwriting-to-text recognition (ML Kit Digital Ink Recognition).
     implementation("com.google.mlkit:digital-ink-recognition:18.1.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.10.2")
-    // On-device open-source LLM inference (Qwen, SmolLM2, TinyLlama GGUF via llama.cpp).
-    implementation("com.llamatik:core:2.6.0")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")

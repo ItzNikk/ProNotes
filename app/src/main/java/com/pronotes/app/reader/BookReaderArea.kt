@@ -1,5 +1,7 @@
 package com.pronotes.app.reader
 
+import com.pronotes.app.ui.craftElement
+
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.util.LruCache
@@ -631,6 +633,7 @@ fun BookReaderHubScreen(
             Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
+                .craftElement("Shelf header")
                 .statusBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1469,7 +1472,7 @@ fun BookReaderScreen(
                 shape = RoundedCornerShape(18.dp),
                 shadowElevation = 6.dp,
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.craftElement("Reader header").fillMaxWidth(),
             ) {
                 Row(
                     Modifier.fillMaxWidth(),
@@ -1553,7 +1556,7 @@ fun BookReaderScreen(
                 shape = RoundedCornerShape(18.dp),
                 shadowElevation = 6.dp,
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.craftElement("Page controls").fillMaxWidth(),
             ) {
                 Row(
                     Modifier.fillMaxWidth(),

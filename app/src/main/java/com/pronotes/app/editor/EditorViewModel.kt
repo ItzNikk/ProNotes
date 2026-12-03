@@ -743,9 +743,10 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
                 val result = solved.joinToString("\n")
                 val union = RectF(selected.first().bounds)
                 selected.forEach { union.union(it.bounds) }
-                val idx = pageIndex
-                val p = pages.getOrNull(idx)
-                if (p != null) {
+                val idx = pages.indexOfFirst { it.id == page.id }
+                val p = pages.getOrNull(idx) ?: return@launch
+                if (readOnly || !p.items.containsAll(selected)) return@launch
+                run {
                     beginEdit(idx)
                     val item = TextItem(
                         id = ItemIds.next(),
@@ -753,11 +754,14 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
                         y = union.top.coerceIn(24f, (p.height - 80f).coerceAtLeast(24f)),
                         text = result.substringAfterLast('=').trim().ifBlank { result },
                         color = 0xFFFF9500.toInt(),
-                        size = 38f,
+                        size = (union.height() * 1.25f).coerceIn(10f, 180f),
+                        style = TextStyleSpec(font = TextFont.CURSIVE),
+                        equationInkIds = selectedInk.map { it.id },
                     )
-                    applyItems(idx, p.items + item)
-                } else {
-                    insertTextToPage(result)
+                    val previous = p.items.filterNot { it is TextItem && it.equationInkIds.isNotEmpty() &&
+                        it.equationInkIds.toSet() == item.equationInkIds.toSet() }
+                    applyItems(idx, previous + item)
+                    lastConvertedTextReveal = item.id to item.text.length
                 }
                 say(result)
             }
@@ -1509,8 +1513,6 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         private set
     var handwritingGlow by mutableStateOf<Pair<String, RectF>?>(null)
     var lastConvertedTextReveal by mutableStateOf<Pair<Long, Int>?>(null)
-    var showAiSheet by mutableStateOf(false)
-    var aiBusy by mutableStateOf(false)
     internal var animateHandwritingConversion = false
 
     suspend fun recognizePageHandwriting(page: Page): String {
@@ -1645,16 +1647,11 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
             for ((id, strokes) in pendingInk.entries.map { it.key to it.value.toList() }) {
                 val current = pages.firstOrNull { it.id == id }
                 val surviving = strokes.filter { current?.items?.contains(it) == true }
-                if (options.autoHandwriting || tool == Tool.AUTO_TEXT) {
-                    for (line in handwritingLines(surviving)) {
-                        while (penActive) delay(150)
-                        recognizeInk(id, line, font, automatic = true) {}
-                        pendingInk[id]?.removeAll(line.toSet())
-                    }
-                } else if (options.writeToMath && current != null && surviving.isNotEmpty()) {
+                val solvedIds = mutableSetOf<Long>()
+                if (options.writeToMath && current != null && surviving.isNotEmpty()) {
                     val freshIds = surviving.mapTo(hashSetOf()) { it.id }
                     val ink = current.items.filterIsInstance<InkItem>().filterNot { it.isHighlighter }
-                    for (line in handwritingLines(ink).filter { group -> group.any { it.id in freshIds } }) {
+                    for (line in equationGroups(ink).filter { group -> group.any { it.id in freshIds } }) {
                         val equation = recognizePageHandwriting(current.copy(items = line))
                         val expression = equation.removeSuffix("=").trim()
                         val solved = if (equation.endsWith("=") && '=' !in expression) {
@@ -1679,7 +1676,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
                             x = bounds.right + size * 0.24f,
                             y = bounds.bottom - size,
                             text = solved.substringAfterLast('=').trim(),
-                            color = line.last().stroke.brush.colorIntArgb,
+                            color = 0xFFFF9500.toInt(),
                             size = size,
                             style = TextStyleSpec(font = TextFont.CURSIVE),
                             equationInkIds = sources,
@@ -1693,9 +1690,16 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
                         }
                         beginEdit(idx)
                         applyItems(idx, items + item)
+                        solvedIds.addAll(sources)
                         lastConvertedTextReveal = item.id to item.text.length
                     }
-                    pendingInk[id]?.removeAll(surviving.toSet())
+                }
+                if (options.autoHandwriting || tool == Tool.AUTO_TEXT) {
+                    for (line in handwritingLines(surviving.filterNot { it.id in solvedIds })) {
+                        while (penActive) delay(150)
+                        recognizeInk(id, line, font, automatic = true) {}
+                        pendingInk[id]?.removeAll(line.toSet())
+                    }
                 }
                 pendingInk.remove(id)
             }

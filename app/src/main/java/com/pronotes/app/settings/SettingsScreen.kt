@@ -1,5 +1,7 @@
 package com.pronotes.app.settings
 
+import com.pronotes.app.ui.craftElement
+
 import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.snap
@@ -149,7 +151,6 @@ import com.pronotes.app.R
 import com.pronotes.app.data.AccentColor
 import com.pronotes.app.data.AppFont
 import com.pronotes.app.data.AppSettings
-import com.pronotes.app.data.CloudSync
 import com.pronotes.app.data.DeskColor
 import com.pronotes.app.data.EraserMode
 import com.pronotes.app.data.PagePreset
@@ -205,9 +206,8 @@ private enum class Category(val label: String, val sub: String, val icon: ProIco
     PAGES("Pages & paper", "Scroll, templates, paper colour", ProIcon.DOCUMENT, 0xFF10B981),
     TOOLBAR("Toolbar", "Floating capsule, left/right dock, timer", ProIcon.TOOLBAR, 0xFFF01E6B),
     LOOK("Appearance & Theme", "UI colour schemes, palette, typography, motion", ProIcon.PALETTE, 0xFFFF8C00),
-    AI("AI & Smart Tools", "On-device Qwen / SmolLM2 models, Gemini API, Math", ProIcon.STAR, 0xFF8B5CF6),
     LANGUAGE("Language & Region", "App display language, 58+ handwriting packs, RTL", ProIcon.INFO, 0xFF0EA5E9),
-    LIBRARY("Library & backup", "Covers, cloud sync, backup and restore", ProIcon.FOLDER, 0xFF7C3AED),
+    LIBRARY("Library & backup", "Covers, local backups and restore", ProIcon.FOLDER, 0xFF7C3AED),
     ABOUT("About", "Version, resumable updates", ProIcon.INFO, 0xFF475569),
 }
 
@@ -217,7 +217,6 @@ private fun Category.localizedLabel(strings: com.pronotes.app.data.AppStrings): 
     Category.PAGES -> strings.catPages
     Category.TOOLBAR -> strings.catToolbar
     Category.LOOK -> strings.catLook
-    Category.AI -> "AI & Smart Tools"
     Category.LANGUAGE -> strings.catLanguage
     Category.LIBRARY -> strings.catLibrary
     Category.ABOUT -> strings.catAbout
@@ -229,7 +228,6 @@ private fun Category.localizedSub(strings: com.pronotes.app.data.AppStrings): St
     Category.PAGES -> strings.catPagesSub
     Category.TOOLBAR -> strings.catToolbarSub
     Category.LOOK -> strings.catLookSub
-    Category.AI -> "On-device Qwen / SmolLM2 models, Gemini API, Math"
     Category.LANGUAGE -> strings.catLanguageSub
     Category.LIBRARY -> strings.catLibrarySub
     Category.ABOUT -> strings.catAboutSub
@@ -274,7 +272,6 @@ private val SettingsSearchIndex = listOf(
     SettingSearchEntry("App display language", "Switch interface language and RTL", Category.LANGUAGE, "locale translation"),
     SettingSearchEntry("Handwriting recognition packs", "Download offline language models", Category.LANGUAGE, "ocr convert text"),
     SettingSearchEntry("Voice models & read aloud", "Optional speech voices and read-aloud speed", Category.LANGUAGE, "tts read aloud speak voice model"),
-    SettingSearchEntry("Cloud storage & sync", "Google Drive, OneDrive, iCloud Drive, auto backup", Category.LIBRARY, "backup export sync drive"),
     SettingSearchEntry("Local encryption & .pnbak", "Android Keystore AES-256-GCM encryption and encrypted backups", Category.LIBRARY, "security keystore encrypt password"),
     SettingSearchEntry("Library covers & backups", "Page 1 thumbnails, export/import backup zip", Category.LIBRARY, "cover restore"),
     SettingSearchEntry("App version & updates", "Check for updates, changelog, official website, feedback", Category.ABOUT, "update version support website crash github"),
@@ -412,6 +409,7 @@ fun SettingsScreen(onBack: () -> Unit, onSupport: () -> Unit = {}) {
                 Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
+                    .craftElement("Settings header")
                     .statusBarsPadding()
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1016,7 +1014,7 @@ private fun Detail(
     Box(Modifier.fillMaxSize()) {
     LazyColumn(
         state = detailListState,
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.craftElement("Settings list").fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally,
         contentPadding = PaddingValues(top = topContentPadding, bottom = 108.dp),
     ) {
@@ -1426,99 +1424,6 @@ private fun Detail(
                             "Cards and settings rows glide smoothly into view while scrolling",
                             s.scrollRevealExperimental,
                         ) { enabled -> up { it.copy(scrollRevealExperimental = enabled) } }
-                        Toggle(
-                            "ProCraft UI Builder (Experimental)",
-                            "Customize, hide, or rearrange top-bar tools and workspace elements",
-                            s.proCraftEnabled,
-                        ) { enabled -> up { it.copy(proCraftEnabled = enabled) } }
-                        if (s.proCraftEnabled) {
-                            val hiddenSet = remember(s.proCraftHiddenElements) {
-                                s.proCraftHiddenElements.split(',').filter { it.isNotBlank() }.toSet()
-                            }
-                            val dockActions = com.pronotes.app.data.LibraryDockAction.ordered(s.proCraftDockOrder)
-                            Text("Workspace control size", modifier = Modifier.padding(horizontal = 14.dp))
-                            Segmented(ToolbarSize.entries.map { it.label }, s.proCraftControlSize.ordinal) { index ->
-                                up { it.copy(proCraftControlSize = ToolbarSize.entries[index]) }
-                            }
-                            Text("Workspace control color", modifier = Modifier.padding(horizontal = 14.dp))
-                            val accents = listOf<AccentColor?>(null) + AccentColor.entries
-                            var showColors by remember { mutableStateOf(false) }
-                            TextButton(onClick = { showColors = !showColors }) {
-                                Text(s.proCraftAccent?.label ?: "Theme default")
-                            }
-                            if (showColors) {
-                                accents.forEach { accent ->
-                                    TextButton(onClick = {
-                                        up { it.copy(proCraftAccent = accent) }
-                                        showColors = false
-                                    }) { Text(accent?.label ?: "Theme default") }
-                                }
-                            }
-                            Toggle("Extend Page before Study AI", "Swap the two editor top-bar actions", s.proCraftExtendFirst) { first ->
-                                up { it.copy(proCraftExtendFirst = first) }
-                            }
-                            Text("Library dock order", modifier = Modifier.padding(horizontal = 14.dp))
-                            dockActions.forEachIndexed { index, action ->
-                                Row(
-                                    Modifier.fillMaxWidth().padding(horizontal = 14.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(action.title, Modifier.weight(1f))
-                                    for (direction in listOf(-1, 1)) {
-                                        val destination = index + direction
-                                        TextButton(
-                                            enabled = destination in dockActions.indices,
-                                            onClick = {
-                                                val next = dockActions.toMutableList()
-                                                next.add(destination, next.removeAt(index))
-                                                up { it.copy(proCraftDockOrder = next.joinToString(",") { tab -> tab.name }) }
-                                            },
-                                        ) { Text(if (direction < 0) "Earlier" else "Later") }
-                                    }
-                                }
-                            }
-                            fun toggleEl(key: String) {
-                                val next = if (key in hiddenSet) hiddenSet - key else hiddenSet + key
-                                up { it.copy(proCraftHiddenElements = next.joinToString(",")) }
-                            }
-                            Toggle("Show Editor AI button", "Display the Study AI sparkle in the editor top bar", "editor_ai_btn" !in hiddenSet) {
-                                toggleEl("editor_ai_btn")
-                            }
-                            Toggle("Show Editor Extend button", "Display the Extend Page button in the editor top bar", "editor_extend_btn" !in hiddenSet) {
-                                toggleEl("editor_extend_btn")
-                            }
-                            Toggle("Show Editor Pages button", "Display the Pages sidebar button in the editor top bar", "editor_pages_btn" !in hiddenSet) {
-                                toggleEl("editor_pages_btn")
-                            }
-                            Toggle("Show Library + Create button", "Display the quick + Create menu button in Documents", "library_fab_btn" !in hiddenSet) {
-                                toggleEl("library_fab_btn")
-                            }
-                            Toggle("Show Bottom Bar Reader tab", "Display the Reader tab in the bottom navigation dock", "library_reader_tab" !in hiddenSet) {
-                                toggleEl("library_reader_tab")
-                            }
-                            if (hiddenSet.isNotEmpty() || s.proCraftDockOrder.isNotEmpty() ||
-                                s.proCraftAccent != null || s.proCraftExtendFirst || s.proCraftControlSize != ToolbarSize.REGULAR) {
-                                Box(Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
-                                    androidx.compose.material3.OutlinedButton(
-                                        onClick = {
-                                            up {
-                                                it.copy(
-                                                    proCraftHiddenElements = "",
-                                                    proCraftDockOrder = "",
-                                                    proCraftExtendFirst = false,
-                                                    proCraftControlSize = ToolbarSize.REGULAR,
-                                                    proCraftAccent = null,
-                                                )
-                                            }
-                                        },
-                                        shape = CircleShape,
-                                        modifier = Modifier.fillMaxWidth(),
-                                    ) {
-                                        Text("Reset workspace customization")
-                                    }
-                                }
-                            }
-                        }
                         Toggle(
                             "PDF Power Pack (Add-on)",
                             "Enable modular native PDF Merge, Split & Compress tools",
@@ -2074,7 +1979,6 @@ private fun Detail(
                     }
                 }
                 Category.LIBRARY -> {
-                    CloudAccountSection(s)
                     Section("Security & Local Encryption") {
                         val libRepo = remember { Repository.get(context) }
                         val secScope = rememberCoroutineScope()
@@ -2126,13 +2030,6 @@ private fun Detail(
                             }
                         }
                     }
-                    Section("Cloud Backups (Drive · iCloud · OneDrive · WebDAV)") {
-                        val libRepo = remember { Repository.get(context) }
-                        com.pronotes.app.data.CloudStorageProvidersPanel(
-                            repo = libRepo,
-                            modifier = Modifier.padding(16.dp),
-                        )
-                    }
                     Section("Notes storage folder") {
                         StorageFolderRows(s) { block -> up(block) }
                     }
@@ -2141,149 +2038,6 @@ private fun Detail(
                     }
                     Section("Backup") { BackupRows() }
                     Section("Settings file") { SettingsJsonRows(store) }
-                }
-                Category.AI -> {
-                    var showAiModelsDialog by remember { mutableStateOf(false) }
-                    if (showAiModelsDialog) {
-                        com.pronotes.app.editor.AiModelsDialog(onDismiss = { showAiModelsDialog = false })
-                    }
-                    LaunchedEffect(Unit) { com.pronotes.app.editor.OnDeviceAiModelManager.refresh(context) }
-                    val activeModelId by com.pronotes.app.editor.OnDeviceAiModelManager.activeModelId.collectAsState()
-                    val activePack = remember(activeModelId) { com.pronotes.app.editor.OnDeviceAiModelManager.activePack(context) }
-                    Section("On-Device Open-Source Models") {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { showAiModelsDialog = true }
-                                .padding(horizontal = 14.dp, vertical = 14.dp),
-                        ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(
-                                    "Download & Manage Models",
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    fontWeight = FontWeight.Medium,
-                                )
-                                Text(
-                                    "Active: ${activePack.name} (${activePack.family})",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                                Text(
-                                    "Download free Qwen 2.5, SmolLM2, or TinyLlama GGUF models to run AI offline on your device.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
-                    Section("Cloud AI (Optional)") {
-                        var apiTesting by remember { mutableStateOf(false) }
-                        var apiStatus by remember { mutableStateOf<String?>(null) }
-                        val apiScope = rememberCoroutineScope()
-                        Column(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            androidx.compose.material3.OutlinedTextField(
-                                value = s.aiApiKey,
-                                onValueChange = { k -> up { it.copy(aiApiKey = k) }; apiStatus = null },
-                                label = { Text("Gemini API Key (leave blank for On-Device AI)") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            androidx.compose.material3.OutlinedTextField(
-                                value = s.aiModelName,
-                                onValueChange = { m -> up { it.copy(aiModelName = m) }; apiStatus = null },
-                                label = { Text("Gemini Model ID (customizable)") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                listOf("gemini-3-flash-preview", "gemini-2.5-flash", "gemini-2.5-pro").forEach { preset ->
-                                    AppChip(
-                                        selected = s.aiModelName.trim() == preset,
-                                        onClick = { up { it.copy(aiModelName = preset) }; apiStatus = null },
-                                        label = preset.removePrefix("gemini-"),
-                                    )
-                                }
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                androidx.compose.material3.Button(
-                                    onClick = {
-                                        val key = s.aiApiKey.trim()
-                                        val model = s.aiModelName.trim().ifBlank { "gemini-2.5-flash" }
-                                        if (key.isBlank()) {
-                                            apiStatus = "Enter a Gemini API key first"
-                                            return@Button
-                                        }
-                                        apiTesting = true
-                                        apiStatus = "Testing $model…"
-                                        apiScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                                            val result = runCatching {
-                                                val url = java.net.URL(
-                                                    "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=" +
-                                                        java.net.URLEncoder.encode(key, "UTF-8"),
-                                                )
-                                                val conn = (url.openConnection() as java.net.HttpURLConnection).apply {
-                                                    requestMethod = "POST"
-                                                    connectTimeout = 8000
-                                                    readTimeout = 12000
-                                                    setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                                                    setRequestProperty("x-goog-api-key", key)
-                                                    doOutput = true
-                                                }
-                                                try {
-                                                    val ping = """{"contents":[{"parts":[{"text":"Reply with OK"}]}]}"""
-                                                    conn.outputStream.use { it.write(ping.toByteArray(Charsets.UTF_8)) }
-                                                    if (conn.responseCode in 200..299) {
-                                                        "Working! Connected to $model"
-                                                    } else {
-                                                        val err = runCatching {
-                                                            conn.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-                                                        }.getOrNull()
-                                                        val msg = err?.let {
-                                                            runCatching { org.json.JSONObject(it).optJSONObject("error")?.optString("message") }.getOrNull()
-                                                        }
-                                                        if (!msg.isNullOrBlank()) "Failed: $msg" else "Failed: HTTP ${conn.responseCode}"
-                                                    }
-                                                } finally {
-                                                    conn.disconnect()
-                                                }
-                                            }.getOrElse { e -> "Failed: ${e.message ?: "network error"}" }
-                                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                                                apiStatus = result
-                                                apiTesting = false
-                                            }
-                                        }
-                                    },
-                                    enabled = !apiTesting,
-                                    shape = CircleShape,
-                                ) {
-                                    Text(if (apiTesting) "Testing…" else "Test API Connection")
-                                }
-                            }
-                            apiStatus?.let { st ->
-                                Text(
-                                    text = st,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (st.startsWith("Working")) ProButtonPalette.Emerald else MaterialTheme.colorScheme.error,
-                                )
-                            }
-                        }
-                    }
-                    Section("Smart Study & Math") {
-                        Box(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
-                            Text(
-                                "Study AI reads your current page (typed text, sticky notes, tables, mind maps, and handwritten ink) to Summarize, Revise Topics, build Quizzes/Flashcards, Solve Math, and Answer Questions.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
                 }
                 Category.ABOUT -> {
                     var showFeedback by remember { mutableStateOf(false) }
@@ -3389,54 +3143,5 @@ private fun PensSection(store: SettingsStore) {
             },
             dismissButton = { TextButton(onClick = { renameTarget = null }) { Text("Cancel") } },
         )
-    }
-}
-
-@Composable
-private fun CloudAccountSection(s: AppSettings) {
-    val context = LocalContext.current
-    val cloudUser by CloudSync.user.collectAsStateWithLifecycle()
-    val syncing by CloudSync.syncing.collectAsStateWithLifecycle()
-    val status by CloudSync.status.collectAsStateWithLifecycle()
-
-    Section("Google Account & Drive Backup") {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            val activeUser = cloudUser
-            if (activeUser == null) {
-                Text(
-                    "Sign in with Google OAuth to back up and restore your library inside your 'ProNotes Backups' Google Drive folder.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                com.pronotes.app.data.GoogleSignInOfficialButton(
-                    onClick = { CloudSync.launchGoogleSignIn(context) },
-                    label = "Sign in with Google",
-                )
-            } else {
-                Text(activeUser.displayName.ifBlank { activeUser.email }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                if (activeUser.email.isNotBlank()) {
-                    Text("${activeUser.email} · Google Drive ('ProNotes Backups')", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                if (s.lastCloudSyncMs > 0L) {
-                    Text(
-                        "Last synced ${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(s.lastCloudSyncMs))}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        enabled = !syncing,
-                        onClick = { CloudSync.openSignInDialog() },
-                        shape = CircleShape,
-                        colors = ButtonDefaults.buttonColors(containerColor = ProButtonPalette.Emerald, contentColor = Color.White),
-                    ) { Text(if (syncing) "Syncing…" else "Backup & Sync on Drive…") }
-                    OutlinedButton(onClick = { CloudSync.signOut(context) }, shape = CircleShape) { Text("Sign Out") }
-                }
-            }
-            if (status.isNotBlank()) {
-                Text(status, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
     }
 }

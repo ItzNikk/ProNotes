@@ -510,27 +510,54 @@ internal class NoteCanvasDocLayer(
      */
     private var textRevealAnimator: ValueAnimator? = null
 
-    /** Quickly reveals newly converted Auto-Text letter-by-letter right as handwriting fades. */
+    private var revealPage: String? = null
+    private var equationInk = emptyList<InkItem>()
+    private val equationBounds = RectF()
+    private var sweep = 0f
+    private val orangeInk = Paint().apply {
+        colorFilter = android.graphics.PorterDuffColorFilter(
+            0xFFFF9500.toInt(), android.graphics.PorterDuff.Mode.SRC_IN,
+        )
+    }
+
+    /** Tint the original ink temporarily, then reveal the linked answer. */
     fun playTextReveal(itemId: Long, totalChars: Int) {
         if (totalChars <= 0) return
         val r = owner.renderer ?: return
         textRevealAnimator?.cancel()
+        val page = owner.pages.firstOrNull { p -> p.items.any { it.id == itemId } } ?: return
+        val answer = page.items.firstOrNull { it.id == itemId } as? TextItem ?: return
+        val sources = answer.equationInkIds.toHashSet()
+        equationInk = if (sources.isEmpty()) emptyList() else
+            page.items.filterIsInstance<InkItem>().filter { it.id in sources }
+        revealPage = page.id
+        equationBounds.setEmpty()
+        equationInk.forEach { equationBounds.union(it.bounds) }
+        val math = equationInk.isNotEmpty()
+        sweep = 0f
         r.textRevealLimits[itemId] = 0
         invalidate()
-        textRevealAnimator = ValueAnimator.ofInt(0, totalChars).apply {
-            duration = (totalChars * 12L).coerceIn(140L, 260L)
-            interpolator = DecelerateInterpolator(1.25f)
+        textRevealAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = if (math) (460L + 22L * sources.size).coerceAtMost(1100L)
+                else (totalChars * 12L).coerceIn(140L, 260L)
+            interpolator = android.view.animation.LinearInterpolator()
             addUpdateListener { anim ->
-                r.textRevealLimits[itemId] = anim.animatedValue as Int
+                sweep = anim.animatedValue as Float
+                val shown = if (math) ((sweep - 0.7f) / 0.3f).coerceIn(0f, 1f) else sweep
+                r.textRevealLimits[itemId] = (totalChars * shown).roundToInt()
                 invalidate()
             }
             addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
+                    revealPage = null
+                    equationInk = emptyList()
                     r.textRevealLimits.remove(itemId)
                     textRevealAnimator = null
                     invalidate()
                 }
                 override fun onAnimationCancel(animation: Animator) {
+                    revealPage = null
+                    equationInk = emptyList()
                     r.textRevealLimits.remove(itemId)
                     textRevealAnimator = null
                 }
@@ -679,9 +706,19 @@ internal class NoteCanvasDocLayer(
                 }
             }
             when {
+                p.id == revealPage && owner.liveMatrix == null -> r.drawItems(canvas, p.items, m)
                 i != owner.selectionPage || owner.liveMatrix == null -> r.drawPageItemsCached(canvas, p, p.items, m)
                 sourceItems != null -> r.drawPageItemsCached(canvas, p, remainingItems, m)
                 else -> r.drawItems(canvas, p.items, m, transform = owner.liveMatrix, transformIds = owner.selection)
+            }
+            if (p.id == revealPage && equationInk.isNotEmpty() && p.items.containsAll(equationInk)) {
+                val save = canvas.save()
+                val edge = equationBounds.left + equationBounds.width() * (sweep / 0.7f).coerceAtMost(1f)
+                canvas.clipRect(equationBounds.left, equationBounds.top, edge, equationBounds.bottom)
+                orangeInk.alpha = (255 * ((1f - sweep) / 0.3f).coerceIn(0f, 1f)).roundToInt()
+                canvas.saveLayer(equationBounds, orangeInk)
+                r.drawItems(canvas, equationInk, m)
+                canvas.restoreToCount(save)
             }
             if (owner.readAloudState.active && owner.readAloudState.pageIndex == i) {
                 drawReadAloudHighlight(canvas, i, p, SystemClock.uptimeMillis())

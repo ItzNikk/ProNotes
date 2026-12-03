@@ -287,7 +287,7 @@ fun HandwritingStudioDialog(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Text(
-                                "Write '$currentChar' 3 times on the blue baseline",
+                                "Write '$currentChar' in each practice box",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = cs.onSurface,
@@ -379,8 +379,6 @@ private fun GlyphWritingBox(
 ) {
     val cs = MaterialTheme.colorScheme
     val inkColor = cs.onSurface
-    val baselineColor = ProButtonPalette.ElectricBlue.copy(alpha = 0.55f)
-    val guideColor = cs.onSurface.copy(alpha = 0.14f)
     val recorded = sample.isRecorded
 
     var boxSize by remember { mutableStateOf(IntSize.Zero) }
@@ -480,13 +478,6 @@ private fun GlyphWritingBox(
             ) {
                 val w = size.width
                 val h = size.height
-                val dash = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f)
-
-                // Cap, x-height, baseline, and descender guides
-                drawLine(guideColor, Offset(0f, h * HandwritingGuides.CAP_LINE), Offset(w, h * HandwritingGuides.CAP_LINE), strokeWidth = 1.2f)
-                drawLine(guideColor, Offset(0f, h * HandwritingGuides.X_HEIGHT_LINE), Offset(w, h * HandwritingGuides.X_HEIGHT_LINE), strokeWidth = 1.2f, pathEffect = dash)
-                drawLine(baselineColor, Offset(0f, h * HandwritingGuides.BASELINE), Offset(w, h * HandwritingGuides.BASELINE), strokeWidth = 2f)
-                drawLine(guideColor, Offset(0f, h * HandwritingGuides.DESCENDER_LINE), Offset(w, h * HandwritingGuides.DESCENDER_LINE), strokeWidth = 1.2f, pathEffect = dash)
 
                 val strokeStyle = Stroke(
                     width = (w * 0.032f).coerceIn(3.5f, 7f),
@@ -566,10 +557,8 @@ private fun HandwritingPreviewPane(
         }
 
         val previewFontSize = 32f
-        val previewCellH = previewFontSize * 1.58f
-        val previewLineStep = previewCellH * 0.96f
         val previewStartY = 18f
-        val previewFirstBaseline = previewStartY + previewCellH * HandwritingGuides.BASELINE
+
 
         val strokes = remember(sampleText, profile, seed, canvasSize) {
             if (canvasSize.width <= 0) emptyList()
@@ -587,8 +576,8 @@ private fun HandwritingPreviewPane(
         }
 
         val inkColor = cs.onSurface
-        val ruleColor = ProButtonPalette.ElectricBlue.copy(alpha = 0.24f)
-        val marginColor = Color(0xFFD96B6B).copy(alpha = 0.28f)
+
+
 
         Box(
             modifier = Modifier
@@ -600,12 +589,6 @@ private fun HandwritingPreviewPane(
                 .onSizeChanged { canvasSize = it },
         ) {
             Canvas(Modifier.fillMaxSize()) {
-                var y = previewFirstBaseline
-                while (y < size.height) {
-                    drawLine(ruleColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1.5f)
-                    y += previewLineStep
-                }
-                drawLine(marginColor, Offset(20f, 0f), Offset(20f, size.height), strokeWidth = 1.5f)
 
                 val strokeStyle = Stroke(width = 3.2f, cap = StrokeCap.Round, join = StrokeJoin.Round)
                 for (st in strokes) {

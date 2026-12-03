@@ -418,6 +418,13 @@ fun ChangelogContent(text: String) {
 
 /** Built-in summary of the latest release highlights for the Settings -> What's New dialog. */
 internal const val BUILT_IN_CHANGELOG_MD: String = """
+## v21.4.0 - 2026-12-03
+
+- Handwritten math briefly lights up orange from left to right, then reveals the orange answer beside the equation. Erasing a source stroke clears its answer. The offline solver accepts square roots and postfix percentages.
+- Open ProCraft at the edge of the current screen to drag controls, resize them, change their tint, hide them, or restore their defaults. Each screen saves its own layout.
+- New installations now see the animated welcome before the initial setup choices. Removed the remaining handwriting practice guides and toolbar docking indicators.
+- Removed Study AI, downloadable language models, cloud sync, cloud provider backups, live study rooms, and room chat.
+
 ## v21.3.0 — Open-Source On-Device LLMs, Full-Page AI Glow, Welcome Redesign & Red+Purple Dark Mode
 
 - **Open-Source On-Device AI Models:** Download free Qwen 2.5 (0.5B / 1.5B), SmolLM2 (360M), and TinyLlama (1.1B) GGUF models directly in Settings -> AI & Smart Tools to run Study AI offline.

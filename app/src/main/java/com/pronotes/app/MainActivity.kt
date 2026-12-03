@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.dp
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -137,7 +138,6 @@ class MainActivity : ComponentActivity() {
             displayListener = listener
             dm.registerDisplayListener(listener, null)
         }
-        com.pronotes.app.data.CloudSync.init(this)
         com.pronotes.app.audio.VoiceModelManager.refresh(this)
         if (savedInstanceState == null || intent.action in setOf(Intent.ACTION_VIEW, Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE)) {
             handleIntent(intent)
@@ -181,7 +181,6 @@ class MainActivity : ComponentActivity() {
                         com.pronotes.app.ui.WorkspaceBackdropWallpaper(androidx.compose.ui.Modifier.fillMaxSize())
                         com.pronotes.app.ui.UpdateDialogHost()
                         com.pronotes.app.support.CrashReportDialogHost()
-                        com.pronotes.app.data.CloudSignInDialogHost()
                         val nav = rememberNavController()
                         val settingsStore = androidx.compose.runtime.remember { SettingsStore.get(this@MainActivity) }
                         val initialDestination = androidx.compose.runtime.remember {
@@ -254,8 +253,7 @@ class MainActivity : ComponentActivity() {
                             settingsStore.settings
                         }.collectAsState(initial = settingsStore.settings.value)
                         var dismissingWelcome by androidx.compose.runtime.remember { mutableStateOf(false) }
-                        val showPostUpdateWelcome = currentSettings.onboardingDone &&
-                            (currentSettings.lastSeenVersionCode < BuildConfig.VERSION_CODE || dismissingWelcome)
+                        val showPostUpdateWelcome = currentSettings.lastSeenVersionCode < BuildConfig.VERSION_CODE || dismissingWelcome
                         val welcomeBlur by androidx.compose.animation.core.animateDpAsState(
                             targetValue = if (showPostUpdateWelcome && !dismissingWelcome) 28.dp else 0.dp,
                             animationSpec = androidx.compose.animation.core.tween(420),
@@ -276,6 +274,8 @@ class MainActivity : ComponentActivity() {
                                     if (welcomeBlur > 0.dp) Modifier.blur(welcomeBlur) else Modifier,
                                 ),
                         ) {
+                            val craftRoute by nav.currentBackStackEntryAsState()
+                            com.pronotes.app.ui.ProCraftWorkspace(craftRoute?.destination?.route.orEmpty()) {
                             @OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
                             androidx.compose.animation.SharedTransitionLayout {
                             androidx.compose.runtime.CompositionLocalProvider(
@@ -363,8 +363,9 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         }
+                        }
 
-                        if (!currentSettings.onboardingDone) {
+                        if (!currentSettings.onboardingDone && !showPostUpdateWelcome) {
                             com.pronotes.app.ui.AppDialog(
                                 onDismissRequest = {
                                     settingsStore.update {
@@ -582,27 +583,7 @@ class MainActivity : ComponentActivity() {
             "open_notebook" -> widgetAction = "notebook/" + intent.getStringExtra("notebookId").orEmpty()
             "open_library", "resume_notebook", "quick_note" -> widgetAction = intent.action.orEmpty()
             Intent.ACTION_VIEW -> intent.data?.let { uri ->
-                if (uri.scheme == "com.pronotes.app" && uri.host == "auth") {
-                    kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
-                        val res = com.pronotes.app.data.CloudSync.handleAuthUri(this@MainActivity, uri)
-                        res.onSuccess { u ->
-                            android.widget.Toast.makeText(
-                                this@MainActivity,
-                                "Signed in to Google as ${u.email}",
-                                android.widget.Toast.LENGTH_SHORT,
-                            ).show()
-                        }
-                        res.onFailure {
-                            android.widget.Toast.makeText(
-                                this@MainActivity,
-                                it.message ?: "Google sign-in failed",
-                                android.widget.Toast.LENGTH_LONG,
-                            ).show()
-                        }
-                    }
-                } else {
                     pendingImport = PendingImport(uris = listOf(uri))
-                }
             }
             Intent.ACTION_SEND -> {
                 @Suppress("DEPRECATION")

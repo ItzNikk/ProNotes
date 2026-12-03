@@ -1,5 +1,7 @@
 package com.pronotes.app.library
 
+import com.pronotes.app.ui.craftElement
+
 import com.pronotes.app.data.LibraryDockAction
 
 import android.net.Uri
@@ -104,8 +106,6 @@ import androidx.compose.material.icons.rounded.AccessTime
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.ChevronLeft
-import androidx.compose.material.icons.rounded.Cloud
-import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.ContentPasteGo
@@ -186,7 +186,6 @@ import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pronotes.app.PendingImport
 import com.pronotes.app.R
-import com.pronotes.app.data.CloudSync
 import com.pronotes.app.data.CoverColors
 import com.pronotes.app.data.CoverPatterns
 import com.pronotes.app.data.Folder
@@ -198,7 +197,6 @@ import com.pronotes.app.data.Repository
 import com.pronotes.app.data.SettingsStore
 import com.pronotes.app.data.Updater
 import com.pronotes.app.editor.ItemIds
-import com.pronotes.app.editor.LiveCollabRoomDialog
 import com.pronotes.app.editor.MindNodeItem
 import com.pronotes.app.editor.Tool
 import com.pronotes.app.support.Support
@@ -267,13 +265,11 @@ internal fun LibraryDock(
     val minimalMono = com.pronotes.app.ui.LocalUiColorScheme.current == com.pronotes.app.data.UiColorScheme.MINIMAL_DARK
     val reduceMotion = com.pronotes.app.ui.LocalReduceMotion.current
 
-    val ctx = androidx.compose.ui.platform.LocalContext.current
-    val dockSettings by remember { SettingsStore.get(ctx).settings }.collectAsState(initial = SettingsStore.get(ctx).settings.value)
-    val readerHiddenByProCraft = dockSettings.proCraftEnabled &&
-        "library_reader_tab" in dockSettings.proCraftHiddenElements.split(',')
-    val hasReader = (onReader != null || inReader) && !readerHiddenByProCraft
-    val controls = LibraryDockAction.ordered(dockSettings.proCraftDockOrder.takeIf { dockSettings.proCraftEnabled }.orEmpty())
-        .filter { hasReader || it != LibraryDockAction.READER }
+    val hasReader = onReader != null || inReader
+    val controls = com.pronotes.app.ui.craftDockActions(
+        LibraryDockAction.entries.filter { hasReader || it != LibraryDockAction.READER },
+    )
+    if (controls.isEmpty()) return
     val tabCount = controls.size
     val selected = when {
         searching -> LibraryDockAction.SEARCH
@@ -283,9 +279,7 @@ internal fun LibraryDock(
         else -> LibraryDockAction.DOCUMENTS
     }
     val activeIndex = controls.indexOf(selected)
-    val controlScale = if (dockSettings.proCraftEnabled) dockSettings.proCraftControlSize.scale else 1f
-    val controlTint = dockSettings.proCraftAccent?.takeIf { dockSettings.proCraftEnabled }?.let { Color(it.argb) }
-    val tabHeight = ((if (expressive) 56f else 52f) * controlScale).coerceAtLeast(48f).dp
+    val tabHeight = if (expressive) 56.dp else 52.dp
     var rowWidthPx by remember { mutableFloatStateOf(0f) }
     var dragX by remember { mutableFloatStateOf(-1f) }
     val tabWidthPx = if (rowWidthPx > 0f) rowWidthPx / tabCount else 0f
@@ -323,7 +317,7 @@ internal fun LibraryDock(
     val selectAction by androidx.compose.runtime.rememberUpdatedState<(LibraryDockAction) -> Unit>(::select)
 
     AppSurface(
-        modifier = modifier.sharedDockElement("shared-bottom-dock"),
+        modifier = modifier.craftElement("Navigation dock").sharedDockElement("shared-bottom-dock"),
         role = SurfaceRole.Chrome,
         shape = RoundedCornerShape(30.dp),
         containerColor = if (minimalMono) scheme.surfaceContainerLow else scheme.surfaceContainerHigh,
@@ -359,7 +353,7 @@ internal fun LibraryDock(
                     )
                 },
         ) {
-            if (tabWidthPx > 0f) {
+            if (tabWidthPx > 0f && activeIndex >= 0) {
                 val pillWidthDp = with(LocalDensity.current) { tabWidthPx.toDp() }
                 val pillHeightDp = tabHeight
                 Box(
@@ -382,7 +376,7 @@ internal fun LibraryDock(
                         LibraryDockAction.SEARCH -> strings.search to Icons.Rounded.Search
                         LibraryDockAction.SETTINGS -> strings.settings to Icons.Rounded.Settings
                     }
-                    DockTab(label, icon, action == selected, Modifier.weight(1f), controlScale, tabHeight, controlTint) {
+                    DockTab(label, icon, action == selected, Modifier.weight(1f).craftElement(action.title), tabHeight) {
                         select(action)
                     }
                 }
@@ -397,9 +391,7 @@ private fun DockTab(
     icon: ImageVector,
     selected: Boolean,
     modifier: Modifier,
-    controlScale: Float,
     tabHeight: Dp,
-    controlTint: Color?,
     onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -431,7 +423,7 @@ private fun DockTab(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Icon(icon, contentDescription = null, tint = controlTint ?: tint, modifier = Modifier.size(((if (expressive) 21f else 19f) * controlScale).dp))
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(if (expressive) 21.dp else 19.dp))
         Text(
             label,
             style = MaterialTheme.typography.labelSmall,
@@ -484,14 +476,6 @@ fun LibraryScreen(
     val context = LocalContext.current
     val repo = remember { Repository.get(context) }
     val store = remember { SettingsStore.get(context) }
-    val showCreateAction by remember(store) {
-        store.select { settings ->
-            !settings.proCraftEnabled || "library_fab_btn" !in settings.proCraftHiddenElements.split(',')
-        }
-    }.collectAsStateWithLifecycle(
-        initialValue = !store.settings.value.proCraftEnabled ||
-            "library_fab_btn" !in store.settings.value.proCraftHiddenElements.split(','),
-    )
     val newBookPrefs by remember(store) {
         store.select {
             LibraryNewBookPrefs(
@@ -656,7 +640,9 @@ fun LibraryScreen(
     var showGuide by rememberSaveable {
         mutableStateOf(store.pref("library_guide_seen") != "yes" && lib.notebooks.isEmpty())
     }
-    if (showGuide && pendingImport == null) {
+    val onboardingComplete by remember(store) { store.select { it.onboardingDone } }
+        .collectAsStateWithLifecycle(initialValue = store.settings.value.onboardingDone)
+    if (showGuide && onboardingComplete && pendingImport == null) {
         fun closeGuide() {
             store.setPref("library_guide_seen", "yes")
             showGuide = false
@@ -667,7 +653,6 @@ fun LibraryScreen(
         )
     }
     var pasteImportOpen by remember { mutableStateOf(false) }
-    var cloudStorageOpen by remember { mutableStateOf(false) }
     var folderEdit by remember { mutableStateOf<Folder?>(null) }
     var newFolder by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<Entry?>(null) }
@@ -675,7 +660,6 @@ fun LibraryScreen(
     var deleting by remember { mutableStateOf<Entry?>(null) }
     var coverFor by remember { mutableStateOf<NotebookMeta?>(null) }
     var forever by remember { mutableStateOf<NotebookMeta?>(null) }
-    var collabOpen by remember { mutableStateOf(false) }
     var supportCard by remember { mutableStateOf(false) }
     var emptyTrash by remember { mutableStateOf(false) }
     var pdfImportProgress by remember { mutableStateOf<Triple<String, Int, Int>?>(null) }
@@ -854,9 +838,9 @@ fun LibraryScreen(
         wideSidebar = false
         compactSidebar = false
     }
-    val anyModalOpen = showGuide || sidebarOpenState || newNotebook || pasteImportOpen || cloudStorageOpen ||
+    val anyModalOpen = showGuide || sidebarOpenState || newNotebook || pasteImportOpen ||
         folderEdit != null || newFolder || renaming != null || moving != null || deleting != null ||
-        coverFor != null || forever != null || collabOpen || emptyTrash || pendingImport != null ||
+        coverFor != null || forever != null || emptyTrash || pendingImport != null ||
         pdfImportProgress != null
     LibraryWorkspace(drag) {
         GlowingWorkspace(paused = anyModalOpen || isScrolling || sidebarAnimating) {
@@ -879,7 +863,6 @@ fun LibraryScreen(
                     onCollapse = closeSidebar,
                     onSettings = { closeSidebar(); onSettings() },
                     onSupport = { closeSidebar(); onSupport() },
-                    onOpenCollab = { closeSidebar(); collabOpen = true },
                     onOpenBookReader = { closeSidebar(); onOpenBookReader() },
                     onDropTo = { s, payload ->
                         when (s) {
@@ -1017,10 +1000,6 @@ fun LibraryScreen(
                             else "Storage: ${newBookPrefs.storageFolderLabel}",
                             iconVector = Icons.Rounded.FolderSpecial,
                         ) { pickStorageFolder.launch(null) },
-                        AppMenuItem(
-                            "Cloud Storage (Drive · OneDrive · iCloud)",
-                            iconVector = Icons.Rounded.Cloud,
-                        ) { cloudStorageOpen = true },
                         AppMenuItem(appStrings.importFiles, iconVector = Icons.Rounded.UploadFile) {
                             importFilesLauncher.launch(arrayOf("*/*"))
                         },
@@ -1109,7 +1088,7 @@ fun LibraryScreen(
                                     }
                                     Spacer(Modifier.width(6.dp))
                                 }
-                                if (showCreateAction) LibraryCreateMenu(
+                                LibraryCreateMenu(
                                     label = appStrings.newAction,
                                     items = createItems,
                                     onLongPress = {
@@ -1504,6 +1483,7 @@ fun LibraryScreen(
                       Modifier
                           .align(Alignment.TopCenter)
                           .fillMaxWidth()
+                          .craftElement("Library header")
                           .statusBarsPadding()
                           .padding(horizontal = 12.dp, vertical = 8.dp),
                       verticalAlignment = Alignment.CenterVertically,
@@ -1593,13 +1573,6 @@ fun LibraryScreen(
                               contentPadding = PaddingValues(8.dp),
                           ) {
                               Icon(Icons.AutoMirrored.Outlined.MenuBook, appStrings.readerMode, Modifier.size(18.dp))
-                          }
-                          AppPill(
-                              tint = if (minimalMonoTop) barScheme.secondary else ProButtonPalette.SkyCyan,
-                              onClick = { collabOpen = true },
-                              contentPadding = PaddingValues(8.dp),
-                          ) {
-                              Icon(Icons.Rounded.Groups, "Live Study Room", Modifier.size(19.dp))
                           }
                           AppPill(
                               selected = searching,
@@ -1851,34 +1824,6 @@ fun LibraryScreen(
         )
     }
 
-    if (cloudStorageOpen) {
-        com.pronotes.app.data.CloudStorageDialog(
-            repo = repo,
-            onImportDocuments = { uris ->
-                if (uris.isNotEmpty()) scope.launch {
-                    try {
-                        runCatching {
-                            repo.importFiles(uris, folderId) { title, page, total ->
-                                pdfImportProgress = Triple(title, page, total)
-                            }
-                        }.onSuccess { id ->
-                            id?.let(onOpen)
-                        }.onFailure { err ->
-                            val msg = if (err is SecurityException) {
-                                "This PDF is password-protected or locked."
-                            } else {
-                                "Could not import document from cloud storage."
-                            }
-                            android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
-                        }
-                    } finally {
-                        pdfImportProgress = null
-                    }
-                }
-            },
-            onDismiss = { cloudStorageOpen = false },
-        )
-    }
 
     if (newFolder) FolderDialog(null, onDismiss = { newFolder = false }) { name, color, tag ->
         newFolder = false
@@ -2004,14 +1949,6 @@ fun LibraryScreen(
         )
     }
 
-    if (collabOpen) {
-        LiveCollabRoomDialog(
-            vm = null,
-            repo = repo,
-            onOpenNotebook = { id -> collabOpen = false; onOpen(id) },
-            onClose = { collabOpen = false },
-        )
-    }
 
 
 }
@@ -2048,16 +1985,12 @@ private fun Sidebar(
     onCollapse: () -> Unit,
     onSettings: () -> Unit,
     onSupport: () -> Unit,
-    onOpenCollab: () -> Unit,
     onOpenBookReader: () -> Unit,
     onDropTo: (Section, String) -> Boolean,
 ) {
     val context = LocalContext.current
     val strings = com.pronotes.app.data.LocalAppStrings.current
     val scope = rememberCoroutineScope()
-    val cloudUser by CloudSync.user.collectAsStateWithLifecycle()
-    val syncing by CloudSync.syncing.collectAsStateWithLifecycle()
-    val syncStatus by CloudSync.status.collectAsStateWithLifecycle()
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.45f
     val sidebarBg = MaterialTheme.colorScheme.surface
     val activePillBg = MaterialTheme.colorScheme.primaryContainer
@@ -2143,47 +2076,6 @@ private fun Sidebar(
                 Spacer(Modifier.height(2.dp))
             }
 
-            Spacer(Modifier.height(10.dp))
-            AppCard(
-                hero = false,
-                shape = appCardShape(),
-                contentPadding = PaddingValues(12.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.CloudSync, null, Modifier.size(16.dp), tint = ProButtonPalette.SkyCyan)
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        cloudUser?.let { it.displayName.ifBlank { it.email } } ?: "Google Cloud Sync",
-                        style = MaterialTheme.typography.labelSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-                if (syncStatus.isNotBlank()) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(syncStatus, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
-                }
-                Spacer(Modifier.height(6.dp))
-                if (cloudUser == null) {
-                    com.pronotes.app.data.GoogleSignInOfficialButton(
-                        onClick = { CloudSync.launchGoogleSignIn(context) },
-                        label = strings.signInGoogle,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                } else {
-                    AppPill(
-                        selected = true,
-                        tint = ProButtonPalette.Emerald,
-                        onClick = { CloudSync.openSignInDialog() },
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(if (syncing) strings.syncing else "Drive Backup & Sync…", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
 
             Spacer(Modifier.height(8.dp))
             Row(
@@ -2197,18 +2089,6 @@ private fun Sidebar(
                 Icon(Icons.AutoMirrored.Outlined.MenuBook, null, tint = ProButtonPalette.VibrantOrange)
                 Spacer(Modifier.width(12.dp))
                 Text(strings.readerMode, color = MaterialTheme.colorScheme.onSurface)
-            }
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable(onClick = onOpenCollab)
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Icons.Rounded.Groups, null, tint = ProButtonPalette.SkyCyan)
-                Spacer(Modifier.width(12.dp))
-                Text(strings.studyFriendsAndFiles, color = MaterialTheme.colorScheme.onSurface)
             }
             Spacer(Modifier.height(12.dp))
             if (Support.enabled) {
