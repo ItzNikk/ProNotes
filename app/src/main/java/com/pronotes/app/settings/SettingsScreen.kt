@@ -1487,6 +1487,29 @@ private fun Detail(
                             "Enable modular native PDF Merge, Split & Compress tools",
                             s.pdfPackInstalled,
                         ) { enabled -> up { it.copy(pdfPackInstalled = enabled) } }
+                        var showAiModelsDialog by remember { mutableStateOf(false) }
+                        if (showAiModelsDialog) {
+                            com.pronotes.app.editor.AiModelsDialog(onDismiss = { showAiModelsDialog = false })
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showAiModelsDialog = true }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                        ) {
+                            Column {
+                                Text(
+                                    "On-Device AI Models",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                                Text(
+                                    "Download lightweight offline study models for Summarize, Revise, Quiz & Ask",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
                         Box(Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
                             androidx.compose.material3.OutlinedTextField(
                                 value = s.aiApiKey,

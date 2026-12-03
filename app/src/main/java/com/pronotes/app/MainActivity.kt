@@ -24,6 +24,7 @@ import com.pronotes.app.data.SettingsStore
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -248,8 +249,34 @@ class MainActivity : ComponentActivity() {
                                 widgetAction = ""
                             }
                         }
-                        @OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
-                        androidx.compose.animation.SharedTransitionLayout {
+                        val currentSettings by androidx.compose.runtime.remember {
+                            settingsStore.settings
+                        }.collectAsState(initial = settingsStore.settings.value)
+                        var dismissingWelcome by androidx.compose.runtime.remember { mutableStateOf(false) }
+                        val showPostUpdateWelcome = currentSettings.onboardingDone &&
+                            (currentSettings.lastSeenVersionCode < BuildConfig.VERSION_CODE || dismissingWelcome)
+                        val welcomeBlur by androidx.compose.animation.core.animateDpAsState(
+                            targetValue = if (showPostUpdateWelcome && !dismissingWelcome) 28.dp else 0.dp,
+                            animationSpec = androidx.compose.animation.core.tween(420),
+                            label = "welcomeBlur",
+                        )
+                        androidx.compose.runtime.LaunchedEffect(dismissingWelcome) {
+                            if (dismissingWelcome) {
+                                kotlinx.coroutines.delay(420)
+                                settingsStore.update { it.copy(lastSeenVersionCode = BuildConfig.VERSION_CODE) }
+                                dismissingWelcome = false
+                            }
+                        }
+
+                        androidx.compose.foundation.layout.Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .then(
+                                    if (welcomeBlur > 0.dp) Modifier.blur(welcomeBlur) else Modifier,
+                                ),
+                        ) {
+                            @OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
+                            androidx.compose.animation.SharedTransitionLayout {
                             androidx.compose.runtime.CompositionLocalProvider(
                                 com.pronotes.app.ui.LocalSharedTransitionScope provides this,
                             ) {
@@ -330,10 +357,8 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
+                        }
 
-                        val currentSettings by androidx.compose.runtime.remember {
-                            settingsStore.settings
-                        }.collectAsState(initial = settingsStore.settings.value)
                         if (!currentSettings.onboardingDone) {
                             com.pronotes.app.ui.AppDialog(
                                 onDismissRequest = {
@@ -413,7 +438,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                 },
                             )
-                        } else if (currentSettings.lastSeenVersionCode < BuildConfig.VERSION_CODE) {
+                        } else if (showPostUpdateWelcome) {
                             val waveTransition = androidx.compose.animation.core.rememberInfiniteTransition(label = "welcomeWave")
                             val wavePhase by waveTransition.animateFloat(
                                 initialValue = 0f,
@@ -423,67 +448,81 @@ class MainActivity : ComponentActivity() {
                                 ),
                                 label = "welcomeWavePhase",
                             )
+                            val overlayAlpha by androidx.compose.animation.core.animateFloatAsState(
+                                targetValue = if (dismissingWelcome) 0f else 1f,
+                                animationSpec = androidx.compose.animation.core.tween(420),
+                                label = "welcomeAlpha",
+                            )
+                            val overlayScale by androidx.compose.animation.core.animateFloatAsState(
+                                targetValue = if (dismissingWelcome) 1.08f else 1f,
+                                animationSpec = androidx.compose.animation.core.tween(420),
+                                label = "welcomeScale",
+                            )
                             androidx.compose.foundation.layout.Box(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .background(androidx.compose.ui.graphics.Color(0xD905060B))
+                                    .graphicsLayer {
+                                        alpha = overlayAlpha
+                                    }
+                                    .background(
+                                        androidx.compose.material3.MaterialTheme.colorScheme.background.copy(alpha = 0.36f),
+                                    )
                                     .pointerInput(Unit) {},
                                 contentAlignment = androidx.compose.ui.Alignment.Center,
                             ) {
                                 com.pronotes.app.ui.AiParticlesOverlay(
                                     modifier = Modifier.fillMaxSize(),
-                                    intensity = 0.55f,
+                                    intensity = 0.65f * overlayAlpha,
                                 )
-                                com.pronotes.app.ui.AppSurface(
-                                    role = com.pronotes.app.ui.SurfaceRole.Sheet,
-                                    shape = androidx.compose.foundation.shape.RoundedCornerShape(30.dp),
-                                    shadowElevation = 22.dp,
-                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(28.dp),
+                                androidx.compose.foundation.layout.Column(
+                                    horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+                                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(20.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 24.dp),
+                                        .padding(horizontal = 24.dp)
+                                        .graphicsLayer {
+                                            scaleX = overlayScale
+                                            scaleY = overlayScale
+                                        },
                                 ) {
-                                    androidx.compose.foundation.layout.Column(
-                                        horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
-                                        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(18.dp),
+                                    val welcomeWord = "Welcome"
+                                    androidx.compose.foundation.layout.Row(
+                                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+                                        modifier = Modifier.fillMaxWidth(),
                                     ) {
-                                        val welcomeTitle = "Welcome to ProNotes v${BuildConfig.VERSION_NAME}"
-                                        androidx.compose.foundation.layout.Row(
-                                            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
-                                            modifier = Modifier.fillMaxWidth(),
-                                        ) {
-                                            welcomeTitle.forEachIndexed { idx, ch ->
-                                                val dy = kotlin.math.sin(wavePhase + idx * 0.42f).toFloat() * 5f
-                                                androidx.compose.material3.Text(
-                                                    text = ch.toString(),
-                                                    style = androidx.compose.material3.MaterialTheme.typography.titleLarge.copy(
-                                                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                                                    ),
-                                                    color = androidx.compose.material3.MaterialTheme.colorScheme.onSurface,
-                                                    modifier = Modifier.graphicsLayer {
-                                                        translationY = dy
-                                                    },
-                                                )
-                                            }
-                                        }
-                                        androidx.compose.material3.Text(
-                                            "• Auto-Straighten Handwriting & Write-to-Math ready.\n" +
-                                                "• Google Photos-style particle AI glow & smooth scroll-reveal.\n" +
-                                                "• Physical shared-element dock & card transitions.",
-                                            style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
-                                            color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                        androidx.compose.material3.FilledIconButton(
-                                            onClick = {
-                                                settingsStore.update { it.copy(lastSeenVersionCode = BuildConfig.VERSION_CODE) }
-                                            },
-                                            modifier = Modifier.size(56.dp),
-                                        ) {
-                                            androidx.compose.material3.Icon(
-                                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                                                contentDescription = "Enter ProNotes",
+                                        welcomeWord.forEachIndexed { idx, ch ->
+                                            val dy = kotlin.math.sin(wavePhase + idx * 0.55f).toFloat() * 8f
+                                            androidx.compose.material3.Text(
+                                                text = ch.toString(),
+                                                style = androidx.compose.material3.MaterialTheme.typography.displayLarge.copy(
+                                                    fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold,
+                                                ),
+                                                color = androidx.compose.material3.MaterialTheme.colorScheme.onBackground,
+                                                modifier = Modifier.graphicsLayer {
+                                                    translationY = dy
+                                                },
                                             )
                                         }
+                                    }
+                                    androidx.compose.material3.Text(
+                                        text = "ProNotes v${BuildConfig.VERSION_NAME}",
+                                        style = androidx.compose.material3.MaterialTheme.typography.titleMedium,
+                                        color = androidx.compose.material3.MaterialTheme.colorScheme.onBackground.copy(alpha = 0.72f),
+                                    )
+                                    androidx.compose.foundation.layout.Spacer(
+                                        modifier = Modifier.size(12.dp),
+                                    )
+                                    androidx.compose.material3.FilledIconButton(
+                                        onClick = {
+                                            if (!dismissingWelcome) dismissingWelcome = true
+                                        },
+                                        modifier = Modifier.size(64.dp),
+                                    ) {
+                                        androidx.compose.material3.Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                            contentDescription = "Enter ProNotes",
+                                            modifier = Modifier.size(28.dp),
+                                        )
                                     }
                                 }
                             }

@@ -23,13 +23,18 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Memory
+import androidx.compose.material.icons.outlined.PostAdd
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,8 +43,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pronotes.app.ui.AiParticlesOverlay
 import com.pronotes.app.ui.AppChip
 import com.pronotes.app.ui.AppSheet
@@ -69,7 +78,13 @@ fun AiAssistantSheet(
     apiKey: String,
     onDismiss: () -> Unit,
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) { OnDeviceAiModelManager.refresh(context) }
+    val activeModelId by OnDeviceAiModelManager.activeModelId.collectAsStateWithLifecycle()
+    val activePack = remember(activeModelId) { OnDeviceAiModelManager.activePack(context) }
+    var showModelsDialog by remember { mutableStateOf(false) }
+
     var selectedTask by remember { mutableStateOf(AiTask.SUMMARIZE) }
     var prompt by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -95,51 +110,79 @@ fun AiAssistantSheet(
     }
 
     fun runLocalStudyEngine(task: AiTask, source: String, question: String): String {
-        val lines = source.lines().map { it.removePrefix("- ").trim() }.filter { it.length > 4 }
-        if (lines.isEmpty()) return "Add some typed text, sticky notes, or converted handwriting first so I can analyze your page."
+        val stopWords = setOf("about", "after", "again", "among", "because", "could", "every", "first", "found", "great", "other", "should", "since", "still", "their", "there", "these", "thing", "think", "those", "through", "under", "using", "where", "which", "while", "would")
+        val rawLines = source.lines().map { it.removePrefix("- ").trim() }.filter { it.length > 4 && !it.startsWith("Page ") }
+        if (rawLines.isEmpty()) return "Add some typed text, sticky notes, or converted handwriting first so I can analyze your page."
+
+        val freq = rawLines
+            .flatMap { it.lowercase().split(Regex("[^a-z0-9]+")) }
+            .filter { it.length >= 4 && it !in stopWords }
+            .groupingBy { it }
+            .eachCount()
+
+        fun scoreLine(line: String): Int {
+            val words = line.lowercase().split(Regex("[^a-z0-9]+")).filter { it.length >= 4 }
+            val tf = words.sumOf { freq[it] ?: 0 }
+            val formulaBonus = if (line.contains('=') || line.contains('→') || line.contains(':')) 6 else 0
+            return tf + formulaBonus
+        }
+
+        val ranked = rawLines.distinct().sortedByDescending { scoreLine(it) }
         return when (task) {
             AiTask.SUMMARIZE -> {
-                val top = lines.take(6).joinToString("\n• ", prefix = "• ")
-                "Summary (${lines.size} note blocks):\n\n$top"
+                val top = ranked.take(6).joinToString("\n• ", prefix = "• ")
+                val wordCount = rawLines.sumOf { it.split(Regex("\\s+")).size }
+                "Summary (${rawLines.size} blocks · ~$wordCount words):\n\n$top"
             }
             AiTask.REVISE -> {
-                val keywords = lines
-                    .flatMap { it.split(Regex("\\s+")) }
-                    .map { it.trim(',', '.', ':', ';', '(', ')') }
-                    .filter { it.length >= 5 }
-                    .groupingBy { it.lowercase() }
-                    .eachCount()
-                    .entries
-                    .sortedByDescending { it.value }
-                    .take(8)
+                val formulas = rawLines.filter { it.contains('=') || it.contains('→') || Regex("\\d+").containsMatchIn(it) }.distinct().take(4)
+                val keywords = freq.entries.sortedByDescending { it.value }.take(8)
                     .joinToString(" · ") { it.key.replaceFirstChar { c -> c.uppercase() } }
-                "Key Topics to Revise:\n$keywords\n\nFocus Lines:\n• ${lines.take(4).joinToString("\n• ")}"
+                buildString {
+                    append("Key Topics:\n$keywords\n\n")
+                    if (formulas.isNotEmpty()) {
+                        append("Formulas & Key Facts:\n• ${formulas.joinToString("\n• ")}\n\n")
+                    }
+                    append("High-Priority Lines:\n• ${ranked.take(4).joinToString("\n• ")}")
+                }
             }
             AiTask.FLASHCARDS -> {
-                val cards = lines.take(5).mapIndexed { i, line ->
-                    "Q${i + 1}: What is the key takeaway about \"${line.take(48)}\"?\nA: $line"
+                val cards = ranked.take(5).mapIndexed { i, line ->
+                    val sep = listOf(": ", " = ", " - ", " is ").firstOrNull { line.contains(it) }
+                    if (sep != null) {
+                        val parts = line.split(sep, limit = 2)
+                        "Q${i + 1}: Explain \"${parts[0].trim()}\"\nA: ${parts[1].trim()}"
+                    } else {
+                        "Q${i + 1}: Explain \"${line.take(44)}\"\nA: $line"
+                    }
                 }
                 cards.joinToString("\n\n")
             }
             AiTask.ASK -> {
-                val qWords = question.lowercase().split(Regex("\\s+")).filter { it.length >= 3 }
-                val hits = if (qWords.isEmpty()) lines.take(4)
-                else lines.filter { l -> qWords.any { w -> l.lowercase().contains(w) } }.ifEmpty { lines.take(3) }
-                "Matching notes for \"$question\":\n\n• ${hits.take(5).joinToString("\n• ")}"
+                val qWords = question.lowercase().split(Regex("[^a-z0-9]+")).filter { it.length >= 3 && it !in stopWords }
+                val hits = if (qWords.isEmpty()) ranked.take(4)
+                else rawLines
+                    .map { l -> l to qWords.count { w -> l.lowercase().contains(w) } }
+                    .filter { it.second > 0 }
+                    .sortedByDescending { it.second }
+                    .map { it.first }
+                    .ifEmpty { ranked.take(3) }
+                val heading = if (question.isBlank()) "Top Highlights:" else "Best matches for \"$question\":"
+                "$heading\n\n• ${hits.distinct().take(5).joinToString("\n• ")}"
             }
         }
     }
 
-    suspend fun runGeminiIfConfigured(task: AiTask, source: String, question: String): String? {
+    suspend fun runGeminiIfConfigured(task: AiTask, source: String, question: String): Pair<String?, String?> {
         val key = apiKey.trim()
-        if (key.isBlank()) return null
+        if (key.isBlank()) return null to null
         return withContext(Dispatchers.IO) {
             runCatching {
                 val instruction = when (task) {
-                    AiTask.SUMMARIZE -> "Summarize these study notes clearly in bullet points."
-                    AiTask.REVISE -> "List the most important revision topics and formulas from these notes."
-                    AiTask.FLASHCARDS -> "Create 4 concise Q&A flashcards/quiz questions from these notes."
-                    AiTask.ASK -> "Answer this question based on the notes: $question"
+                    AiTask.SUMMARIZE -> "Summarize these study notes clearly in concise bullet points."
+                    AiTask.REVISE -> "List the most important revision topics, definitions, and formulas from these notes."
+                    AiTask.FLASHCARDS -> "Create 5 concise Q&A flashcards/quiz questions from these notes."
+                    AiTask.ASK -> "Answer this question clearly based on the notes: $question"
                 }
                 val body = JSONObject().apply {
                     put("contents", JSONArray().apply {
@@ -160,25 +203,62 @@ fun AiAssistantSheet(
                 conn.outputStream.use { it.write(body.toString().toByteArray()) }
                 if (conn.responseCode in 200..299) {
                     val res = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
-                    res.optJSONArray("candidates")
+                    val text = res.optJSONArray("candidates")
                         ?.optJSONObject(0)
                         ?.optJSONObject("content")
                         ?.optJSONArray("parts")
                         ?.optJSONObject(0)
                         ?.optString("text")
                         ?.takeIf { it.isNotBlank() }
-                } else null
-            }.getOrNull()
+                    text to null
+                } else {
+                    null to "Cloud AI HTTP ${conn.responseCode} — using on-device engine"
+                }
+            }.getOrElse { null to "Cloud AI offline — using on-device engine" }
         }
     }
+
+    var statusNote by remember { mutableStateOf<String?>(null) }
+    val clipboard = LocalClipboardManager.current
 
     fun execute() {
         val source = collectNotebookText()
         busy = true
+        statusNote = null
+        output = ""
         scope.launch {
-            delay(480)
-            val cloud = runGeminiIfConfigured(selectedTask, source, prompt)
-            output = cloud ?: runLocalStudyEngine(selectedTask, source, prompt)
+            val (cloud, cloudErr) = runGeminiIfConfigured(selectedTask, source, prompt)
+            if (cloud != null) {
+                output = cloud
+                busy = false
+                return@launch
+            }
+            if (!activePack.builtIn && source.isNotBlank()) {
+                val instruction = when (selectedTask) {
+                    AiTask.SUMMARIZE -> "Summarize these study notes clearly in concise bullet points."
+                    AiTask.REVISE -> "List the most important revision topics, definitions, and formulas from these notes."
+                    AiTask.FLASHCARDS -> "Create 5 concise Q&A flashcards from these notes."
+                    AiTask.ASK -> prompt.ifBlank { "Explain the key points of these notes." }
+                }
+                val (llmOut, llmErr) = OnDeviceAiModelManager.generateWithActiveLlm(
+                    context = context,
+                    systemPrompt = "You are a concise, helpful study assistant inside a note-taking app.",
+                    notesContext = source,
+                    userPrompt = instruction,
+                    onToken = { partial -> output = partial },
+                )
+                if (llmOut != null) {
+                    output = llmOut
+                    statusNote = cloudErr
+                    busy = false
+                    return@launch
+                }
+                statusNote = listOfNotNull(cloudErr, llmErr).joinToString(" · ").takeIf { it.isNotBlank() }
+            } else {
+                delay(280)
+                statusNote = cloudErr
+            }
+            output = runLocalStudyEngine(selectedTask, source, prompt)
             busy = false
         }
     }
@@ -215,15 +295,28 @@ fun AiAssistantSheet(
                         modifier = Modifier.size(22.dp),
                     )
                     Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = if (apiKey.isBlank()) "Study AI (On-Device)" else "Study AI (Cloud + On-Device)",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.weight(1f),
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (apiKey.isBlank()) "Study AI (On-Device)" else "Study AI (Cloud + On-Device)",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = "Model: ${activePack.name}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    IconButton(onClick = { showModelsDialog = true }) {
+                        Icon(Icons.Outlined.Memory, contentDescription = "On-Device Models")
+                    }
                     IconButton(onClick = onDismiss) {
                         Icon(Icons.Filled.Close, contentDescription = "Close")
                     }
+                }
+
+                if (showModelsDialog) {
+                    AiModelsDialog(onDismiss = { showModelsDialog = false })
                 }
 
                 FlowRow(
@@ -260,9 +353,17 @@ fun AiAssistantSheet(
                     Text(if (busy) "Generating…" else "Run ${selectedTask.label}")
                 }
 
+                statusNote?.let { note ->
+                    Text(
+                        text = note,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
                 if (output.isNotBlank()) {
                     AppSurface(
-                        role = SurfaceRole.Card,
+                        role = SurfaceRole.Frost,
                         shape = RoundedCornerShape(18.dp),
                         contentPadding = PaddingValues(14.dp),
                         modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp),
@@ -272,6 +373,34 @@ fun AiAssistantSheet(
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.verticalScroll(rememberScrollState()),
                         )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = { clipboard.setText(AnnotatedString(output)) },
+                            shape = CircleShape,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Copy")
+                        }
+                        if (!vm.readOnly) {
+                            Button(
+                                onClick = {
+                                    vm.insertTextToPage(output)
+                                    onDismiss()
+                                },
+                                shape = CircleShape,
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Icon(Icons.Outlined.PostAdd, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Insert to Page")
+                            }
+                        }
                     }
                 }
             }

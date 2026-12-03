@@ -2308,8 +2308,8 @@ private fun noteMenuItems(note: NotebookMeta, a: TileActions): List<AppMenuItem>
         )
     } else {
         listOf(
-            AppMenuItem("Export as PDF", icon = { Icon(androidx.compose.material.icons.Icons.Rounded.Download, null, Modifier.size(18.dp)) }) { a.onExportPdf(note) },
-            AppMenuItem("Share PDF", icon = { Icon(androidx.compose.material.icons.Icons.Rounded.IosShare, null, Modifier.size(18.dp)) }) { a.onSharePdf(note) },
+            AppMenuItem("Export as PDF", icon = { Icon(Icons.Rounded.Download, null, Modifier.size(18.dp)) }) { a.onExportPdf(note) },
+            AppMenuItem("Share PDF", icon = { Icon(Icons.Rounded.IosShare, null, Modifier.size(18.dp)) }) { a.onSharePdf(note) },
             AppMenuItem("Duplicate", icon = { Icon(Icons.Rounded.ContentCopy, null, Modifier.size(18.dp)) }) { a.onDuplicate(note) },
             AppMenuItem(
                 if (note.favorite) "Remove from favorites" else "Add to favorites",

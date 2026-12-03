@@ -159,6 +159,8 @@ dependencies {
     // On-device handwriting-to-text recognition (ML Kit Digital Ink Recognition).
     implementation("com.google.mlkit:digital-ink-recognition:18.1.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.10.2")
+    // On-device open-source LLM inference (Qwen, SmolLM2, TinyLlama GGUF via llama.cpp).
+    implementation("com.llamatik:core:2.6.0")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")
