@@ -100,12 +100,25 @@ data class TextItem(
     val color: Int,
     val style: TextStyleSpec = TextStyleSpec(),
     val rot: Float = 0f,
+    val equationInkIds: List<Long> = emptyList(),
 ) : PageItem {
     /** Unrotated box. */
     val raw: RectF by lazy { measureText(text, size, x, y, style) }
     override val bounds: RectF by lazy { rotatedBounds(raw, rot) }
     override fun translated(dx: Float, dy: Float): PageItem = copy(x = x + dx, y = y + dy)
     override fun withId(newId: Long): PageItem = copy(id = newId)
+}
+
+internal fun List<PageItem>.withValidMathAnswers(previous: List<PageItem> = emptyList()): List<PageItem> {
+    if (none { it is TextItem && it.equationInkIds.isNotEmpty() }) return this
+    val ink = filterIsInstance<InkItem>().associateBy { it.id }
+    val oldInk = previous.filterIsInstance<InkItem>().associateBy { it.id }
+    return filterNot { item ->
+        item is TextItem && item.equationInkIds.any { id ->
+            val current = ink[id]
+            current == null || oldInk[id]?.let { it != current } == true
+        }
+    }
 }
 
 @Immutable

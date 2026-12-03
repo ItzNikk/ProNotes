@@ -43,10 +43,6 @@ internal class NoteCanvasDocLayer(
     var tapePreview: RectF? = null
     var tapeFree: List<Pt>? = null
     var writeBoxPreview: RectF? = null
-    /** Active writing guide line in Auto-Text or Align Handwriting mode (page space). */
-    var guideLinePage: Int = -1
-    var guideLineX: Float = -1f
-    var guideLineY: Float = -1f
 
     /** Hover preview: x, y, and (colour, radius in px). */
     var hoverDot: Triple<Float, Float, Pair<Int, Float>>? = null
@@ -117,25 +113,6 @@ internal class NoteCanvasDocLayer(
         color = Color.BLACK
         pathEffect = DashPathEffect(floatArrayOf(9f * owner.density, 6f * owner.density), 0f)
     }
-    private val guideBaselinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 2.6f
-        strokeCap = Paint.Cap.ROUND
-        color = 0xE63D6CF4.toInt()
-    }
-    private val guideXHeightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 1.6f
-        color = 0x773D6CF4
-    }
-    private val guideBandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = 0x163D6CF4
-    }
-    private val guidePillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = 0xEE3D6CF4.toInt()
-    }
     private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK }
     private val handleFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
@@ -205,8 +182,6 @@ internal class NoteCanvasDocLayer(
     private val tmpArcRect = RectF()
     private val tmpHandleRect = RectF()
     private val tmpPt2 = FloatArray(2)
-    private var cachedGuideScale = -1f
-    private var cachedGuideDash: DashPathEffect? = null
     private var cachedLassoPhase = Float.NaN
     private var cachedLassoDash: DashPathEffect? = null
     private var liftSource: List<PageItem>? = null
@@ -759,43 +734,6 @@ internal class NoteCanvasDocLayer(
                     canvas.drawLine(wb.left + 16f, gy, wb.right - 16f, gy, linkBoxLine)
                     gy += 44f
                 }
-            }
-            // Writing guide line in Auto-Text mode or Align Handwriting mode so user can write cleanly above it
-            val showGuide = owner.settings.toolDefaults.alignGuideLine &&
-                (owner.tool == Tool.AUTO_TEXT || (owner.tool == Tool.PEN && (owner.settings.toolDefaults.alignHandwriting || owner.settings.toolDefaults.autoHandwriting)))
-            val activeGuidePage = if (guideLinePage >= 0) guideLinePage else owner.currentIndex
-            val effectiveGuideY = if (guideLinePage == i && guideLineY > 24f && guideLineY < p.height - 16f) {
-                guideLineY
-            } else if (guideLinePage < 0 && i == activeGuidePage) {
-                owner.defaultGuideBaselineY(p)
-            } else {
-                -1f
-            }
-            if (showGuide && i == activeGuidePage && effectiveGuideY > 24f && effectiveGuideY < p.height - 16f) {
-                val invScale = (1f / owner.scale.coerceAtLeast(0.25f))
-                val gxLeft = 48f.coerceAtMost(p.width * 0.12f)
-                val gxRight = (p.width - 48f).coerceAtLeast(gxLeft + 120f)
-                val bandH = owner.guideLineBandHeight(p)
-                val xHeightY = (effectiveGuideY - bandH).coerceAtLeast(12f)
-                // Soft translucent writing lane above the baseline
-                canvas.drawRect(gxLeft, xHeightY, gxRight, effectiveGuideY, guideBandPaint)
-                // Zoom-independent dashed cap/x-height guide (cached by zoom to avoid per-frame allocations)
-                guideXHeightPaint.strokeWidth = (1.3f * density * invScale).coerceIn(1.2f, 4.5f)
-                if (kotlin.math.abs(owner.scale - cachedGuideScale) > 0.01f || cachedGuideDash == null) {
-                    cachedGuideScale = owner.scale
-                    cachedGuideDash = DashPathEffect(
-                        floatArrayOf((8f * density * invScale).coerceIn(6f, 24f), (6f * density * invScale).coerceIn(5f, 18f)),
-                        0f,
-                    )
-                }
-                guideXHeightPaint.pathEffect = cachedGuideDash
-                canvas.drawLine(gxLeft, xHeightY, gxRight, xHeightY, guideXHeightPaint)
-                // Crisp baseline right beneath the writing line
-                guideBaselinePaint.strokeWidth = (2.2f * density * invScale).coerceIn(2.0f, 6.5f)
-                canvas.drawLine(gxLeft, effectiveGuideY, gxRight, effectiveGuideY, guideBaselinePaint)
-                // Anchor pill dot on left margin so the active writing line is unmistakable
-                val dotR = (4.2f * density * invScale).coerceIn(3.5f, 10f)
-                canvas.drawCircle(gxLeft, effectiveGuideY, dotR, guidePillPaint)
             }
             canvas.restore()
             if (!p.isWhiteboard && owner.settings.pageNumbers && owner.pages.size > 1) {

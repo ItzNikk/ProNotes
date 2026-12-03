@@ -250,7 +250,7 @@ private val SettingsSearchIndex = listOf(
     SettingSearchEntry("Pressure sensitivity & nibs", "S Pen pressure curve and stroke feel", Category.STYLUS, "spen pressure"),
     SettingSearchEntry("Your pens & side button", "Hold to erase, click, double-click mapping", Category.STYLUS, "eraser quick actions s pen"),
     SettingSearchEntry("Eraser filters", "Ink, highlighter, shapes, text, images", Category.STYLUS, "pixel word erase"),
-    SettingSearchEntry("Personal handwriting & align", "Stroke style, spell check, guide lines", Category.STYLUS, "font guide spell"),
+    SettingSearchEntry("Personal handwriting & align", "Stroke style and spell check", Category.STYLUS, "font spell"),
     SettingSearchEntry("Default tool settings", "Configure defaults per tool (pen, lasso, laser, sticky, tape)", Category.STYLUS, "defaults pen highlighter eraser shape lasso laser text sticky tape image sticker"),
     SettingSearchEntry("Scribble to erase", "Sensitivity and toggle for pen scribble erase", Category.GESTURES, "delete scratch"),
     SettingSearchEntry("Circle to select", "Circle ink, then hold any part of the shape to select", Category.GESTURES, "select loop lasso"),
@@ -1214,11 +1214,6 @@ private fun Detail(
                     }
                     Section("Handwriting") {
                         Toggle(
-                            "Writing guide line",
-                            "Show a baseline guide under text in Align & Auto-Text modes",
-                            s.toolDefaults.alignGuideLine,
-                        ) { v -> up { it.copy(toolDefaults = it.toolDefaults.copy(alignGuideLine = v)) } }
-                        Toggle(
                             "Dynamic bold for large handwriting",
                             "Automatically bold larger headings during handwriting conversion",
                             s.toolDefaults.dynamicBoldHandwriting,
@@ -1440,6 +1435,48 @@ private fun Detail(
                             val hiddenSet = remember(s.proCraftHiddenElements) {
                                 s.proCraftHiddenElements.split(',').filter { it.isNotBlank() }.toSet()
                             }
+                            val dockActions = com.pronotes.app.data.LibraryDockAction.ordered(s.proCraftDockOrder)
+                            Text("Workspace control size", modifier = Modifier.padding(horizontal = 14.dp))
+                            Segmented(ToolbarSize.entries.map { it.label }, s.proCraftControlSize.ordinal) { index ->
+                                up { it.copy(proCraftControlSize = ToolbarSize.entries[index]) }
+                            }
+                            Text("Workspace control color", modifier = Modifier.padding(horizontal = 14.dp))
+                            val accents = listOf<AccentColor?>(null) + AccentColor.entries
+                            var showColors by remember { mutableStateOf(false) }
+                            TextButton(onClick = { showColors = !showColors }) {
+                                Text(s.proCraftAccent?.label ?: "Theme default")
+                            }
+                            if (showColors) {
+                                accents.forEach { accent ->
+                                    TextButton(onClick = {
+                                        up { it.copy(proCraftAccent = accent) }
+                                        showColors = false
+                                    }) { Text(accent?.label ?: "Theme default") }
+                                }
+                            }
+                            Toggle("Extend Page before Study AI", "Swap the two editor top-bar actions", s.proCraftExtendFirst) { first ->
+                                up { it.copy(proCraftExtendFirst = first) }
+                            }
+                            Text("Library dock order", modifier = Modifier.padding(horizontal = 14.dp))
+                            dockActions.forEachIndexed { index, action ->
+                                Row(
+                                    Modifier.fillMaxWidth().padding(horizontal = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(action.title, Modifier.weight(1f))
+                                    for (direction in listOf(-1, 1)) {
+                                        val destination = index + direction
+                                        TextButton(
+                                            enabled = destination in dockActions.indices,
+                                            onClick = {
+                                                val next = dockActions.toMutableList()
+                                                next.add(destination, next.removeAt(index))
+                                                up { it.copy(proCraftDockOrder = next.joinToString(",") { tab -> tab.name }) }
+                                            },
+                                        ) { Text(if (direction < 0) "Earlier" else "Later") }
+                                    }
+                                }
+                            }
                             fun toggleEl(key: String) {
                                 val next = if (key in hiddenSet) hiddenSet - key else hiddenSet + key
                                 up { it.copy(proCraftHiddenElements = next.joinToString(",")) }
@@ -1459,14 +1496,25 @@ private fun Detail(
                             Toggle("Show Bottom Bar Reader tab", "Display the Reader tab in the bottom navigation dock", "library_reader_tab" !in hiddenSet) {
                                 toggleEl("library_reader_tab")
                             }
-                            if (hiddenSet.isNotEmpty()) {
+                            if (hiddenSet.isNotEmpty() || s.proCraftDockOrder.isNotEmpty() ||
+                                s.proCraftAccent != null || s.proCraftExtendFirst || s.proCraftControlSize != ToolbarSize.REGULAR) {
                                 Box(Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
                                     androidx.compose.material3.OutlinedButton(
-                                        onClick = { up { it.copy(proCraftHiddenElements = "") } },
+                                        onClick = {
+                                            up {
+                                                it.copy(
+                                                    proCraftHiddenElements = "",
+                                                    proCraftDockOrder = "",
+                                                    proCraftExtendFirst = false,
+                                                    proCraftControlSize = ToolbarSize.REGULAR,
+                                                    proCraftAccent = null,
+                                                )
+                                            }
+                                        },
                                         shape = CircleShape,
                                         modifier = Modifier.fillMaxWidth(),
                                     ) {
-                                        Text("Reset all ProCraft elements to visible")
+                                        Text("Reset workspace customization")
                                     }
                                 }
                             }

@@ -35,27 +35,27 @@ private data class StarParticle(
 )
 
 /**
- * Google Photos-style stationary starlight-dust shimmer:
- * particles stay fixed across the blurred screen while a smooth light wave sweeps across them.
+ * Soft violet task lighting with a slow shimmer over the current surface.
  */
 @Composable
 fun AiParticlesOverlay(
     modifier: Modifier = Modifier,
     intensity: Float = 1f,
 ) {
+    if (LocalReduceMotion.current || LocalReduceEffects.current) return
     val infinite = rememberInfiniteTransition(label = "aiParticles")
     val phase by infinite.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = 3600, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
+            repeatMode = RepeatMode.Reverse,
         ),
         label = "aiParticlePhase",
     )
     val particles = remember {
         val rng = Random(42)
-        List(420) {
+        List(120) {
             StarParticle(
                 x = rng.nextFloat(),
                 y = rng.nextFloat(),
@@ -79,21 +79,21 @@ fun AiParticlesOverlay(
 
         drawRect(
             brush = Brush.radialGradient(
-                colors = listOf(Color(0xFF38BDF8).copy(alpha = 0.26f * a), Color.Transparent),
+                colors = listOf(Color(0xFF6157E8).copy(alpha = 0.30f * a), Color.Transparent),
                 center = c2,
                 radius = w * 0.78f,
             ),
         )
         drawRect(
             brush = Brush.radialGradient(
-                colors = listOf(Color(0xFFA855F7).copy(alpha = 0.28f * a), Color.Transparent),
+                colors = listOf(Color(0xFF9B5CFA).copy(alpha = 0.34f * a), Color.Transparent),
                 center = c1,
                 radius = w * 0.65f,
             ),
         )
         drawRect(
             brush = Brush.radialGradient(
-                colors = listOf(Color(0xFFFBBF24).copy(alpha = 0.18f * a), Color.Transparent),
+                colors = listOf(Color(0xFFD68AFF).copy(alpha = 0.14f * a), Color.Transparent),
                 center = c3,
                 radius = w * 0.55f,
             ),
@@ -141,7 +141,7 @@ fun Modifier.aiAuroraBorder(
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = 2200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
+            repeatMode = RepeatMode.Reverse,
         ),
         label = "aiBorderShift",
     )

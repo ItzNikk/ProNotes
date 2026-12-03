@@ -21,6 +21,16 @@ enum class ToolbarStyle(val label: String) {
     FLOATING_PILL("Floating pill"),
     COMPACT("Compact"),
 }
+internal enum class LibraryDockAction(val title: String) {
+    DOCUMENTS("Documents"), RECENT("Recent"), FAVORITES("Favorites"), READER("Reader"),
+    SEARCH("Search"), SETTINGS("Settings");
+
+    companion object {
+        fun ordered(spec: String): List<LibraryDockAction> =
+            (spec.split(',').mapNotNull { name -> entries.firstOrNull { it.name == name } } + entries).distinct()
+    }
+}
+
 enum class ToolbarSize(val label: String, val scale: Float) { COMPACT("Compact", 0.85f), REGULAR("Regular", 1f), LARGE("Large", 1.18f) }
 
 /** Persisted per-tool defaults (size, opacity, colour behaviour, aspect lock). */
@@ -32,7 +42,6 @@ data class ToolDefaults(
     val autoHandwriting: Boolean = false,
     val writeToMath: Boolean = true,
     val alignHandwriting: Boolean = true,
-    val alignGuideLine: Boolean = false,
     val dynamicBoldHandwriting: Boolean = true,
     val autoSpellCheck: Boolean = true,
     val pressureEnabled: Boolean = true,
@@ -466,6 +475,10 @@ data class AppSettings(
     val material3ExpressiveExperimental: Boolean = false,
     val scrollRevealExperimental: Boolean = false,
     val proCraftEnabled: Boolean = false,
+    val proCraftDockOrder: String = "",
+    val proCraftExtendFirst: Boolean = false,
+    val proCraftControlSize: ToolbarSize = ToolbarSize.REGULAR,
+    val proCraftAccent: AccentColor? = null,
     val proCraftHiddenElements: String = "",
     val aiApiKey: String = "",
     val aiModelName: String = "gemini-2.5-flash",
@@ -691,7 +704,6 @@ class SettingsStore private constructor(context: Context, file: String = "settin
                 autoHandwriting = b("autoHandwriting", prefs.getString("autoScript", null).orEmpty().isNotBlank()),
                 writeToMath = b("writeToMath", d.toolDefaults.writeToMath),
                 alignHandwriting = b("alignHandwriting", true),
-                alignGuideLine = b("alignGuideLine", d.toolDefaults.alignGuideLine),
                 dynamicBoldHandwriting = b("dynamicBoldHw", d.toolDefaults.dynamicBoldHandwriting),
                 autoSpellCheck = b("autoSpellCheck", d.toolDefaults.autoSpellCheck),
                 pressureEnabled = b("pressureEnabled", true),
@@ -784,6 +796,12 @@ class SettingsStore private constructor(context: Context, file: String = "settin
             material3ExpressiveExperimental = b("material3ExpressiveExperimental", d.material3ExpressiveExperimental),
             scrollRevealExperimental = b("scrollRevealExperimental", d.scrollRevealExperimental),
             proCraftEnabled = b("proCraftEnabled", d.proCraftEnabled),
+            proCraftDockOrder = prefs.getString("proCraftDockOrder", "").orEmpty(),
+            proCraftExtendFirst = b("proCraftExtendFirst", false),
+            proCraftControlSize = ToolbarSize.entries.firstOrNull {
+                it.name == prefs.getString("proCraftControlSize", null)
+            } ?: ToolbarSize.REGULAR,
+            proCraftAccent = AccentColor.entries.firstOrNull { it.name == prefs.getString("proCraftAccent", null) },
             proCraftHiddenElements = prefs.getString("proCraftHiddenElements", "") ?: "",
             aiApiKey = prefs.getString("aiApiKey", "") ?: "",
             aiModelName = prefs.getString("aiModelName", d.aiModelName) ?: d.aiModelName,
@@ -859,7 +877,6 @@ class SettingsStore private constructor(context: Context, file: String = "settin
             putB("autoHandwriting", pt.autoHandwriting, nt.autoHandwriting)
             putB("writeToMath", pt.writeToMath, nt.writeToMath)
             putB("alignHandwriting", pt.alignHandwriting, nt.alignHandwriting)
-            putB("alignGuideLine", pt.alignGuideLine, nt.alignGuideLine)
             putB("dynamicBoldHw", pt.dynamicBoldHandwriting, nt.dynamicBoldHandwriting)
             putB("autoSpellCheck", pt.autoSpellCheck, nt.autoSpellCheck)
             putS("handwritingLanguage", pt.handwritingLanguage, nt.handwritingLanguage)
@@ -959,6 +976,10 @@ class SettingsStore private constructor(context: Context, file: String = "settin
         putB("material3ExpressiveExperimental", prev.material3ExpressiveExperimental, s.material3ExpressiveExperimental)
         putB("scrollRevealExperimental", prev.scrollRevealExperimental, s.scrollRevealExperimental)
         putB("proCraftEnabled", prev.proCraftEnabled, s.proCraftEnabled)
+        putS("proCraftDockOrder", prev.proCraftDockOrder, s.proCraftDockOrder)
+        putB("proCraftExtendFirst", prev.proCraftExtendFirst, s.proCraftExtendFirst)
+        putS("proCraftControlSize", prev.proCraftControlSize.name, s.proCraftControlSize.name)
+        putS("proCraftAccent", prev.proCraftAccent?.name.orEmpty(), s.proCraftAccent?.name.orEmpty())
         putS("proCraftHiddenElements", prev.proCraftHiddenElements, s.proCraftHiddenElements)
         putS("aiApiKey", prev.aiApiKey, s.aiApiKey)
         putS("aiModelName", prev.aiModelName, s.aiModelName)

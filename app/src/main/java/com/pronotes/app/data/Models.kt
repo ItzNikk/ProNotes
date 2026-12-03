@@ -128,6 +128,7 @@ sealed class ItemDoc {
         val font: String = "SANS", val bold: Boolean = false, val italic: Boolean = false,
         val underline: Boolean = false, val gradient: Int? = null, val align: String = "LEFT",
         val rot: Float = 0f, val customFontPath: String = "",
+        val equationInkIndices: List<Int> = emptyList(),
     ) : ItemDoc()
 
     @Immutable

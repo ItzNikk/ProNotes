@@ -487,7 +487,6 @@ internal fun InlinePageTextEditor(
 
     val toolDefaults = vm.settingsFlow.value.toolDefaults
     val autoSpellCheck = toolDefaults.autoSpellCheck
-    val showGuideLine = toolDefaults.alignGuideLine
 
     val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val hasExternalKeyboard = remember(context) {
@@ -813,23 +812,6 @@ internal fun InlinePageTextEditor(
                     }
                 },
         ) {
-            // Subtle writing guide baseline under text lines when guide line is enabled
-            if (showGuideLine && !edit.isFullPage) {
-                Canvas(Modifier.fillMaxSize()) {
-                    val lineStepPx = (fontSize * zoomScale * 1.15f).coerceIn(22f, 260f)
-                    val firstY = (fontSize * zoomScale * 1.06f + 6.dp.toPx()).coerceAtMost(size.height - 4f)
-                    var gy = firstY
-                    while (gy < size.height - 4f) {
-                        drawLine(
-                            color = frameBlue.copy(alpha = 0.24f),
-                            start = Offset(8.dp.toPx(), gy),
-                            end = Offset(size.width - 8.dp.toPx(), gy),
-                            strokeWidth = 1.2.dp.toPx(),
-                        )
-                        gy += lineStepPx
-                    }
-                }
-            }
             // Native Android EditText: 100% transparent direct-on-page pointer, supports soft/hardware keyboard AND native API 33+ stylus-to-text
             AndroidView(
                 modifier = Modifier

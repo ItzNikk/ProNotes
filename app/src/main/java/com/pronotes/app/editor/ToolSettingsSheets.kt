@@ -667,9 +667,6 @@ private fun PenCardContent(vm: EditorViewModel, darkUi: Boolean, fgColor: Color)
         SheetToggleLine("Align to nearby paper rules", s.toolDefaults.alignHandwriting, fgColor) { enabled ->
             store.update { it.copy(toolDefaults = it.toolDefaults.copy(alignHandwriting = enabled)) }
         }
-        SheetToggleLine("Show writing guide line", s.toolDefaults.alignGuideLine, fgColor) { enabled ->
-            store.update { it.copy(toolDefaults = it.toolDefaults.copy(alignGuideLine = enabled)) }
-        }
         SheetToggleLine("Dynamic bold (large strokes → bold)", s.toolDefaults.dynamicBoldHandwriting, fgColor) { enabled ->
             store.update { it.copy(toolDefaults = it.toolDefaults.copy(dynamicBoldHandwriting = enabled)) }
         }
@@ -2503,15 +2500,12 @@ private fun AutoTextCardContent(vm: EditorViewModel, fgColor: Color) {
     val settings by vm.settingsFlow.collectAsStateWithLifecycle()
     val td = settings.toolDefaults
     Text(
-        "Write naturally above the guide line — pauses automatically convert your handwriting into editable text with spell check and dynamic bold.",
+        "Write naturally — pauses automatically convert your handwriting into editable text with spell check and dynamic bold.",
         style = MaterialTheme.typography.bodySmall,
         color = fgColor.copy(alpha = 0.78f),
     )
     SheetToggleLine("Align converted text to paper lines", td.alignHandwriting, fgColor) { enabled ->
         store.update { it.copy(toolDefaults = it.toolDefaults.copy(alignHandwriting = enabled)) }
-    }
-    SheetToggleLine("Show writing guide line under text", td.alignGuideLine, fgColor) { enabled ->
-        store.update { it.copy(toolDefaults = it.toolDefaults.copy(alignGuideLine = enabled)) }
     }
     SheetToggleLine("Dynamic bold (auto-bold large writing)", td.dynamicBoldHandwriting, fgColor) { enabled ->
         store.update { it.copy(toolDefaults = it.toolDefaults.copy(dynamicBoldHandwriting = enabled)) }

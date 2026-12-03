@@ -343,6 +343,8 @@ internal fun TopBar(
     val dividerColor = fgColor.copy(alpha = 0.20f)
     val compact = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 540
     val automaticHandwriting = vm.settingsFlow.collectAsState().value.toolDefaults.autoHandwriting
+    val craftScale = if (settings.proCraftEnabled) settings.proCraftControlSize.scale else 1f
+    val craftTint = settings.proCraftAccent?.takeIf { settings.proCraftEnabled }?.let { Color(it.argb) }
 
     val proHidden = remember(settings.proCraftEnabled, settings.proCraftHiddenElements) {
         if (settings.proCraftEnabled) settings.proCraftHiddenElements.split(',').toSet() else emptySet()
@@ -465,59 +467,62 @@ internal fun TopBar(
             Spacer(Modifier.width(3.dp))
         }
 
-        if ("editor_ai_btn" !in proHidden) {
-            val aiInteraction = remember { MutableInteractionSource() }
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .tactilePressScale(aiInteraction, pressedScale = 0.88f)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.tertiary.copy(alpha = 0.18f))
-                    .clickable(
-                        interactionSource = aiInteraction,
-                        indication = androidx.compose.foundation.LocalIndication.current,
-                        role = Role.Button,
-                        onClickLabel = "Study AI",
-                    ) { vm.showAiSheet = true },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    Icons.Outlined.AutoAwesome,
-                    contentDescription = "Study AI",
-                    tint = MaterialTheme.colorScheme.tertiary,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-            Spacer(Modifier.width(3.dp))
-        }
-
-        if (!vm.readOnly && vm.currentPage?.isWhiteboard != true && "editor_extend_btn" !in proHidden) {
-            val extendInteraction = remember { MutableInteractionSource() }
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .tactilePressScale(extendInteraction, pressedScale = 0.88f)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(
-                        if (vm.manualExtendMode) MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
-                        else Color.White.copy(alpha = 0.08f),
+        val aiFirst = !settings.proCraftEnabled || !settings.proCraftExtendFirst
+        for (aiAction in listOf(aiFirst, !aiFirst)) {
+            if (aiAction && "editor_ai_btn" !in proHidden) {
+                val aiInteraction = remember { MutableInteractionSource() }
+                Box(
+                    modifier = Modifier
+                        .size((34 * craftScale).dp)
+                        .tactilePressScale(aiInteraction, pressedScale = 0.88f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.tertiary.copy(alpha = 0.18f))
+                        .clickable(
+                            interactionSource = aiInteraction,
+                            indication = androidx.compose.foundation.LocalIndication.current,
+                            role = Role.Button,
+                            onClickLabel = "Study AI",
+                        ) { vm.showAiSheet = true },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Outlined.AutoAwesome,
+                        contentDescription = "Study AI",
+                        tint = craftTint ?: MaterialTheme.colorScheme.tertiary,
+                        modifier = Modifier.size((18 * craftScale).dp),
                     )
-                    .clickable(
-                        interactionSource = extendInteraction,
-                        indication = androidx.compose.foundation.LocalIndication.current,
-                        role = Role.Button,
-                        onClickLabel = "Extend page",
-                    ) { vm.manualExtendMode = !vm.manualExtendMode },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    if (vm.manualExtendMode) Icons.Filled.Check else Icons.Outlined.AspectRatio,
-                    contentDescription = if (vm.manualExtendMode) "Done extending page" else "Extend page",
-                    tint = if (vm.manualExtendMode) MaterialTheme.colorScheme.primary else fgColor,
-                    modifier = Modifier.size(18.dp),
-                )
+                }
+                Spacer(Modifier.width(3.dp))
             }
-            Spacer(Modifier.width(3.dp))
+
+            if (!aiAction && !vm.readOnly && vm.currentPage?.isWhiteboard != true && "editor_extend_btn" !in proHidden) {
+                val extendInteraction = remember { MutableInteractionSource() }
+                Box(
+                    modifier = Modifier
+                        .size((34 * craftScale).dp)
+                        .tactilePressScale(extendInteraction, pressedScale = 0.88f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(
+                            if (vm.manualExtendMode) MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
+                            else Color.White.copy(alpha = 0.08f),
+                        )
+                        .clickable(
+                            interactionSource = extendInteraction,
+                            indication = androidx.compose.foundation.LocalIndication.current,
+                            role = Role.Button,
+                            onClickLabel = "Extend page",
+                        ) { vm.manualExtendMode = !vm.manualExtendMode },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        if (vm.manualExtendMode) Icons.Filled.Check else Icons.Outlined.AspectRatio,
+                        contentDescription = if (vm.manualExtendMode) "Done extending page" else "Extend page",
+                        tint = craftTint ?: if (vm.manualExtendMode) MaterialTheme.colorScheme.primary else fgColor,
+                        modifier = Modifier.size((18 * craftScale).dp),
+                    )
+                }
+                Spacer(Modifier.width(3.dp))
+            }
         }
 
         Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(22.dp).background(dividerColor))

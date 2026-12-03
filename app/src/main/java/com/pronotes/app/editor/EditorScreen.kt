@@ -219,7 +219,6 @@ import com.pronotes.app.ui.AppToggle
 import com.pronotes.app.ui.ColorEditorDialog
 import com.pronotes.app.ui.LocalReduceEffects
 import com.pronotes.app.ui.LocalReduceMotion
-import com.pronotes.app.ui.AiParticlesOverlay
 import com.pronotes.app.ui.ProButtonPalette
 import com.pronotes.app.ui.sharedCardElement
 import com.pronotes.app.ui.ProIcon
@@ -2385,7 +2384,9 @@ private fun EditorHandwritingGlowOverlay(
     reduceEffects: Boolean,
 ) {
     val inkGlow = vm.handwritingGlow
-    LaunchedEffect(vm.lastConvertedTextReveal, canvas) {
+    val reduceMotion = LocalReduceMotion.current
+    LaunchedEffect(vm.lastConvertedTextReveal, canvas, reduceMotion) {
+        if (reduceMotion) return@LaunchedEffect
         val reveal = vm.lastConvertedTextReveal ?: return@LaunchedEffect
         canvas?.layer?.playTextReveal(reveal.first, reveal.second)
     }

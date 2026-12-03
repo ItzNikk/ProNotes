@@ -124,7 +124,16 @@ object ProMotion {
     fun <T> quickTween(reduceMotion: Boolean, durationMs: Int = 210): FiniteAnimationSpec<T> =
         if (reduceMotion) snap() else tween(durationMillis = durationMs, easing = FastOutSlowInEasing)
 
-    /** Forward screen navigation enter (single-frame crisp fade). */
+    fun documentEnter(reduceMotion: Boolean, reduceEffects: Boolean): EnterTransition {
+        if (reduceMotion) return EnterTransition.None
+        val fade = fadeIn(tween(240, easing = FastOutSlowInEasing))
+        return if (reduceEffects) fade else fade + scaleIn(
+            initialScale = 0.985f,
+            animationSpec = tween(260, easing = FastOutSlowInEasing),
+        )
+    }
+
+    /** Forward screen navigation enter. */
     fun screenEnter(
         reduceMotion: Boolean,
         mode: PerformanceMode = PerformanceMode.BALANCED,

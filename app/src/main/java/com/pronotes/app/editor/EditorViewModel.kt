@@ -1193,7 +1193,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
     fun setItems(page: Int, items0: List<PageItem>) {
         touched()
         val p = pages.getOrNull(page) ?: return
-        pages[page] = p.copy(items = items0)
+        pages[page] = p.copy(items = items0.withValidMathAnswers(p.items))
         dirtyPageIds += p.id
         scheduleSave()
     }
@@ -1209,7 +1209,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
     private fun replacePageItems(changes: Map<Int, List<PageItem>>) {
         changes.forEach { (index, items) ->
             val page = pages[index]
-            pages[index] = page.copy(items = items)
+            pages[index] = page.copy(items = items.withValidMathAnswers())
             dirtyPageIds += page.id
         }
     }
@@ -1652,29 +1652,48 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
                         pendingInk[id]?.removeAll(line.toSet())
                     }
                 } else if (options.writeToMath && current != null && surviving.isNotEmpty()) {
-                    val idx = pages.indexOfFirst { it.id == id }
-                    val hw = recognizePageHandwriting(current)
-                    val eqLine = hw.lines().lastOrNull { it.contains('=') }?.trim()
-                    val solved = eqLine?.let { MathSolver.solveExpression(it) }
-                    if (solved != null && idx >= 0) {
-                        val answer = solved.substringAfterLast('=').trim()
-                        if (answer.isNotBlank()) {
-                            val union = RectF(surviving.first().bounds)
-                            surviving.forEach { union.union(it.bounds) }
-                            beginEdit(idx)
-                            val filtered = current.items.filterNot {
-                                it is TextItem && it.color == 0xFFFF9500.toInt() && kotlin.math.abs(it.y - union.top) < 80f
-                            }
-                            val item = TextItem(
-                                id = ItemIds.next(),
-                                x = (union.right + 14f).coerceIn(24f, (current.width - 180f).coerceAtLeast(24f)),
-                                y = union.top.coerceIn(24f, (current.height - 80f).coerceAtLeast(24f)),
-                                text = answer,
-                                color = 0xFFFF9500.toInt(),
-                                size = 38f,
-                            )
-                            applyItems(idx, filtered + item)
+                    val freshIds = surviving.mapTo(hashSetOf()) { it.id }
+                    val ink = current.items.filterIsInstance<InkItem>().filterNot { it.isHighlighter }
+                    for (line in handwritingLines(ink).filter { group -> group.any { it.id in freshIds } }) {
+                        val equation = recognizePageHandwriting(current.copy(items = line))
+                        val expression = equation.removeSuffix("=").trim()
+                        val solved = if (equation.endsWith("=") && '=' !in expression) {
+                            MathSolver.solveExpression(expression)
+                        } else if (equation.matches(Regex("[^=]+=[^=]+")) &&
+                            Regex("[a-zA-Z]").containsMatchIn(equation)) {
+                            MathSolver.solveExpression(equation)
+                        } else null
+                        if (solved == null) continue
+                        val idx = pages.indexOfFirst { it.id == id }
+                        val latest = pages.getOrNull(idx) ?: continue
+                        if (penActive || !latest.items.containsAll(line)) continue
+                        val sources = line.map { it.id }
+                        val bounds = RectF(line.first().bounds)
+                        line.forEach { bounds.union(it.bounds) }
+                        val heights = line.map { it.bounds.height() }
+                            .filter { it >= bounds.height() * 0.35f }.sorted()
+                        val size = ((heights.getOrNull(heights.size / 2) ?: bounds.height()) * 1.3f)
+                            .coerceIn(10f, 180f)
+                        var item = TextItem(
+                            id = ItemIds.next(),
+                            x = bounds.right + size * 0.24f,
+                            y = bounds.bottom - size,
+                            text = solved.substringAfterLast('=').trim(),
+                            color = line.last().stroke.brush.colorIntArgb,
+                            size = size,
+                            style = TextStyleSpec(font = TextFont.CURSIVE),
+                            equationInkIds = sources,
+                        )
+                        if (!latest.isWhiteboard && item.bounds.right > latest.width) {
+                            item = item.copy(x = bounds.left, y = bounds.bottom + size * 0.15f)
                         }
+                        if (!latest.isWhiteboard && item.bounds.bottom > latest.height) continue
+                        val items = latest.items.filterNot {
+                            it is TextItem && it.equationInkIds.any(sources::contains)
+                        }
+                        beginEdit(idx)
+                        applyItems(idx, items + item)
+                        lastConvertedTextReveal = item.id to item.text.length
                     }
                     pendingInk[id]?.removeAll(surviving.toSet())
                 }

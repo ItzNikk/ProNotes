@@ -48,6 +48,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -63,7 +64,7 @@ import com.pronotes.app.ui.AppSurface
 import com.pronotes.app.ui.SurfaceRole
 import com.pronotes.app.ui.aiAuroraBorder
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -206,14 +207,18 @@ fun AiAssistantSheet(
                 }
             }
             AiTask.ASK -> {
-                val qWords = question.lowercase().split(Regex("[^a-z0-9]+")).filter { it.length >= 3 && it !in stopWords }
+                val qWords = question.lowercase().split(Regex("[^\\p{L}\\p{N}]+"))
+                    .filter { it.length >= 2 && it !in stopWords }.toSet()
                 val hits = if (qWords.isEmpty()) ranked.take(4)
                 else rawLines
-                    .map { l -> l to qWords.count { w -> l.lowercase().contains(w) } }
+                    .map { line ->
+                        val words = line.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).toSet()
+                        line to qWords.intersect(words).sumOf { word -> 1.0 / (freq[word] ?: 1) }
+                    }
                     .filter { it.second > 0 }
                     .sortedByDescending { it.second }
                     .map { it.first }
-                    .ifEmpty { ranked.take(3) }
+                if (hits.isEmpty()) return "The notebook has no matching passage for this question."
                 val heading = if (question.isBlank()) "Top Highlights:" else "Best matches for \"$question\":"
                 "$heading\n\n• ${hits.distinct().take(5).joinToString("\n• ")}"
             }
@@ -284,25 +289,34 @@ fun AiAssistantSheet(
     val clipboard = LocalClipboardManager.current
 
     fun execute() {
+        if (busy) return
+        val task = selectedTask
+        val question = prompt.trim()
         busy = true
         statusNote = null
         output = ""
         scope.launch {
             try {
+                if (task == AiTask.MATH && question.isNotBlank()) {
+                    MathSolver.solveExpression(question)?.let {
+                        output = it
+                        return@launch
+                    }
+                }
                 val source = collectNotebookContext()
-                val (cloud, cloudErr) = runGeminiIfConfigured(selectedTask, source, prompt)
+                val (cloud, cloudErr) = runGeminiIfConfigured(task, source, question)
                 if (cloud != null) {
                     output = cloud
                     busy = false
                     return@launch
                 }
                 if (!activePack.builtIn && source.isNotBlank()) {
-                    val instruction = when (selectedTask) {
+                    val instruction = when (task) {
                         AiTask.SUMMARIZE -> "Summarize these study notes clearly in concise bullet points."
                         AiTask.REVISE -> "List the most important revision topics, definitions, and formulas from these notes."
                         AiTask.FLASHCARDS -> "Create 5 concise Q&A flashcards from these notes."
                         AiTask.MATH -> "Solve the math expressions or problems in these notes step by step. ${prompt.takeIf { it.isNotBlank() } ?: ""}"
-                        AiTask.ASK -> prompt.ifBlank { "Explain the key points of these notes." }
+                        AiTask.ASK -> question.ifBlank { "Explain the key points of these notes." }
                     }
                     val (llmOut, llmErr) = OnDeviceAiModelManager.generateWithActiveLlm(
                         context = context,
@@ -319,11 +333,12 @@ fun AiAssistantSheet(
                     }
                     statusNote = listOfNotNull(cloudErr, llmErr).joinToString(" · ").takeIf { it.isNotBlank() }
                 } else {
-                    delay(260)
                     statusNote = cloudErr
                 }
-                output = runLocalStudyEngine(selectedTask, source, prompt)
-            } catch (t: Throwable) {
+                output = withContext(Dispatchers.Default) { runLocalStudyEngine(task, source, question) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (t: Exception) {
                 statusNote = "AI error: ${t.message ?: "unexpected error"}"
                 if (output.isBlank()) {
                     output = "Switched to safe fallback. Try again or pick another model."
@@ -339,13 +354,10 @@ fun AiAssistantSheet(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background.copy(alpha = 0.78f))
+            .background(if (busy) Color(0xF20B0716) else MaterialTheme.colorScheme.background.copy(alpha = 0.90f))
             .pointerInput(Unit) {},
     ) {
-        AiParticlesOverlay(
-            modifier = Modifier.fillMaxSize(),
-            intensity = if (busy) 0.95f else 0.55f,
-        )
+        if (busy) AiParticlesOverlay(Modifier.fillMaxSize(), intensity = 0.95f)
 
         Column(
             modifier = Modifier

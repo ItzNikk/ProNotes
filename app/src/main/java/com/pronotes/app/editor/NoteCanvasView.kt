@@ -211,65 +211,9 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
             if (field == Tool.LASER && value != Tool.LASER) layer.clearLasers()
             field = value
             layer.hoverDot = null; layer.hoverAt = null
-            layer.guideLinePage = -1
             layer.invalidate()
         }
 
-    internal fun guideLineBandHeight(p: Page): Float {
-        val g = p.lineScale.coerceIn(0.6f, 2.0f)
-        val step = when (p.paper) {
-            com.pronotes.app.data.PaperStyle.NARROW -> 38f * g
-            com.pronotes.app.data.PaperStyle.COLLEGE -> 42f * g
-            com.pronotes.app.data.PaperStyle.WIDE -> 64f * g
-            com.pronotes.app.data.PaperStyle.HANDWRITING,
-            com.pronotes.app.data.PaperStyle.SEYES,
-            com.pronotes.app.data.PaperStyle.CALLIGRAPHY -> 56f * g
-            else -> 52f * g
-        }
-        return (step * 0.66f).coerceIn(24f, 64f)
-    }
-
-    internal fun defaultGuideBaselineY(p: Page): Float {
-        val g = p.lineScale.coerceIn(0.6f, 2.0f)
-        val y = when (p.paper) {
-            com.pronotes.app.data.PaperStyle.NARROW -> 160f + 38f * g
-            com.pronotes.app.data.PaperStyle.COLLEGE -> 170f + 42f * g
-            com.pronotes.app.data.PaperStyle.WIDE -> 190f + 64f * g
-            com.pronotes.app.data.PaperStyle.RULED,
-            com.pronotes.app.data.PaperStyle.CORNELL,
-            com.pronotes.app.data.PaperStyle.LEGAL,
-            com.pronotes.app.data.PaperStyle.HANDWRITING,
-            com.pronotes.app.data.PaperStyle.SEYES,
-            com.pronotes.app.data.PaperStyle.CALLIGRAPHY -> 180f + 52f * g
-            else -> 220f
-        }
-        return y.coerceIn(64f, (p.height - 48f).coerceAtLeast(64f))
-    }
-
-    internal fun snapGuideBaselineY(p: Page, rawY: Float): Float {
-        val g = p.lineScale.coerceIn(0.6f, 2.0f)
-        val (start, step) = when (p.paper) {
-            com.pronotes.app.data.PaperStyle.RULED,
-            com.pronotes.app.data.PaperStyle.CORNELL,
-            com.pronotes.app.data.PaperStyle.LEGAL,
-            com.pronotes.app.data.PaperStyle.MEETING,
-            com.pronotes.app.data.PaperStyle.STUDY,
-            com.pronotes.app.data.PaperStyle.DAILY,
-            com.pronotes.app.data.PaperStyle.TODO,
-            com.pronotes.app.data.PaperStyle.PLANNER,
-            com.pronotes.app.data.PaperStyle.TWO_COLUMN -> 180f to (52f * g)
-            com.pronotes.app.data.PaperStyle.NARROW -> 160f to (38f * g)
-            com.pronotes.app.data.PaperStyle.COLLEGE -> 170f to (42f * g)
-            com.pronotes.app.data.PaperStyle.WIDE -> 190f to (64f * g)
-            com.pronotes.app.data.PaperStyle.GRID,
-            com.pronotes.app.data.PaperStyle.DOTTED -> 40f to (40f * g)
-            com.pronotes.app.data.PaperStyle.SMALL_GRID,
-            com.pronotes.app.data.PaperStyle.GRAPH -> 24f to (24f * g)
-            else -> return rawY.coerceIn(56f, (p.height - 32f).coerceAtLeast(56f))
-        }
-        val idx = ((rawY - start) / step).roundToInt().coerceAtLeast(0)
-        return (start + idx * step).coerceIn(56f, (p.height - 32f).coerceAtLeast(56f))
-    }
 
     /** Waiting for a dragged box (new flashcard) or a tap (other end of an ink link). */
     var capturing = false
@@ -466,16 +410,6 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                     if (added.isEmpty()) continue
                     host.beginEdit(pi)
                     updatePage(pi, p.items + added)
-                    // Keep the writing guide line aligned directly beneath the finished stroke baseline
-                    if (settings.toolDefaults.alignGuideLine &&
-                        (tool == Tool.AUTO_TEXT || (tool == Tool.PEN && (settings.toolDefaults.alignHandwriting || settings.toolDefaults.autoHandwriting)))
-                    ) {
-                        val lastInk = added.last()
-                        layer.guideLinePage = pi
-                        layer.guideLineX = lastInk.bounds.left
-                        layer.guideLineY = snapGuideBaselineY(p, lastInk.bounds.bottom + 4f)
-                        layer.invalidate()
-                    }
                     val boxes = pages.getOrNull(pi)?.items?.filterIsInstance<WriteBoxItem>().orEmpty()
                     if (autoTextAdded.isNotEmpty()) {
                         host.onFreshInk(pi, autoTextAdded)
@@ -637,8 +571,9 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
 
     internal fun updatePage(index: Int, items: List<PageItem>) {
         val p = pages.getOrNull(index) ?: return
-        pages = pages.toMutableList().also { it[index] = p.copy(items = items) }
-        host.setItems(index, items)
+        val validItems = items.withValidMathAnswers(p.items)
+        pages = pages.toMutableList().also { it[index] = p.copy(items = validItems) }
+        host.setItems(index, validItems)
         layer.invalidate()
     }
 
@@ -1875,18 +1810,6 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                     if (hitBox != null) {
                         removeCallbacks(autoConvertRunnable)
                         host.onSelectWriteBox(activePage, hitBox.id)
-                    }
-                }
-                if (settings.toolDefaults.alignGuideLine && (t == Tool.AUTO_TEXT || (t == Tool.PEN && (settings.toolDefaults.alignHandwriting || settings.toolDefaults.autoHandwriting)))) {
-                    val curP = pages.getOrNull(activePage)
-                    if (curP != null) {
-                        val sameLine = layer.guideLinePage == activePage && abs((wy + 20f) - layer.guideLineY) < 42f
-                        layer.guideLinePage = activePage
-                        layer.guideLineX = wx
-                        if (!sameLine) {
-                            layer.guideLineY = snapGuideBaselineY(curP, wy + 22f)
-                        }
-                        layer.invalidate()
                     }
                 }
                 startInk(e, pid, t)
@@ -3571,19 +3494,6 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
             (host.hoverInk() ?: (0xFF3D6CF4.toInt() to 6f)).let { (c, s) -> Triple(x, y, c to s * scale) }
         } else {
             null
-        }
-        // Update writing guide line position when hovering in Auto-Text or Align Handwriting mode
-        if (!erasing && !penBtnTransformActive && settings.toolDefaults.alignGuideLine &&
-            (tool == Tool.AUTO_TEXT || (tool == Tool.PEN && settings.toolDefaults.alignHandwriting))
-        ) {
-            val (ddx, ddy) = toDoc(x, y)
-            val pi = pageAt(ddx, ddy)
-            if (pi in pages.indices) {
-                val (lx, ly) = toLocal(x, y, pi)
-                layer.guideLinePage = pi
-                layer.guideLineX = lx
-                layer.guideLineY = ly + 22f
-            }
         }
         layer.invalidate()
         // Some pens never send HOVER_EXIT: drop the dot when hover reports stop.

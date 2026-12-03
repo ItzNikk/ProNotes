@@ -397,6 +397,9 @@ object InkCodec {
                     underline = item.style.underline, gradient = item.style.gradient, align = item.style.align.name,
                     rot = item.rot,
                     customFontPath = item.style.customFontPath,
+                    equationInkIndices = item.equationInkIds.map { id ->
+                        page.items.indexOfFirst { it is InkItem && it.id == id }
+                    },
                 )
                 is FillItem -> ItemDoc.Fill(item.points.toList(), item.color, item.dx, item.dy)
                 is ImageItem -> ItemDoc.Image(item.file, item.x, item.y, item.w, item.h, item.rot)
@@ -428,6 +431,7 @@ object InkCodec {
         for (item in doc.items) {
             if (item is ItemDoc.MindNode) nodeIds[item.nodeId] = ItemIds.next()
         }
+        val inkIds = doc.items.map { if (it is ItemDoc.Ink) ItemIds.next() else null }
         return Page(
             id = doc.id,
             width = doc.width,
@@ -445,7 +449,7 @@ object InkCodec {
             extRight = doc.extRight,
             extTop = doc.extTop,
             extBottom = doc.extBottom,
-            items = doc.items.mapNotNull { item ->
+            items = doc.items.mapIndexedNotNull { index, item ->
                 runCatching<PageItem> {
                     when (item) {
                         is ItemDoc.Ink -> {
@@ -454,7 +458,7 @@ object InkCodec {
                                 Brushes.family(item.brush.family), item.brush.color, item.brush.size, item.brush.epsilon,
                             )
                             InkItem(
-                                id = ItemIds.next(),
+                                id = checkNotNull(inkIds[index]),
                                 stroke = Stroke(brush, decodeInputs(item.inputs)),
                                 dx = item.dx,
                                 dy = item.dy,
@@ -470,6 +474,7 @@ object InkCodec {
                                 customFontPath = item.customFontPath,
                             ),
                             item.rot,
+                            item.equationInkIndices.map { inkIds.getOrNull(it) ?: -1L },
                         )
                         is ItemDoc.Fill -> FillItem(ItemIds.next(), item.points.toFloatArray(), item.color, item.dx, item.dy)
                         is ItemDoc.Image -> ImageItem(ItemIds.next(), item.file, item.x, item.y, item.w, item.h, item.rot)
@@ -552,7 +557,7 @@ object InkCodec {
                         }
                     }
                 }.getOrNull()
-            },
+            }.withValidMathAnswers(),
         )
     }
 }

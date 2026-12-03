@@ -32,7 +32,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberCoroutineScope
+
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -43,11 +43,17 @@ import com.llamatik.core.platform.LlamaBridge
 import com.pronotes.app.ui.AppDialog
 import com.pronotes.app.ui.AppSurface
 import com.pronotes.app.ui.SurfaceRole
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.isActive
+
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -86,7 +92,7 @@ object OnDeviceAiModelManager {
             family = "HuggingFaceTB · Q4_K_M GGUF",
             description = "Ultra-tiny open-source LLM (~92 MB) — runs smoothly on almost any device.",
             sizeLabel = "~92 MB",
-            downloadUrl = "https://huggingface.co/unsloth/SmolLM2-135M-Instruct-GGUF/resolve/main/smollm2-135m-instruct-q4_k_m.gguf",
+            downloadUrl = "https://huggingface.co/unsloth/SmolLM2-135M-Instruct-GGUF/resolve/main/SmolLM2-135M-Instruct-Q4_K_M.gguf",
         ),
         AiModelPack(
             id = "smollm2_360m_q4",
@@ -94,7 +100,7 @@ object OnDeviceAiModelManager {
             family = "HuggingFaceTB · Q4_K_M GGUF",
             description = "Ultra-lightweight open-source LLM for quick summaries & Q&A on any phone.",
             sizeLabel = "~271 MB",
-            downloadUrl = "https://huggingface.co/unsloth/SmolLM2-360M-Instruct-GGUF/resolve/main/smollm2-360m-instruct-q4_k_m.gguf",
+            downloadUrl = "https://huggingface.co/unsloth/SmolLM2-360M-Instruct-GGUF/resolve/main/SmolLM2-360M-Instruct-Q4_K_M.gguf",
         ),
         AiModelPack(
             id = "qwen25_05b_q4",
@@ -137,6 +143,7 @@ object OnDeviceAiModelManager {
     private val _downloadStatus = MutableStateFlow("")
     val downloadStatus: StateFlow<String> = _downloadStatus
 
+    private val downloadScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var downloadJob: Job? = null
     private var loadedModelPath: String? = null
 
@@ -149,7 +156,7 @@ object OnDeviceAiModelManager {
     fun refresh(context: Context) {
         val dir = modelsDir(context)
         val onDisk = dir.listFiles()
-            ?.filter { it.isFile && it.extension == "gguf" && it.length() > 1_000_000L }
+            ?.filter { it.extension == "gguf" && isModelFile(it) }
             ?.map { it.nameWithoutExtension }
             ?.toSet()
             ?: emptySet()
@@ -182,88 +189,93 @@ object OnDeviceAiModelManager {
 
     fun cancelDownload() {
         downloadJob?.cancel()
-        downloadJob = null
-        _downloadingId.value = null
-        _downloadProgress.value = 0f
-        _downloadStatus.value = "Download cancelled"
     }
 
-    suspend fun downloadModel(context: Context, pack: AiModelPack) {
-        if (_downloadingId.value != null || pack.builtIn || pack.downloadUrl.isBlank()) return
-        _downloadingId.value = pack.id
-        _downloadProgress.value = 0f
-        _downloadStatus.value = "Connecting to Hugging Face…"
-
-        val target = modelFile(context, pack.id)
-        val partFile = File(modelsDir(context), "${pack.id}.gguf.part")
-
-        withContext(Dispatchers.IO) {
-            downloadJob = coroutineContext[Job]
-            runCatching {
-                var currentUrl = pack.downloadUrl
-                var conn: HttpURLConnection? = null
-                for (redirect in 0..5) {
-                    val c = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
-                        instanceFollowRedirects = true
-                        connectTimeout = 15000
-                        readTimeout = 30000
-                        setRequestProperty("User-Agent", "ProNotes-Android")
-                    }
-                    val code = c.responseCode
-                    if (code in 300..399) {
-                        val loc = c.getHeaderField("Location")
-                        c.disconnect()
-                        if (loc.isNullOrBlank()) break
-                        currentUrl = loc
-                    } else {
-                        conn = c
-                        break
+    fun enqueueDownload(context: Context, packs: List<AiModelPack>) {
+        if (downloadJob != null) return
+        val app = context.applicationContext
+        val queue = packs.filter { !it.builtIn && it.id !in _installedIds.value }
+        if (queue.isEmpty()) return
+        val job = downloadScope.launch(start = CoroutineStart.LAZY) {
+            val failures = mutableListOf<String>()
+            try {
+                for (pack in queue) {
+                    _downloadingId.value = pack.id
+                    _downloadProgress.value = 0f
+                    _downloadStatus.value = "Connecting for ${pack.name}"
+                    try {
+                        withContext(Dispatchers.IO) { downloadFile(app, pack) }
+                        refresh(app)
+                        if (queue.size == 1) selectModel(app, pack.id)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        failures += "${pack.name}: ${failure.message ?: "Network error"}"
                     }
                 }
-                val activeConn = conn ?: error("Connection failed")
-                if (activeConn.responseCode !in 200..299) {
-                    error("HTTP ${activeConn.responseCode}")
-                }
-                val totalBytes = activeConn.contentLengthLong.coerceAtLeast(1L)
-                activeConn.inputStream.use { inp ->
-                    FileOutputStream(partFile).use { out ->
-                        val buf = ByteArray(32 * 1024)
-                        var readSum = 0L
-                        while (isActive) {
-                            val n = inp.read(buf)
-                            if (n <= 0) break
-                            out.write(buf, 0, n)
-                            readSum += n
-                            val pct = (readSum.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
-                            _downloadProgress.value = pct
-                            val mbDone = readSum / (1024f * 1024f)
-                            val mbTot = totalBytes / (1024f * 1024f)
-                            _downloadStatus.value = String.format("%.1f / %.1f MB", mbDone, mbTot)
-                        }
-                    }
-                }
-                activeConn.disconnect()
-                if (!isActive) {
-                    partFile.delete()
-                } else {
-                    if (target.exists()) target.delete()
-                    partFile.renameTo(target)
-                    _downloadStatus.value = "Downloaded ${pack.name}"
-                }
-            }.onFailure { err ->
-                partFile.delete()
-                _downloadStatus.value = "Download failed: ${err.message ?: "network error"}"
+                _downloadStatus.value = if (failures.isEmpty()) {
+                    if (queue.size == 1) "Downloaded ${queue.first().name}" else "All models downloaded"
+                } else failures.joinToString("\n")
+            } catch (cancelled: CancellationException) {
+                _downloadStatus.value = "Download cancelled"
+                throw cancelled
+            } finally {
+                downloadJob = null
+                _downloadingId.value = null
+                _downloadProgress.value = 0f
             }
         }
-
-        downloadJob = null
-        refresh(context)
-        if (target.exists() && target.length() > 1_000_000L) {
-            selectModel(context, pack.id)
-        }
-        _downloadingId.value = null
-        _downloadProgress.value = 0f
+        downloadJob = job
+        job.start()
     }
+
+    private suspend fun downloadFile(context: Context, pack: AiModelPack) {
+        val target = modelFile(context, pack.id)
+        val part = File(target.parentFile, "${target.name}.part")
+        val connection = (URL(pack.downloadUrl).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15_000
+            readTimeout = 30_000
+            setRequestProperty("User-Agent", "ProNotes-Android")
+            setRequestProperty("Accept-Encoding", "identity")
+        }
+        try {
+            check(connection.responseCode == HttpURLConnection.HTTP_OK) { "HTTP ${connection.responseCode}" }
+            val length = connection.contentLengthLong
+            check(length <= target.parentFile!!.usableSpace) { "Not enough free storage" }
+            var bytes = 0L
+            var reported = 0L
+            connection.inputStream.use { input ->
+                FileOutputStream(part).use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        output.write(buffer, 0, count)
+                        bytes += count
+                        if (bytes - reported >= 1024 * 1024) {
+                            reported = bytes
+                            if (length > 0) _downloadProgress.value = (bytes.toFloat() / length).coerceIn(0f, 1f)
+                            _downloadStatus.value = "${bytes / (1024 * 1024)} MB downloaded · ${pack.name}"
+                        }
+                    }
+                    output.fd.sync()
+                }
+            }
+            currentCoroutineContext().ensureActive()
+            check(length <= 0 || bytes == length) { "Incomplete download" }
+            check(isModelFile(part)) { "Invalid GGUF model" }
+            android.system.Os.rename(part.absolutePath, target.absolutePath)
+        } finally {
+            connection.disconnect()
+            part.delete()
+        }
+    }
+
+    private fun isModelFile(file: File): Boolean =
+        file.isFile && file.length() > 1_000_000L && runCatching {
+            file.inputStream().buffered().use { input -> "GGUF".all { input.read() == it.code } }
+        }.getOrDefault(false)
 
     fun activePack(context: Context): AiModelPack {
         val id = _activeModelId.value
@@ -333,7 +345,7 @@ object OnDeviceAiModelManager {
 @Composable
 fun AiModelsDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+
     LaunchedEffect(Unit) { OnDeviceAiModelManager.refresh(context) }
 
     val installed by OnDeviceAiModelManager.installedIds.collectAsStateWithLifecycle()
@@ -370,6 +382,13 @@ fun AiModelsDialog(onDismiss: () -> Unit) {
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary,
                     )
+                }
+                val missing = OnDeviceAiModelManager.catalog.filter { it.id !in installed && !it.builtIn }
+                if (missing.isNotEmpty()) {
+                    OutlinedButton(
+                        onClick = { OnDeviceAiModelManager.enqueueDownload(context, missing) },
+                        enabled = downloadingId == null,
+                    ) { Text("Download all missing models") }
                 }
                 OnDeviceAiModelManager.catalog.forEach { pack ->
                     val isInstalled = pack.id in installed
@@ -465,7 +484,7 @@ fun AiModelsDialog(onDismiss: () -> Unit) {
                                     } else {
                                         Button(
                                             onClick = {
-                                                scope.launch { OnDeviceAiModelManager.downloadModel(context, pack) }
+                                                OnDeviceAiModelManager.enqueueDownload(context, listOf(pack))
                                             },
                                             enabled = downloadingId == null,
                                             shape = CircleShape,

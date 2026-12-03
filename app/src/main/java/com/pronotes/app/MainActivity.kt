@@ -218,6 +218,7 @@ class MainActivity : ComponentActivity() {
                             onDispose { nav.removeOnDestinationChangedListener(listener) }
                         }
                         val reduceMotion = com.pronotes.app.ui.LocalReduceMotion.current
+                        val reduceEffects = com.pronotes.app.ui.LocalReduceEffects.current
                         val perfMode = com.pronotes.app.ui.LocalPerformanceMode.current
                         val motionStyle = com.pronotes.app.ui.LocalMotionStyle.current
                         val expressive = com.pronotes.app.ui.LocalMaterial3Expressive.current
@@ -320,7 +321,9 @@ class MainActivity : ComponentActivity() {
                                             )
                                         }
                                     }
-                                    composable("reader/{id}") { entry ->
+                                    composable("reader/{id}", enterTransition = {
+                                        com.pronotes.app.ui.ProMotion.documentEnter(reduceMotion, reduceEffects || perfMode == com.pronotes.app.data.PerformanceMode.MAXIMUM)
+                                    }) { entry ->
                                         val id = entry.arguments?.getString("id") ?: return@composable
                                         androidx.compose.runtime.CompositionLocalProvider(
                                             com.pronotes.app.ui.LocalAnimatedVisibilityScope provides this,
@@ -331,7 +334,9 @@ class MainActivity : ComponentActivity() {
                                             )
                                         }
                                     }
-                                    composable("editor/{id}") { entry ->
+                                    composable("editor/{id}", enterTransition = {
+                                        com.pronotes.app.ui.ProMotion.documentEnter(reduceMotion, reduceEffects || perfMode == com.pronotes.app.data.PerformanceMode.MAXIMUM)
+                                    }) { entry ->
                                         val id = entry.arguments?.getString("id") ?: return@composable
                                         androidx.compose.runtime.CompositionLocalProvider(
                                             com.pronotes.app.ui.LocalAnimatedVisibilityScope provides this,

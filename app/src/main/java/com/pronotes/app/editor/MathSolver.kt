@@ -16,6 +16,9 @@ import kotlin.math.tan
 object MathSolver {
     fun solveExpression(raw: String): String? {
         val trimmed = raw.trim()
+            .replace('−', '-').replace('–', '-').replace('—', '-')
+            .replace('×', '*').replace('÷', '/').replace('·', '*')
+            .replace("²", "^2").replace("³", "^3")
         if (trimmed.isBlank()) return null
 
         // Percentage helper: e.g. "20% of 150"
@@ -32,17 +35,10 @@ object MathSolver {
         }
 
         val cleaned = trimmed
-            .replace('×', '*')
-            .replace('÷', '/')
-            .replace('−', '-')
-            .replace('–', '-')
-            .replace('O', '0')
-            .replace('o', '0')
             .replace(Regex("(?<=\\d)[lI](?=\\d)|(?<=^)[lI](?=\\s*[+\\-*/])"), "1")
             .replace(Regex("(\\d|\\))\\s*[xX]\\s*(\\d|\\()"), "$1 * $2")
             .replace(Regex("(\\d)\\s*\\("), "$1*(")
-            .replace("=", "")
-            .replace("?", "")
+            .removeSuffix("?").trimEnd().removeSuffix("=")
             .trim()
         if (cleaned.isBlank() || !Regex("\\d").containsMatchIn(cleaned)) return null
         val value = runCatching { Parser(cleaned).parse() }.getOrNull() ?: return null
@@ -61,8 +57,8 @@ object MathSolver {
         val parts = eq.split("=", limit = 2)
         if (parts.size != 2) return null
         val varChar = Regex("[a-zA-Z]").find(eq)?.value?.firstOrNull() ?: return null
-        val lhs = parts[0].replace('−', '-').replace('–', '-').trim()
-        val rhs = parts[1].replace('−', '-').replace('–', '-').trim()
+        val lhs = parts[0].trim()
+        val rhs = parts[1].trim()
         if (lhs.isBlank() || rhs.isBlank()) return null
 
         fun evalAt(side: String, xVal: Double): Double? {
@@ -75,7 +71,12 @@ object MathSolver {
         val f0 = (evalAt(lhs, 0.0) ?: return null) - (evalAt(rhs, 0.0) ?: return null)
         val f1 = (evalAt(lhs, 1.0) ?: return null) - (evalAt(rhs, 1.0) ?: return null)
         val slope = f1 - f0
-        if (abs(slope) < 1e-9) return null
+        if (!slope.isFinite() || abs(slope) < 1e-9) return null
+        for (sample in listOf(-2.0, -1.0, 2.0, 3.0)) {
+            val actual = (evalAt(lhs, sample) ?: return null) - (evalAt(rhs, sample) ?: return null)
+            val expected = f0 + sample * slope
+            if (!actual.isFinite() || abs(actual - expected) > 1e-7 * maxOf(1.0, abs(expected))) return null
+        }
         val root = -f0 / slope
         if (!root.isFinite()) return null
         return "$eq  ⇒  $varChar = ${formatNum(root)}"

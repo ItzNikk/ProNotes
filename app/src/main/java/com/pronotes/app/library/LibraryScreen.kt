@@ -1,5 +1,7 @@
 package com.pronotes.app.library
 
+import com.pronotes.app.data.LibraryDockAction
+
 import android.net.Uri
 import com.pronotes.app.ui.scrollRevealItem
 import com.pronotes.app.ui.sharedCardElement
@@ -178,6 +180,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -269,15 +272,20 @@ internal fun LibraryDock(
     val readerHiddenByProCraft = dockSettings.proCraftEnabled &&
         "library_reader_tab" in dockSettings.proCraftHiddenElements.split(',')
     val hasReader = (onReader != null || inReader) && !readerHiddenByProCraft
-    val tabCount = if (hasReader) 6 else 5
-    val activeIndex = when {
-        searching -> if (hasReader) 4 else 3
-        inReader -> 3
-        section == Section.DOCUMENTS -> 0
-        section == Section.RECENT -> 1
-        section == Section.FAVORITES -> 2
-        else -> 0
+    val controls = LibraryDockAction.ordered(dockSettings.proCraftDockOrder.takeIf { dockSettings.proCraftEnabled }.orEmpty())
+        .filter { hasReader || it != LibraryDockAction.READER }
+    val tabCount = controls.size
+    val selected = when {
+        searching -> LibraryDockAction.SEARCH
+        inReader && hasReader -> LibraryDockAction.READER
+        section == Section.RECENT -> LibraryDockAction.RECENT
+        section == Section.FAVORITES -> LibraryDockAction.FAVORITES
+        else -> LibraryDockAction.DOCUMENTS
     }
+    val activeIndex = controls.indexOf(selected)
+    val controlScale = if (dockSettings.proCraftEnabled) dockSettings.proCraftControlSize.scale else 1f
+    val controlTint = dockSettings.proCraftAccent?.takeIf { dockSettings.proCraftEnabled }?.let { Color(it.argb) }
+    val tabHeight = ((if (expressive) 56f else 52f) * controlScale).coerceAtLeast(48f).dp
     var rowWidthPx by remember { mutableFloatStateOf(0f) }
     var dragX by remember { mutableFloatStateOf(-1f) }
     val tabWidthPx = if (rowWidthPx > 0f) rowWidthPx / tabCount else 0f
@@ -302,26 +310,17 @@ internal fun LibraryDock(
         else -> scheme.outlineVariant.copy(alpha = 0.45f)
     }
 
-    fun selectByIndex(idx: Int) {
-        if (hasReader) {
-            when (idx.coerceIn(0, tabCount - 1)) {
-                0 -> onSection(Section.DOCUMENTS)
-                1 -> onSection(Section.RECENT)
-                2 -> onSection(Section.FAVORITES)
-                3 -> onReader?.invoke()
-                4 -> onSearch()
-                5 -> onSettings()
-            }
-        } else {
-            when (idx.coerceIn(0, tabCount - 1)) {
-                0 -> onSection(Section.DOCUMENTS)
-                1 -> onSection(Section.RECENT)
-                2 -> onSection(Section.FAVORITES)
-                3 -> onSearch()
-                4 -> onSettings()
-            }
+    fun select(action: LibraryDockAction) {
+        when (action) {
+            LibraryDockAction.DOCUMENTS -> onSection(Section.DOCUMENTS)
+            LibraryDockAction.RECENT -> onSection(Section.RECENT)
+            LibraryDockAction.FAVORITES -> onSection(Section.FAVORITES)
+            LibraryDockAction.READER -> onReader?.invoke()
+            LibraryDockAction.SEARCH -> onSearch()
+            LibraryDockAction.SETTINGS -> onSettings()
         }
     }
+    val selectAction by androidx.compose.runtime.rememberUpdatedState<(LibraryDockAction) -> Unit>(::select)
 
     AppSurface(
         modifier = modifier.sharedDockElement("shared-bottom-dock"),
@@ -336,7 +335,7 @@ internal fun LibraryDock(
             Modifier
                 .fillMaxWidth()
                 .onSizeChanged { rowWidthPx = it.width.toFloat() }
-                .pointerInput(tabCount, tabWidthPx) {
+                .pointerInput(controls, tabWidthPx, activeIndex) {
                     if (tabWidthPx <= 0f) return@pointerInput
                     detectHorizontalDragGestures(
                         onDragStart = { offset ->
@@ -351,7 +350,7 @@ internal fun LibraryDock(
                             if (dragX >= 0f && tabWidthPx > 0f) {
                                 val landed = ((dragX + tabWidthPx * 0.5f) / tabWidthPx).toInt().coerceIn(0, tabCount - 1)
                                 dragX = -1f
-                                selectByIndex(landed)
+                                selectAction(controls[landed])
                             } else {
                                 dragX = -1f
                             }
@@ -362,7 +361,7 @@ internal fun LibraryDock(
         ) {
             if (tabWidthPx > 0f) {
                 val pillWidthDp = with(LocalDensity.current) { tabWidthPx.toDp() }
-                val pillHeightDp = if (expressive) 56.dp else 52.dp
+                val pillHeightDp = tabHeight
                 Box(
                     Modifier
                         .offset { IntOffset(pillOffsetPx.roundToInt(), 0) }
@@ -374,19 +373,19 @@ internal fun LibraryDock(
                 )
             }
             Row(Modifier.fillMaxWidth().selectableGroup()) {
-                DockTab(strings.documents, Icons.Rounded.Folder, !inReader && !searching && section == Section.DOCUMENTS,
-                    Modifier.weight(1f)) { onSection(Section.DOCUMENTS) }
-                DockTab(strings.recent, Icons.Rounded.AccessTime, !inReader && !searching && section == Section.RECENT,
-                    Modifier.weight(1f)) { onSection(Section.RECENT) }
-                DockTab(strings.favorites, Icons.Rounded.StarBorder, !inReader && !searching && section == Section.FAVORITES,
-                    Modifier.weight(1f)) { onSection(Section.FAVORITES) }
-                if (hasReader) {
-                    DockTab("Reader", Icons.AutoMirrored.Outlined.MenuBook, inReader && !searching,
-                        Modifier.weight(1f)) { onReader?.invoke() }
+                for (action in controls) {
+                    val (label, icon) = when (action) {
+                        LibraryDockAction.DOCUMENTS -> strings.documents to Icons.Rounded.Folder
+                        LibraryDockAction.RECENT -> strings.recent to Icons.Rounded.AccessTime
+                        LibraryDockAction.FAVORITES -> strings.favorites to Icons.Rounded.StarBorder
+                        LibraryDockAction.READER -> "Reader" to Icons.AutoMirrored.Outlined.MenuBook
+                        LibraryDockAction.SEARCH -> strings.search to Icons.Rounded.Search
+                        LibraryDockAction.SETTINGS -> strings.settings to Icons.Rounded.Settings
+                    }
+                    DockTab(label, icon, action == selected, Modifier.weight(1f), controlScale, tabHeight, controlTint) {
+                        select(action)
+                    }
                 }
-                DockTab(strings.search, Icons.Rounded.Search, searching,
-                    Modifier.weight(1f), onSearch)
-                DockTab(strings.settings, Icons.Rounded.Settings, false, Modifier.weight(1f), onSettings)
             }
         }
     }
@@ -398,6 +397,9 @@ private fun DockTab(
     icon: ImageVector,
     selected: Boolean,
     modifier: Modifier,
+    controlScale: Float,
+    tabHeight: Dp,
+    controlTint: Color?,
     onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -424,12 +426,12 @@ private fun DockTab(
                 role = Role.Tab,
                 onClick = onClick,
             )
-            .heightIn(min = if (expressive) 56.dp else 52.dp)
+            .heightIn(min = tabHeight)
             .padding(horizontal = 2.dp, vertical = 3.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(if (expressive) 21.dp else 19.dp))
+        Icon(icon, contentDescription = null, tint = controlTint ?: tint, modifier = Modifier.size(((if (expressive) 21f else 19f) * controlScale).dp))
         Text(
             label,
             style = MaterialTheme.typography.labelSmall,
@@ -482,6 +484,14 @@ fun LibraryScreen(
     val context = LocalContext.current
     val repo = remember { Repository.get(context) }
     val store = remember { SettingsStore.get(context) }
+    val showCreateAction by remember(store) {
+        store.select { settings ->
+            !settings.proCraftEnabled || "library_fab_btn" !in settings.proCraftHiddenElements.split(',')
+        }
+    }.collectAsStateWithLifecycle(
+        initialValue = !store.settings.value.proCraftEnabled ||
+            "library_fab_btn" !in store.settings.value.proCraftHiddenElements.split(','),
+    )
     val newBookPrefs by remember(store) {
         store.select {
             LibraryNewBookPrefs(
@@ -1099,7 +1109,7 @@ fun LibraryScreen(
                                     }
                                     Spacer(Modifier.width(6.dp))
                                 }
-                                LibraryCreateMenu(
+                                if (showCreateAction) LibraryCreateMenu(
                                     label = appStrings.newAction,
                                     items = createItems,
                                     onLongPress = {
