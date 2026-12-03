@@ -78,6 +78,7 @@ enum class AiTask(val label: String) {
 fun AiAssistantSheet(
     vm: EditorViewModel,
     apiKey: String,
+    modelName: String = "gemini-2.5-flash",
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -233,7 +234,8 @@ fun AiAssistantSheet(
                         })
                     })
                 }
-                val models = listOf("gemini-2.5-flash", "gemini-2.0-flash")
+                val preferred = modelName.trim().ifBlank { "gemini-2.5-flash" }
+                val models = listOf(preferred, "gemini-2.5-flash").distinct()
                 var lastErr = "Cloud AI unavailable"
                 for (model in models) {
                     val conn = (URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=${java.net.URLEncoder.encode(key, "UTF-8")}").openConnection() as HttpURLConnection).apply {

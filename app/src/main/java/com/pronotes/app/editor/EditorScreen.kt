@@ -2220,6 +2220,7 @@ fun EditorScreen(
         AiAssistantSheet(
             vm = vm,
             apiKey = settings.aiApiKey,
+            modelName = settings.aiModelName,
             onDismiss = { vm.showAiSheet = false },
         )
     }

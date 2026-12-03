@@ -2154,7 +2154,10 @@ private fun Detail(
                         }
                     }
                     Section("Cloud AI (Optional)") {
-                        Box(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
                             androidx.compose.material3.OutlinedTextField(
                                 value = s.aiApiKey,
                                 onValueChange = { k -> up { it.copy(aiApiKey = k) } },
@@ -2162,6 +2165,22 @@ private fun Detail(
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
+                            androidx.compose.material3.OutlinedTextField(
+                                value = s.aiModelName,
+                                onValueChange = { m -> up { it.copy(aiModelName = m) } },
+                                label = { Text("Gemini Model ID (customizable)") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf("gemini-3-flash-preview", "gemini-2.5-flash", "gemini-2.5-pro").forEach { preset ->
+                                    AppChip(
+                                        selected = s.aiModelName.trim() == preset,
+                                        onClick = { up { it.copy(aiModelName = preset) } },
+                                        label = preset.removePrefix("gemini-"),
+                                    )
+                                }
+                            }
                         }
                     }
                     Section("Smart Study & Math") {

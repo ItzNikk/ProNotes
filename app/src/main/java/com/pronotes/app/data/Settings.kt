@@ -467,6 +467,7 @@ data class AppSettings(
     val proCraftEnabled: Boolean = false,
     val proCraftHiddenElements: String = "",
     val aiApiKey: String = "",
+    val aiModelName: String = "gemini-2.5-flash",
     val pdfPackInstalled: Boolean = false,
     val lastSeenVersionCode: Int = 0,
     val showHoverTooltips: Boolean = true,
@@ -783,6 +784,7 @@ class SettingsStore private constructor(context: Context, file: String = "settin
             proCraftEnabled = b("proCraftEnabled", d.proCraftEnabled),
             proCraftHiddenElements = prefs.getString("proCraftHiddenElements", "") ?: "",
             aiApiKey = prefs.getString("aiApiKey", "") ?: "",
+            aiModelName = prefs.getString("aiModelName", d.aiModelName) ?: d.aiModelName,
             pdfPackInstalled = b("pdfPackInstalled", d.pdfPackInstalled),
             lastSeenVersionCode = prefs.getInt("lastSeenVersionCode", d.lastSeenVersionCode),
             showHoverTooltips = b("showHoverTooltips", d.showHoverTooltips),
@@ -956,6 +958,7 @@ class SettingsStore private constructor(context: Context, file: String = "settin
         putB("proCraftEnabled", prev.proCraftEnabled, s.proCraftEnabled)
         putS("proCraftHiddenElements", prev.proCraftHiddenElements, s.proCraftHiddenElements)
         putS("aiApiKey", prev.aiApiKey, s.aiApiKey)
+        putS("aiModelName", prev.aiModelName, s.aiModelName)
         putB("pdfPackInstalled", prev.pdfPackInstalled, s.pdfPackInstalled)
         putI("lastSeenVersionCode", prev.lastSeenVersionCode, s.lastSeenVersionCode)
         putB("showHoverTooltips", prev.showHoverTooltips, s.showHoverTooltips)
