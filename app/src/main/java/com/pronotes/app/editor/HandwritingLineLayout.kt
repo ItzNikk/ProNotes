@@ -235,9 +235,9 @@ internal fun singleLineLayout(
 internal fun levelInkLine(page: Page, line: List<InkItem>): Map<Long, PageItem>? {
     if (line.isEmpty() || line.size > 240 || line.any { it !in page.items }) return null
     if (line.size == 1) {
+        if (page.paper != PaperStyle.RULED && page.paper != PaperStyle.CORNELL && page.paper != PaperStyle.GRID) return null
         val single = line.first()
-        val spacing = page.paper.spacing
-        if (spacing <= 1f) return null
+        val spacing = (48f * page.lineScale).coerceIn(24f, 120f)
         val baseline = single.bounds.bottom
         val snapped = kotlin.math.round(baseline / spacing) * spacing
         val dy = (snapped - baseline).coerceIn(-spacing * 0.45f, spacing * 0.45f)

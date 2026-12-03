@@ -1454,7 +1454,6 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
     var handwritingGlow by mutableStateOf<Pair<String, RectF>?>(null)
     var lastConvertedTextReveal by mutableStateOf<Pair<Long, Int>?>(null)
     var showAiSheet by mutableStateOf(false)
-        private set
     internal var animateHandwritingConversion = false
 
     internal fun extractTimedStrokes(
