@@ -323,6 +323,7 @@ fun ToolPopoverCard(
                             )
                         }
                         val saveDefaultCtx = LocalContext.current
+                        val currentToolTitle = toolDisplayName(tool)
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(999.dp))
@@ -336,7 +337,7 @@ fun ToolPopoverCard(
                                         }
                                         cur.copy(toolDefaults = nextTd)
                                     }
-                                    Toast.makeText(saveDefaultCtx, "${toolDisplayName(tool)} default saved", Toast.LENGTH_SHORT).show()
+                                    android.widget.Toast.makeText(saveDefaultCtx, "$currentToolTitle default saved", android.widget.Toast.LENGTH_SHORT).show()
                                 }
                                 .padding(horizontal = 10.dp, vertical = 6.dp),
                             contentAlignment = Alignment.Center,
