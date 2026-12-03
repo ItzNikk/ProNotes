@@ -2104,15 +2104,21 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                         points += cur
                         trackHold(cur)
                         if (holdFired) return
-                        val predicted = predictor.predict()
+                        val rawPredicted = predictor.predict()
+                        val validPredicted = rawPredicted?.takeIf { pred ->
+                            val pIdx = pred.findPointerIndex(activePointer)
+                            if (pIdx < 0) false
+                            else hypot(pred.getX(pIdx) - fx, pred.getY(pIdx) - fy) <= 96f * density
+                        }
+                        if (rawPredicted != null && validPredicted == null) rawPredicted.recycle()
                         val remapped = remapInkEvent(e, activePointer, isPredicted = false)
-                        val remappedPred = predicted?.let { remapInkEvent(it, activePointer, isPredicted = true) }
+                        val remappedPred = validPredicted?.let { remapInkEvent(it, activePointer, isPredicted = true) }
                         try {
                             wetInk.addToStroke(remapped, activePointer, id, remappedPred)
                         } finally {
                             if (remapped !== e) remapped.recycle()
-                            if (remappedPred != null && remappedPred !== predicted) remappedPred.recycle()
-                            predicted?.recycle()
+                            if (remappedPred != null && remappedPred !== validPredicted) remappedPred.recycle()
+                            validPredicted?.recycle()
                         }
                     }
                     Mode.ERASE -> {
@@ -2833,6 +2839,10 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         val ptrIdx = e.findPointerIndex(pid).coerceAtLeast(0)
         feelX = e.getX(ptrIdx); feelY = e.getY(ptrIdx); feelT = e.eventTime
         feel.start(if (t == Tool.HIGHLIGHTER) PaperFeel.Texture.MARKER else PaperFeel.Texture.PENCIL)
+        strokeId?.let { lingering ->
+            runCatching { wetInk.cancelStroke(lingering, e) }
+            strokeId = null
+        }
         val toWorld = Matrix(inverse).apply { postTranslate(-ox(activePage), -oy(activePage)) }
         val remapped = remapInkEvent(e, pid)
         val id = try {

@@ -321,7 +321,9 @@ class MainActivity : ComponentActivity() {
                             }
                         }
 
-                        val currentSettings by settingsStore.settings.collectAsStateWithLifecycle()
+                        val currentSettings by androidx.compose.runtime.remember {
+                            settingsStore.settings
+                        }.collectAsState(initial = settingsStore.settings.value)
                         if (!currentSettings.onboardingDone) {
                             com.pronotes.app.ui.AppDialog(
                                 onDismissRequest = {
@@ -329,76 +331,112 @@ class MainActivity : ComponentActivity() {
                                         it.copy(onboardingDone = true, lastSeenVersionCode = BuildConfig.VERSION_CODE)
                                     }
                                 },
-                                title = "Welcome to ProNotes",
-                                confirmText = "Get Started",
-                                onConfirm = {
-                                    settingsStore.update {
-                                        it.copy(onboardingDone = true, lastSeenVersionCode = BuildConfig.VERSION_CODE)
-                                    }
-                                },
-                            ) {
-                                androidx.compose.foundation.layout.Column(
-                                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
-                                ) {
-                                    androidx.compose.material3.Text(
-                                        "Pick your workspace look before you start writing:",
-                                        style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
-                                        color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                    com.pronotes.app.ui.AppToggle(
-                                        title = "Material 3 Expressive",
-                                        subtitle = "Rounded pills, wavy sliders & spring physics",
-                                        checked = currentSettings.material3ExpressiveExperimental,
-                                        onCheckedChange = { v -> settingsStore.update { it.copy(material3ExpressiveExperimental = v) } },
-                                    )
-                                    com.pronotes.app.ui.AppToggle(
-                                        title = "Minimal Dark Mode",
-                                        subtitle = "Monochrome black & grey with crimson accents",
-                                        checked = currentSettings.uiColorScheme == com.pronotes.app.data.UiColorScheme.MINIMAL_DARK,
-                                        onCheckedChange = { v ->
+                                title = { androidx.compose.material3.Text("Welcome to ProNotes") },
+                                confirmButton = {
+                                    androidx.compose.material3.TextButton(
+                                        onClick = {
                                             settingsStore.update {
-                                                it.copy(
-                                                    uiColorScheme = if (v) com.pronotes.app.data.UiColorScheme.MINIMAL_DARK else com.pronotes.app.data.UiColorScheme.SLATE_STUDIO,
-                                                )
+                                                it.copy(onboardingDone = true, lastSeenVersionCode = BuildConfig.VERSION_CODE)
                                             }
                                         },
-                                    )
-                                    com.pronotes.app.ui.AppToggle(
-                                        title = "Stylus-only drawing",
-                                        subtitle = "Use your finger to scroll & zoom while writing",
-                                        checked = currentSettings.stylusOnly,
-                                        onCheckedChange = { v -> settingsStore.update { it.copy(stylusOnly = v) } },
-                                    )
-                                }
-                            }
+                                    ) {
+                                        androidx.compose.material3.Text("Get Started")
+                                    }
+                                },
+                                text = {
+                                    androidx.compose.foundation.layout.Column(
+                                        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        androidx.compose.material3.Text(
+                                            "Pick your workspace look before you start writing:",
+                                            style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
+                                            color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        androidx.compose.foundation.layout.Row(
+                                            modifier = androidx.compose.foundation.layout.Modifier.fillMaxWidth(),
+                                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                                        ) {
+                                            androidx.compose.material3.Text(
+                                                "Material 3 Expressive",
+                                                modifier = androidx.compose.foundation.layout.Modifier.weight(1f),
+                                                style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
+                                            )
+                                            com.pronotes.app.ui.AppToggle(
+                                                checked = currentSettings.material3ExpressiveExperimental,
+                                                onCheckedChange = { v -> settingsStore.update { it.copy(material3ExpressiveExperimental = v) } },
+                                            )
+                                        }
+                                        androidx.compose.foundation.layout.Row(
+                                            modifier = androidx.compose.foundation.layout.Modifier.fillMaxWidth(),
+                                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                                        ) {
+                                            androidx.compose.material3.Text(
+                                                "Minimal Dark Mode",
+                                                modifier = androidx.compose.foundation.layout.Modifier.weight(1f),
+                                                style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
+                                            )
+                                            com.pronotes.app.ui.AppToggle(
+                                                checked = currentSettings.uiColorScheme == com.pronotes.app.data.UiColorScheme.MINIMAL_DARK,
+                                                onCheckedChange = { v ->
+                                                    settingsStore.update {
+                                                        it.copy(
+                                                            uiColorScheme = if (v) com.pronotes.app.data.UiColorScheme.MINIMAL_DARK else com.pronotes.app.data.UiColorScheme.SLATE_STUDIO,
+                                                        )
+                                                    }
+                                                },
+                                            )
+                                        }
+                                        androidx.compose.foundation.layout.Row(
+                                            modifier = androidx.compose.foundation.layout.Modifier.fillMaxWidth(),
+                                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                                        ) {
+                                            androidx.compose.material3.Text(
+                                                "Stylus-only drawing",
+                                                modifier = androidx.compose.foundation.layout.Modifier.weight(1f),
+                                                style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
+                                            )
+                                            com.pronotes.app.ui.AppToggle(
+                                                checked = currentSettings.stylusOnly,
+                                                onCheckedChange = { v -> settingsStore.update { it.copy(stylusOnly = v) } },
+                                            )
+                                        }
+                                    }
+                                },
+                            )
                         } else if (currentSettings.lastSeenVersionCode < BuildConfig.VERSION_CODE) {
                             com.pronotes.app.ui.AppDialog(
                                 onDismissRequest = {
                                     settingsStore.update { it.copy(lastSeenVersionCode = BuildConfig.VERSION_CODE) }
                                 },
-                                title = "Welcome to ProNotes v${BuildConfig.VERSION_NAME}",
-                                confirmText = "Continue",
-                                onConfirm = {
-                                    settingsStore.update { it.copy(lastSeenVersionCode = BuildConfig.VERSION_CODE) }
+                                title = { androidx.compose.material3.Text("Welcome to ProNotes v${BuildConfig.VERSION_NAME}") },
+                                confirmButton = {
+                                    androidx.compose.material3.TextButton(
+                                        onClick = {
+                                            settingsStore.update { it.copy(lastSeenVersionCode = BuildConfig.VERSION_CODE) }
+                                        },
+                                    ) {
+                                        androidx.compose.material3.Text("Continue")
+                                    }
                                 },
-                            ) {
-                                androidx.compose.foundation.layout.Column(
-                                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
-                                ) {
-                                    androidx.compose.material3.Text(
-                                        "You're running the latest build:",
-                                        style = androidx.compose.material3.MaterialTheme.typography.labelLarge,
-                                        color = androidx.compose.material3.MaterialTheme.colorScheme.primary,
-                                    )
-                                    androidx.compose.material3.Text(
-                                        "• Auto-Straighten Handwriting now aligns existing lines cleanly.\n" +
-                                            "• Shared-element physical transitions connect your bottom dock and screens.\n" +
-                                            "• Added external keyboard shortcuts, improved haptics, Live Activities, and experimental scroll-reveal animations.",
-                                        style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
-                                        color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
+                                text = {
+                                    androidx.compose.foundation.layout.Column(
+                                        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        androidx.compose.material3.Text(
+                                            "You're running the latest build:",
+                                            style = androidx.compose.material3.MaterialTheme.typography.labelLarge,
+                                            color = androidx.compose.material3.MaterialTheme.colorScheme.primary,
+                                        )
+                                        androidx.compose.material3.Text(
+                                            "• Auto-Straighten Handwriting now aligns existing lines cleanly.\n" +
+                                                "• Shared-element physical transitions connect your bottom dock and screens.\n" +
+                                                "• Added external keyboard shortcuts, improved haptics, Live Activities, and experimental scroll-reveal animations.",
+                                            style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
+                                            color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                },
+                            )
                         }
                     }
                 }

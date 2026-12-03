@@ -730,7 +730,7 @@ fun EditorScreen(
                     val ctrl = ev.nativeKeyEvent.isCtrlPressed
                     val shift = ev.nativeKeyEvent.isShiftPressed
                     val key = ev.nativeKeyEvent.keyCode
-                    val editingText = vm.editingText != null || vm.editingSticky != null || vm.editingMindNode != null || vm.editingWriteBox != null
+                    val editingText = false
                     when {
                         ctrl && shift && key == android.view.KeyEvent.KEYCODE_Z -> { vm.redo(); true }
                         ctrl && key == android.view.KeyEvent.KEYCODE_Z -> { vm.undo(); true }
@@ -2443,49 +2443,7 @@ private fun FloatingVideoOverlay(
             .offset { IntOffset(clampedX.roundToInt(), clampedY.roundToInt()) }
             .size(with(LocalDensity.current) { curW.toDp() }, with(LocalDensity.current) { curH.toDp() }),
     ) {
-        Column(
-            Modifier
-                .fillMaxSize()
-                .onPreviewKeyEvent { ev ->
-                    if (ev.nativeKeyEvent.action != android.view.KeyEvent.ACTION_DOWN) return@onPreviewKeyEvent false
-                    val ctrl = ev.nativeKeyEvent.isCtrlPressed
-                    val shift = ev.nativeKeyEvent.isShiftPressed
-                    val key = ev.nativeKeyEvent.keyCode
-                    val editingText = vm.editingText != null || vm.editingSticky != null || vm.editingMindNode != null || vm.editingWriteBox != null
-                    when {
-                        ctrl && shift && key == android.view.KeyEvent.KEYCODE_Z -> { vm.redo(); true }
-                        ctrl && key == android.view.KeyEvent.KEYCODE_Z -> { vm.undo(); true }
-                        ctrl && key == android.view.KeyEvent.KEYCODE_Y -> { vm.redo(); true }
-                        ctrl && !editingText && key == android.view.KeyEvent.KEYCODE_A -> {
-                            val page = vm.pages.getOrNull(vm.pageIndex)
-                            if (page != null && page.items.isNotEmpty()) {
-                                canvas?.selectItems(vm.pageIndex, page.items.mapTo(HashSet()) { it.id })
-                            }
-                            true
-                        }
-                        !editingText && (key == android.view.KeyEvent.KEYCODE_DEL || key == android.view.KeyEvent.KEYCODE_FORWARD_DEL) && vm.selection.isNotEmpty() -> {
-                            vm.deleteSelection()
-                            canvas?.clearSelection()
-                            true
-                        }
-                        key == android.view.KeyEvent.KEYCODE_ESCAPE -> {
-                            when {
-                                vm.manualExtendMode -> { vm.manualExtendMode = false; true }
-                                vm.selection.isNotEmpty() -> { canvas?.clearSelection(); true }
-                                else -> false
-                            }
-                        }
-                        !editingText && key == android.view.KeyEvent.KEYCODE_PAGE_UP -> { vm.goToPage((vm.pageIndex - 1).coerceAtLeast(0)); true }
-                        !editingText && key == android.view.KeyEvent.KEYCODE_PAGE_DOWN -> { vm.goToPage((vm.pageIndex + 1).coerceAtMost((vm.pages.size - 1).coerceAtLeast(0))); true }
-                        !editingText && !ctrl && key in android.view.KeyEvent.KEYCODE_1..android.view.KeyEvent.KEYCODE_9 -> {
-                            val tools = listOf(Tool.PEN, Tool.HIGHLIGHTER, Tool.ERASER, Tool.SHAPE, Tool.LASSO, Tool.TEXT, Tool.STICKY, Tool.TAPE, Tool.LASER)
-                            val picked = tools.getOrNull(key - android.view.KeyEvent.KEYCODE_1)
-                            if (picked != null) { vm.tool = picked; true } else false
-                        }
-                        else -> false
-                    }
-                },
-        ) {
+        Column(Modifier.fillMaxSize()) {
             // Draggable header bar
             Row(
                 modifier = Modifier
