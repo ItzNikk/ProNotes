@@ -124,7 +124,7 @@ object ProMotion {
     fun <T> quickTween(reduceMotion: Boolean, durationMs: Int = 210): FiniteAnimationSpec<T> =
         if (reduceMotion) snap() else tween(durationMillis = durationMs, easing = FastOutSlowInEasing)
 
-    /** Forward screen navigation enter (butter-smooth directional glide without scale jitter). */
+    /** Forward screen navigation enter (single-frame crisp fade). */
     fun screenEnter(
         reduceMotion: Boolean,
         mode: PerformanceMode = PerformanceMode.BALANCED,
@@ -132,13 +132,10 @@ object ProMotion {
         expressive: Boolean = false,
     ): EnterTransition {
         if (reduceMotion) return EnterTransition.None
-        val shift = if (expressive) 0.05f else 0.035f
-        val spec = spring<IntOffset>(dampingRatio = 0.94f, stiffness = 780f * stiffnessMultiplier(mode, style))
-        return fadeIn(tween(150, easing = FastOutSlowInEasing)) +
-            slideInHorizontally(animationSpec = spec) { (it * shift).toInt() }
+        return fadeIn(tween(130, easing = FastOutSlowInEasing))
     }
 
-    /** Forward screen navigation exit (zero-lag parallax exit). */
+    /** Forward screen navigation exit (zero-lag fade). */
     fun screenExit(
         reduceMotion: Boolean,
         mode: PerformanceMode = PerformanceMode.BALANCED,
@@ -146,12 +143,10 @@ object ProMotion {
         expressive: Boolean = false,
     ): ExitTransition {
         if (reduceMotion) return ExitTransition.None
-        val spec = spring<IntOffset>(dampingRatio = 0.94f, stiffness = 780f * stiffnessMultiplier(mode, style))
-        return fadeOut(tween(120, easing = FastOutLinearInEasing)) +
-            slideOutHorizontally(animationSpec = spec) { -(it * 0.035f).toInt() }
+        return fadeOut(tween(110, easing = FastOutLinearInEasing))
     }
 
-    /** Back navigation re-enter (instant connected glide). */
+    /** Back navigation re-enter (instant connected fade). */
     fun screenPopEnter(
         reduceMotion: Boolean,
         mode: PerformanceMode = PerformanceMode.BALANCED,
@@ -159,12 +154,10 @@ object ProMotion {
         expressive: Boolean = false,
     ): EnterTransition {
         if (reduceMotion) return EnterTransition.None
-        val spec = spring<IntOffset>(dampingRatio = 0.94f, stiffness = 780f * stiffnessMultiplier(mode, style))
-        return fadeIn(tween(145, easing = FastOutSlowInEasing)) +
-            slideInHorizontally(animationSpec = spec) { -(it * 0.04f).toInt() }
+        return fadeIn(tween(125, easing = FastOutSlowInEasing))
     }
 
-    /** Back navigation exit (crisp zero-delay slide-out + fade). */
+    /** Back navigation exit (crisp zero-delay fade). */
     fun screenPopExit(
         reduceMotion: Boolean,
         mode: PerformanceMode = PerformanceMode.BALANCED,
@@ -172,10 +165,7 @@ object ProMotion {
         expressive: Boolean = false,
     ): ExitTransition {
         if (reduceMotion) return ExitTransition.None
-        val shift = if (expressive) 0.05f else 0.035f
-        val spec = spring<IntOffset>(dampingRatio = 0.94f, stiffness = 780f * stiffnessMultiplier(mode, style))
-        return fadeOut(tween(120, easing = FastOutLinearInEasing)) +
-            slideOutHorizontally(animationSpec = spec) { (it * shift).toInt() }
+        return fadeOut(tween(110, easing = FastOutLinearInEasing))
     }
 
     /** Instant connected content swap for Library views, Settings categories, and sub-panels. */

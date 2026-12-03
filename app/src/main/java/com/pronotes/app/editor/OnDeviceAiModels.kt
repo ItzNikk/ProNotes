@@ -81,6 +81,14 @@ object OnDeviceAiModelManager {
             builtIn = true,
         ),
         AiModelPack(
+            id = "smollm2_135m_q4",
+            name = "SmolLM2 135M Instruct",
+            family = "HuggingFaceTB · Q4_K_M GGUF",
+            description = "Ultra-tiny open-source LLM (~92 MB) — runs smoothly on almost any device.",
+            sizeLabel = "~92 MB",
+            downloadUrl = "https://huggingface.co/unsloth/SmolLM2-135M-Instruct-GGUF/resolve/main/smollm2-135m-instruct-q4_k_m.gguf",
+        ),
+        AiModelPack(
             id = "smollm2_360m_q4",
             name = "SmolLM2 360M Instruct",
             family = "HuggingFaceTB · Q4_K_M GGUF",
@@ -276,6 +284,12 @@ object OnDeviceAiModelManager {
 
         return withContext(Dispatchers.IO) {
             runCatching {
+                val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+                val memInfo = android.app.ActivityManager.MemoryInfo()
+                am?.getMemoryInfo(memInfo)
+                if (memInfo.availMem > 0L && file.length() > 450_000_000L && memInfo.availMem < 1_200_000_000L) {
+                    return@withContext null to "Low free RAM for ${pack.name} — try SmolLM2 135M or Instant Engine"
+                }
                 if (loadedModelPath != file.absolutePath) {
                     val ok = LlamaBridge.initGenerateModel(file.absolutePath)
                     if (!ok) return@withContext null to "Could not load ${pack.name} — using built-in engine"

@@ -956,8 +956,7 @@ fun EditorScreen(
                                 }
                             }
                         }
-                        .onSizeChanged { areaSize = it }
-                        .then(if (vm.showAiSheet) Modifier.blur(22.dp) else Modifier),
+                        .onSizeChanged { areaSize = it },
                 ) {
                     if (vm.loaded) {
                         AndroidView(

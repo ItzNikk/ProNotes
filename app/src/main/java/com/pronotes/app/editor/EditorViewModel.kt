@@ -753,7 +753,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
                         y = union.top.coerceIn(24f, (p.height - 80f).coerceAtLeast(24f)),
                         text = result.substringAfterLast('=').trim().ifBlank { result },
                         color = 0xFFFF9500.toInt(),
-                        size = 24f,
+                        size = 38f,
                     )
                     applyItems(idx, p.items + item)
                 } else {
@@ -1662,15 +1662,18 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
                             val union = RectF(surviving.first().bounds)
                             surviving.forEach { union.union(it.bounds) }
                             beginEdit(idx)
+                            val filtered = current.items.filterNot {
+                                it is TextItem && it.color == 0xFFFF9500.toInt() && kotlin.math.abs(it.y - union.top) < 80f
+                            }
                             val item = TextItem(
                                 id = ItemIds.next(),
                                 x = (union.right + 14f).coerceIn(24f, (current.width - 180f).coerceAtLeast(24f)),
                                 y = union.top.coerceIn(24f, (current.height - 80f).coerceAtLeast(24f)),
                                 text = answer,
                                 color = 0xFFFF9500.toInt(),
-                                size = 24f,
+                                size = 38f,
                             )
-                            applyItems(idx, current.items + item)
+                            applyItems(idx, filtered + item)
                         }
                     }
                     pendingInk[id]?.removeAll(surviving.toSet())
