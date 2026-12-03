@@ -357,12 +357,12 @@ class MainActivity : ComponentActivity() {
                                             color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                         androidx.compose.foundation.layout.Row(
-                                            modifier = androidx.compose.foundation.layout.Modifier.fillMaxWidth(),
+                                            modifier = Modifier.fillMaxWidth(),
                                             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                                         ) {
                                             androidx.compose.material3.Text(
                                                 "Material 3 Expressive",
-                                                modifier = androidx.compose.foundation.layout.Modifier.weight(1f),
+                                                modifier = Modifier.weight(1f),
                                                 style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
                                             )
                                             com.pronotes.app.ui.AppToggle(
@@ -371,12 +371,12 @@ class MainActivity : ComponentActivity() {
                                             )
                                         }
                                         androidx.compose.foundation.layout.Row(
-                                            modifier = androidx.compose.foundation.layout.Modifier.fillMaxWidth(),
+                                            modifier = Modifier.fillMaxWidth(),
                                             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                                         ) {
                                             androidx.compose.material3.Text(
                                                 "Minimal Dark Mode",
-                                                modifier = androidx.compose.foundation.layout.Modifier.weight(1f),
+                                                modifier = Modifier.weight(1f),
                                                 style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
                                             )
                                             com.pronotes.app.ui.AppToggle(
@@ -391,12 +391,12 @@ class MainActivity : ComponentActivity() {
                                             )
                                         }
                                         androidx.compose.foundation.layout.Row(
-                                            modifier = androidx.compose.foundation.layout.Modifier.fillMaxWidth(),
+                                            modifier = Modifier.fillMaxWidth(),
                                             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                                         ) {
                                             androidx.compose.material3.Text(
                                                 "Stylus-only drawing",
-                                                modifier = androidx.compose.foundation.layout.Modifier.weight(1f),
+                                                modifier = Modifier.weight(1f),
                                                 style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
                                             )
                                             com.pronotes.app.ui.AppToggle(
