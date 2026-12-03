@@ -418,6 +418,13 @@ fun ChangelogContent(text: String) {
 
 /** Built-in summary of the latest release highlights for the Settings -> What's New dialog. */
 internal const val BUILT_IN_CHANGELOG_MD: String = """
+## v21.1.0 — Particle Glow, Physical Card Transitions & Math Engine
+
+- **Upgraded Welcome Experience:** Full-screen blurred backdrop with waving welcome typography and a quick arrow button into the app.
+- **Particle Mesh Glow:** Added Google Photos-inspired starlight & pastel mesh animations during AI and handwriting/math tasks.
+- **Scroll-Reveal & Physical Card Transitions:** Fixed scroll-reveal animations on Documents & Settings and connected notebook cards to the editor via `SharedTransitionLayout`.
+- **Balanced Dark Mode & Video Wallpapers:** Enriched Dark Mode with grey, purple, and white tones, plus support for looping video backgrounds and offline `MathSolver`.
+
 ## v21.0.0 — Physical Motion, Auto-Straighten Fix & Keyboard Power
 
 - **Auto-Straighten Handwriting fixed:** Immediately aligns existing handwritten lines onto a clean horizontal baseline and keeps new lines level as you write.

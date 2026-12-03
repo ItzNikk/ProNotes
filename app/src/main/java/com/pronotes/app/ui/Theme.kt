@@ -14,6 +14,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -218,26 +219,26 @@ fun ProNotesTheme(content: @Composable () -> Unit) {
                 error = Color(0xFFDC2626),
             )
             val darkMono = darkColorScheme(
-                primary = redAccent,
+                primary = Color(0xFFA78BFA),
                 onPrimary = Color(0xFF09090B),
-                primaryContainer = Color(0xFF2B1113),
-                onPrimaryContainer = Color(0xFFFECACA),
+                primaryContainer = Color(0xFF27272A),
+                onPrimaryContainer = Color(0xFFFFFFFF),
                 secondary = Color(0xFFA1A1AA),
                 onSecondary = Color(0xFF09090B),
-                secondaryContainer = Color(0xFF222226),
+                secondaryContainer = Color(0xFF1F1F24),
                 onSecondaryContainer = Color(0xFFF4F4F5),
-                tertiary = Color(0xFFD4D4D8),
-                tertiaryContainer = Color(0xFF1C1C20),
-                onTertiaryContainer = Color(0xFFE4E4E7),
+                tertiary = redAccent,
+                tertiaryContainer = Color(0xFF2B1113),
+                onTertiaryContainer = Color(0xFFFECACA),
                 background = Color(0xFF000000),
-                onBackground = Color(0xFFF4F4F5),
-                surface = Color(0xFF0C0C0E),
-                onSurface = Color(0xFFF4F4F5),
-                surfaceVariant = Color(0xFF1A1A1E),
-                onSurfaceVariant = Color(0xFF9CA3AF),
-                surfaceContainer = Color(0xFF101013),
+                onBackground = Color(0xFFFFFFFF),
+                surface = Color(0xFF0D0D10),
+                onSurface = Color(0xFFFFFFFF),
+                surfaceVariant = Color(0xFF1B1B20),
+                onSurfaceVariant = Color(0xFFA1A1AA),
+                surfaceContainer = Color(0xFF111115),
                 surfaceContainerLow = Color(0xFF09090B),
-                surfaceContainerHigh = Color(0xFF18181C),
+                surfaceContainerHigh = Color(0xFF1A1A1F),
                 outline = Color(0xFF3F3F46),
                 outlineVariant = Color(0xFF27272A),
                 error = Color(0xFFEF4444),
@@ -530,6 +531,26 @@ fun WorkspaceBackdropWallpaper(
     val path = bgSpec.first
     val opacity = bgSpec.second.coerceIn(0.1f, 0.85f)
     if (path.isBlank()) return
+    val isVideo = remember(path) {
+        val lower = path.lowercase()
+        lower.endsWith(".mp4") || lower.endsWith(".webm") || lower.endsWith(".mkv") || lower.endsWith(".mov")
+    }
+    if (isVideo) {
+        androidx.compose.ui.viewinterop.AndroidView(
+            factory = { ctx ->
+                android.widget.VideoView(ctx).apply {
+                    setVideoPath(path)
+                    setOnPreparedListener { mp ->
+                        mp.isLooping = true
+                        mp.setVolume(0f, 0f)
+                        start()
+                    }
+                }
+            },
+            modifier = modifier.alpha(opacity),
+        )
+        return
+    }
 
     val bitmap by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(initialValue = null, path) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {

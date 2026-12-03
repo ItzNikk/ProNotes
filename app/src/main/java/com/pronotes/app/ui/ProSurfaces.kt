@@ -1991,25 +1991,40 @@ fun Modifier.sharedDockElement(key: String): Modifier {
     }
 }
 
+@OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
 @Composable
-fun Modifier.scrollRevealItem(index: Int): Modifier {
+fun Modifier.sharedCardElement(key: String): Modifier {
+    val sharedScope = LocalSharedTransitionScope.current ?: return this
+    val visScope = LocalAnimatedVisibilityScope.current ?: return this
+    return with(sharedScope) {
+        this@sharedCardElement.sharedBounds(
+            sharedContentState = rememberSharedContentState(key = key),
+            animatedVisibilityScope = visScope,
+            boundsTransform = { _, _ -> spring(dampingRatio = 0.84f, stiffness = 560f) },
+        )
+    }
+}
+
+@Composable
+fun Modifier.scrollRevealItem(key: Any = Unit): Modifier {
     val enabled = LocalScrollRevealExperimental.current
     val reduceMotion = LocalReduceMotion.current
     if (!enabled || reduceMotion) return this
-    val reveal = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
+    val reveal = remember(key) { Animatable(0f) }
+    LaunchedEffect(key) {
+        reveal.snapTo(0f)
         reveal.animateTo(
             targetValue = 1f,
-            animationSpec = spring(dampingRatio = 0.78f, stiffness = 440f),
+            animationSpec = spring(dampingRatio = 0.78f, stiffness = 460f),
         )
     }
     return this.graphicsLayer {
         val p = reveal.value.coerceIn(0f, 1f)
-        alpha = 0.25f + 0.75f * p
-        val s = 0.94f + 0.06f * p
+        alpha = 0.15f + 0.85f * p
+        val s = 0.92f + 0.08f * p
         scaleX = s
         scaleY = s
-        translationY = (1f - p) * (18f + (index % 4) * 4f)
+        translationY = (1f - p) * 28f
     }
 }
 

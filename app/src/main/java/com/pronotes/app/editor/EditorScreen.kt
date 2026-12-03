@@ -216,7 +216,9 @@ import com.pronotes.app.ui.AppToggle
 import com.pronotes.app.ui.ColorEditorDialog
 import com.pronotes.app.ui.LocalReduceEffects
 import com.pronotes.app.ui.LocalReduceMotion
+import com.pronotes.app.ui.AiParticlesOverlay
 import com.pronotes.app.ui.ProButtonPalette
+import com.pronotes.app.ui.sharedCardElement
 import com.pronotes.app.ui.ProIcon
 import com.pronotes.app.ui.ProIconView
 import com.pronotes.app.ui.ScaleInAnimatedText
@@ -725,6 +727,7 @@ fun EditorScreen(
         Column(
             Modifier
                 .fillMaxSize()
+                .sharedCardElement("note-$noteId")
                 .onPreviewKeyEvent { ev ->
                     if (ev.nativeKeyEvent.action != android.view.KeyEvent.ACTION_DOWN) return@onPreviewKeyEvent false
                     val ctrl = ev.nativeKeyEvent.isCtrlPressed
@@ -2363,7 +2366,11 @@ private fun EditorHandwritingGlowOverlay(
         val reveal = vm.lastConvertedTextReveal ?: return@LaunchedEffect
         canvas?.layer?.playTextReveal(reveal.first, reveal.second)
     }
-    if (inkGlow == null || reduceMotion || reduceEffects) return
+    if ((inkGlow == null && !vm.handwritingBusy) || reduceMotion || reduceEffects) return
+    if (vm.handwritingBusy && inkGlow != null) {
+        AiParticlesOverlay(modifier = Modifier.fillMaxSize(), intensity = 0.45f)
+    }
+    if (inkGlow == null) return
     val sweep = remember(inkGlow) { androidx.compose.animation.core.Animatable(0f) }
     LaunchedEffect(inkGlow) {
         sweep.snapTo(0f)

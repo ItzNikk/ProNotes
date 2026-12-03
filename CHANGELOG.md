@@ -2,6 +2,15 @@
 
 All notable changes to Pro Notes are documented here.
 
+## v21.1.0 - 2026-12-03
+
+Here's what's new in **ProNotes v21.1.0**:
+- **Full-screen blurred Welcome screen:** Post-update welcome now blurs the background, animates every letter of the welcome title in a smooth wave, and gives you a crisp arrow button to jump straight into your notes.
+- **Google Photos-style particle AI glow:** Added pastel radial mesh + twinkling starlight particles (`AiParticlesOverlay`) for AI & handwriting/math processing.
+- **Improved Scroll-Reveal & Shared Card Transitions:** Notebook cards and list rows now animate cleanly on scroll when enabled, and notebook cards physically morph into the editor viewport.
+- **Balanced Dark Mode Palette:** Dark Mode now blends dark grey, soft violet-purple, and crisp white with subtle accents instead of relying only on red.
+- **Write-to-Math & Video Wallpapers:** Added `MathSolver` offline math expression evaluation and looping muted `.mp4`/`.webm` video backgrounds behind outer screens.
+
 ## v21.0.0 - 2026-12-03
 
 Here's what's new in **ProNotes v21** (Phases A & B):

@@ -1,6 +1,8 @@
 package com.pronotes.app.library
 
 import android.net.Uri
+import com.pronotes.app.ui.scrollRevealItem
+import com.pronotes.app.ui.sharedCardElement
 import com.pronotes.app.ui.sharedDockElement
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -1405,7 +1407,9 @@ fun LibraryScreen(
                                           contentType = { if (it is Entry.F) "folder_row" else "note_row" },
                                       ) { e ->
                                           val itemKey = remember(e) { keyOf(e) }
-                                          val animMod = if (reduceMotion) Modifier else Modifier.animateItem()
+                                          val animMod = (if (reduceMotion) Modifier else Modifier.animateItem())
+                                              .scrollRevealItem(itemKey)
+                                              .then(if (e is Entry.N) Modifier.sharedCardElement("note-${e.note.id}") else Modifier)
                                           Box(
                                               modifier = animMod
                                                   .fillMaxWidth()
@@ -1447,7 +1451,9 @@ fun LibraryScreen(
                                           contentType = { if (it is Entry.F) "folder_tile" else "note_tile" },
                                       ) { e ->
                                           val itemKey = remember(e) { keyOf(e) }
-                                          val animMod = if (reduceMotion) Modifier else Modifier.animateItem()
+                                          val animMod = (if (reduceMotion) Modifier else Modifier.animateItem())
+                                              .scrollRevealItem(itemKey)
+                                              .then(if (e is Entry.N) Modifier.sharedCardElement("note-${e.note.id}") else Modifier)
                                           Box(
                                               modifier = animMod.gridEdgeDepthCard(
                                                   gridState = gridScrollState,
