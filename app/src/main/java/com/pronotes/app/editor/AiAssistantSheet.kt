@@ -308,7 +308,7 @@ fun AiAssistantSheet(
                         systemPrompt = "You are a concise, helpful study assistant inside a note-taking app.",
                         notesContext = source,
                         userPrompt = instruction,
-                        onToken = { partial -> output = partial },
+                        onToken = { partial -> scope.launch(Dispatchers.Main) { output = partial } },
                     )
                     if (llmOut != null) {
                         output = llmOut
@@ -338,7 +338,7 @@ fun AiAssistantSheet(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background.copy(alpha = 0.42f))
+            .background(MaterialTheme.colorScheme.background.copy(alpha = 0.78f))
             .pointerInput(Unit) {},
     ) {
         AiParticlesOverlay(

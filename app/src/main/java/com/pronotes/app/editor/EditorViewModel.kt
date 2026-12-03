@@ -741,7 +741,25 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
                 say("Could not solve selection as math")
             } else {
                 val result = solved.joinToString("\n")
-                insertTextToPage(result)
+                val union = RectF(selected.first().bounds)
+                selected.forEach { union.union(it.bounds) }
+                val idx = pageIndex
+                val p = pages.getOrNull(idx)
+                if (p != null) {
+                    beginEdit(idx)
+                    val item = TextItem(
+                        id = nextId(),
+                        x = (union.right + 16f).coerceIn(24f, (p.width - 220f).coerceAtLeast(24f)),
+                        y = union.top.coerceIn(24f, (p.height - 80f).coerceAtLeast(24f)),
+                        w = 240f,
+                        text = result,
+                        color = penStyle.color,
+                        fontSize = 24f,
+                    )
+                    applyItems(idx, p.items + item)
+                } else {
+                    insertTextToPage(result)
+                }
                 say(result)
             }
         }
