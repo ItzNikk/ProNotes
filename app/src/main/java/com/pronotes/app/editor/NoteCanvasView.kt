@@ -69,7 +69,7 @@ interface CanvasHost {
     fun eraserRadius(): Float
     fun tapeColor(): Int
     fun tapeFreehand(): Boolean
-    fun tapeMode(): TapeMode = if (tapeFreehand()) TapeMode.FREEHAND else TapeMode.STRAIGHT
+    fun tapeMode(): TapeMode = if (tapeFreehand()) TapeMode.FREEHAND else TapeMode.RECTANGLE
     fun beginEdit(page: Int)
     fun setItems(page: Int, items: List<PageItem>)
     fun commitPageItemsEdit(changes: Map<Int, List<PageItem>>)
@@ -1722,7 +1722,7 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         val normAction = normalizeStylusAction(e)
         val isDown = normAction == MotionEvent.ACTION_DOWN || normAction == MotionEvent.ACTION_POINTER_DOWN
         val heldNow = if (isDown) {
-            isSideButtonActiveOnDown(e, safeIdx)
+            isSideButtonActiveOnDown(e, safeIdx) || stylusButtons.isCurrentlyHeld()
         } else {
             sideButtonHeld(e, safeIdx) || stylusButtons.strokeSideButtonLatched
         }
@@ -2716,13 +2716,19 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                 }
             }
 
-            // Smooth stylus tilt axis so calligraphy/brush nibs never jitter on coarse tilt digitizers.
+            // Smooth stylus tilt axis so calligraphy/brush nibs never jitter on coarse tilt digitizers,
+            // and optionally lock tilt to 0 for Highlighter when "Ignore stylus tilt" is enabled.
             if (isStylus) {
-                val rawTilt = target.getAxisValue(MotionEvent.AXIS_TILT)
-                if (rawTilt > 0f) {
-                    val tAlpha = if (isDown || curTilt.isNaN()) 1.0f else (1f - kotlin.math.exp((-dtSec / 0.022f).toDouble()).toFloat()).coerceIn(0.15f, 0.75f)
-                    curTilt = if (isDown || curTilt.isNaN()) rawTilt else (curTilt + (rawTilt - curTilt) * tAlpha)
-                    target.setAxisValue(MotionEvent.AXIS_TILT, curTilt)
+                if (strokeTool == Tool.HIGHLIGHTER && settings.highlighterIgnoreTilt) {
+                    target.setAxisValue(MotionEvent.AXIS_TILT, 0f)
+                    target.setAxisValue(MotionEvent.AXIS_ORIENTATION, 0f)
+                } else {
+                    val rawTilt = target.getAxisValue(MotionEvent.AXIS_TILT)
+                    if (rawTilt > 0f) {
+                        val tAlpha = if (isDown || curTilt.isNaN()) 1.0f else (1f - kotlin.math.exp((-dtSec / 0.022f).toDouble()).toFloat()).coerceIn(0.15f, 0.75f)
+                        curTilt = if (isDown || curTilt.isNaN()) rawTilt else (curTilt + (rawTilt - curTilt) * tAlpha)
+                        target.setAxisValue(MotionEvent.AXIS_TILT, curTilt)
+                    }
                 }
             }
 

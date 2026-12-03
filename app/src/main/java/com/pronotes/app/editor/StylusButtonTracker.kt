@@ -157,7 +157,9 @@ internal class StylusButtonTracker {
         if (recentlyHeld) {
             hoverExitButtonHeldAt = nowMs
         }
-        buttonDown = false
+        if (!heldInExitEvent && !stylusKeyButtonHeld) {
+            buttonDown = false
+        }
         lastHoverButtonHeldAt = 0L
     }
 
@@ -307,9 +309,9 @@ internal class StylusButtonTracker {
         const val KEYCODE_STYLUS_BUTTON_TERTIARY = 310
         const val KEYCODE_STYLUS_BUTTON_TAIL = 311
 
-        const val HOVER_RECENT_WINDOW_MS = 160L
-        const val HOVER_TO_TOUCH_WINDOW_MS = 320L
-        const val RAPID_RETOUCH_WINDOW_MS = 150L
+        const val HOVER_RECENT_WINDOW_MS = 450L
+        const val HOVER_TO_TOUCH_WINDOW_MS = 900L
+        const val RAPID_RETOUCH_WINDOW_MS = 450L
         const val MIN_CLICK_MS = 10L
         const val MAX_CLICK_MS = 550L
         const val POST_TOUCH_GUARD_MS = 180L

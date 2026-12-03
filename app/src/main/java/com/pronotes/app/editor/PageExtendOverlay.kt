@@ -331,8 +331,8 @@ fun PageExtendOverlay(
                 }
             }
 
-            // Sleek Studio Dock
-            AppSurface(
+            // Sleek Studio Dock hidden in favor of TopBar Done tick
+            if (false) AppSurface(
                 role = SurfaceRole.Sheet,
                 shape = RoundedCornerShape(28.dp),
                 shadowElevation = 14.dp,

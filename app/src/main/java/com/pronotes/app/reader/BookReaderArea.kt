@@ -692,6 +692,7 @@ fun BookReaderHubScreen(
                 onSection = { onBackToLibrary() },
                 onSearch = { if (query.isNotBlank()) query = "" },
                 onSettings = onSettings,
+                inReader = true,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .widthIn(max = 520.dp)

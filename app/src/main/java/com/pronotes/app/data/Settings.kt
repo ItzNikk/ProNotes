@@ -439,6 +439,7 @@ data class AppSettings(
     val eraserAutoSwitch: Boolean = false,
     val highlighterBehind: Boolean = true,
     val highlighterMode: HighlighterMode = HighlighterMode.AUTO,
+    val highlighterIgnoreTilt: Boolean = false,
     val laserSeconds: Float = 3f,
     val laserColor: Int = 0xFFFF1744.toInt(),
     /** Highlighter ink opacity, 0.3 to 0.9. Text stays on top thanks to blending. */
@@ -746,6 +747,7 @@ class SettingsStore private constructor(context: Context, file: String = "settin
             ),
             eraserAutoSwitch = b("eraserAutoSwitch", d.eraserAutoSwitch),
             highlighterBehind = b("hlBehind", d.highlighterBehind),
+            highlighterIgnoreTilt = b("hlIgnoreTilt", d.highlighterIgnoreTilt),
             highlighterMode = if (!prefs.contains("hlMode") && legacyStraight) HighlighterMode.STRAIGHT else enumOf("hlMode", d.highlighterMode),
             laserSeconds = prefs.getFloat("laserSeconds", d.laserSeconds),
             laserColor = prefs.getInt("laserColor", d.laserColor),
@@ -909,6 +911,7 @@ class SettingsStore private constructor(context: Context, file: String = "settin
         }
         putB("eraserAutoSwitch", prev.eraserAutoSwitch, s.eraserAutoSwitch)
         putB("hlBehind", prev.highlighterBehind, s.highlighterBehind)
+        putB("hlIgnoreTilt", prev.highlighterIgnoreTilt, s.highlighterIgnoreTilt)
         putS("hlMode", prev.highlighterMode.name, s.highlighterMode.name)
         putF("laserSeconds", prev.laserSeconds, s.laserSeconds)
         putI("laserColor", prev.laserColor, s.laserColor)

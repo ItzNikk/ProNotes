@@ -1502,8 +1502,8 @@ fun AppContextMenu(
     val bottomInsetPx = remember(density) { with(density) { 8.dp.toPx() } }
     val itemGapPx = remember(density) { with(density) { 3.dp.toPx() } }
     val peekStepPx = remember(density) { with(density) { 5.dp.toPx() } }
-    val menuShape = if (expressive) ContextMenuExpressiveShape else ContextMenuShape
-    val rowShape = if (expressive) ContextMenuExpressiveRowShape else ContextMenuRowShape
+    val menuShape = if (expressive) RoundedCornerShape(22.dp) else ContextMenuShape
+    val rowShape = if (expressive) RoundedCornerShape(14.dp) else ContextMenuRowShape
 
     val glassBg = remember(isDark, reduceEffects, minimalMonoDark, scheme.surfaceContainerHigh) {
         when {
@@ -1520,10 +1520,10 @@ fun AppContextMenu(
             else -> Color.White.copy(alpha = 0.78f)
         }
     }
-    val borderCol = remember(isDark, minimalMonoDark, expressive, scheme.primary, scheme.outlineVariant) {
+    val borderCol = remember(isDark, minimalMonoDark, expressive, scheme.outlineVariant) {
         when {
             minimalMonoDark -> Color.White.copy(alpha = 0.12f)
-            expressive -> scheme.primary.copy(alpha = 0.34f)
+            expressive -> scheme.outlineVariant.copy(alpha = 0.45f)
             isDark -> Color.White.copy(alpha = 0.14f)
             else -> scheme.outlineVariant.copy(alpha = 0.55f)
         }

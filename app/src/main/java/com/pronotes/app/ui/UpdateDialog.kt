@@ -418,6 +418,14 @@ fun ChangelogContent(text: String) {
 
 /** Built-in summary of the latest release highlights for the Settings -> What's New dialog. */
 internal const val BUILT_IN_CHANGELOG_MD: String = """
+## v20.2.0 — S Pen Fix, Cleaner Extend Mode & Dark Palette Polish
+
+- **S Pen button before touch fixed:** Holding the S Pen side button before touching the screen now switches reliably to the eraser without needing to press mid-stroke.
+- **Top-bar Extend Done tick:** Removed the bottom Extend Page panel so your canvas stays clear — drag any edge handle and tap the Done tick at the top.
+- **Reader tab in the bottom bar & tool defaults:** Jump to Reading Mode straight from the bottom dock, and long-press any toolbar icon to open and save its default settings.
+- **Rectangle Tape default & Highlighter tilt lock:** Tape starts in Rectangle mode by default, and Highlighter adds an "Ignore stylus tilt" toggle to keep strokes uniform.
+- **Black Circle-to-Lasso & richer Dark Mode:** Replaced blue Circle-to-Lasso contours with black, fixed Expressive dropdown shapes, and tuned Dark Mode with grey, purple, and crisp white tones.
+
 ## v20.1.0 — Faster PDFs, Cleaner Dark UI & Quick Auto-Text
 
 - **PDFs load reliably again:** Fixed an issue where PDF pages could get stuck loading by restoring `ARGB_8888` rendering for Android's PDF engine.

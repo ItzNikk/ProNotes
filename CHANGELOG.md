@@ -2,6 +2,16 @@
 
 All notable changes to Pro Notes are documented here.
 
+## v20.2.0 - 2026-12-03
+
+Here's what's improved in this update:
+- **S Pen hold-to-erase before touching the screen:** Fixed the stylus button handoff bug where holding the S Pen barrel button before touching the glass could miss switching to the eraser.
+- **Cleaner Extend Page workflow:** Removed the bulky bottom extend panel — just drag any page edge handle and tap the Done tick in the top bar when you're finished.
+- **Reader Mode in the bottom navigation bar:** You can now jump straight to Reading Mode right from the draggable bottom pill bar.
+- **Long-press tools for default settings:** Long-press any toolbar icon (or tap "Set default" inside a tool's popover) to configure and save its default settings.
+- **Tape & Highlighter upgrades:** The Tape tool now starts in Rectangle mode by default, and the Highlighter has a new "Ignore stylus tilt" option so strokes stay consistent regardless of pen angle.
+- **Monochrome Circle-to-Lasso & richer Dark Mode:** Circle-to-Lasso contours now use sleek black/charcoal tones instead of blue, Expressive dropdown menus look cleaner, and Dark Mode uses balanced grey, purple, and crisp white accents.
+
 ## v20.1.0 - 2026-12-02
 
 Here's what's new in this update:

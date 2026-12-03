@@ -166,7 +166,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
     var tapeFreehand by mutableStateOf(saved.getOrNull(15).toBoolean())
     var tapeMode by mutableStateOf(
         runCatching { TapeMode.valueOf(store.pref("tape_mode", "")) }.getOrElse {
-            if (saved.getOrNull(15).toBoolean()) TapeMode.FREEHAND else TapeMode.STRAIGHT
+            if (saved.getOrNull(15).toBoolean()) TapeMode.FREEHAND else TapeMode.RECTANGLE
         },
     )
         private set

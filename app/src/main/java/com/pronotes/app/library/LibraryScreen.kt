@@ -251,6 +251,8 @@ internal fun LibraryDock(
     onSearch: () -> Unit,
     onSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    onReader: (() -> Unit)? = null,
+    inReader: Boolean = false,
 ) {
     val strings = com.pronotes.app.data.LocalAppStrings.current
     val scheme = MaterialTheme.colorScheme
@@ -258,8 +260,11 @@ internal fun LibraryDock(
     val minimalMono = com.pronotes.app.ui.LocalUiColorScheme.current == com.pronotes.app.data.UiColorScheme.MINIMAL_DARK
     val reduceMotion = com.pronotes.app.ui.LocalReduceMotion.current
 
+    val hasReader = onReader != null || inReader
+    val tabCount = if (hasReader) 6 else 5
     val activeIndex = when {
-        searching -> 3
+        searching -> if (hasReader) 4 else 3
+        inReader -> 3
         section == Section.DOCUMENTS -> 0
         section == Section.RECENT -> 1
         section == Section.FAVORITES -> 2
@@ -267,7 +272,6 @@ internal fun LibraryDock(
     }
     var rowWidthPx by remember { mutableFloatStateOf(0f) }
     var dragX by remember { mutableFloatStateOf(-1f) }
-    val tabCount = 5
     val tabWidthPx = if (rowWidthPx > 0f) rowWidthPx / tabCount else 0f
     val targetPillX = if (dragX >= 0f && tabWidthPx > 0f) {
         dragX.coerceIn(0f, (rowWidthPx - tabWidthPx).coerceAtLeast(0f))
@@ -291,12 +295,23 @@ internal fun LibraryDock(
     }
 
     fun selectByIndex(idx: Int) {
-        when (idx.coerceIn(0, tabCount - 1)) {
-            0 -> onSection(Section.DOCUMENTS)
-            1 -> onSection(Section.RECENT)
-            2 -> onSection(Section.FAVORITES)
-            3 -> onSearch()
-            4 -> onSettings()
+        if (hasReader) {
+            when (idx.coerceIn(0, tabCount - 1)) {
+                0 -> onSection(Section.DOCUMENTS)
+                1 -> onSection(Section.RECENT)
+                2 -> onSection(Section.FAVORITES)
+                3 -> onReader?.invoke()
+                4 -> onSearch()
+                5 -> onSettings()
+            }
+        } else {
+            when (idx.coerceIn(0, tabCount - 1)) {
+                0 -> onSection(Section.DOCUMENTS)
+                1 -> onSection(Section.RECENT)
+                2 -> onSection(Section.FAVORITES)
+                3 -> onSearch()
+                4 -> onSettings()
+            }
         }
     }
 
@@ -351,12 +366,16 @@ internal fun LibraryDock(
                 )
             }
             Row(Modifier.fillMaxWidth().selectableGroup()) {
-                DockTab(strings.documents, Icons.Rounded.Folder, !searching && section == Section.DOCUMENTS,
+                DockTab(strings.documents, Icons.Rounded.Folder, !inReader && !searching && section == Section.DOCUMENTS,
                     Modifier.weight(1f)) { onSection(Section.DOCUMENTS) }
-                DockTab(strings.recent, Icons.Rounded.AccessTime, !searching && section == Section.RECENT,
+                DockTab(strings.recent, Icons.Rounded.AccessTime, !inReader && !searching && section == Section.RECENT,
                     Modifier.weight(1f)) { onSection(Section.RECENT) }
-                DockTab(strings.favorites, Icons.Rounded.StarBorder, !searching && section == Section.FAVORITES,
+                DockTab(strings.favorites, Icons.Rounded.StarBorder, !inReader && !searching && section == Section.FAVORITES,
                     Modifier.weight(1f)) { onSection(Section.FAVORITES) }
+                if (hasReader) {
+                    DockTab("Reader", Icons.AutoMirrored.Outlined.MenuBook, inReader && !searching,
+                        Modifier.weight(1f)) { onReader?.invoke() }
+                }
                 DockTab(strings.search, Icons.Rounded.Search, searching,
                     Modifier.weight(1f), onSearch)
                 DockTab(strings.settings, Icons.Rounded.Settings, false, Modifier.weight(1f), onSettings)
@@ -1600,6 +1619,7 @@ fun LibraryScreen(
                               searching = !searching
                               if (!searching) query = ""
                           },
+                          onReader = onOpenBookReader,
                           onSettings = onSettings,
                           modifier = Modifier.align(Alignment.BottomCenter)
                               .navigationBarsPadding()

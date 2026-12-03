@@ -446,8 +446,8 @@ internal fun TopBar(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    Icons.Outlined.AspectRatio,
-                    contentDescription = "Extend page",
+                    if (vm.manualExtendMode) Icons.Filled.Check else Icons.Outlined.AspectRatio,
+                    contentDescription = if (vm.manualExtendMode) "Done extending page" else "Extend page",
                     tint = if (vm.manualExtendMode) MaterialTheme.colorScheme.primary else fgColor,
                     modifier = Modifier.size(18.dp),
                 )

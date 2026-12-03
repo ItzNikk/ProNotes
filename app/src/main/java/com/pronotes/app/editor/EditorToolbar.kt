@@ -1061,21 +1061,29 @@ fun ToolButton(
 
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     val latestReorder by androidx.compose.runtime.rememberUpdatedState(onReorderStep)
+    val latestOpenPopover by androidx.compose.runtime.rememberUpdatedState(onOpenPopover)
     val dragReorderMod = if (onReorderStep == null) Modifier else Modifier.pointerInput(t, verticalBar, density) {
         val stepPx = 36f * density
+        var didMove = false
         detectDragGesturesAfterLongPress(
             onDragStart = {
                 dragging = true
+                didMove = false
                 dragAccum = 0f
                 stretchDx = 0f
                 stretchDy = 0f
                 haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
             },
             onDragEnd = {
+                val openDefaults = !didMove
                 dragging = false
                 dragAccum = 0f
                 stretchDx = 0f
                 stretchDy = 0f
+                if (openDefaults) {
+                    vm.tool = t
+                    latestOpenPopover()
+                }
             },
             onDragCancel = {
                 dragging = false
@@ -1090,11 +1098,13 @@ fun ToolButton(
                 stretchDx = (stretchDx + dragAmount.x * 0.65f).coerceIn(-20f * density, 20f * density)
                 stretchDy = (stretchDy + dragAmount.y * 0.65f).coerceIn(-20f * density, 20f * density)
                 while (dragAccum >= stepPx) {
+                    didMove = true
                     dragAccum -= stepPx
                     latestReorder?.invoke(t, 1)
                     haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                 }
                 while (dragAccum <= -stepPx) {
+                    didMove = true
                     dragAccum += stepPx
                     latestReorder?.invoke(t, -1)
                     haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)

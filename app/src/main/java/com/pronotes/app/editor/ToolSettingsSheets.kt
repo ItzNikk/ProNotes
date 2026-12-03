@@ -322,6 +322,33 @@ fun ToolPopoverCard(
                                 color = cardFg.copy(alpha = 0.58f),
                             )
                         }
+                        val saveDefaultCtx = LocalContext.current
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(accentTint.copy(alpha = if (darkUi) 0.18f else 0.12f))
+                                .clickable {
+                                    vm.notebookSettings.update { cur ->
+                                        val nextTd = when (tool) {
+                                            Tool.PEN -> cur.toolDefaults.copy(penOpacity = vm.penStyle.color.let { (it ushr 24) / 255f })
+                                            Tool.SHAPE -> cur.toolDefaults.copy(shapeOpacity = vm.shapeStyle.color.let { (it ushr 24) / 255f })
+                                            else -> cur.toolDefaults
+                                        }
+                                        cur.copy(toolDefaults = nextTd)
+                                    }
+                                    Toast.makeText(saveDefaultCtx, "${toolDisplayName(tool)} default saved", Toast.LENGTH_SHORT).show()
+                                }
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "Set default",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = accentTint,
+                            )
+                        }
+                        Spacer(Modifier.width(6.dp))
                         Box(
                             modifier = Modifier
                                 .size(34.dp)
@@ -919,13 +946,17 @@ private fun HighlighterCardContent(vm: EditorViewModel, darkUi: Boolean, fgColor
     val context = LocalContext.current
     val store = vm.notebookSettings
     val s by remember(store) {
-        store.select { HighlighterCardSettings(it.highlighterOpacity, it.highlighterMode, it.highlighterBehind) }
+        store.select { Triple(it.highlighterOpacity, it.highlighterMode, it.highlighterBehind to it.highlighterIgnoreTilt) }
     }.collectAsStateWithLifecycle(
         initialValue = remember(store) {
-            store.settings.value.let { HighlighterCardSettings(it.highlighterOpacity, it.highlighterMode, it.highlighterBehind) }
+            store.settings.value.let { Triple(it.highlighterOpacity, it.highlighterMode, it.highlighterBehind to it.highlighterIgnoreTilt) }
         },
     )
-    StrokePreview(Color(style.color).copy(alpha = s.highlighterOpacity), style.size * 1.2f, false, darkUi)
+    val opacityVal = s.first
+    val hlMode = s.second
+    val hlBehind = s.third.first
+    val hlIgnoreTilt = s.third.second
+    StrokePreview(Color(style.color).copy(alpha = opacityVal), style.size * 1.2f, false, darkUi)
     Text(stringResource(R.string.sheet_colour_set), style = MaterialTheme.typography.labelSmall, color = fgColor.copy(alpha = 0.68f))
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         StyleOptions(vm, Tool.HIGHLIGHTER, style, fgColor, darkUi, vertical = false)
@@ -935,14 +966,15 @@ private fun HighlighterCardContent(vm: EditorViewModel, darkUi: Boolean, fgColor
         val sizes = style.sizes.map { if (it == style.size) v else it }
         vm.updateStyle(Tool.HIGHLIGHTER, style.copy(size = v, sizes = sizes))
     }
-    SheetSliderRow(stringResource(R.string.sheet_opacity), "%.0f%%".format(s.highlighterOpacity * 100), s.highlighterOpacity, 0.3f..0.9f) { v ->
+    SheetSliderRow(stringResource(R.string.sheet_opacity), "%.0f%%".format(opacityVal * 100), opacityVal, 0.3f..0.9f) { v ->
         store.update { it.copy(highlighterOpacity = v) }
     }
     Text("LINE", style = MaterialTheme.typography.labelSmall, color = fgColor.copy(alpha = 0.68f))
-    SheetSegments(HighlighterMode.entries.map { it.label }, s.highlighterMode.ordinal) { i ->
+    SheetSegments(HighlighterMode.entries.map { it.label }, hlMode.ordinal) { i ->
         store.update { it.copy(highlighterMode = HighlighterMode.entries[i]) }
     }
-    SheetToggleLine("Draw behind ink", s.highlighterBehind, fgColor) { v -> store.update { it.copy(highlighterBehind = v) } }
+    SheetToggleLine("Draw behind ink", hlBehind, fgColor) { v -> store.update { it.copy(highlighterBehind = v) } }
+    SheetToggleLine("Ignore stylus tilt", hlIgnoreTilt, fgColor) { v -> store.update { it.copy(highlighterIgnoreTilt = v) } }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

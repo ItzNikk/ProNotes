@@ -276,39 +276,39 @@ fun ProNotesTheme(content: @Composable () -> Unit) {
         )
         val darkBg = Color(uiScheme.darkBg)
         val darkSurf = Color(uiScheme.darkSurface)
-        val darkVar = if (expressive) lerp(darkSurf, primary, 0.14f) else lerp(darkSurf, Color.White, 0.05f)
+        val darkVar = if (expressive) lerp(darkSurf, Color(0xFF8B5CF6), 0.14f) else lerp(darkSurf, Color(0xFF2A2C36), 0.45f)
         val darkPrimary = if (accent == AccentColor.GRAPHITE && uiScheme == UiColorScheme.SLATE_STUDIO) {
-            Color(0xFF93C5FD)
+            Color(0xFFA78BFA)
         } else {
-            lerp(primary, Color.White, if (expressive) 0.34f else 0.26f)
+            lerp(primary, Color(0xFFC4B5FD), if (expressive) 0.36f else 0.24f)
         }
         val darkScheme = darkColorScheme(
             primary = darkPrimary,
             onPrimary = Color(0xFF0A0D14),
-            primaryContainer = lerp(darkSurf, primary, if (expressive) 0.52f else 0.34f),
-            onPrimaryContainer = Color(0xFFF8FAFC),
-            secondary = if (colorful || expressive) Color(0xFF7ADFD3) else lerp(secondary, Color.White, 0.18f),
-            onSecondary = Color(0xFF0A2020),
+            primaryContainer = lerp(darkSurf, Color(0xFF7C3AED), if (expressive) 0.44f else 0.30f),
+            onPrimaryContainer = Color(0xFFFFFFFF),
+            secondary = if (colorful || expressive) Color(0xFFC4B5FD) else Color(0xFFD4D4D8),
+            onSecondary = Color(0xFF141418),
             tertiary = when {
-                expressive -> Color(0xFFFF8FAB)
-                colorful -> Color(0xFFFFA8BB)
-                else -> darkPrimary
+                expressive -> Color(0xFFA78BFA)
+                colorful -> Color(0xFFC084FC)
+                else -> Color(0xFFE4E4E7)
             },
-            tertiaryContainer = if (colorful || expressive) Color(0xFF5B1D3D) else darkVar,
-            onTertiaryContainer = if (colorful || expressive) Color(0xFFFFD9E1) else Color(0xFFF3F4F6),
-            secondaryContainer = if (colorful || expressive) lerp(darkSurf, secondary, 0.38f) else darkVar,
-            onSecondaryContainer = if (colorful || expressive) Color(0xFFB5F2E8) else Color(0xFFF3F4F6),
+            tertiaryContainer = if (colorful || expressive) Color(0xFF2E1D4B) else darkVar,
+            onTertiaryContainer = Color(0xFFFFFFFF),
+            secondaryContainer = Color(0xFF232530),
+            onSecondaryContainer = Color(0xFFF8FAFC),
             background = darkBg,
-            onBackground = Color(0xFFF3F4F6),
+            onBackground = Color(0xFFFFFFFF),
             surface = darkSurf,
-            onSurface = Color(0xFFF3F4F6),
+            onSurface = Color(0xFFFFFFFF),
             surfaceVariant = darkVar,
-            onSurfaceVariant = Color(0xFFA7ACB8),
-            surfaceContainer = if (expressive) lerp(darkBg, primary, 0.10f) else lerp(darkBg, darkSurf, 0.65f),
-            surfaceContainerLow = if (expressive) lerp(darkSurf, primary, 0.09f) else darkSurf,
-            surfaceContainerHigh = if (expressive) lerp(darkSurf, primary, 0.22f) else if (colorful) Color(0xFF342754) else lerp(darkSurf, Color.White, 0.08f),
-            outline = Color(0xFF5A5E6A),
-            outlineVariant = if (expressive) lerp(darkPrimary, Color.White, 0.15f).copy(alpha = 0.28f) else lerp(darkSurf, Color.White, 0.12f),
+            onSurfaceVariant = Color(0xFFB4B8C4),
+            surfaceContainer = if (expressive) lerp(Color(0xFF14151B), Color(0xFF7C3AED), 0.08f) else Color(0xFF14151B),
+            surfaceContainerLow = if (expressive) lerp(Color(0xFF101116), Color(0xFF7C3AED), 0.06f) else Color(0xFF101116),
+            surfaceContainerHigh = if (expressive) lerp(Color(0xFF1C1E26), Color(0xFF7C3AED), 0.14f) else Color(0xFF1C1E26),
+            outline = Color(0xFF525563),
+            outlineVariant = if (expressive) Color(0xFFA78BFA).copy(alpha = 0.28f) else Color(0xFF2A2D38),
             error = Color(0xFFF28B82),
         )
         Triple(light, darkScheme, primary to darkPrimary)

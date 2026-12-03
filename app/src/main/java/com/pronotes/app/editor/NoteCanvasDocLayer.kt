@@ -1184,13 +1184,13 @@ internal class NoteCanvasDocLayer(
             circleGlowPaint.shader = android.graphics.SweepGradient(
                 circleGlowRect.centerX(),
                 circleGlowRect.centerY(),
-                intArrayOf(0x6638BDF8, 0x66A855F7, 0x66EC4899, 0x663B82F6, 0x6638BDF8),
+                intArrayOf(0x44000000, 0x4427272A, 0x4452525B, 0x44000000, 0x44000000),
                 null,
             )
             circleRibbonPaint.shader = android.graphics.SweepGradient(
                 circleGlowRect.centerX(),
                 circleGlowRect.centerY(),
-                intArrayOf(0xFF38BDF8.toInt(), 0xFFA855F7.toInt(), 0xFFEC4899.toInt(), 0xFF3B82F6.toInt(), 0xFF38BDF8.toInt()),
+                intArrayOf(0xFF000000.toInt(), 0xFF27272A.toInt(), 0xFF52525B.toInt(), 0xFF18181B.toInt(), 0xFF000000.toInt()),
                 null,
             )
             canvas.drawPath(circleSegPath, circleGlowPaint)
@@ -1223,13 +1223,13 @@ internal class NoteCanvasDocLayer(
                 val selAuraGrad = android.graphics.SweepGradient(
                     lassoBounds.centerX(),
                     lassoBounds.centerY(),
-                    intArrayOf(0x4438BDF8, 0x44818CF8, 0x44C084FC, 0x44F472B6, 0x4438BDF8),
+                    intArrayOf(0x36000000, 0x3627272A, 0x3652525B, 0x3618181B, 0x36000000),
                     null,
                 ).apply { setLocalMatrix(sweepRot) }
                 val selCoreGrad = android.graphics.SweepGradient(
                     lassoBounds.centerX(),
                     lassoBounds.centerY(),
-                    intArrayOf(0xFF38BDF8.toInt(), 0xFF818CF8.toInt(), 0xFFC084FC.toInt(), 0xFFF472B6.toInt(), 0xFF38BDF8.toInt()),
+                    intArrayOf(0xFF000000.toInt(), 0xFF27272A.toInt(), 0xFF52525B.toInt(), 0xFF18181B.toInt(), 0xFF000000.toInt()),
                     null,
                 ).apply { setLocalMatrix(sweepRot) }
                 canvas.drawPath(outlinePath, lassoFill)
@@ -1248,13 +1248,13 @@ internal class NoteCanvasDocLayer(
                 lassoAuraPaint.shader = android.graphics.SweepGradient(
                     bounds.centerX(),
                     bounds.centerY(),
-                    intArrayOf(0x4438BDF8, 0x44818CF8, 0x44C084FC, 0x44F472B6, 0x4438BDF8),
+                    intArrayOf(0x36000000, 0x3627272A, 0x3652525B, 0x3618181B, 0x36000000),
                     null,
                 ).apply { setLocalMatrix(sweepRot) }
                 lassoCoreGlowPaint.shader = android.graphics.SweepGradient(
                     bounds.centerX(),
                     bounds.centerY(),
-                    intArrayOf(0xFF38BDF8.toInt(), 0xFF818CF8.toInt(), 0xFFC084FC.toInt(), 0xFFF472B6.toInt(), 0xFF38BDF8.toInt()),
+                    intArrayOf(0xFF000000.toInt(), 0xFF27272A.toInt(), 0xFF52525B.toInt(), 0xFF18181B.toInt(), 0xFF000000.toInt()),
                     null,
                 ).apply { setLocalMatrix(sweepRot) }
                 canvas.drawPath(outlinePath, lassoFill)
@@ -1411,16 +1411,16 @@ internal class NoteCanvasDocLayer(
         val grad = android.graphics.SweepGradient(
             cx,
             cy,
-            intArrayOf(0xFF38BDF8.toInt(), 0xFF818CF8.toInt(), 0xFFC084FC.toInt(), 0xFFF472B6.toInt(), 0xFF38BDF8.toInt()),
+            intArrayOf(0xFF000000.toInt(), 0xFF27272A.toInt(), 0xFF52525B.toInt(), 0xFF18181B.toInt(), 0xFF000000.toInt()),
             null,
         )
         val softGrad = android.graphics.SweepGradient(
             cx,
             cy,
-            intArrayOf(0x4438BDF8, 0x44818CF8, 0x44C084FC, 0x44F472B6, 0x4438BDF8),
+            intArrayOf(0x36000000, 0x3627272A, 0x3652525B, 0x3618181B, 0x36000000),
             null,
         )
-        lassoFill.color = 0x123B82F6
+        lassoFill.color = 0x12000000
         canvas.drawPath(tmpPath, lassoFill)
         lassoAuraPaint.shader = softGrad
         canvas.drawPath(tmpPath, lassoAuraPaint)
