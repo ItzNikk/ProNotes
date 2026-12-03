@@ -151,7 +151,8 @@ internal fun LibraryCreateMenu(
         animationSpec = if (reduceMotion) snap() else tween(140),
         label = "createBtnBg",
     )
-    val cardShape = if (expressive) androidx.compose.foundation.shape.CircleShape else appCardShape()
+    val triggerShape = if (expressive) androidx.compose.foundation.shape.CircleShape else appCardShape()
+    val cardShape = RoundedCornerShape(22.dp)
     val glowModifier = Modifier
     val density = LocalDensity.current
     val yOffsetPx = remember(density) { with(density) { 46.dp.roundToPx() } }
@@ -159,7 +160,7 @@ internal fun LibraryCreateMenu(
 
     Box {
         Surface(
-            shape = cardShape,
+            shape = triggerShape,
             color = btnBg,
             contentColor = contentFg,
             border = BorderStroke(

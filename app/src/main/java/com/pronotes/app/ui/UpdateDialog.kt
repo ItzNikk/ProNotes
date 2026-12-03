@@ -418,6 +418,10 @@ fun ChangelogContent(text: String) {
 
 /** Built-in summary of the latest release highlights for the Settings -> What's New dialog. */
 internal const val BUILT_IN_CHANGELOG_MD: String = """
+## v20.2.1 — Expressive Create Menu Hotfix
+
+- **Fixed `+` Create menu clipping:** Kept the `+` dropdown menu as a clean rounded card when Material 3 Expressive is enabled instead of clipping it into a circle.
+
 ## v20.2.0 — S Pen Fix, Cleaner Extend Mode & Dark Palette Polish
 
 - **S Pen button before touch fixed:** Holding the S Pen side button before touching the screen now switches reliably to the eraser without needing to press mid-stroke.

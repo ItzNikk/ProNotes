@@ -15,8 +15,8 @@ android {
         applicationId = "com.pronotes.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = (System.getenv("VERSION_CODE") ?: "26").toInt()
-        versionName = System.getenv("VERSION_NAME") ?: "20.2.0"
+        versionCode = (System.getenv("VERSION_CODE") ?: "27").toInt()
+        versionName = System.getenv("VERSION_NAME") ?: "20.2.1"
         // Keep the default APK lean: only English resources are bundled; additional UI & handwriting language packs download on demand.
         resourceConfigurations += listOf("en")
         // Developer support: set pronotes.upi / pronotes.upiName in gradle.properties

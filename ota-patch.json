@@ -1,6 +1,6 @@
 {
-  "patchVersion": 1,
-  "note": "Initial OTA micro-patch channel ready for v20.1.0",
+  "patchVersion": 2,
+  "note": "Hotfix: Fixed Expressive + Create menu circle clipping",
   "circleHoldDelayMs": 680,
   "holdToEraseMs": 320
 }

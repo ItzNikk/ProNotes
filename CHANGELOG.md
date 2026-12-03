@@ -2,6 +2,10 @@
 
 All notable changes to Pro Notes are documented here.
 
+## v20.2.1 - 2026-12-03
+
+- **Fixed Expressive `+` Create menu clipping:** The `+` dropdown menu on the Documents screen now stays a clean rounded rectangle instead of inheriting the circular `+` button shape when Material 3 Expressive is enabled.
+
 ## v20.2.0 - 2026-12-03
 
 Here's what's improved in this update:
