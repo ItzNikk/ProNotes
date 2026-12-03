@@ -51,6 +51,7 @@ import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AllInclusive
 import androidx.compose.material.icons.outlined.AspectRatio
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BookmarkAdd
 import androidx.compose.material.icons.outlined.ContentCut
 import androidx.compose.material.icons.outlined.ContentPaste
@@ -427,7 +428,36 @@ internal fun TopBar(
             Spacer(Modifier.width(3.dp))
         }
 
-        if (!vm.readOnly && vm.currentPage?.isWhiteboard != true) {
+        val proHidden = remember(settings.proCraftEnabled, settings.proCraftHiddenElements) {
+            if (settings.proCraftEnabled) settings.proCraftHiddenElements.split(',').toSet() else emptySet()
+        }
+        if ("editor_ai_btn" !in proHidden) {
+            val aiInteraction = remember { MutableInteractionSource() }
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .tactilePressScale(aiInteraction, pressedScale = 0.88f)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f))
+                    .clickable(
+                        interactionSource = aiInteraction,
+                        indication = androidx.compose.foundation.LocalIndication.current,
+                        role = Role.Button,
+                        onClickLabel = "Study AI",
+                    ) { vm.showAiSheet = true },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Outlined.AutoAwesome,
+                    contentDescription = "Study AI",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            Spacer(Modifier.width(3.dp))
+        }
+
+        if (!vm.readOnly && vm.currentPage?.isWhiteboard != true && "editor_extend_btn" !in proHidden) {
             val extendInteraction = remember { MutableInteractionSource() }
             Box(
                 modifier = Modifier

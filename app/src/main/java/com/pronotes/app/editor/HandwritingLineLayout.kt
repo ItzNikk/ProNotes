@@ -233,7 +233,20 @@ internal fun singleLineLayout(
 
 // Estimate the baseline from similarly sized strokes, excluding dots and long underlines.
 internal fun levelInkLine(page: Page, line: List<InkItem>): Map<Long, PageItem>? {
-    if (line.size < 2 || line.size > 240 || line.any { it !in page.items }) return null
+    if (line.isEmpty() || line.size > 240 || line.any { it !in page.items }) return null
+    if (line.size == 1) {
+        val single = line.first()
+        val spacing = page.paper.spacing
+        if (spacing <= 1f) return null
+        val baseline = single.bounds.bottom
+        val snapped = kotlin.math.round(baseline / spacing) * spacing
+        val dy = (snapped - baseline).coerceIn(-spacing * 0.45f, spacing * 0.45f)
+        if (abs(dy) <= 1f) return null
+        val trans = android.graphics.Matrix().apply { setTranslate(0f, dy) }
+        val moved = single.transformed(trans, 1f, 0f)
+        val mb = moved.bounds
+        return if (mb.top >= 0f && mb.bottom <= page.height) mapOf(single.id to moved) else null
+    }
     val sorted = line.sortedBy { it.bounds.centerX() }
     val heights = sorted.map { it.bounds.height().coerceAtLeast(1f) }.sorted()
     val medHeight = heights[heights.size / 2]

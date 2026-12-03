@@ -2201,6 +2201,13 @@ fun EditorScreen(
     if (showVoiceModels) {
         com.pronotes.app.audio.VoiceModelsDialog(onDismiss = { showVoiceModels = false })
     }
+    if (vm.showAiSheet) {
+        AiAssistantSheet(
+            vm = vm,
+            apiKey = settings.aiApiKey,
+            onDismiss = { vm.showAiSheet = false },
+        )
+    }
 }
 
 // Extracted panels in EditorPanels.kt, SplitViewPanel.kt, and EditorDialogs.kt

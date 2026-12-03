@@ -418,6 +418,12 @@ fun ChangelogContent(text: String) {
 
 /** Built-in summary of the latest release highlights for the Settings -> What's New dialog. */
 internal const val BUILT_IN_CHANGELOG_MD: String = """
+## v21.2.0 — Study AI, ProCraft Builder, PDF Pack & Auto-Straighten Fix
+
+- **Auto-Straighten Handwriting fixed:** Now aligns the full reading line on the page (and snaps single strokes to ruled lines) so handwriting genuinely straightens as you write.
+- **Study AI Assistant:** Summarize, Revise Topics, Generate Quizzes/Flashcards, and Ask Notes offline on-device or with an optional Gemini API key, complete with particle shimmer animation.
+- **ProCraft UI Builder & PDF Power Pack:** Customize visible UI elements in Settings and enable modular native PDF Merge & Compress tools.
+
 ## v21.1.0 — Particle Glow, Physical Card Transitions & Math Engine
 
 - **Upgraded Welcome Experience:** Full-screen blurred backdrop with waving welcome typography and a quick arrow button into the app.

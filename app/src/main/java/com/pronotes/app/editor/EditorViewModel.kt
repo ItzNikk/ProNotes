@@ -1453,6 +1453,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         private set
     var handwritingGlow by mutableStateOf<Pair<String, RectF>?>(null)
     var lastConvertedTextReveal by mutableStateOf<Pair<Long, Int>?>(null)
+    var showAiSheet by mutableStateOf(false)
         private set
     internal var animateHandwritingConversion = false
 
@@ -1569,18 +1570,31 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
             for ((id, strokes) in pendingInk.entries.map { it.key to it.value.toList() }) {
                 val current = pages.firstOrNull { it.id == id }
                 val surviving = strokes.filter { current?.items?.contains(it) == true }
-                for (line in handwritingLines(surviving)) {
-                    while (penActive) delay(150)
-                    if (options.autoHandwriting || tool == Tool.AUTO_TEXT) {
+                if (options.autoHandwriting || tool == Tool.AUTO_TEXT) {
+                    for (line in handwritingLines(surviving)) {
+                        while (penActive) delay(150)
                         recognizeInk(id, line, font, automatic = true) {}
-                    } else if (straightenInk) {
-                        val idx = pages.indexOfFirst { it.id == id }
-                        val sheetNow = pages.getOrNull(idx) ?: continue
-                        val leveled = levelInkLine(sheetNow, line) ?: continue
-                        beginEdit(idx)
-                        applyItems(idx, sheetNow.items.map { leveled[it.id] ?: it })
+                        pendingInk[id]?.removeAll(line.toSet())
                     }
-                    pendingInk[id]?.removeAll(line.toSet())
+                } else if (straightenInk && current != null) {
+                    while (penActive) delay(150)
+                    val idx = pages.indexOfFirst { it.id == id }
+                    val sheetNow = pages.getOrNull(idx)
+                    if (sheetNow != null) {
+                        val survivingIds = surviving.mapTo(HashSet()) { it.id }
+                        val allPageInk = sheetNow.items.filterIsInstance<InkItem>().filter { !it.isHighlighter }
+                        val updates = HashMap<Long, PageItem>()
+                        for (fullLine in handwritingLines(allPageInk)) {
+                            if (fullLine.any { it.id in survivingIds }) {
+                                levelInkLine(sheetNow, fullLine)?.let { updates.putAll(it) }
+                            }
+                        }
+                        if (updates.isNotEmpty()) {
+                            beginEdit(idx)
+                            applyItems(idx, sheetNow.items.map { updates[it.id] ?: it })
+                        }
+                    }
+                    pendingInk[id]?.removeAll(surviving.toSet())
                 }
                 pendingInk.remove(id)
             }

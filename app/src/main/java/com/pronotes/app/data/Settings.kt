@@ -464,6 +464,10 @@ data class AppSettings(
     val iosBottomNavBarExperimental: Boolean = true,
     val material3ExpressiveExperimental: Boolean = false,
     val scrollRevealExperimental: Boolean = false,
+    val proCraftEnabled: Boolean = false,
+    val proCraftHiddenElements: String = "",
+    val aiApiKey: String = "",
+    val pdfPackInstalled: Boolean = false,
     val lastSeenVersionCode: Int = 0,
     val showHoverTooltips: Boolean = true,
     val appIcon: AppIconStyle = AppIconStyle.AUTO,
@@ -776,6 +780,10 @@ class SettingsStore private constructor(context: Context, file: String = "settin
             iosBottomNavBarExperimental = b("iosBottomNavBarExperimental", d.iosBottomNavBarExperimental),
             material3ExpressiveExperimental = b("material3ExpressiveExperimental", d.material3ExpressiveExperimental),
             scrollRevealExperimental = b("scrollRevealExperimental", d.scrollRevealExperimental),
+            proCraftEnabled = b("proCraftEnabled", d.proCraftEnabled),
+            proCraftHiddenElements = prefs.getString("proCraftHiddenElements", "") ?: "",
+            aiApiKey = prefs.getString("aiApiKey", "") ?: "",
+            pdfPackInstalled = b("pdfPackInstalled", d.pdfPackInstalled),
             lastSeenVersionCode = prefs.getInt("lastSeenVersionCode", d.lastSeenVersionCode),
             showHoverTooltips = b("showHoverTooltips", d.showHoverTooltips),
             appIcon = enumOf("appIcon", d.appIcon),
@@ -945,6 +953,10 @@ class SettingsStore private constructor(context: Context, file: String = "settin
         putB("iosBottomNavBarExperimental", prev.iosBottomNavBarExperimental, s.iosBottomNavBarExperimental)
         putB("material3ExpressiveExperimental", prev.material3ExpressiveExperimental, s.material3ExpressiveExperimental)
         putB("scrollRevealExperimental", prev.scrollRevealExperimental, s.scrollRevealExperimental)
+        putB("proCraftEnabled", prev.proCraftEnabled, s.proCraftEnabled)
+        putS("proCraftHiddenElements", prev.proCraftHiddenElements, s.proCraftHiddenElements)
+        putS("aiApiKey", prev.aiApiKey, s.aiApiKey)
+        putB("pdfPackInstalled", prev.pdfPackInstalled, s.pdfPackInstalled)
         putI("lastSeenVersionCode", prev.lastSeenVersionCode, s.lastSeenVersionCode)
         putB("showHoverTooltips", prev.showHoverTooltips, s.showHoverTooltips)
         putS("appIcon", prev.appIcon.name, s.appIcon.name)

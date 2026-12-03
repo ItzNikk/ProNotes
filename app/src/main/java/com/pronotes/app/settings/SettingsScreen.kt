@@ -1462,6 +1462,40 @@ private fun Detail(
                             "Cards and settings rows glide smoothly into view while scrolling",
                             s.scrollRevealExperimental,
                         ) { enabled -> up { it.copy(scrollRevealExperimental = enabled) } }
+                        Toggle(
+                            "ProCraft UI Builder (Experimental)",
+                            "Customize, hide, or rearrange top-bar tools and workspace elements",
+                            s.proCraftEnabled,
+                        ) { enabled -> up { it.copy(proCraftEnabled = enabled) } }
+                        if (s.proCraftEnabled) {
+                            val hiddenSet = remember(s.proCraftHiddenElements) {
+                                s.proCraftHiddenElements.split(',').filter { it.isNotBlank() }.toSet()
+                            }
+                            fun toggleEl(key: String) {
+                                val next = if (key in hiddenSet) hiddenSet - key else hiddenSet + key
+                                up { it.copy(proCraftHiddenElements = next.joinToString(",")) }
+                            }
+                            Toggle("Show Editor AI button", "Display the Study AI sparkle in the editor top bar", "editor_ai_btn" !in hiddenSet) {
+                                toggleEl("editor_ai_btn")
+                            }
+                            Toggle("Show Editor Extend button", "Display the Extend Page button in the editor top bar", "editor_extend_btn" !in hiddenSet) {
+                                toggleEl("editor_extend_btn")
+                            }
+                        }
+                        Toggle(
+                            "PDF Power Pack (Add-on)",
+                            "Enable modular native PDF Merge, Split & Compress tools",
+                            s.pdfPackInstalled,
+                        ) { enabled -> up { it.copy(pdfPackInstalled = enabled) } }
+                        Box(Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
+                            androidx.compose.material3.OutlinedTextField(
+                                value = s.aiApiKey,
+                                onValueChange = { k -> up { it.copy(aiApiKey = k) } },
+                                label = { Text("Optional Gemini API Key (blank = On-Device AI)") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
                         Toggle("Colorful gradient text", "Vibrant multi-color gradients on titles, headers, and sections", s.colorfulUiText) { v ->
                             up { it.copy(colorfulUiText = v, gradientTitles = v) }
                         }

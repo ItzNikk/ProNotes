@@ -2,6 +2,14 @@
 
 All notable changes to Pro Notes are documented here.
 
+## v21.2.0 - 2026-12-03
+
+Here's what's new in **ProNotes v21.2.0** (Phase D + Auto-Straighten Fix):
+- **Auto-Straighten Handwriting truly fixed:** Leveling now evaluates the full reading line on the page (including single-stroke rule snapping) instead of only the latest stroke in isolation, so lines actually snap cleanly into alignment.
+- **Study AI Assistant (On-Device & Gemini API):** Tap the new AI Sparkle button in the editor top bar to Summarize, Revise Key Topics, Generate Quiz/Flashcards, or Ask Questions — animated with the new Google Photos-style particle shimmer.
+- **ProCraft UI Builder (Experimental):** Toggle ProCraft in Settings to customize which editor & workspace elements appear, with instant persistence.
+- **Modular PDF Power Pack:** Added native `PdfToolsPack` (Merge & Compress PDFs) toggled via Settings as a modular add-on.
+
 ## v21.1.0 - 2026-12-03
 
 Here's what's new in **ProNotes v21.1.0**:
