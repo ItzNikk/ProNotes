@@ -17,6 +17,10 @@ android {
         targetSdk = 36
         versionCode = (System.getenv("VERSION_CODE") ?: "31").toInt()
         versionName = System.getenv("VERSION_NAME") ?: "21.3.0"
+        ndk {
+            // Keep APK lean by packaging 64-bit ARM native libs only (covers modern Android phones & tablets).
+            abiFilters += listOf("arm64-v8a")
+        }
         // Keep the default APK lean: only English resources are bundled; additional UI & handwriting language packs download on demand.
         resourceConfigurations += listOf("en")
         // Developer support: set pronotes.upi / pronotes.upiName in gradle.properties

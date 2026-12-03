@@ -284,21 +284,28 @@ object OnDeviceAiModelManager {
                 }
                 val sb = StringBuilder()
                 val errMsg = suspendCancellableCoroutine<String?> { cont ->
-                    LlamaBridge.generateWithContextStream(
-                        system = systemPrompt,
-                        context = notesContext.take(6000),
-                        user = userPrompt,
-                        onDelta = { token ->
-                            sb.append(token)
-                            onToken(sb.toString())
-                        },
-                        onDone = {
-                            if (cont.isActive) cont.resume(null)
-                        },
-                        onError = { msg ->
-                            if (cont.isActive) cont.resume(msg)
-                        },
-                    )
+                    val finished = java.util.concurrent.atomic.AtomicBoolean(false)
+                    try {
+                        LlamaBridge.generateWithContextStream(
+                            system = systemPrompt,
+                            context = notesContext.take(6000),
+                            user = userPrompt,
+                            onDelta = { token ->
+                                sb.append(token)
+                                onToken(sb.toString())
+                            },
+                            onDone = {
+                                if (finished.compareAndSet(false, true) && cont.isActive) cont.resume(null)
+                            },
+                            onError = { msg ->
+                                if (finished.compareAndSet(false, true) && cont.isActive) cont.resume(msg)
+                            },
+                        )
+                    } catch (t: Throwable) {
+                        if (finished.compareAndSet(false, true) && cont.isActive) {
+                            cont.resume(t.message ?: "Native inference failed")
+                        }
+                    }
                 }
                 val finalOut = sb.toString().trim()
                 if (finalOut.isNotBlank()) finalOut to errMsg

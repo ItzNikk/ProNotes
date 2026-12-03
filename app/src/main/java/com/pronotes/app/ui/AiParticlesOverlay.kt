@@ -55,14 +55,14 @@ fun AiParticlesOverlay(
     )
     val particles = remember {
         val rng = Random(42)
-        List(96) {
+        List(160) {
             StarParticle(
                 x = rng.nextFloat(),
                 y = rng.nextFloat(),
-                r = 0.75f + rng.nextFloat() * 1.65f,
+                r = 0.65f + rng.nextFloat() * 1.45f,
                 phase = rng.nextFloat() * (PI * 2.0).toFloat(),
-                speed = 0.6f + rng.nextFloat() * 1.2f,
-                alpha = 0.25f + rng.nextFloat() * 0.65f,
+                speed = 0.6f + rng.nextFloat() * 1.1f,
+                alpha = 0.25f + rng.nextFloat() * 0.70f,
             )
         }
     }

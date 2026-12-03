@@ -122,6 +122,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.draw.blur
 import com.pronotes.app.ui.AiParticlesOverlay
 import com.pronotes.app.ui.aiAuroraBorder
 import androidx.compose.runtime.Composable
@@ -956,7 +957,8 @@ fun EditorScreen(
                                 }
                             }
                         }
-                        .onSizeChanged { areaSize = it },
+                        .onSizeChanged { areaSize = it }
+                        .then(if (vm.showAiSheet) Modifier.blur(22.dp) else Modifier),
                 ) {
                     if (vm.loaded) {
                         AndroidView(

@@ -708,6 +708,45 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         bmp
     }
 
+    fun solveSelectionMath() {
+        val page = currentPage ?: return
+        val selected = page.items.filter { it.id in selection }
+        val selectedInk = selected.filterIsInstance<InkItem>()
+        val selectedText = selected.filterIsInstance<TextItem>().mapNotNull { it.text.trim().takeIf { t -> t.isNotBlank() } }
+        if (selectedInk.isEmpty() && selectedText.isEmpty()) {
+            say("Select a math expression first")
+            return
+        }
+        viewModelScope.launch {
+            val hwText = if (selectedInk.isNotEmpty()) {
+                val union = RectF(selectedInk.first().bounds)
+                selectedInk.forEach { union.union(it.bounds) }
+                val timed = extractTimedStrokes(selectedInk)
+                runCatching {
+                    HandwritingRecognizer.recognize(
+                        strokes = timed,
+                        writingWidth = union.width().coerceAtLeast(64f),
+                        writingHeight = union.height().coerceAtLeast(48f),
+                        languageTag = settingsFlow.value.toolDefaults.handwritingLanguage,
+                        allowFallback = true,
+                    ).text.trim()
+                }.getOrDefault("")
+            } else ""
+            val candidates = (selectedText + listOfNotNull(hwText.takeIf { it.isNotBlank() }))
+                .flatMap { it.lines() }
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+            val solved = candidates.mapNotNull { MathSolver.solveExpression(it) }.distinct()
+            if (solved.isEmpty()) {
+                say("Could not solve selection as math")
+            } else {
+                val result = solved.joinToString("\n")
+                insertTextToPage(result)
+                say(result)
+            }
+        }
+    }
+
     /** Saves the current Lasso selection as a reusable custom sticker with automatic background cutout when separable. */
     fun saveSelectionAsSticker() {
         if (selection.isEmpty()) return

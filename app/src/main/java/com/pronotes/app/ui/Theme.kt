@@ -219,18 +219,18 @@ fun ProNotesTheme(content: @Composable () -> Unit) {
                 error = Color(0xFFDC2626),
             )
             val darkMono = darkColorScheme(
-                primary = Color(0xFFA78BFA),
-                onPrimary = Color(0xFF09090B),
-                primaryContainer = Color(0xFF2B1E42),
-                onPrimaryContainer = Color(0xFFEDE9FE),
+                primary = redAccent,
+                onPrimary = Color(0xFFFFFFFF),
+                primaryContainer = Color(0xFF3A1519),
+                onPrimaryContainer = Color(0xFFFECACA),
                 secondary = Color(0xFFA1A1AA),
                 onSecondary = Color(0xFF09090B),
                 secondaryContainer = Color(0xFF232329),
                 onSecondaryContainer = Color(0xFFF4F4F5),
-                tertiary = redAccent,
-                onTertiary = Color(0xFFFFFFFF),
-                tertiaryContainer = Color(0xFF3A1519),
-                onTertiaryContainer = Color(0xFFFECACA),
+                tertiary = Color(0xFFA78BFA),
+                onTertiary = Color(0xFF09090B),
+                tertiaryContainer = Color(0xFF2B1E42),
+                onTertiaryContainer = Color(0xFFEDE9FE),
                 background = Color(0xFF000000),
                 onBackground = Color(0xFFFFFFFF),
                 surface = Color(0xFF0D0D10),
@@ -286,20 +286,20 @@ fun ProNotesTheme(content: @Composable () -> Unit) {
         val darkSurf = Color(uiScheme.darkSurface)
         val darkVar = if (expressive) lerp(darkSurf, Color(0xFF8B5CF6), 0.14f) else lerp(darkSurf, Color(0xFF2A2C36), 0.45f)
         val darkPrimary = if (accent == AccentColor.GRAPHITE && uiScheme == UiColorScheme.SLATE_STUDIO) {
-            Color(0xFFA78BFA)
+            Color(0xFFEF4444)
         } else {
-            lerp(primary, Color(0xFFC4B5FD), if (expressive) 0.36f else 0.24f)
+            lerp(primary, Color(0xFFEF4444), if (expressive) 0.34f else 0.22f)
         }
         val darkScheme = darkColorScheme(
             primary = darkPrimary,
-            onPrimary = Color(0xFF0A0D14),
-            primaryContainer = lerp(darkSurf, Color(0xFF7C3AED), if (expressive) 0.44f else 0.30f),
+            onPrimary = Color(0xFFFFFFFF),
+            primaryContainer = lerp(darkSurf, Color(0xFFDC2626), if (expressive) 0.42f else 0.28f),
             onPrimaryContainer = Color(0xFFFFFFFF),
-            secondary = if (colorful || expressive) Color(0xFFC4B5FD) else Color(0xFFD4D4D8),
+            secondary = if (colorful || expressive) Color(0xFFA78BFA) else Color(0xFFD4D4D8),
             onSecondary = Color(0xFF141418),
-            tertiary = Color(0xFFEF4444),
-            tertiaryContainer = Color(0xFF3A1519),
-            onTertiaryContainer = Color(0xFFFECACA),
+            tertiary = Color(0xFFA78BFA),
+            tertiaryContainer = Color(0xFF2B1E42),
+            onTertiaryContainer = Color(0xFFEDE9FE),
             secondaryContainer = Color(0xFF232530),
             onSecondaryContainer = Color(0xFFF8FAFC),
             background = darkBg,

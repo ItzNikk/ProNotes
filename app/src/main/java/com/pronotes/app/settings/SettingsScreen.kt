@@ -1212,43 +1212,7 @@ private fun Detail(
                             }
                         }
                     }
-                    Section("Personal handwriting") {
-                        val hwContext = LocalContext.current
-                        val hwStore = remember(hwContext) { HandwritingFontStore.get(hwContext) }
-                        val hwProfile by hwStore.profile.collectAsStateWithLifecycle()
-                        var showHwStudio by remember { mutableStateOf(false) }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { showHwStudio = true }
-                                .padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                Icons.Outlined.Edit,
-                                contentDescription = null,
-                                tint = ProButtonPalette.Emerald,
-                                modifier = Modifier.size(22.dp),
-                            )
-                            Spacer(Modifier.width(14.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text("My Handwriting Style")
-                                Text(
-                                    "${hwProfile.trainedCharCount()} / ${HandwritingFontChars.ALL.size} characters recorded · Type to place ink in your own hand",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            Icon(
-                                Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        if (showHwStudio) {
-                            HandwritingStudioDialog(onDismiss = { showHwStudio = false })
-                        }
-                        HorizontalDivider(Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                    Section("Handwriting") {
                         Toggle(
                             "Writing guide line",
                             "Show a baseline guide under text in Align & Auto-Text modes",
@@ -1494,6 +1458,17 @@ private fun Detail(
                             }
                             Toggle("Show Bottom Bar Reader tab", "Display the Reader tab in the bottom navigation dock", "library_reader_tab" !in hiddenSet) {
                                 toggleEl("library_reader_tab")
+                            }
+                            if (hiddenSet.isNotEmpty()) {
+                                Box(Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
+                                    androidx.compose.material3.OutlinedButton(
+                                        onClick = { up { it.copy(proCraftHiddenElements = "") } },
+                                        shape = CircleShape,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Text("Reset all ProCraft elements to visible")
+                                    }
+                                }
                             }
                         }
                         Toggle(
@@ -2154,20 +2129,23 @@ private fun Detail(
                         }
                     }
                     Section("Cloud AI (Optional)") {
+                        var apiTesting by remember { mutableStateOf(false) }
+                        var apiStatus by remember { mutableStateOf<String?>(null) }
+                        val apiScope = rememberCoroutineScope()
                         Column(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             androidx.compose.material3.OutlinedTextField(
                                 value = s.aiApiKey,
-                                onValueChange = { k -> up { it.copy(aiApiKey = k) } },
+                                onValueChange = { k -> up { it.copy(aiApiKey = k) }; apiStatus = null },
                                 label = { Text("Gemini API Key (leave blank for On-Device AI)") },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
                             androidx.compose.material3.OutlinedTextField(
                                 value = s.aiModelName,
-                                onValueChange = { m -> up { it.copy(aiModelName = m) } },
+                                onValueChange = { m -> up { it.copy(aiModelName = m) }; apiStatus = null },
                                 label = { Text("Gemini Model ID (customizable)") },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
@@ -2176,10 +2154,75 @@ private fun Detail(
                                 listOf("gemini-3-flash-preview", "gemini-2.5-flash", "gemini-2.5-pro").forEach { preset ->
                                     AppChip(
                                         selected = s.aiModelName.trim() == preset,
-                                        onClick = { up { it.copy(aiModelName = preset) } },
+                                        onClick = { up { it.copy(aiModelName = preset) }; apiStatus = null },
                                         label = preset.removePrefix("gemini-"),
                                     )
                                 }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                androidx.compose.material3.Button(
+                                    onClick = {
+                                        val key = s.aiApiKey.trim()
+                                        val model = s.aiModelName.trim().ifBlank { "gemini-2.5-flash" }
+                                        if (key.isBlank()) {
+                                            apiStatus = "Enter a Gemini API key first"
+                                            return@Button
+                                        }
+                                        apiTesting = true
+                                        apiStatus = "Testing $model…"
+                                        apiScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                                            val result = runCatching {
+                                                val url = java.net.URL(
+                                                    "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=" +
+                                                        java.net.URLEncoder.encode(key, "UTF-8"),
+                                                )
+                                                val conn = (url.openConnection() as java.net.HttpURLConnection).apply {
+                                                    requestMethod = "POST"
+                                                    connectTimeout = 8000
+                                                    readTimeout = 12000
+                                                    setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                                                    doOutput = true
+                                                }
+                                                try {
+                                                    val ping = """{"contents":[{"parts":[{"text":"Reply with OK"}]}]}"""
+                                                    conn.outputStream.use { it.write(ping.toByteArray(Charsets.UTF_8)) }
+                                                    if (conn.responseCode in 200..299) {
+                                                        "Working! Connected to $model"
+                                                    } else {
+                                                        val err = runCatching {
+                                                            conn.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                                                        }.getOrNull()
+                                                        val msg = err?.let {
+                                                            runCatching { org.json.JSONObject(it).optJSONObject("error")?.optString("message") }.getOrNull()
+                                                        }
+                                                        if (!msg.isNullOrBlank()) "Failed: $msg" else "Failed: HTTP ${conn.responseCode}"
+                                                    }
+                                                } finally {
+                                                    conn.disconnect()
+                                                }
+                                            }.getOrElse { e -> "Failed: ${e.message ?: "network error"}" }
+                                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                                apiStatus = result
+                                                apiTesting = false
+                                            }
+                                        }
+                                    },
+                                    enabled = !apiTesting,
+                                    shape = CircleShape,
+                                ) {
+                                    Text(if (apiTesting) "Testing…" else "Test API Connection")
+                                }
+                            }
+                            apiStatus?.let { st ->
+                                Text(
+                                    text = st,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (st.startsWith("Working")) ProButtonPalette.Emerald else MaterialTheme.colorScheme.error,
+                                )
                             }
                         }
                     }

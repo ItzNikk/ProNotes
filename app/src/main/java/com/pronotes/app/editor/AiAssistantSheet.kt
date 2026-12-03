@@ -1,5 +1,6 @@
 package com.pronotes.app.editor
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -10,12 +11,16 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -44,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
@@ -97,13 +103,14 @@ fun AiAssistantSheet(
     DisposableEffect(Unit) { onDispose { vm.aiBusy = false } }
 
     suspend fun collectNotebookContext(): String {
+        val pagesSnapshot = vm.pages.toList()
         val sb = StringBuilder()
         sb.append("Notebook: ").append(vm.title)
-            .append(" (Viewing Page ").append(vm.pageIndex + 1).append(" of ").append(vm.pages.size).append(")\n\n")
-        val orderedIndices = listOf(vm.pageIndex).filter { it in vm.pages.indices } +
-            vm.pages.indices.filter { it != vm.pageIndex }
+            .append(" (Viewing Page ").append(vm.pageIndex + 1).append(" of ").append(pagesSnapshot.size).append(")\n\n")
+        val orderedIndices = listOf(vm.pageIndex).filter { it in pagesSnapshot.indices } +
+            pagesSnapshot.indices.filter { it != vm.pageIndex }
         for (idx in orderedIndices) {
-            val p = vm.pages[idx]
+            val p = pagesSnapshot[idx]
             val texts = mutableListOf<String>()
             p.items.forEach { item ->
                 when (item) {
@@ -318,149 +325,197 @@ fun AiAssistantSheet(
         }
     }
 
-    AppSheet(onDismissRequest = onDismiss) {
-        Box(
+    BackHandler(onBack = onDismiss)
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background.copy(alpha = 0.42f))
+            .pointerInput(Unit) {},
+    ) {
+        AiParticlesOverlay(
+            modifier = Modifier.fillMaxSize(),
+            intensity = if (busy) 0.95f else 0.55f,
+        )
+
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .padding(bottom = 24.dp)
-                .aiAuroraBorder(active = busy, shape = RoundedCornerShape(24.dp)),
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            if (busy) {
-                AiParticlesOverlay(
-                    modifier = Modifier.matchParentSize().clip(RoundedCornerShape(24.dp)),
-                    intensity = 0.85f,
-                )
-            }
-            Column(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(16.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                    .widthIn(max = 680.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        Icons.Outlined.AutoAwesome,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(22.dp),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (apiKey.isBlank()) "Study AI (On-Device)" else "Study AI (Cloud + On-Device)",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Text(
-                            text = "Model: ${activePack.name}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                    IconButton(onClick = { showModelsDialog = true }) {
-                        Icon(Icons.Outlined.Memory, contentDescription = "On-Device Models")
-                    }
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Filled.Close, contentDescription = "Close")
-                    }
-                }
-
-                if (showModelsDialog) {
-                    AiModelsDialog(onDismiss = { showModelsDialog = false })
-                }
-
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    AiTask.entries.forEach { task ->
-                        AppChip(
-                            selected = selectedTask == task,
-                            onClick = { selectedTask = task },
-                            label = task.label,
-                        )
-                    }
-                }
-
-                if (selectedTask == AiTask.ASK || selectedTask == AiTask.MATH) {
-                    OutlinedTextField(
-                        value = prompt,
-                        onValueChange = { prompt = it },
-                        label = {
-                            Text(
-                                if (selectedTask == AiTask.MATH) "Optional math expression (or leave blank to scan page)"
-                                else "Ask anything about this notebook",
-                            )
-                        },
-                        singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-
-                Button(
-                    onClick = { execute() },
-                    enabled = !busy,
-                    shape = CircleShape,
-                    modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(vertical = 12.dp),
-                ) {
-                    Text(if (busy) "Generating…" else "Run ${selectedTask.label}")
-                }
-
-                statusNote?.let { note ->
+                Icon(
+                    Icons.Outlined.AutoAwesome,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(24.dp),
+                )
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = note,
+                        text = if (apiKey.isBlank()) "Study AI · On-Device" else "Study AI · ${modelName.ifBlank { "Gemini" }}",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = "Model: ${activePack.name}",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = MaterialTheme.colorScheme.tertiary,
                     )
                 }
+                IconButton(onClick = { showModelsDialog = true }) {
+                    Icon(Icons.Outlined.Memory, contentDescription = "On-Device Models")
+                }
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Filled.Close, contentDescription = "Close")
+                }
+            }
 
+            if (showModelsDialog) {
+                AiModelsDialog(onDismiss = { showModelsDialog = false })
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .widthIn(max = 680.dp),
+                contentAlignment = Alignment.Center,
+            ) {
                 if (output.isNotBlank()) {
-                    AppSurface(
-                        role = SurfaceRole.Frost,
-                        shape = RoundedCornerShape(18.dp),
-                        contentPadding = PaddingValues(14.dp),
-                        modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp),
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Text(
-                            text = output,
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.verticalScroll(rememberScrollState()),
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        OutlinedButton(
-                            onClick = { clipboard.setText(AnnotatedString(output)) },
-                            shape = CircleShape,
-                            modifier = Modifier.weight(1f),
+                        AppSurface(
+                            role = SurfaceRole.Frost,
+                            shape = RoundedCornerShape(24.dp),
+                            contentPadding = PaddingValues(18.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .aiAuroraBorder(active = busy, shape = RoundedCornerShape(24.dp)),
                         ) {
-                            Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Copy")
+                            Text(
+                                text = output,
+                                style = MaterialTheme.typography.bodyLarge,
+                                modifier = Modifier.verticalScroll(rememberScrollState()),
+                            )
                         }
-                        if (!vm.readOnly) {
-                            Button(
-                                onClick = {
-                                    vm.insertTextToPage(output)
-                                    onDismiss()
-                                },
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            OutlinedButton(
+                                onClick = { clipboard.setText(AnnotatedString(output)) },
                                 shape = CircleShape,
                                 modifier = Modifier.weight(1f),
                             ) {
-                                Icon(Icons.Outlined.PostAdd, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Insert to Page")
+                                Text("Copy")
+                            }
+                            if (!vm.readOnly) {
+                                Button(
+                                    onClick = {
+                                        vm.insertTextToPage(output)
+                                        onDismiss()
+                                    },
+                                    shape = CircleShape,
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Icon(Icons.Outlined.PostAdd, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Insert to Page")
+                                }
                             }
                         }
+                    }
+                } else {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = if (busy) "Thinking across your notes…" else "Ask or transform this notebook",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = "Reads text, sticky notes, tables, mind maps & handwriting on Page ${vm.pageIndex + 1}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+
+            statusNote?.let { note ->
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = note,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            AppSurface(
+                role = SurfaceRole.Frost,
+                shape = RoundedCornerShape(28.dp),
+                contentPadding = PaddingValues(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 680.dp)
+                    .aiAuroraBorder(active = busy, shape = RoundedCornerShape(28.dp)),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        AiTask.entries.forEach { task ->
+                            AppChip(
+                                selected = selectedTask == task,
+                                onClick = { selectedTask = task },
+                                label = task.label,
+                            )
+                        }
+                    }
+                    if (selectedTask == AiTask.ASK || selectedTask == AiTask.MATH) {
+                        OutlinedTextField(
+                            value = prompt,
+                            onValueChange = { prompt = it },
+                            label = {
+                                Text(
+                                    if (selectedTask == AiTask.MATH) "Optional math expression (or leave blank to scan page)"
+                                    else "Ask anything about this notebook",
+                                )
+                            },
+                            singleLine = true,
+                            shape = RoundedCornerShape(18.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    Button(
+                        onClick = { execute() },
+                        enabled = !busy,
+                        shape = CircleShape,
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(vertical = 12.dp),
+                    ) {
+                        Text(if (busy) "Generating…" else "Run ${selectedTask.label}")
                     }
                 }
             }
