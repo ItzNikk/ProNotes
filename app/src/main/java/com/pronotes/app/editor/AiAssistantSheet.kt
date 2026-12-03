@@ -113,7 +113,7 @@ fun AiAssistantSheet(
                         item.label.trim().takeIf { it.isNotBlank() },
                         item.notes.trim().takeIf { it.isNotBlank() },
                     ).joinToString(": ").takeIf { it.isNotBlank() }?.let { texts += it }
-                    is TableItem -> item.cells.flatten().map { it.trim() }.filter { it.isNotBlank() }
+                    is TableItem -> item.cells.map { it.trim() }.filter { it.isNotBlank() }
                         .joinToString(" | ").takeIf { it.isNotBlank() }?.let { texts += it }
                     is WebLinkItem -> listOfNotNull(
                         item.title.trim().takeIf { it.isNotBlank() },
