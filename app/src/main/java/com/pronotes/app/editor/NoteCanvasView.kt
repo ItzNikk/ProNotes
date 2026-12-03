@@ -211,18 +211,7 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
             if (field == Tool.LASER && value != Tool.LASER) layer.clearLasers()
             field = value
             layer.hoverDot = null; layer.hoverAt = null
-            val showGuide = settings.toolDefaults.alignGuideLine &&
-                (value == Tool.AUTO_TEXT || (value == Tool.PEN && (settings.toolDefaults.alignHandwriting || settings.toolDefaults.autoHandwriting)))
-            if (showGuide) {
-                val p = pages.getOrNull(currentIndex)
-                if (p != null && (layer.guideLinePage != currentIndex || layer.guideLineY <= 24f)) {
-                    layer.guideLinePage = currentIndex
-                    layer.guideLineX = 48f
-                    layer.guideLineY = defaultGuideBaselineY(p)
-                }
-            } else {
-                layer.guideLinePage = -1
-            }
+            layer.guideLinePage = -1
             layer.invalidate()
         }
 

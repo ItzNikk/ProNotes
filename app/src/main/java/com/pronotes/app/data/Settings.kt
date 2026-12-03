@@ -32,7 +32,7 @@ data class ToolDefaults(
     val autoHandwriting: Boolean = false,
     val writeToMath: Boolean = true,
     val alignHandwriting: Boolean = true,
-    val alignGuideLine: Boolean = true,
+    val alignGuideLine: Boolean = false,
     val dynamicBoldHandwriting: Boolean = true,
     val autoSpellCheck: Boolean = true,
     val pressureEnabled: Boolean = true,
