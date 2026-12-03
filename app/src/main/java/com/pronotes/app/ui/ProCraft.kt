@@ -51,6 +51,41 @@ private class CraftScreen(val prefs: SharedPreferences, val route: String, val l
     val visibleBounds = mutableMapOf<Any, Pair<String, Rect>>()
     var editing by mutableStateOf(false)
     var selected by mutableStateOf("")
+    var browsing by mutableStateOf(false)
+    val groups = mutableStateMapOf<String, List<String>>()
+    private val savedOrders = mutableStateMapOf<String, List<String>>()
+
+    fun registerGroup(group: String, names: List<String>) {
+        if (group !in savedOrders) {
+            val saved = prefs.getString("$route/order/$group", "").orEmpty()
+            savedOrders[group] = saved.split('|').filter(String::isNotEmpty)
+        }
+        groups[group] = names
+        names.forEach(::register)
+    }
+
+    fun unregisterGroup(group: String, names: List<String>) {
+        groups.remove(group)
+        names.forEach(::unregister)
+    }
+
+    fun ordered(group: String, names: List<String>): List<String> =
+        (savedOrders[group].orEmpty().filter { it in names } + names).distinct()
+
+    fun moveInGroup(group: String, name: String, delta: Int) {
+        val order = ordered(group, groups[group].orEmpty()).toMutableList()
+        val from = order.indexOf(name)
+        val to = from + delta
+        if (from !in order.indices || to !in order.indices) return
+        java.util.Collections.swap(order, from, to)
+        savedOrders[group] = order
+        prefs.edit().putString("$route/order/$group", order.joinToString("|")).apply()
+    }
+
+    fun resetOrder(group: String) {
+        savedOrders[group] = emptyList()
+        prefs.edit().remove("$route/order/$group").apply()
+    }
     var dockOrder by mutableStateOf(prefs.getString("$route/dock-order", legacy.proCraftDockOrder.takeIf { legacy.proCraftEnabled }.orEmpty()).orEmpty())
     fun moveDockAction(name: String, delta: Int) {
         val order = LibraryDockAction.ordered(dockOrder).toMutableList()
@@ -115,6 +150,20 @@ internal fun craftDockActions(actions: List<LibraryDockAction>): List<LibraryDoc
     return order.filter { it in actions && screen.elements[it.title]?.hidden != true }
 }
 
+@Composable
+internal fun <T : Any> craftOrder(group: String, items: List<T>, name: (T) -> String): List<T> {
+    val screen = LocalCraft.current ?: return items
+    val byName = items.associateBy(name)
+    val names = byName.keys.toList()
+    DisposableEffect(screen, group, names) {
+        screen.registerGroup(group, names)
+        onDispose { screen.unregisterGroup(group, names) }
+    }
+    return screen.ordered(group, names)
+        .filter { screen.elements[it]?.hidden != true }
+        .mapNotNull { byName[it] }
+}
+
 internal fun Modifier.craftElement(name: String): Modifier = composed {
     val screen = LocalCraft.current ?: return@composed this
     val instance = remember { Any() }
@@ -154,7 +203,7 @@ internal fun Modifier.craftElement(name: String): Modifier = composed {
 @Composable
 internal fun WorkbenchButton() {
     val screen = LocalCraft.current ?: return
-    IconButton(onClick = { screen.editing = !screen.editing }) {
+    IconButton(onClick = { screen.browsing = false; screen.editing = !screen.editing }) {
         val tint = if (screen.editing) MaterialTheme.colorScheme.primary else LocalContentColor.current
         Canvas(Modifier.size(22.dp).semantics { contentDescription = "Workbench" }) {
             val w = size.width
@@ -213,7 +262,7 @@ internal fun ProCraftWorkspace(route: String, enabled: Boolean, content: @Compos
     val screen = remember(route, prefs) {
         CraftScreen(prefs, route, com.pronotes.app.data.SettingsStore.get(context).settings.value)
     }
-    BackHandler(enabled = screen.editing) { screen.editing = false }
+    BackHandler(enabled = screen.editing) { screen.editing = false; screen.browsing = false }
     CompositionLocalProvider(LocalCraft provides screen) {
         Box(Modifier.fillMaxSize()) {
             content()
@@ -221,7 +270,7 @@ internal fun ProCraftWorkspace(route: String, enabled: Boolean, content: @Compos
                 Box(Modifier.align(Alignment.TopEnd).statusBarsPadding()) { WorkbenchButton() }
             }
             if (screen.editing) {
-                WorkbenchCanvas(screen, Modifier.matchParentSize())
+                if (!screen.browsing) WorkbenchCanvas(screen, Modifier.matchParentSize())
                 Surface(
                     modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
                         .padding(8.dp).widthIn(max = 540.dp).fillMaxWidth(),
@@ -282,9 +331,12 @@ private fun WorkbenchControls(screen: CraftScreen) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(if (style == null) "Tap or drag a control to edit" else selected,
                 Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-            TextButton(onClick = { screen.editing = false }) { Text("Done") }
+            TextButton(onClick = { screen.browsing = !screen.browsing }) {
+                Text(if (screen.browsing) "Edit" else "Browse")
+            }
+            TextButton(onClick = { screen.editing = false; screen.browsing = false }) { Text("Done") }
         }
-        if (style != null) {
+        if (style != null && !screen.browsing) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Size")
                 Slider(
@@ -313,9 +365,17 @@ private fun WorkbenchControls(screen: CraftScreen) {
                     Text(if (style.hidden) "Show" else "Hide")
                 }
                 TextButton(onClick = { screen.save(selected, ElementStyle()) }) { Text("Reset") }
+                val group = screen.groups.entries.firstOrNull { selected in it.value }
+                if (group != null) {
+                    val order = screen.ordered(group.key, group.value)
+                    val index = order.indexOf(selected)
+                    TextButton(enabled = index > 0, onClick = { screen.moveInGroup(group.key, selected, -1) }) { Text("Earlier") }
+                    TextButton(enabled = index < order.lastIndex, onClick = { screen.moveInGroup(group.key, selected, 1) }) { Text("Later") }
+                    TextButton(onClick = { screen.resetOrder(group.key) }) { Text("Reset order") }
+                }
                 val dock = LibraryDockAction.ordered(screen.dockOrder).filter { it.title in screen.elements }
                 val index = dock.indexOfFirst { it.title == selected }
-                if (index >= 0) {
+                if (group == null && index >= 0) {
                     TextButton(enabled = index > 0, onClick = { screen.moveDockAction(selected, -1) }) { Text("Earlier") }
                     TextButton(enabled = index < dock.lastIndex, onClick = { screen.moveDockAction(selected, 1) }) { Text("Later") }
                 }

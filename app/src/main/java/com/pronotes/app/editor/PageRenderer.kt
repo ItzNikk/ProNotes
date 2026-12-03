@@ -241,7 +241,7 @@ class PageRenderer(
     )
 
     /** Optional per-item visible character cap used during quick letter-by-letter Auto-Text reveal. */
-    internal val textRevealLimits = HashMap<Long, Int>()
+    internal val textRevealAlpha = HashMap<Long, Int>()
 
     fun evictCaches() {
         synchronized(cacheLock) {
@@ -2753,9 +2753,10 @@ class PageRenderer(
         val widths = cached.widths
         val boldStyle = if (item.style.bold) item.style else item.style.copy(bold = true)
         val regularStyle = if (!item.style.bold) item.style else item.style.copy(bold = false)
-        var remainingChars = textRevealLimits[item.id] ?: Int.MAX_VALUE
+        val revealAlpha = textRevealAlpha[item.id] ?: 255
+        if (revealAlpha == 0) return
+        val fadeLayer = if (revealAlpha < 255) canvas.saveLayerAlpha(null, revealAlpha) else null
         for (i in lines.indices) {
-            if (remainingChars <= 0) break
             val w = widths[i]
             var curX = when (align) {
                 TextAlign.LEFT -> b.left
@@ -2766,20 +2767,17 @@ class PageRenderer(
             val lineSpans = lines[i]
             val sw = spanWidths[i]
             for (sIdx in lineSpans.indices) {
-                if (remainingChars <= 0) break
                 val sp = lineSpans[sIdx]
                 if (sp.text.isEmpty()) continue
-                val drawStr = if (remainingChars >= sp.text.length) sp.text else sp.text.substring(0, remainingChars)
-                remainingChars -= sp.text.length
                 applyTextStyle(textPaint, item.size, if (sp.bold) boldStyle else regularStyle)
                 textPaint.color = item.color
                 textPaint.shader = cached.gradient
-                canvas.drawText(drawStr, curX, baselineY, textPaint)
+                canvas.drawText(sp.text, curX, baselineY, textPaint)
                 curX += sw[sIdx]
             }
-            if (remainingChars > 0 && remainingChars != Int.MAX_VALUE) remainingChars -= 1
         }
         textPaint.shader = null
+        if (fadeLayer != null) canvas.restoreToCount(fadeLayer)
     }
 
     /** Search hits, in page coordinates (viewport culled with safe margin). */

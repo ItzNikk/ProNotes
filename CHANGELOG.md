@@ -2,6 +2,13 @@
 
 All notable changes to Pro Notes are documented here.
 
+## v21.4.2 - 2026-12-03
+
+- Handwriting conversion now fades in fully shaped text as the orange ink sweep completes. Leaving the editor clears the reveal.
+- Handwritten math supports quadratic equations, factorials, remainders, scientific notation, common fraction symbols, and additional functions.
+- Workbench can reorder and hide Settings categories and Documents tabs, customize Settings sections and Documents controls, and pause editing to browse to another control.
+
+
 ## v21.4.1 - 2026-12-03
 
 - Handwritten math recognizes more operator forms, responds sooner, and recalculates after edits to the original ink. Answers use smaller rounded type, and the lasso math action has a new square-root sparkle icon.

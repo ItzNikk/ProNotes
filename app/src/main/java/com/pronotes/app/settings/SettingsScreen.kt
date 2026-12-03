@@ -673,12 +673,12 @@ private fun CategoryList(
     val scope = rememberCoroutineScope()
     val dark = scheme.surface.luminance() < 0.4f
 
-    val categories = remember { Category.entries }
-    val optionCounts = remember {
+    val categories = com.pronotes.app.ui.craftOrder("Settings categories", Category.entries) { "${it.label} category" }
+    val optionCounts = remember(categories) {
         categories.associateWith { cat -> SettingsSearchIndex.count { it.category == cat } }
     }
     // Measured card heights (written in measure, read only inside placement/GPU graphicsLayer for 120Hz scrolling)
-    val itemHeights = remember { FloatArray(categories.size) }
+    val itemHeights = remember(categories) { FloatArray(categories.size) }
     var viewportHeightPx by remember { mutableIntStateOf(0) }
 
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -735,6 +735,7 @@ private fun CategoryList(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .craftElement("${cat.label} category")
                         .layout { measurable, constraints ->
                             val placeable = measurable.measure(constraints)
                             val cardH = placeable.height.toFloat().coerceAtLeast(1f)
@@ -2238,7 +2239,8 @@ private fun Section(title: String, content: @Composable () -> Unit) {
     val expressive = com.pronotes.app.ui.LocalMaterial3Expressive.current
     val minimalMono = com.pronotes.app.ui.LocalUiColorScheme.current == com.pronotes.app.data.UiColorScheme.MINIMAL_DARK
     val scheme = MaterialTheme.colorScheme
-    Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) {
+    Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().craftElement("Settings section: $title")
+        .padding(horizontal = 20.dp, vertical = 10.dp)) {
         Text(
             title,
             style = MaterialTheme.typography.labelLarge,

@@ -1046,6 +1046,7 @@ fun LibraryScreen(
                                 label = "title",
                                 modifier = Modifier
                                     .weight(1f)
+                                    .craftElement("Documents title")
                                     .clickable(
                                         interactionSource = remember { MutableInteractionSource() },
                                         indication = null,
@@ -1074,6 +1075,7 @@ fun LibraryScreen(
                                         selected = false,
                                         tint = if (minimalMonoHeader) MaterialTheme.colorScheme.primary else ProButtonPalette.Violet,
                                         onClick = { newFolder = true },
+                                        modifier = Modifier.craftElement("New folder"),
                                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                                     ) {
                                         Icon(Icons.Rounded.CreateNewFolder, appStrings.folder, Modifier.size(17.dp))
@@ -1129,6 +1131,7 @@ fun LibraryScreen(
                                 contentPadding = PaddingValues(0.dp),
                                 items = sortItems,
                                 contentDescription = "Sort notebooks",
+                                modifier = Modifier.craftElement("Sort notebooks"),
                                 role = SurfaceRole.Control,
                                 shape = appPillShape(),
                             ) {
@@ -1144,6 +1147,7 @@ fun LibraryScreen(
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                                 AppPill(
                                     selected = !listView,
+                                    modifier = Modifier.craftElement("Grid view"),
                                     tint = if (minimalMonoTools) MaterialTheme.colorScheme.primary else ProButtonPalette.Emerald,
                                     onClick = { listView = false },
                                     contentPadding = PaddingValues(8.dp),
@@ -1152,6 +1156,7 @@ fun LibraryScreen(
                                 }
                                 AppPill(
                                     selected = listView,
+                                    modifier = Modifier.craftElement("List view"),
                                     tint = if (minimalMonoTools) MaterialTheme.colorScheme.primary else ProButtonPalette.SkyCyan,
                                     onClick = { listView = true },
                                     contentPadding = PaddingValues(8.dp),
@@ -1497,6 +1502,7 @@ fun LibraryScreen(
                           shape = appPillShape(),
                           contentPadding = PaddingValues(9.dp),
                           onClick = { if (wide) wideSidebar = !wideSidebar else compactSidebar = !compactSidebar },
+                          modifier = Modifier.craftElement("Library sidebar"),
                       ) {
                           ProIconView(ProIcon.SIDEBAR, barScheme.onSurface, Modifier.size(18.dp))
                       }
@@ -1511,7 +1517,9 @@ fun LibraryScreen(
                           horizontalArrangement = Arrangement.spacedBy(6.dp),
                           verticalAlignment = Alignment.CenterVertically,
                       ) {
-                          if (!showBottomNav) Section.entries.forEach { dest ->
+                          if (!showBottomNav) com.pronotes.app.ui.craftOrder("Documents tabs", Section.entries) {
+                              "${it.label} tab"
+                          }.forEach { dest ->
                               val isSel = section == dest
                               AppSurface(
                                   role = SurfaceRole.Control,
@@ -1521,6 +1529,7 @@ fun LibraryScreen(
                                   shape = appPillShape(),
                                   contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp),
                                   onClick = { section = dest; folderId = null },
+                                  modifier = Modifier.craftElement("${dest.label} tab"),
                               ) {
                                   Text(
                                       dest.localizedLabel(appStrings),
@@ -1571,12 +1580,14 @@ fun LibraryScreen(
                           AppPill(
                               tint = if (minimalMonoTop) barScheme.primary else ProButtonPalette.VibrantOrange,
                               onClick = onOpenBookReader,
+                              modifier = Modifier.craftElement("Open reader"),
                               contentPadding = PaddingValues(8.dp),
                           ) {
                               Icon(Icons.AutoMirrored.Outlined.MenuBook, appStrings.readerMode, Modifier.size(18.dp))
                           }
                           AppPill(
                               selected = searching,
+                              modifier = Modifier.craftElement("Library search"),
                               tint = if (minimalMonoTop) barScheme.primary else ProButtonPalette.VibrantOrange,
                               onClick = { searching = !searching; if (!searching) query = "" },
                               contentPadding = PaddingValues(8.dp),

@@ -515,6 +515,7 @@ internal class NoteCanvasDocLayer(
     private var equationInk = emptyList<InkItem>()
     private val equationBounds = RectF()
     private var sweep = 0f
+    private var fadingSourceInk = false
     private val orangeInk = Paint().apply {
         colorFilter = android.graphics.PorterDuffColorFilter(
             0xFFFF9500.toInt(), android.graphics.PorterDuff.Mode.SRC_IN,
@@ -522,12 +523,12 @@ internal class NoteCanvasDocLayer(
     }
 
     /** Sweep orange over the original ink before revealing converted text or a math answer. */
-    fun playTextReveal(itemId: Long, totalChars: Int, convertedInk: List<InkItem>) {
-        if (totalChars <= 0) return
-        val r = owner.renderer ?: return
+    fun playTextReveal(itemId: Long, totalChars: Int, convertedInk: List<InkItem>): Boolean {
+        if (totalChars <= 0) return false
+        val r = owner.renderer ?: return false
+        val page = owner.pages.firstOrNull { p -> p.items.any { it.id == itemId } } ?: return false
+        val answer = page.items.firstOrNull { it.id == itemId } as? TextItem ?: return false
         textRevealAnimator?.cancel()
-        val page = owner.pages.firstOrNull { p -> p.items.any { it.id == itemId } } ?: return
-        val answer = page.items.firstOrNull { it.id == itemId } as? TextItem ?: return
         val sources = answer.equationInkIds.toHashSet()
         equationInk = if (sources.isEmpty()) convertedInk else
             page.items.filterIsInstance<InkItem>().filter { it.id in sources }
@@ -537,21 +538,22 @@ internal class NoteCanvasDocLayer(
         equationInk.forEach { equationBounds.union(it.bounds) }
         val hasInk = equationInk.isNotEmpty()
         val converted = convertedInk.isNotEmpty()
+        fadingSourceInk = converted
         sweep = 0f
-        r.textRevealLimits[itemId] = 0
+        r.textRevealAlpha[itemId] = 0
         invalidate()
         textRevealAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = when {
-                converted -> 205L
+                converted -> 190L
                 hasInk -> (270L + 13L * sources.size).coerceAtMost(650L)
                 else -> 140L
             }
             interpolator = android.view.animation.LinearInterpolator()
             addUpdateListener { anim ->
                 sweep = anim.animatedValue as Float
-                val revealAt = if (converted) 0.48f else 0.7f
+                val revealAt = if (converted) 0.24f else 0.55f
                 val shown = if (hasInk) ((sweep - revealAt) / (1f - revealAt)).coerceIn(0f, 1f) else sweep
-                r.textRevealLimits[itemId] = (totalChars * shown).roundToInt()
+                r.textRevealAlpha[itemId] = (255 * shown).roundToInt()
                 invalidate()
             }
             addListener(object : AnimatorListenerAdapter() {
@@ -559,7 +561,8 @@ internal class NoteCanvasDocLayer(
                     revealPage = null
                     revealItemId = null
                     equationInk = emptyList()
-                    r.textRevealLimits.remove(itemId)
+                    fadingSourceInk = false
+                    r.textRevealAlpha.remove(itemId)
                     textRevealAnimator = null
                     invalidate()
                 }
@@ -567,12 +570,19 @@ internal class NoteCanvasDocLayer(
                     revealPage = null
                     revealItemId = null
                     equationInk = emptyList()
-                    r.textRevealLimits.remove(itemId)
+                    fadingSourceInk = false
+                    r.textRevealAlpha.remove(itemId)
                     textRevealAnimator = null
                 }
             })
             start()
         }
+        return true
+    }
+
+    override fun onDetachedFromWindow() {
+        textRevealAnimator?.cancel()
+        super.onDetachedFromWindow()
     }
 
     fun playLassoMorph(screen: List<Pt>, onDone: () -> Unit) {
@@ -722,6 +732,12 @@ internal class NoteCanvasDocLayer(
             }
             if (p.id == revealPage && equationInk.isNotEmpty() && p.items.any { it.id == revealItemId }) {
                 val save = canvas.save()
+                if (fadingSourceInk) {
+                    val sourceAlpha = (255 * (1f - (sweep / 0.82f).coerceAtMost(1f))).roundToInt()
+                    val sourceLayer = canvas.saveLayerAlpha(equationBounds, sourceAlpha)
+                    r.drawItems(canvas, equationInk, m)
+                    canvas.restoreToCount(sourceLayer)
+                }
                 val edge = equationBounds.left + equationBounds.width() * (sweep / 0.7f).coerceAtMost(1f)
                 canvas.clipRect(equationBounds.left, equationBounds.top, edge, equationBounds.bottom)
                 orangeInk.alpha = (255 * ((1f - sweep) / 0.3f).coerceIn(0f, 1f)).roundToInt()

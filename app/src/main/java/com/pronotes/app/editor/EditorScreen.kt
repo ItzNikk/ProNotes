@@ -2328,9 +2328,12 @@ private fun EditorHandwritingGlowOverlay(
     reduceEffects: Boolean,
 ) {
     LaunchedEffect(vm.lastConvertedTextReveal, canvas, reduceMotion, reduceEffects) {
-        if (reduceMotion || reduceEffects) return@LaunchedEffect
         val reveal = vm.lastConvertedTextReveal ?: return@LaunchedEffect
-        canvas?.layer?.playTextReveal(reveal.itemId, reveal.characters, reveal.convertedInk)
+        val played = !reduceMotion && !reduceEffects &&
+            canvas?.layer?.playTextReveal(reveal.itemId, reveal.characters, reveal.convertedInk) == true
+        if ((played || reduceMotion || reduceEffects) && vm.lastConvertedTextReveal === reveal) {
+            vm.lastConvertedTextReveal = null
+        }
     }
 }
 
