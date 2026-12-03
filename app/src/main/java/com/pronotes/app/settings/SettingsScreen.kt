@@ -2185,6 +2185,7 @@ private fun Detail(
                                                     connectTimeout = 8000
                                                     readTimeout = 12000
                                                     setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                                                    setRequestProperty("x-goog-api-key", key)
                                                     doOutput = true
                                                 }
                                                 try {

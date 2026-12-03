@@ -759,6 +759,9 @@ private fun PenCardContent(vm: EditorViewModel, darkUi: Boolean, fgColor: Color)
             SheetToggleLine("Tap objects with pen to select", s.toolDefaults.tapSelect, fgColor) { enabled ->
                 store.update { it.copy(toolDefaults = it.toolDefaults.copy(tapSelect = enabled)) }
             }
+            SheetToggleLine("Write to Math (= auto-solve)", s.toolDefaults.writeToMath, fgColor) { enabled ->
+                store.update { it.copy(toolDefaults = it.toolDefaults.copy(writeToMath = enabled)) }
+            }
             AppPill(
                 selected = false,
                 tint = MaterialTheme.colorScheme.tertiary,

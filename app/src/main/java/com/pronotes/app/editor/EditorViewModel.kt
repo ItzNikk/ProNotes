@@ -751,8 +751,8 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
                         id = ItemIds.next(),
                         x = (union.right + 16f).coerceIn(24f, (p.width - 220f).coerceAtLeast(24f)),
                         y = union.top.coerceIn(24f, (p.height - 80f).coerceAtLeast(24f)),
-                        text = result,
-                        color = penStyle.color,
+                        text = result.substringAfterLast('=').trim().ifBlank { result },
+                        color = 0xFFFF9500.toInt(),
                         size = 24f,
                     )
                     applyItems(idx, p.items + item)
@@ -1629,14 +1629,15 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
 
     fun queueHandwriting(page: Int, ink: List<InkItem>) {
         val viaAutoTool = tool == Tool.AUTO_TEXT
-        if (ink.isEmpty() || readOnly || (!settingsFlow.value.toolDefaults.autoHandwriting && !viaAutoTool)) return
+        val optsNow = settingsFlow.value.toolDefaults
+        if (ink.isEmpty() || readOnly || (!optsNow.autoHandwriting && !viaAutoTool && !optsNow.writeToMath)) return
         val sheet = pages.getOrNull(page) ?: return
         pendingInk.getOrPut(sheet.id) { mutableListOf() }.addAll(ink)
         writingPause?.cancel()
         writingPause = viewModelScope.launch {
             do { delay(700) } while (penActive || handwritingBusy)
             val options = settingsFlow.value.toolDefaults
-            if ((!options.autoHandwriting && tool != Tool.AUTO_TEXT) || readOnly) {
+            if ((!options.autoHandwriting && tool != Tool.AUTO_TEXT && !options.writeToMath) || readOnly) {
                 pendingInk.clear()
                 return@launch
             }
@@ -1650,6 +1651,29 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
                         recognizeInk(id, line, font, automatic = true) {}
                         pendingInk[id]?.removeAll(line.toSet())
                     }
+                } else if (options.writeToMath && current != null && surviving.isNotEmpty()) {
+                    val idx = pages.indexOfFirst { it.id == id }
+                    val hw = recognizePageHandwriting(current)
+                    val eqLine = hw.lines().lastOrNull { it.contains('=') }?.trim()
+                    val solved = eqLine?.let { MathSolver.solveExpression(it) }
+                    if (solved != null && idx >= 0) {
+                        val answer = solved.substringAfterLast('=').trim()
+                        if (answer.isNotBlank()) {
+                            val union = RectF(surviving.first().bounds)
+                            surviving.forEach { union.union(it.bounds) }
+                            beginEdit(idx)
+                            val item = TextItem(
+                                id = ItemIds.next(),
+                                x = (union.right + 14f).coerceIn(24f, (current.width - 180f).coerceAtLeast(24f)),
+                                y = union.top.coerceIn(24f, (current.height - 80f).coerceAtLeast(24f)),
+                                text = answer,
+                                color = 0xFFFF9500.toInt(),
+                                size = 24f,
+                            )
+                            applyItems(idx, current.items + item)
+                        }
+                    }
+                    pendingInk[id]?.removeAll(surviving.toSet())
                 }
                 pendingInk.remove(id)
             }

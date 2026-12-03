@@ -250,6 +250,7 @@ fun AiAssistantSheet(
                         connectTimeout = 10000
                         readTimeout = 25000
                         setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                        setRequestProperty("x-goog-api-key", key)
                         doOutput = true
                     }
                     try {

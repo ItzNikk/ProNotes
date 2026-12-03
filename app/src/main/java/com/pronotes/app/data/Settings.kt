@@ -30,6 +30,7 @@ data class ToolDefaults(
     val autoScript: String = "CURSIVE",
     val customHandwritingFontPath: String = "",
     val autoHandwriting: Boolean = false,
+    val writeToMath: Boolean = true,
     val alignHandwriting: Boolean = true,
     val alignGuideLine: Boolean = true,
     val dynamicBoldHandwriting: Boolean = true,
@@ -688,6 +689,7 @@ class SettingsStore private constructor(context: Context, file: String = "settin
                 autoScript = prefs.getString("autoScript", null).orEmpty().ifBlank { d.toolDefaults.autoScript },
                 customHandwritingFontPath = prefs.getString("customHwFont", "") ?: "",
                 autoHandwriting = b("autoHandwriting", prefs.getString("autoScript", null).orEmpty().isNotBlank()),
+                writeToMath = b("writeToMath", d.toolDefaults.writeToMath),
                 alignHandwriting = b("alignHandwriting", true),
                 alignGuideLine = b("alignGuideLine", d.toolDefaults.alignGuideLine),
                 dynamicBoldHandwriting = b("dynamicBoldHw", d.toolDefaults.dynamicBoldHandwriting),
@@ -855,6 +857,7 @@ class SettingsStore private constructor(context: Context, file: String = "settin
             val pt = prev.toolDefaults
             val nt = s.toolDefaults
             putB("autoHandwriting", pt.autoHandwriting, nt.autoHandwriting)
+            putB("writeToMath", pt.writeToMath, nt.writeToMath)
             putB("alignHandwriting", pt.alignHandwriting, nt.alignHandwriting)
             putB("alignGuideLine", pt.alignGuideLine, nt.alignGuideLine)
             putB("dynamicBoldHw", pt.dynamicBoldHandwriting, nt.dynamicBoldHandwriting)

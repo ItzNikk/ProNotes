@@ -490,11 +490,10 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                     val boxes = pages.getOrNull(pi)?.items?.filterIsInstance<WriteBoxItem>().orEmpty()
                     if (autoTextAdded.isNotEmpty()) {
                         host.onFreshInk(pi, autoTextAdded)
-                    } else if (settings.toolDefaults.autoHandwriting) {
+                    } else if (settings.toolDefaults.autoHandwriting || settings.toolDefaults.writeToMath) {
                         val circleItemId = circleDetector.activeCandidate(SystemClock.uptimeMillis(), gestureConfig)?.itemId ?: -1L
                         host.onFreshInk(pi, added.filter { ink ->
-                            settings.toolDefaults.autoHandwriting &&
-                                !ink.isHighlighter && ink.id != circleItemId && boxes.none { RectF.intersects(it.raw, ink.bounds) }
+                            !ink.isHighlighter && ink.id != circleItemId && boxes.none { RectF.intersects(it.raw, ink.bounds) }
                         })
                     }
                     if (boxes.isNotEmpty()) {
