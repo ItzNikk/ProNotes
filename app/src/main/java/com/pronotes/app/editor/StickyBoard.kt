@@ -61,9 +61,9 @@ private data class StickyBoardEntry(
 )
 
 /**
- * Classic Sticky Notes Board across the notebook:
- * 2-column colored sticky-note grid with search, color/state filters, Fold All / Expand All,
- * Copy / Lock / Collapse / Delete, and 1-tap jump to page.
+ * Notein Sticky Notes Board across the notebook:
+ * 2-column colored sticky-note grid with search, color/pin filters, Collapse All / Expand All,
+ * Copy / Lock / Collapse / Delete, multi-page indicator, and 1-tap jump to page.
  */
 @Composable
 fun StickyBoard(vm: EditorViewModel, onDismiss: () -> Unit) {
@@ -123,7 +123,7 @@ fun StickyBoard(vm: EditorViewModel, onDismiss: () -> Unit) {
                             onClick = { vm.collapseAllStickies() },
                             modifier = Modifier.size(32.dp),
                         ) {
-                            Icon(Icons.Outlined.UnfoldLess, "Fold all sticky notes", Modifier.size(18.dp))
+                            Icon(Icons.Outlined.UnfoldLess, "Collapse all to pins", Modifier.size(18.dp))
                         }
                     }
                     if (hasCollapsed) {
@@ -175,7 +175,7 @@ fun StickyBoard(vm: EditorViewModel, onDismiss: () -> Unit) {
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        listOf(0 to "All", 1 to "Folded", 2 to "Open").forEach { (idx, label) ->
+                        listOf(0 to "All", 1 to "Pins", 2 to "Open").forEach { (idx, label) ->
                             val sel = stateFilter == idx
                             Box(
                                 modifier = Modifier
@@ -305,7 +305,7 @@ fun StickyBoard(vm: EditorViewModel, onDismiss: () -> Unit) {
                                     ) {
                                         Icon(
                                             if (sticky.collapsed) Icons.Outlined.UnfoldMore else Icons.Outlined.UnfoldLess,
-                                            if (sticky.collapsed) "Open" else "Fold",
+                                            if (sticky.collapsed) "Open" else "Pin",
                                             tint = fg,
                                             modifier = Modifier.size(14.dp),
                                         )
@@ -318,7 +318,7 @@ fun StickyBoard(vm: EditorViewModel, onDismiss: () -> Unit) {
                                     }
                                 }
                                 Spacer(Modifier.height(4.dp))
-                                val preview = sticky.allText().ifBlank { sticky.text }
+                                val preview = sticky.activePageText().ifBlank { sticky.allText() }
                                 Text(
                                     preview.ifBlank {
                                         if (entry.inkCount > 0) "Handwritten sticky" else "Empty sticky note"
@@ -336,7 +336,13 @@ fun StickyBoard(vm: EditorViewModel, onDismiss: () -> Unit) {
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Text(
-                                        "P.${entry.pageIndex + 1} · " + if (sticky.collapsed) "Folded" else "Open",
+                                        buildString {
+                                            append("P.${entry.pageIndex + 1} · ")
+                                            append(if (sticky.collapsed) "Pin" else "Open")
+                                            if (sticky.pageCount() > 1) {
+                                                append(" · ${sticky.activePageIndex() + 1}/${sticky.pageCount()}")
+                                            }
+                                        },
                                         style = MaterialTheme.typography.labelSmall,
                                         color = fgMuted,
                                         fontWeight = FontWeight.Medium,

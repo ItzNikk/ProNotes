@@ -1,6 +1,7 @@
 package com.pronotes.app.editor
 
 import com.pronotes.app.ui.craftElement
+import com.pronotes.app.ui.craftTouchWave
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
@@ -673,6 +674,7 @@ private fun ToolbarUndoRedoCluster(
         val redoInteraction = remember { MutableInteractionSource() }
         Box(
             modifier = Modifier
+                .craftTouchWave("toolbar_undo")
                 .defaultMinSize(minWidth = 46.dp, minHeight = 46.dp)
                 .tactilePressScale(undoInteraction, enabled = vm.canUndo, pressedScale = 0.88f)
                 .clip(CircleShape)
@@ -691,6 +693,7 @@ private fun ToolbarUndoRedoCluster(
         }
         Box(
             modifier = Modifier
+                .craftTouchWave("toolbar_redo")
                 .defaultMinSize(minWidth = 46.dp, minHeight = 46.dp)
                 .tactilePressScale(redoInteraction, enabled = vm.canRedo, pressedScale = 0.88f)
                 .clip(CircleShape)
@@ -746,6 +749,7 @@ private fun OverflowToolsButton(
     Box {
         Box(
             modifier = Modifier
+                .craftTouchWave("toolbar_overflow")
                 .defaultMinSize(minWidth = 46.dp, minHeight = 46.dp)
                 .onGloballyPositioned { if (it.isAttached) anchorBounds = it.boundsInWindow() }
                 .tactilePressScale(interaction, pressedScale = 0.90f)
@@ -814,6 +818,7 @@ private fun ToolbarLayoutMenuButton(
     Box {
         Box(
             modifier = Modifier
+                .craftTouchWave("toolbar_layout")
                 .defaultMinSize(minWidth = 46.dp, minHeight = 46.dp)
                 .onGloballyPositioned { if (it.isAttached) anchorBounds = it.boundsInWindow() }
                 .tactilePressScale(interaction, pressedScale = 0.90f)
@@ -1453,9 +1458,17 @@ fun ToolOptions(
                                 it.copy(eraserMode = if (it.eraserMode == EraserMode.PIXEL) EraserMode.STROKE else EraserMode.PIXEL)
                             }
                         }
+                        val ef = settings.eraserFilter
+                        val targetsCount = listOf(ef.ink, ef.highlighter, ef.shapes, ef.text, ef.stickyAndTape, ef.tablesAndCharts, ef.images).count { it }
+                        val targetsLabel = when {
+                            settings.eraseHighlighterOnly -> "HL only"
+                            ef.ink && ef.highlighter && targetsCount == 2 -> "Ink+HL"
+                            targetsCount == 7 -> "All"
+                            else -> "$targetsCount targets"
+                        }
                         StudioQuickChip(
-                            label = "HL only",
-                            active = settings.eraseHighlighterOnly,
+                            label = targetsLabel,
+                            active = settings.eraseHighlighterOnly || targetsCount > 2,
                             accent = ProButtonPalette.VibrantOrange,
                             fg = dockFg,
                             darkDock = darkDock,
@@ -1653,8 +1666,10 @@ private fun StudioQuickChip(
         fg.copy(alpha = 0.85f)
     }
     val chipInteraction = remember { MutableInteractionSource() }
+    val waveKey = remember { Any() }
     Box(
         modifier = Modifier
+            .craftTouchWave(waveKey)
             .defaultMinSize(minHeight = 36.dp)
             .tactilePressScale(chipInteraction, pressedScale = 0.93f)
             .clip(RoundedCornerShape(10.dp))
@@ -1697,8 +1712,10 @@ fun CustomSwatches(base: List<Int>, current: Int, vm: EditorViewModel, onPick: (
 
 @Composable
 fun AddSwatchButton(onClick: () -> Unit) {
+    val waveKey = remember { Any() }
     Box(
         Modifier
+            .craftTouchWave(waveKey)
             .defaultMinSize(minWidth = 34.dp, minHeight = 34.dp)
             .clip(CircleShape)
             .clickable(role = Role.Button, onClickLabel = "Custom colour", onClick = onClick),
@@ -1777,6 +1794,7 @@ fun StyleOptions(
     Box {
         Box(
             Modifier
+                .craftTouchWave("style_palette_btn")
                 .defaultMinSize(minWidth = 34.dp, minHeight = 34.dp)
                 .clip(CircleShape)
                 .clickable(role = Role.Button, onClickLabel = "Colour presets") { paletteMenu = true },
@@ -1895,9 +1913,11 @@ fun SizeDots(
     val activeBorder = activeAccent.copy(alpha = 0.65f)
     sizes.forEachIndexed { i, s ->
         val selected = s == current
+        val waveKey = remember(i) { Any() }
         val dotInteraction = remember { MutableInteractionSource() }
         Box(
             Modifier
+                .craftTouchWave(waveKey)
                 .padding(horizontal = 1.dp)
                 .size(38.dp)
                 .tactilePressScale(dotInteraction, pressedScale = 0.90f)

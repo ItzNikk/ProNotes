@@ -527,19 +527,25 @@ fun LibraryScreen(
     val scope = rememberCoroutineScope()
     val reduceMotion = LocalReduceMotion.current
 
+    var libraryLoaderLabel by remember { mutableStateOf("") }
     var exportPdfTarget by remember { mutableStateOf<NotebookMeta?>(null) }
     val exportPdfLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
         val note = exportPdfTarget
         exportPdfTarget = null
         if (uri != null && note != null) {
             scope.launch {
-                val ok = runCatching {
-                    val pages = repo.loadPages(note.id)
-                    context.contentResolver.openOutputStream(uri)?.use { out ->
-                        repo.exportPdf(note.id, pages, out)
-                    } ?: error("Cannot open output stream")
-                    true
-                }.getOrDefault(false)
+                libraryLoaderLabel = "Exporting PDF…"
+                val ok = try {
+                    runCatching {
+                        val pages = repo.loadPages(note.id)
+                        context.contentResolver.openOutputStream(uri)?.use { out ->
+                            repo.exportPdf(note.id, pages, out)
+                        } ?: error("Cannot open output stream")
+                        true
+                    }.getOrDefault(false)
+                } finally {
+                    libraryLoaderLabel = ""
+                }
                 android.widget.Toast.makeText(
                     context,
                     if (ok) "Exported \"${note.title}.pdf\"" else "Could not export PDF. Please try again.",
@@ -551,15 +557,20 @@ fun LibraryScreen(
 
     fun shareNoteAsPdf(note: NotebookMeta) {
         scope.launch {
-            val sharedFile = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                runCatching {
-                    val pages = repo.loadPages(note.id)
-                    val safeName = note.title.replace(Regex("[^a-zA-Z0-9._ -]"), "_").trim().ifBlank { "Notebook" } + ".pdf"
-                    val dir = java.io.File(context.cacheDir, "shared_pdfs").apply { mkdirs() }
-                    val file = java.io.File(dir, safeName)
-                    file.outputStream().use { out -> repo.exportPdf(note.id, pages, out) }
-                    file
-                }.getOrNull()
+            libraryLoaderLabel = "Preparing PDF…"
+            val sharedFile = try {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching {
+                        val pages = repo.loadPages(note.id)
+                        val safeName = note.title.replace(Regex("[^a-zA-Z0-9._ -]"), "_").trim().ifBlank { "Notebook" } + ".pdf"
+                        val dir = java.io.File(context.cacheDir, "shared_pdfs").apply { mkdirs() }
+                        val file = java.io.File(dir, safeName)
+                        file.outputStream().use { out -> repo.exportPdf(note.id, pages, out) }
+                        file
+                    }.getOrNull()
+                }
+            } finally {
+                libraryLoaderLabel = ""
             }
             if (sharedFile == null) {
                 android.widget.Toast.makeText(context, "Could not prepare PDF for sharing.", android.widget.Toast.LENGTH_SHORT).show()
@@ -1745,9 +1756,18 @@ fun LibraryScreen(
             val importLabel = pdfImportProgress?.let { (docTitle, page, total) ->
                 if (total > 0) "Importing $docTitle ($page/$total)…" else "Importing $docTitle…"
             }.orEmpty()
+            val effectiveLibraryLoader = when {
+                importLabel.isNotBlank() -> importLabel
+                pendingImport != null -> "Importing document…"
+                libraryLoaderLabel.isNotBlank() -> libraryLoaderLabel
+                batchBusy -> "Updating notebooks…"
+                else -> ""
+            }
+            val hasVisibleBottomDock = showBottomNav && !supportCard && !sidebar
             com.pronotes.app.ui.BottomGeometricLoaderOverlay(
-                visible = pdfImportProgress != null,
-                label = importLabel.ifBlank { "Importing document…" },
+                visible = effectiveLibraryLoader.isNotBlank(),
+                label = effectiveLibraryLoader.ifBlank { "Loading…" },
+                bottomPadding = if (hasVisibleBottomDock) 92.dp else 24.dp,
             )
 
             // In-window Notebook Creator overlay (instant 120Hz GPU opening, zero Dialog window stall)
@@ -1758,22 +1778,27 @@ fun LibraryScreen(
                         store.update { it.copy(toolDefaults = it.toolDefaults.copy(handwritingLanguage = lang)) }
                     }
                     scope.launch {
-                        val usePhotoPage = b.photo != null && b.coverPage
-                        val id = repo.createNotebook(
-                            b.name, folderId, b.coverColor, b.paper, b.cover,
-                            width = b.width, height = b.height, paperColor = b.paperColor, coverPage = b.coverPage,
-                            isWhiteboard = b.isWhiteboard,
-                        )
-                        if (b.photo != null) {
-                            runCatching { repo.saveCoverImage(id, b.photo) }
-                                .onSuccess { spec ->
-                                    if (!usePhotoPage || !repo.setCoverPage(id, spec)) repo.setCover(id, spec)
-                                }
-                                .onFailure {
-                                    android.widget.Toast.makeText(context, "Could not read cover photo. Using default cover.", android.widget.Toast.LENGTH_SHORT).show()
-                                }
+                        libraryLoaderLabel = "Creating notebook…"
+                        try {
+                            val usePhotoPage = b.photo != null && b.coverPage
+                            val id = repo.createNotebook(
+                                b.name, folderId, b.coverColor, b.paper, b.cover,
+                                width = b.width, height = b.height, paperColor = b.paperColor, coverPage = b.coverPage,
+                                isWhiteboard = b.isWhiteboard,
+                            )
+                            if (b.photo != null) {
+                                runCatching { repo.saveCoverImage(id, b.photo) }
+                                    .onSuccess { spec ->
+                                        if (!usePhotoPage || !repo.setCoverPage(id, spec)) repo.setCover(id, spec)
+                                    }
+                                    .onFailure {
+                                        android.widget.Toast.makeText(context, "Could not read cover photo. Using default cover.", android.widget.Toast.LENGTH_SHORT).show()
+                                    }
+                            }
+                            onOpen(id)
+                        } finally {
+                            libraryLoaderLabel = ""
                         }
-                        onOpen(id)
                     }
                 }
             }
@@ -1820,7 +1845,14 @@ fun LibraryScreen(
                         val t = importTitle
                         val b = importBody
                         pasteImportOpen = false
-                        scope.launch { onOpen(repo.importStructuredText(t, b, folderId)) }
+                        scope.launch {
+                            libraryLoaderLabel = "Importing notes…"
+                            try {
+                                onOpen(repo.importStructuredText(t, b, folderId))
+                            } finally {
+                                libraryLoaderLabel = ""
+                            }
+                        }
                     },
                     shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(containerColor = ProButtonPalette.ElectricBlue, contentColor = Color.White),
@@ -1873,14 +1905,19 @@ fun LibraryScreen(
         CoverDialog(n.coverSpec, onDismiss = { coverFor = null }) { spec, photo ->
             coverFor = null
             scope.launch {
-                val s = if (photo != null) {
-                    runCatching { repo.saveCoverImage(n.id, photo) }
-                        .onFailure {
-                            android.widget.Toast.makeText(context, "Could not read cover photo.", android.widget.Toast.LENGTH_SHORT).show()
-                        }
-                        .getOrNull() ?: return@launch
-                } else spec
-                if (s == "thumb" || !repo.setCoverPage(n.id, s)) repo.setCover(n.id, s)
+                libraryLoaderLabel = "Updating cover…"
+                try {
+                    val s = if (photo != null) {
+                        runCatching { repo.saveCoverImage(n.id, photo) }
+                            .onFailure {
+                                android.widget.Toast.makeText(context, "Could not read cover photo.", android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                            .getOrNull() ?: return@launch
+                    } else spec
+                    if (s == "thumb" || !repo.setCoverPage(n.id, s)) repo.setCover(n.id, s)
+                } finally {
+                    libraryLoaderLabel = ""
+                }
             }
         }
     }

@@ -389,11 +389,11 @@ object OfficeDocumentImporter {
             effectiveImages.take(3).forEachIndexed { imgIdx, (fileName, imgBytes) ->
                 val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeByteArray(imgBytes, 0, imgBytes.size, opts)
-                val aspect = if (opts.outWidth > 0 && opts.outHeight > 0) {
-                    opts.outHeight.toFloat() / opts.outWidth.toFloat()
-                } else 0.65f
-                val targetW = 460f
-                val targetH = (targetW * aspect).coerceIn(160f, 480f)
+                val bw = opts.outWidth.coerceAtLeast(1).toFloat()
+                val bh = opts.outHeight.coerceAtLeast(1).toFloat()
+                val scale = minOf(460f / bw, 460f / bh)
+                val targetW = (bw * scale).coerceAtLeast(120f)
+                val targetH = (bh * scale).coerceAtLeast(120f)
                 items.add(
                     ItemDoc.Image(
                         file = fileName,
@@ -1012,11 +1012,11 @@ object OfficeDocumentImporter {
         mediaFiles.forEachIndexed { idx, (fileName, imgBytes) ->
             val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(imgBytes, 0, imgBytes.size, opts)
-            val aspect = if (opts.outWidth > 0 && opts.outHeight > 0) {
-                opts.outHeight.toFloat() / opts.outWidth.toFloat()
-            } else 0.65f
-            val targetW = 480f
-            val targetH = (targetW * aspect).coerceIn(160f, 520f)
+            val bw = opts.outWidth.coerceAtLeast(1).toFloat()
+            val bh = opts.outHeight.coerceAtLeast(1).toFloat()
+            val scale = minOf(520f / bw, 520f / bh)
+            val targetW = (bw * scale).coerceAtLeast(120f)
+            val targetH = (bh * scale).coerceAtLeast(120f)
             if (idx == 0 && cursorY + targetH + 40f <= maxPageY) {
                 currentItems.add(
                     ItemDoc.Image(

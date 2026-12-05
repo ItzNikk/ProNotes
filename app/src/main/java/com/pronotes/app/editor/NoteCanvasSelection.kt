@@ -73,7 +73,7 @@ private fun pointInOutline(x: Float, y: Float, poly: List<Pt>): Boolean {
 internal fun NoteCanvasView.beginGrab(px: Float, py: Float, allowPenFreeTransform: Boolean = false): Boolean {
     val base = selectionBaseBounds() ?: return false
     val p = pages.getOrNull(selectionPage)
-    if (p != null && selection.isNotEmpty() && p.items.filter { it.id in selection }.all { it is StickyItem && it.pinned }) {
+    if (p != null && selection.isNotEmpty() && p.items.filter { it.id in selection }.all { it.isLocked }) {
         return false
     }
     val sb = RectF(base)
@@ -293,7 +293,8 @@ internal fun NoteCanvasView.commitMove() {
                     totalDx += nudgeX
                     totalDy += nudgeY
                 }
-                val movedToTarget = srcPage.items.filter { it.id in selection }.map { item ->
+                val movableIds = srcPage.items.filter { it.id in selection && !it.isLocked }.map { it.id }.toSet()
+                val movedToTarget = srcPage.items.filter { it.id in movableIds }.map { item ->
                     val movedItem = item.translated(totalDx, totalDy)
                     if (movedItem is MindNodeItem && !tp.isWhiteboard) {
                         val maxX = (tp.width - movedItem.w - 56f).coerceAtLeast(56f)
@@ -304,7 +305,7 @@ internal fun NoteCanvasView.commitMove() {
                     }
                 }
                 updatePages(mapOf(
-                    selectionPage to srcPage.items.filterNot { it.id in selection },
+                    selectionPage to srcPage.items.filterNot { it.id in movableIds },
                     targetPage to (tp.items + movedToTarget),
                 ))
                 selectionOutline = selectionOutline?.map { (x, y) -> (x + totalDx) to (y + totalDy) }
@@ -373,11 +374,11 @@ internal fun NoteCanvasView.commitMove() {
 
 /** Returns the line index in active sticky page text when (wx, wy) hits a checklist checkbox gutter, else null. */
 internal fun NoteCanvasView.findStickyChecklistLine(item: StickyItem, wx: Float, wy: Float): Int? {
-    val activeText = item.allText().ifBlank { item.text }
+    val activeText = item.activePageText().ifBlank { item.text }
     if (item.collapsed || activeText.isBlank()) return null
     val r = item.raw
-    val barH = minOf(r.height(), 36f)
-    if (wx > r.left + 64f || wy < r.top + barH || wy > r.bottom - 8f) return null
+    val barH = minOf(r.height(), 38f)
+    if (wx > r.left + 64f || wy < r.top + barH || wy > r.bottom - StickyHitZones.FOOTER_HEIGHT - 4f) return null
     val fSize = StickyPagination.optimalFontSize(activeText, r.width(), r.height(), item.font)
     val lineStep = (fSize * 1.38f).coerceAtLeast(22f)
     var cy = r.top + barH + 7f

@@ -47,6 +47,7 @@ import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.UnfoldLess
@@ -214,51 +215,97 @@ private class CraftScreen(
     var resizingName by mutableStateOf<String?>(null)
     var guideXWindow by mutableStateOf<Float?>(null)
     var guideYWindow by mutableStateOf<Float?>(null)
-    var touchedName by mutableStateOf<String?>(null)
+    var touchedName by mutableStateOf<Any?>(null)
     var touchedCenter by mutableStateOf<Offset?>(null)
     var touchedStrength by mutableFloatStateOf(0f)
-    var passiveUseName by mutableStateOf<String?>(null)
+    var touchedDownMs by mutableStateOf(0L)
+    var hoveredName by mutableStateOf<Any?>(null)
+    var hoveredCenter by mutableStateOf<Offset?>(null)
+    var settleName by mutableStateOf<Any?>(null)
+    var settleCenter by mutableStateOf<Offset?>(null)
+    var settleStrength by mutableFloatStateOf(0f)
+    var settleSeq by mutableIntStateOf(0)
+    var passiveUseName by mutableStateOf<Any?>(null)
     var passiveUseCenter by mutableStateOf<Offset?>(null)
 
-    val effectiveActiveName: String?
-        get() = draggingName ?: resizingName ?: touchedName ?: passiveUseName
+    val effectiveActiveName: Any?
+        get() = draggingName ?: resizingName ?: touchedName ?: settleName ?: hoveredName ?: passiveUseName
 
     val effectiveActiveCenter: Offset?
         get() = when {
             draggingName != null || resizingName != null -> touchedCenter
             touchedName != null -> touchedCenter
+            settleName != null -> settleCenter
+            hoveredName != null -> hoveredCenter
             passiveUseName != null -> passiveUseCenter
             else -> null
         }
 
     val effectiveActiveStrength: Float
         get() = when {
-            draggingName != null || resizingName != null -> 1.55f
-            touchedName != null -> touchedStrength.coerceAtLeast(1.0f)
-            passiveUseName != null -> 0.72f
+            draggingName != null || resizingName != null -> 1.6f
+            touchedName != null -> touchedStrength.coerceAtLeast(1.08f)
+            settleName != null -> settleStrength
+            hoveredName != null -> 0.56f
+            passiveUseName != null -> 0.80f
             else -> 0f
         }
 
-    fun beginTouchInteraction(name: String, center: Offset?, strength: Float = 1.0f) {
+    fun beginTouchInteraction(name: Any, center: Offset?, strength: Float = 1.08f) {
         touchedName = name
         if (center != null) touchedCenter = center
         touchedStrength = strength
-    }
-
-    fun endTouchInteraction(name: String) {
-        if (touchedName == name) {
-            touchedName = null
-            touchedStrength = 0f
-            if (draggingName == null && resizingName == null) touchedCenter = null
+        touchedDownMs = android.os.SystemClock.uptimeMillis()
+        if (settleName == name) {
+            settleName = null
+            settleStrength = 0f
         }
     }
 
-    fun setPassiveActiveUse(name: String, center: Offset?) {
+    fun endTouchInteraction(name: Any) {
+        if (touchedName == name) {
+            val heldCenter = touchedCenter
+            val heldMs = android.os.SystemClock.uptimeMillis() - touchedDownMs
+            touchedName = null
+            touchedStrength = 0f
+            if (draggingName == null && resizingName == null) touchedCenter = null
+            if (heldCenter != null) {
+                // Keep a short release spring echo so quick taps still ripple neighbors naturally
+                // and let every element spring cleanly back to rest together.
+                settleName = name
+                settleCenter = heldCenter
+                settleStrength = if (heldMs < 170L) 0.96f else 0.68f
+                settleSeq++
+            }
+        }
+    }
+
+    fun clearSettle(seq: Int) {
+        if (settleSeq == seq) {
+            settleName = null
+            settleCenter = null
+            settleStrength = 0f
+        }
+    }
+
+    fun beginHoverInteraction(name: Any, center: Offset?) {
+        hoveredName = name
+        if (center != null) hoveredCenter = center
+    }
+
+    fun endHoverInteraction(name: Any) {
+        if (hoveredName == name) {
+            hoveredName = null
+            hoveredCenter = null
+        }
+    }
+
+    fun setPassiveActiveUse(name: Any, center: Offset?) {
         passiveUseName = name
         if (center != null) passiveUseCenter = center
     }
 
-    fun clearPassiveActiveUse(name: String) {
+    fun clearPassiveActiveUse(name: Any) {
         if (passiveUseName == name) {
             passiveUseName = null
             passiveUseCenter = null
@@ -690,6 +737,191 @@ internal fun <T : Any> craftOrder(group: String, items: List<T>, name: (T) -> St
 private class CraftBoundsHolder {
     var restCenter: Offset? = null
     var lastBounds: Rect? = null
+    var appliedDx: Float = 0f
+    var appliedDy: Float = 0f
+}
+
+private data class CraftWaveMotion(
+    val dx: Float,
+    val dy: Float,
+    val scale: Float,
+    val rotationZ: Float,
+    val alpha: Float,
+    val isSelfActive: Boolean,
+)
+
+@Composable
+private fun rememberCraftWaveMotion(
+    screen: CraftScreen,
+    key: Any,
+    holder: CraftBoundsHolder,
+    editMode: Boolean,
+    isContainer: Boolean,
+    isActiveUse: Boolean,
+): CraftWaveMotion {
+    val density = LocalDensity.current
+    val reduceMotion = LocalReduceMotion.current
+
+    LaunchedEffect(screen, key, isContainer, isActiveUse) {
+        if (!isContainer && isActiveUse) {
+            screen.setPassiveActiveUse(key, holder.restCenter ?: holder.lastBounds?.center)
+        } else {
+            screen.clearPassiveActiveUse(key)
+        }
+    }
+
+    val activeName = screen.effectiveActiveName
+    val activeCenter = screen.effectiveActiveCenter
+    val activeStrength = screen.effectiveActiveStrength
+    val myCenter = holder.restCenter ?: holder.lastBounds?.center
+
+    var targetDx = 0f
+    var targetDy = 0f
+    var targetReactScale = 1f
+    var targetReactRot = 0f
+    var targetReactAlpha = 1f
+    var isSelfActive = false
+
+    if (!reduceMotion && !isContainer && activeName != null) {
+        if (activeName == key) {
+            isSelfActive = true
+            if (!editMode) {
+                val directPress = screen.touchedName == key
+                val isSettle = screen.settleName == key
+                when {
+                    directPress -> {
+                        targetReactScale = 0.968f
+                        targetDy = with(density) { 1.2.dp.toPx() }
+                    }
+                    isSettle -> {
+                        targetReactScale = 1.045f
+                        targetDy = with(density) { -2.2.dp.toPx() }
+                    }
+                    else -> {
+                        targetReactScale = 1.028f
+                        targetDy = with(density) { -1.2.dp.toPx() }
+                    }
+                }
+            }
+        } else if (activeCenter != null && myCenter != null) {
+            val dx = myCenter.x - activeCenter.x
+            val dy = myCenter.y - activeCenter.y
+            val dist = hypot(dx.toDouble(), dy.toDouble()).toFloat()
+            val maxRangePx = with(density) { (if (editMode) 420.dp else 340.dp).toPx() }
+            if (dist > 1f && dist < maxRangePx) {
+                val falloff = (1f - dist / maxRangePx).coerceIn(0f, 1f).pow(1.42f)
+                val ux = dx / dist
+                val uy = dy / dist
+                val pushPx = with(density) { (if (editMode) 17.dp else 10.dp).toPx() } * falloff * activeStrength
+                targetDx = ux * pushPx
+                targetDy = uy * pushPx
+                targetReactRot = ((ux * 2.2f - uy * 0.55f) * falloff * activeStrength.coerceAtMost(1.35f))
+                    .let { if (editMode) it * 1.4f else it }
+                    .coerceIn(-4.2f, 4.2f)
+                targetReactScale = (1f - (if (editMode) 0.068f else 0.048f) * falloff * activeStrength.coerceAtMost(1.35f)).coerceAtLeast(0.86f)
+                targetReactAlpha = (1f - (if (editMode) 0.16f else 0.11f) * falloff).coerceAtLeast(0.76f)
+            }
+        }
+    }
+
+    val reactSpring = remember { spring<Float>(dampingRatio = 0.56f, stiffness = 410f) }
+    val scaleSpring = remember { spring<Float>(dampingRatio = 0.52f, stiffness = 450f) }
+    val animDx = animateFloatAsState(targetDx, reactSpring, label = "craftReactDx")
+    val animDy = animateFloatAsState(targetDy, reactSpring, label = "craftReactDy")
+    val animReactScale = animateFloatAsState(targetReactScale, scaleSpring, label = "craftReactScale")
+    val animReactRot = animateFloatAsState(targetReactRot, reactSpring, label = "craftReactRot")
+    val animReactAlpha = animateFloatAsState(targetReactAlpha, reactSpring, label = "craftReactAlpha")
+
+    holder.appliedDx = animDx.value
+    holder.appliedDy = animDy.value
+
+    return CraftWaveMotion(
+        dx = animDx.value,
+        dy = animDy.value,
+        scale = animReactScale.value,
+        rotationZ = animReactRot.value,
+        alpha = animReactAlpha.value,
+        isSelfActive = isSelfActive,
+    )
+}
+
+private fun Modifier.craftPointerWaveEmitter(
+    screen: CraftScreen,
+    key: Any,
+    holder: CraftBoundsHolder,
+): Modifier = this.pointerInput(screen, key) {
+    awaitEachGesture {
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            when (event.type) {
+                androidx.compose.ui.input.pointer.PointerEventType.Enter,
+                androidx.compose.ui.input.pointer.PointerEventType.Move -> {
+                    if (event.changes.none { it.pressed }) {
+                        screen.beginHoverInteraction(key, holder.restCenter ?: holder.lastBounds?.center)
+                    }
+                }
+                androidx.compose.ui.input.pointer.PointerEventType.Exit -> {
+                    screen.endHoverInteraction(key)
+                }
+                androidx.compose.ui.input.pointer.PointerEventType.Press -> {
+                    screen.beginTouchInteraction(key, holder.restCenter ?: holder.lastBounds?.center, 1.08f)
+                }
+                androidx.compose.ui.input.pointer.PointerEventType.Release -> {
+                    screen.endTouchInteraction(key)
+                }
+            }
+            if (event.type == androidx.compose.ui.input.pointer.PointerEventType.Exit &&
+                event.changes.none { it.pressed }
+            ) {
+                break
+            }
+        }
+    }
+}
+
+/**
+ * Lightweight natural neighbor-wave reaction modifier for sub-controls, pills, chips, and swatches
+ * that shouldn't be registered as top-level Workbench items.
+ */
+internal fun Modifier.craftTouchWave(
+    key: Any,
+    isActiveUse: Boolean = false,
+): Modifier = composed {
+    val screen = LocalCraft.current ?: return@composed this
+    val holder = remember { CraftBoundsHolder() }
+    val editMode = screen.workbenchEnabled && screen.editing
+    DisposableEffect(screen, key) {
+        onDispose {
+            screen.endTouchInteraction(key)
+            screen.endHoverInteraction(key)
+            screen.clearPassiveActiveUse(key)
+        }
+    }
+    val wave = rememberCraftWaveMotion(
+        screen = screen,
+        key = key,
+        holder = holder,
+        editMode = editMode,
+        isContainer = false,
+        isActiveUse = isActiveUse,
+    )
+    val track = Modifier.onGloballyPositioned { coords ->
+        if (!coords.isAttached) return@onGloballyPositioned
+        val rect = coords.boundsInWindow()
+        holder.lastBounds = rect
+        holder.restCenter = Offset(rect.center.x - holder.appliedDx, rect.center.y - holder.appliedDy)
+    }
+    val motion = Modifier.graphicsLayer {
+        translationX = wave.dx
+        translationY = wave.dy
+        scaleX = wave.scale
+        scaleY = wave.scale
+        rotationZ = wave.rotationZ
+        alpha = wave.alpha
+    }
+    val observer = if (!editMode) Modifier.craftPointerWaveEmitter(screen, key, holder) else Modifier
+    val elevationLayer = if (wave.isSelfActive) Modifier.zIndex(2.5f) else Modifier
+    this.then(elevationLayer).then(motion).then(track).then(observer)
 }
 
 internal fun Modifier.craftElement(
@@ -706,6 +938,7 @@ internal fun Modifier.craftElement(
         onDispose {
             screen.visibleBounds.remove(instance)
             screen.endTouchInteraction(name)
+            screen.endHoverInteraction(name)
             screen.clearPassiveActiveUse(name)
             screen.unregister(name)
         }
@@ -715,69 +948,24 @@ internal fun Modifier.craftElement(
         layout(constraints.minWidth, constraints.minHeight) {}
     }
     val bounds = LocalConfiguration.current
-    val density = LocalDensity.current
-    val reduceMotion = LocalReduceMotion.current
     val editMode = screen.workbenchEnabled && screen.editing
-
-    LaunchedEffect(screen, name, isContainer, isActiveUse) {
-        if (!isContainer && isActiveUse) {
-            screen.setPassiveActiveUse(name, holder.restCenter ?: holder.lastBounds?.center)
-        } else {
-            screen.clearPassiveActiveUse(name)
-        }
-    }
-
-    val activeName = screen.effectiveActiveName
-    val activeCenter = screen.effectiveActiveCenter
-    val activeStrength = screen.effectiveActiveStrength
-    val myCenter = holder.restCenter ?: holder.lastBounds?.center
-
-    var targetDx = 0f
-    var targetDy = 0f
-    var targetReactScale = 1f
-    var targetReactAlpha = 1f
-    var isSelfActive = false
-
-    if (!reduceMotion && !isContainer && activeName != null) {
-        if (activeName == name) {
-            isSelfActive = true
-            if (!editMode) {
-                val directTouch = screen.touchedName == name
-                targetReactScale = if (directTouch) 1.045f else 1.018f
-                targetDy = if (directTouch) with(density) { -1.5.dp.toPx() } else 0f
-            }
-        } else if (activeCenter != null && myCenter != null) {
-            val dx = myCenter.x - activeCenter.x
-            val dy = myCenter.y - activeCenter.y
-            val dist = hypot(dx.toDouble(), dy.toDouble()).toFloat()
-            val maxRangePx = with(density) { (if (editMode) 360.dp else 300.dp).toPx() }
-            if (dist > 1f && dist < maxRangePx) {
-                val falloff = (1f - dist / maxRangePx).coerceIn(0f, 1f).pow(1.55f)
-                val ux = dx / dist
-                val uy = dy / dist
-                val pushPx = with(density) { (if (editMode) 15.dp else 6.5.dp).toPx() } * falloff * activeStrength
-                targetDx = ux * pushPx
-                targetDy = uy * pushPx
-                targetReactScale = (1f - (if (editMode) 0.055f else 0.035f) * falloff * activeStrength.coerceAtMost(1.35f)).coerceAtLeast(0.88f)
-                targetReactAlpha = (1f - (if (editMode) 0.14f else 0.09f) * falloff).coerceAtLeast(0.76f)
-            }
-        }
-    }
-
-    val reactSpring = remember { spring<Float>(dampingRatio = 0.62f, stiffness = 380f) }
-    val animDx = animateFloatAsState(targetDx, reactSpring, label = "craftReactDx")
-    val animDy = animateFloatAsState(targetDy, reactSpring, label = "craftReactDy")
-    val animReactScale = animateFloatAsState(targetReactScale, reactSpring, label = "craftReactScale")
-    val animReactAlpha = animateFloatAsState(targetReactAlpha, reactSpring, label = "craftReactAlpha")
+    val wave = rememberCraftWaveMotion(
+        screen = screen,
+        key = name,
+        holder = holder,
+        editMode = editMode,
+        isContainer = isContainer,
+        isActiveUse = isActiveUse,
+    )
 
     val position = Modifier.graphicsLayer {
-        translationX = style.x.coerceIn(-bounds.screenWidthDp * 0.8f, bounds.screenWidthDp * 0.8f).dp.toPx() + animDx.value
-        translationY = style.y.coerceIn(-bounds.screenHeightDp * 0.8f, bounds.screenHeightDp * 0.8f).dp.toPx() + animDy.value
+        translationX = style.x.coerceIn(-bounds.screenWidthDp * 0.8f, bounds.screenWidthDp * 0.8f).dp.toPx() + wave.dx
+        translationY = style.y.coerceIn(-bounds.screenHeightDp * 0.8f, bounds.screenHeightDp * 0.8f).dp.toPx() + wave.dy
         if (style.tint != 0L) compositingStrategy = CompositingStrategy.Offscreen
-        scaleX = (style.scaleX.coerceIn(0.5f, 2.0f) * animReactScale.value).coerceIn(0.45f, 2.15f)
-        scaleY = (style.scaleY.coerceIn(0.5f, 2.0f) * animReactScale.value).coerceIn(0.45f, 2.15f)
-        rotationZ = style.rotation.coerceIn(-45f, 45f)
-        alpha = (style.alpha.coerceIn(0.35f, 1f) * animReactAlpha.value).coerceIn(0.25f, 1f)
+        scaleX = (style.scaleX.coerceIn(0.5f, 2.0f) * wave.scale).coerceIn(0.45f, 2.15f)
+        scaleY = (style.scaleY.coerceIn(0.5f, 2.0f) * wave.scale).coerceIn(0.45f, 2.15f)
+        rotationZ = (style.rotation.coerceIn(-45f, 45f) + wave.rotationZ).coerceIn(-49f, 49f)
+        alpha = (style.alpha.coerceIn(0.35f, 1f) * wave.alpha).coerceIn(0.25f, 1f)
     }
     val clipMod = if (style.cornerDp >= 0f) {
         Modifier.clip(RoundedCornerShape(style.cornerDp.coerceIn(0f, 32f).dp))
@@ -790,35 +978,22 @@ internal fun Modifier.craftElement(
         shape = outlineShape,
     ) else Modifier
     val track = Modifier.onGloballyPositioned { coords ->
+        if (!coords.isAttached) return@onGloballyPositioned
         val rect = coords.boundsInWindow()
         holder.lastBounds = rect
-        if (screen.effectiveActiveName == null || holder.restCenter == null) {
-            holder.restCenter = rect.center
-        }
+        holder.restCenter = Offset(rect.center.x - holder.appliedDx, rect.center.y - holder.appliedDy)
         if (editMode) {
             screen.visibleBounds[instance] = name to rect
         }
     }
     val touchObserver = if (!isContainer && !editMode) {
-        Modifier.pointerInput(screen, name) {
-            awaitEachGesture {
-                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                screen.beginTouchInteraction(name, holder.restCenter ?: holder.lastBounds?.center, 1.0f)
-                try {
-                    do {
-                        val event = awaitPointerEvent(PointerEventPass.Initial)
-                    } while (event.changes.any { it.pressed })
-                } finally {
-                    screen.endTouchInteraction(name)
-                }
-            }
-        }
+        Modifier.craftPointerWaveEmitter(screen, name, holder)
     } else Modifier
     val tint = if (style.tint == 0L) Modifier else Modifier.drawWithContent {
         drawContent()
         drawRect(Color(style.tint).copy(alpha = style.tintStrength.coerceIn(0.15f, 0.75f)), blendMode = BlendMode.SrcAtop)
     }
-    val elevationLayer = if (isSelfActive) Modifier.zIndex(2f) else Modifier
+    val elevationLayer = if (wave.isSelfActive) Modifier.zIndex(2.5f) else Modifier
     this.then(elevationLayer).then(position).then(track).then(touchObserver).then(clipMod).then(outline).then(tint)
 }
 
@@ -897,6 +1072,13 @@ internal fun ProCraftWorkspace(route: String, enabled: Boolean, content: @Compos
         screen.workbenchEnabled = enabled
         if (!enabled && screen.editing) {
             screen.discardAndExit()
+        }
+    }
+    val seq = screen.settleSeq
+    androidx.compose.runtime.LaunchedEffect(screen, seq) {
+        if (seq > 0 && screen.settleName != null) {
+            kotlinx.coroutines.delay(130L)
+            screen.clearSettle(seq)
         }
     }
     var panelOffsetX by remember(route, screen.dockPosition) { mutableFloatStateOf(0f) }
@@ -2054,19 +2236,64 @@ private fun WorkbenchControls(
                             style = MaterialTheme.typography.labelMedium,
                         )
                     }
-                    // Tint swatches
-                    Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                        CraftTintSwatches.forEach { (rgb, label) ->
-                            IconButton(
-                                onClick = { screen.save(selected, style.copy(tint = rgb)) },
-                                modifier = Modifier.size(36.dp).semantics { contentDescription = label },
-                            ) {
-                                val outline = MaterialTheme.colorScheme.onSurface
-                                Canvas(Modifier.size(20.dp)) {
-                                    drawCircle(if (rgb == 0L) Color.Gray else Color(rgb))
-                                    if (style.tint == rgb) drawCircle(outline, style = Stroke(width = 2.dp.toPx()))
+                    // Tint swatches + full Color Palette picker
+                    var showCraftPalette by remember { mutableStateOf(false) }
+                    val isCustomTint = style.tint != 0L && CraftTintSwatches.none { it.first == style.tint }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            CraftTintSwatches.forEach { (rgb, label) ->
+                                IconButton(
+                                    onClick = { screen.save(selected, style.copy(tint = rgb)) },
+                                    modifier = Modifier.size(36.dp).semantics { contentDescription = label },
+                                ) {
+                                    val outline = MaterialTheme.colorScheme.onSurface
+                                    Canvas(Modifier.size(20.dp)) {
+                                        drawCircle(if (rgb == 0L) Color.Gray else Color(rgb))
+                                        if (style.tint == rgb) drawCircle(outline, style = Stroke(width = 2.dp.toPx()))
+                                    }
                                 }
                             }
+                            if (isCustomTint) {
+                                IconButton(
+                                    onClick = { showCraftPalette = true },
+                                    modifier = Modifier.size(36.dp).semantics { contentDescription = "Custom tint color" },
+                                ) {
+                                    val outline = MaterialTheme.colorScheme.onSurface
+                                    Canvas(Modifier.size(20.dp)) {
+                                        drawCircle(Color(style.tint))
+                                        drawCircle(outline, style = Stroke(width = 2.dp.toPx()))
+                                    }
+                                }
+                            }
+                        }
+                        TextButton(
+                            onClick = { showCraftPalette = true },
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        ) {
+                            Icon(Icons.Outlined.Palette, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Palette", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                    if (showCraftPalette) {
+                        val initArgb = if (style.tint != 0L) style.tint.toInt() or (0xFF shl 24) else 0xFF489CFF.toInt()
+                        val presetInts = remember { CraftTintSwatches.filter { it.first != 0L }.map { it.first.toInt() or (0xFF shl 24) } }
+                        ColorEditorDialog(
+                            initial = initArgb,
+                            presets = presetInts,
+                            recent = emptyList(),
+                            onDismiss = { showCraftPalette = false },
+                        ) { picked ->
+                            val argbLong = (picked.toLong() and 0x00FFFFFFL) or 0xFF000000L
+                            screen.save(selected, style.copy(tint = argbLong))
+                            showCraftPalette = false
                         }
                     }
                     // Tint strength slider (only when a tint is chosen)

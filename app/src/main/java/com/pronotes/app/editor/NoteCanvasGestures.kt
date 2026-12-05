@@ -32,9 +32,8 @@ internal fun NoteCanvasView.handleFingers(e: MotionEvent, action: Int) {
             pinched = false
             textSelecting = false
             clearStickyDrag()
-            // Notein 1:1 sticky finger interaction:
-            // - Bottom-right peel corner drags to resize directly
-            // - Folded badge or expanded header bar hold-drags to move with attached ink
+            clearCardResizeDrag()
+            // Notein 1:1 sticky finger interaction + direct bottom-right table/diagram resize corner
             val hitStickyGesture = if (!readOnly && pages.isNotEmpty()) {
                 val (ddx, ddy) = toDoc(e.x, e.y)
                 val pi = pageAt(ddx, ddy)
@@ -56,6 +55,12 @@ internal fun NoteCanvasView.handleFingers(e: MotionEvent, action: Int) {
                     }
                     if (s != null) Triple(pi, s, Triple(lx, ly, false)) else null
                 }
+            } else null
+            val hitCardResize = if (hitStickyGesture == null && !readOnly && pages.isNotEmpty()) {
+                val (ddx, ddy) = toDoc(e.x, e.y)
+                val pi = pageAt(ddx, ddy)
+                val (lx, ly) = toLocal(e.x, e.y, pi)
+                hitCardResizeCorner(pi, lx, ly)?.let { Triple(pi, it, lx to ly) }
             } else null
             removeCallbacks(textPressRunnable)
             if (hitStickyGesture != null) {
@@ -83,6 +88,10 @@ internal fun NoteCanvasView.handleFingers(e: MotionEvent, action: Int) {
                     dragStickyActive = false
                     postDelayed(stickyHoldRunnable, 175L)
                 }
+            } else if (hitCardResize != null) {
+                val (pi, info, pt) = hitCardResize
+                val (cid, isDiag, origSize) = info
+                startCardResize(pi, cid, isDiag, origSize.first, origSize.second, pt.first, pt.second)
             } else {
                 // Long-press on PDF text selects it.
                 postDelayed(textPressRunnable, 450)
@@ -91,6 +100,7 @@ internal fun NoteCanvasView.handleFingers(e: MotionEvent, action: Int) {
         MotionEvent.ACTION_POINTER_DOWN -> {
             removeCallbacks(textPressRunnable)
             clearStickyDrag()
+            clearCardResizeDrag()
             if (textSelecting) return
             mode = NoteCanvasView.Mode.PAN
             maxFingers = max(maxFingers, e.pointerCount)
@@ -109,6 +119,10 @@ internal fun NoteCanvasView.handleFingers(e: MotionEvent, action: Int) {
         MotionEvent.ACTION_MOVE -> {
             if (dragStickyActive && dragStickyFromFinger) {
                 moveDraggedSticky(e.x, e.y)
+                return
+            }
+            if (dragCardResizeId != -1L) {
+                moveDraggedCardResize(e.x, e.y)
                 return
             }
             if (textSelecting) {
@@ -244,6 +258,15 @@ internal fun NoteCanvasView.handleFingers(e: MotionEvent, action: Int) {
                 return
             }
             clearStickyDrag()
+            if (dragCardResizeId != -1L) {
+                finishCardResize()
+                mode = NoteCanvasView.Mode.NONE
+                maxFingers = 0
+                fingerDownTime = 0L
+                velocity?.recycle()
+                velocity = null
+                return
+            }
             if (textSelecting) {
                 textSelecting = false
                 val rects = host.textSelection(textPage)
@@ -289,7 +312,13 @@ internal fun NoteCanvasView.handleFingers(e: MotionEvent, action: Int) {
                     StickyHitZones.editHitRect(taskSticky.raw).contains(lx, ly)
                 val hitPin = taskSticky != null && !taskSticky.collapsed && !hitCollapse && !hitEdit &&
                     (StickyHitZones.pinHitRect(taskSticky.raw)?.contains(lx, ly) == true)
-                val taskIdx = if (taskSticky != null && !taskSticky.collapsed && !hitCollapse && !hitEdit && !hitPin) {
+                val hitPrevPage = taskSticky != null && !taskSticky.collapsed && !hitCollapse && !hitEdit && !hitPin &&
+                    (StickyHitZones.prevPageHitRect(taskSticky.raw)?.contains(lx, ly) == true)
+                val hitNextPage = taskSticky != null && !taskSticky.collapsed && !hitCollapse && !hitEdit && !hitPin && !hitPrevPage &&
+                    (StickyHitZones.nextPageHitRect(taskSticky.raw)?.contains(lx, ly) == true)
+                val hitAddPage = taskSticky != null && !taskSticky.collapsed && !hitCollapse && !hitEdit && !hitPin && !hitPrevPage && !hitNextPage &&
+                    (StickyHitZones.addPageHitRect(taskSticky.raw)?.contains(lx, ly) == true)
+                val taskIdx = if (taskSticky != null && !taskSticky.collapsed && !hitCollapse && !hitEdit && !hitPin && !hitPrevPage && !hitNextPage && !hitAddPage) {
                     findStickyChecklistLine(taskSticky, lx, ly)
                 } else null
                 if (taskSticky != null && taskSticky.collapsed) {
@@ -310,6 +339,21 @@ internal fun NoteCanvasView.handleFingers(e: MotionEvent, action: Int) {
                 } else if (taskSticky != null && hitPin) {
                     buzz(HapticFeedbackConstants.CLOCK_TICK)
                     host.onStickyTogglePin(pi, taskSticky)
+                    lastTapTime = 0L
+                    null
+                } else if (taskSticky != null && hitPrevPage) {
+                    buzz(HapticFeedbackConstants.CLOCK_TICK)
+                    host.onStickyFlipPage(pi, taskSticky, -1)
+                    lastTapTime = 0L
+                    null
+                } else if (taskSticky != null && hitNextPage) {
+                    buzz(HapticFeedbackConstants.CLOCK_TICK)
+                    host.onStickyFlipPage(pi, taskSticky, 1)
+                    lastTapTime = 0L
+                    null
+                } else if (taskSticky != null && hitAddPage) {
+                    buzz(HapticFeedbackConstants.CLOCK_TICK)
+                    host.onStickyAddPage(pi, taskSticky)
                     lastTapTime = 0L
                     null
                 } else if (taskSticky != null && taskIdx != null) {
@@ -383,7 +427,11 @@ internal fun NoteCanvasView.handleFingers(e: MotionEvent, action: Int) {
                             buzz(HapticFeedbackConstants.CLOCK_TICK)
                             layer.pulseTouch(e.x, e.y, hitTable.color)
                             lastTapTime = 0L
-                            host.onTableTap(pi, hitTable, r, c)
+                            if (isTableCheckboxHit(hitTable, r, c, lx)) {
+                                host.onTableCheckboxToggle(pi, hitTable, r, c)
+                            } else {
+                                host.onTableTap(pi, hitTable, r, c)
+                            }
                         } else {
                             val hitDiagram = if (!readOnly) {
                                 pages.getOrNull(pi)?.items?.filterIsInstance<DiagramItem>()?.lastOrNull { d ->

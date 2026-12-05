@@ -56,6 +56,8 @@ import androidx.compose.material.icons.outlined.FormatListBulleted
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.IosShare
 import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.RotateRight
@@ -125,6 +127,7 @@ import com.pronotes.app.ui.SurfaceRole
 import com.pronotes.app.ui.tactilePressScale
 import com.pronotes.app.ui.ToolGlyph
 import com.pronotes.app.ui.appPillShape
+import com.pronotes.app.ui.craftTouchWave
 import kotlin.math.roundToInt
 
 /** Target page/screen location for the empty-page Quick Insert popover. */
@@ -279,9 +282,11 @@ fun SelectionMenu(
                     modifier = Modifier.padding(horizontal = 4.dp),
                 ) {
                     quickRecolorDots.forEach { argb ->
+                        val dotWaveKey = remember(argb) { Any() }
                         val dotInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                         Box(
                             modifier = Modifier
+                                .craftTouchWave(dotWaveKey)
                                 .size(20.dp)
                                 .tactilePressScale(dotInteraction, pressedScale = 0.84f)
                                 .clip(CircleShape)
@@ -313,6 +318,44 @@ fun SelectionMenu(
                 }
                 SelectionActionIcon(label = stringResource(R.string.selection_link), onClick = { vm.startLinkFromSelection() }) {
                     Icon(Icons.Outlined.Link, contentDescription = null, Modifier.size(19.dp), tint = fg)
+                }
+                val (anyLocked, allLocked) = vm.selectionLockState()
+                SelectionActionIcon(
+                    label = if (allLocked) "Unlock" else "Lock",
+                    onClick = {
+                        tick()
+                        keep { vm.toggleSelectionLock() }
+                    },
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .height(34.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(
+                                if (allLocked) Color(0xFFF59E0B)
+                                else if (anyLocked) Color(0x2EF59E0B)
+                                else fg.copy(alpha = 0.06f),
+                            )
+                            .padding(horizontal = if (anyLocked) 8.dp else 7.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Icon(
+                                imageVector = if (anyLocked) Icons.Outlined.Lock else Icons.Outlined.LockOpen,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                                tint = if (allLocked) Color.White else if (anyLocked) Color(0xFFD97706) else fg,
+                            )
+                            if (anyLocked) {
+                                Text(
+                                    text = if (allLocked) "Locked" else "Mixed",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (allLocked) Color.White else Color(0xFFD97706),
+                                )
+                            }
+                        }
+                    }
                 }
                 Box {
                     SelectionActionIcon(label = moreLabel, onClick = { moreOpen = true }) {
@@ -540,9 +583,11 @@ private fun SelectionActionIcon(
     onClick: () -> Unit,
     content: @Composable () -> Unit,
 ) {
+    val waveKey = remember { Any() }
     val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     Box(
         modifier = Modifier
+            .craftTouchWave(waveKey)
             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
             .tactilePressScale(interaction, pressedScale = 0.90f)
             .clip(CircleShape)
@@ -1592,8 +1637,10 @@ private fun FloatingSelectionToolPill(
     onClick: () -> Unit,
     icon: @Composable () -> Unit,
 ) {
+    val waveKey = remember { Any() }
     Surface(
         onClick = onClick,
+        modifier = Modifier.craftTouchWave(waveKey),
         shape = appPillShape(),
         color = if (filled) accent else Color(0xEE181A1F),
         contentColor = Color.White,
@@ -1626,8 +1673,10 @@ private fun QuickInsertRow(
     icon: @Composable () -> Unit,
     onClick: () -> Unit,
 ) {
+    val waveKey = remember { Any() }
     Row(
         modifier = Modifier
+            .craftTouchWave(waveKey)
             .fillMaxWidth()
             .defaultMinSize(minHeight = 48.dp)
             .focusable()

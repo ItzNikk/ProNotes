@@ -390,6 +390,7 @@ object InkCodec {
                     ),
                     dx = item.dx,
                     dy = item.dy,
+                    locked = item.locked,
                 )
                 is TextItem -> ItemDoc.Text(
                     item.text, item.x, item.y, item.size, item.color,
@@ -400,32 +401,36 @@ object InkCodec {
                     equationInkIndices = item.equationInkIds.map { id ->
                         page.items.indexOfFirst { it is InkItem && it.id == id }
                     },
+                    locked = item.locked,
                 )
-                is FillItem -> ItemDoc.Fill(item.points.toList(), item.color, item.dx, item.dy)
-                is ImageItem -> ItemDoc.Image(item.file, item.x, item.y, item.w, item.h, item.rot)
-                is TapeItem -> ItemDoc.Tape(item.x, item.y, item.w, item.h, item.color, item.rot, item.pts?.toList() ?: emptyList(), item.thick, item.pattern)
+                is FillItem -> ItemDoc.Fill(item.points.toList(), item.color, item.dx, item.dy, item.locked)
+                is ImageItem -> ItemDoc.Image(item.file, item.x, item.y, item.w, item.h, item.rot, item.locked)
+                is TapeItem -> ItemDoc.Tape(item.x, item.y, item.w, item.h, item.color, item.rot, item.pts?.toList() ?: emptyList(), item.thick, item.pattern, item.locked)
                 is StickyItem -> ItemDoc.Sticky(
                     item.x, item.y, item.w, item.h, item.color, item.activePageText(), item.rot,
                     item.fontSize, item.font, item.collapsed, item.pinned, item.title, item.style,
                     item.resolvedPages(), item.activePageIndex(),
                 )
-                is MindNodeItem -> ItemDoc.MindNode(item.id, item.x, item.y, item.w, item.h, item.label, item.parentId, item.color, item.shape, item.collapsed, item.notes, item.tag)
-                is WebLinkItem -> ItemDoc.WebLink(item.url, item.title, item.note, item.x, item.y, item.w, item.h, item.color, item.rot, item.embedded)
+                is MindNodeItem -> ItemDoc.MindNode(item.id, item.x, item.y, item.w, item.h, item.label, item.parentId, item.color, item.shape, item.collapsed, item.notes, item.tag, item.locked)
+                is WebLinkItem -> ItemDoc.WebLink(item.url, item.title, item.note, item.x, item.y, item.w, item.h, item.color, item.rot, item.embedded, item.locked)
                 is WriteBoxItem -> ItemDoc.WriteBox(
                     item.x, item.y, item.w, item.h, item.lineSpacing,
                     item.strokeColor, item.fillColor, item.inkItemIds,
                     item.convertedText, item.isConverted,
                     item.font.name, item.fontSize, item.rot,
+                    item.locked,
                 )
                 is TableItem -> ItemDoc.Table(
                     item.x, item.y, item.w, item.h,
                     item.rows, item.cols, item.cells,
                     item.color, item.headerRow, item.fontSize, item.rot,
+                    item.locked,
                 )
                 is DiagramItem -> ItemDoc.Diagram(
                     item.x, item.y, item.w, item.h,
                     item.kind.name, item.title, item.labels, item.values,
                     item.color, item.rot,
+                    item.locked,
                 )
             }
         },
@@ -468,6 +473,7 @@ object InkCodec {
                                 dx = item.dx,
                                 dy = item.dy,
                                 familyHint = item.brush.family,
+                                locked = item.locked,
                             )
                         }
                         is ItemDoc.Text -> TextItem(
@@ -481,12 +487,14 @@ object InkCodec {
                             ),
                             item.rot,
                             item.equationInkIndices.map { inkIds.getOrNull(it) ?: -1L },
+                            locked = item.locked,
                         )
-                        is ItemDoc.Fill -> FillItem(ItemIds.next(), item.points.toFloatArray(), item.color, item.dx, item.dy)
-                        is ItemDoc.Image -> ImageItem(ItemIds.next(), item.file, item.x, item.y, item.w, item.h, item.rot)
+                        is ItemDoc.Fill -> FillItem(ItemIds.next(), item.points.toFloatArray(), item.color, item.dx, item.dy, locked = item.locked)
+                        is ItemDoc.Image -> ImageItem(ItemIds.next(), item.file, item.x, item.y, item.w, item.h, item.rot, locked = item.locked)
                         is ItemDoc.Tape -> TapeItem(
                             ItemIds.next(), item.x, item.y, item.w, item.h, item.color, rot = item.rot,
                             pts = item.pts.takeIf { it.size >= 4 }?.toFloatArray(), thick = item.thick, pattern = item.pattern,
+                            locked = item.locked,
                         )
                         is ItemDoc.Sticky -> {
                             val resolvedPages = if (item.pages.isNotEmpty()) item.pages else listOf(item.text)
@@ -511,6 +519,7 @@ object InkCodec {
                             collapsed = item.collapsed,
                             notes = item.notes,
                             tag = item.tag,
+                            locked = item.locked,
                         )
                         is ItemDoc.WebLink -> WebLinkItem(
                             id = ItemIds.next(),
@@ -524,6 +533,7 @@ object InkCodec {
                             color = item.color,
                             rot = item.rot,
                             embedded = item.embedded,
+                            locked = item.locked,
                         )
                         is ItemDoc.WriteBox -> WriteBoxItem(
                             id = ItemIds.next(),
@@ -540,6 +550,7 @@ object InkCodec {
                             font = runCatching { TextFont.valueOf(item.font) }.getOrDefault(TextFont.SANS),
                             fontSize = item.fontSize,
                             rot = item.rot,
+                            locked = item.locked,
                         )
                         is ItemDoc.Table -> {
                             val r = item.rows.coerceIn(1, 20)
@@ -559,6 +570,7 @@ object InkCodec {
                                 headerRow = item.headerRow,
                                 fontSize = item.fontSize.coerceIn(12f, 64f),
                                 rot = item.rot,
+                                locked = item.locked,
                             )
                         }
                         is ItemDoc.Diagram -> DiagramItem(
@@ -573,6 +585,7 @@ object InkCodec {
                             values = item.values,
                             color = item.color,
                             rot = item.rot,
+                            locked = item.locked,
                         )
                     }
                 }.getOrNull()

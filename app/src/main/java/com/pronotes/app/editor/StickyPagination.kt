@@ -13,7 +13,7 @@ import android.text.TextPaint
  */
 object StickyHitZones {
     const val HEADER_HIT_HEIGHT = 44f
-    const val FOOTER_HEIGHT = 0f
+    const val FOOTER_HEIGHT = 34f
     const val RESIZE_ZONE = 46f
 
     fun headerButtonsWidth(stickyWidth: Float): Float = if (stickyWidth >= 195f) 118f else 82f
@@ -32,6 +32,18 @@ object StickyHitZones {
 
     fun pinHitRect(r: RectF): RectF? = if (r.width() >= 195f) {
         RectF(r.right - 116f, r.top, r.right - 78f, r.top + HEADER_HIT_HEIGHT)
+    } else null
+
+    fun prevPageHitRect(r: RectF): RectF? = if (r.width() >= 165f && r.height() >= 110f) {
+        RectF(r.left + 4f, r.bottom - FOOTER_HEIGHT, r.left + 38f, r.bottom)
+    } else null
+
+    fun nextPageHitRect(r: RectF): RectF? = if (r.width() >= 165f && r.height() >= 110f) {
+        RectF(r.left + 84f, r.bottom - FOOTER_HEIGHT, r.left + 118f, r.bottom)
+    } else null
+
+    fun addPageHitRect(r: RectF): RectF? = if (r.width() >= 210f && r.height() >= 110f) {
+        RectF(r.left + 120f, r.bottom - FOOTER_HEIGHT, r.left + 156f, r.bottom)
     } else null
 
     fun resizeHitRect(r: RectF): RectF =

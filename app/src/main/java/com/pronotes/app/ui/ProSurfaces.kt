@@ -579,6 +579,7 @@ fun AppPill(
         label = "pillBg",
     )
     val shape = appPillShape()
+    val waveKey = remember { Any() }
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scaleState = animateFloatAsState(
@@ -595,11 +596,13 @@ fun AppPill(
         animationSpec = ProMotion.quickTween(reduceMotion, 150),
         label = "pillBorder",
     )
-    val scaledMod = modifier.graphicsLayer {
-        val s = scaleState.value
-        scaleX = s
-        scaleY = s
-    }
+    val scaledMod = modifier
+        .then(if (onClick != null) Modifier.craftTouchWave(waveKey) else Modifier)
+        .graphicsLayer {
+            val s = scaleState.value
+            scaleX = s
+            scaleY = s
+        }
     val tonal = if (selected) 3.dp else 1.dp
     if (onClick != null) {
         Surface(
@@ -650,8 +653,11 @@ fun AppActionButton(
 ) {
     val scheme = MaterialTheme.colorScheme
     val expressive = LocalMaterial3Expressive.current
+    val waveKey = remember { Any() }
     val interactionSource = remember { MutableInteractionSource() }
-    val pressMod = modifier.tactilePressScale(interactionSource, enabled = enabled, pressedScale = 0.94f)
+    val pressMod = modifier
+        .craftTouchWave(waveKey)
+        .tactilePressScale(interactionSource, enabled = enabled, pressedScale = 0.94f)
     val btnShape = if (expressive) RoundedCornerShape(18.dp) else CircleShape
     if (outlined) {
         OutlinedButton(
@@ -1045,6 +1051,7 @@ fun AppChip(
     val expressive = LocalMaterial3Expressive.current
     val reduceMotion = LocalReduceMotion.current
     val activeTint = tint ?: scheme.primary
+    val waveKey = remember { Any() }
     val interactionSource = remember { MutableInteractionSource() }
     val selectedContent = if (contrastRatio(activeTint, Color(0xFF0F172A)) > contrastRatio(activeTint, Color.White)) {
         Color(0xFF0F172A)
@@ -1070,7 +1077,9 @@ fun AppChip(
                 overflow = TextOverflow.Ellipsis,
             )
         },
-        modifier = modifier.tactilePressScale(interactionSource, pressedScale = 0.93f),
+        modifier = modifier
+            .craftTouchWave(waveKey)
+            .tactilePressScale(interactionSource, pressedScale = 0.93f),
         leadingIcon = when {
             leadingIcon != null -> leadingIcon
             selected -> {

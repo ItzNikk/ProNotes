@@ -3,7 +3,9 @@ package com.pronotes.app.data
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
 import android.net.Uri
+import android.os.Build
 import java.io.File
 import java.util.UUID
 
@@ -14,7 +16,7 @@ import java.util.UUID
  */
 object CustomTapeStore {
     private const val DIR_NAME = "custom_tapes"
-    private const val MAX_IMPORT_DIM = 1024
+    private const val MAX_IMPORT_DIM = 2048
     private const val MAX_TAPE_COUNT = 48
 
     @Volatile
@@ -54,22 +56,74 @@ object CustomTapeStore {
             .orEmpty()
     }
 
+    private fun decodeUriHighQuality(appCtx: Context, uri: Uri, maxDim: Int): Bitmap? {
+        if (Build.VERSION.SDK_INT >= 28) {
+            val decoded = runCatching {
+                val src = android.graphics.ImageDecoder.createSource(appCtx.contentResolver, uri)
+                android.graphics.ImageDecoder.decodeBitmap(src) { decoder, info, _ ->
+                    decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                    decoder.isMutableRequired = false
+                    val w = info.size.width
+                    val h = info.size.height
+                    val longest = maxOf(w, h)
+                    if (longest > maxDim) {
+                        val scale = maxDim.toFloat() / longest.toFloat()
+                        decoder.setTargetSize(
+                            (w * scale).toInt().coerceAtLeast(1),
+                            (h * scale).toInt().coerceAtLeast(1),
+                        )
+                    }
+                }
+            }.getOrNull()
+            if (decoded != null) return decoded
+        }
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        appCtx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        val longest = maxOf(bounds.outWidth, bounds.outHeight)
+        while (longest / (sample * 2) >= maxDim) sample *= 2
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        val raw = appCtx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+            ?: return null
+        val orient = runCatching {
+            appCtx.contentResolver.openInputStream(uri)?.use { stream ->
+                android.media.ExifInterface(stream).getAttributeInt(
+                    android.media.ExifInterface.TAG_ORIENTATION,
+                    android.media.ExifInterface.ORIENTATION_NORMAL,
+                )
+            }
+        }.getOrNull() ?: android.media.ExifInterface.ORIENTATION_NORMAL
+        return applyExifOrientation(raw, orient)
+    }
+
+    private fun applyExifOrientation(raw: Bitmap, orient: Int): Bitmap {
+        val matrix = Matrix()
+        when (orient) {
+            android.media.ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+            android.media.ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+            android.media.ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+            android.media.ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+            android.media.ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+            android.media.ExifInterface.ORIENTATION_TRANSPOSE -> { matrix.postRotate(90f); matrix.postScale(-1f, 1f) }
+            android.media.ExifInterface.ORIENTATION_TRANSVERSE -> { matrix.postRotate(270f); matrix.postScale(-1f, 1f) }
+            else -> return raw
+        }
+        val rotated = runCatching { Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, matrix, true) }.getOrNull()
+        if (rotated != null && rotated !== raw) {
+            raw.recycle()
+            return rotated
+        }
+        return raw
+    }
+
     fun importTape(context: Context, uri: Uri): String? {
         val dir = baseDir(context)
         val appCtx = context.applicationContext
-        val decoded = runCatching {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            appCtx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
-            var sample = 1
-            val longest = maxOf(bounds.outWidth, bounds.outHeight)
-            while (longest / (sample * 2) >= MAX_IMPORT_DIM) sample *= 2
-            val opts = BitmapFactory.Options().apply {
-                inSampleSize = sample
-                inPreferredConfig = Bitmap.Config.ARGB_8888
-            }
-            appCtx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
-        }.getOrNull() ?: return null
+        val decoded = runCatching { decodeUriHighQuality(appCtx, uri, MAX_IMPORT_DIM) }.getOrNull() ?: return null
 
         val finalBmp = try {
             val longest = maxOf(decoded.width, decoded.height)
@@ -112,10 +166,10 @@ object CustomTapeStore {
         return fileName
     }
 
-    fun loadBitmap(context: Context, fileName: String, maxDim: Int = 768): Bitmap? =
+    fun loadBitmap(context: Context, fileName: String, maxDim: Int = 2048): Bitmap? =
         loadBitmapFromDir(baseDir(context), fileName, maxDim)
 
-    fun loadBitmapForRenderer(noteDir: File?, fileName: String, maxDim: Int = 768): Bitmap? {
+    fun loadBitmapForRenderer(noteDir: File?, fileName: String, maxDim: Int = 2048): Bitmap? {
         val dir = resolveBaseDir(noteDir) ?: return null
         return loadBitmapFromDir(dir, fileName, maxDim)
     }
@@ -123,6 +177,26 @@ object CustomTapeStore {
     private fun loadBitmapFromDir(dir: File, fileName: String, maxDim: Int): Bitmap? {
         val file = safeTapeFile(dir, fileName) ?: return null
         if (!file.exists()) return null
+        if (Build.VERSION.SDK_INT >= 28) {
+            val decoded = runCatching {
+                val src = android.graphics.ImageDecoder.createSource(file)
+                android.graphics.ImageDecoder.decodeBitmap(src) { decoder, info, _ ->
+                    decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                    decoder.isMutableRequired = false
+                    val w = info.size.width
+                    val h = info.size.height
+                    val longest = maxOf(w, h)
+                    if (longest > maxDim) {
+                        val scale = maxDim.toFloat() / longest.toFloat()
+                        decoder.setTargetSize(
+                            (w * scale).toInt().coerceAtLeast(1),
+                            (h * scale).toInt().coerceAtLeast(1),
+                        )
+                    }
+                }
+            }.getOrNull()
+            if (decoded != null) return decoded
+        }
         return runCatching {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(file.absolutePath, bounds)

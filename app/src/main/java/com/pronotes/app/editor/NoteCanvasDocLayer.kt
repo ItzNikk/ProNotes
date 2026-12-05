@@ -73,11 +73,32 @@ internal class NoteCanvasDocLayer(
         val f = File(path)
         if (!f.exists()) return null
         cachedHoverBmp = runCatching {
-            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(f.absolutePath, opts)
-            var sample = 1
-            while (opts.outWidth / sample > 256 || opts.outHeight / sample > 256) sample *= 2
-            BitmapFactory.decodeFile(f.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
+            if (android.os.Build.VERSION.SDK_INT >= 28) {
+                val src = android.graphics.ImageDecoder.createSource(f)
+                android.graphics.ImageDecoder.decodeBitmap(src) { decoder, info, _ ->
+                    decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                    val longest = maxOf(info.size.width, info.size.height)
+                    if (longest > 512) {
+                        val sc = 512f / longest.toFloat()
+                        decoder.setTargetSize(
+                            (info.size.width * sc).toInt().coerceAtLeast(1),
+                            (info.size.height * sc).toInt().coerceAtLeast(1),
+                        )
+                    }
+                }
+            } else {
+                val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(f.absolutePath, opts)
+                var sample = 1
+                while (opts.outWidth / (sample * 2) >= 512 || opts.outHeight / (sample * 2) >= 512) sample *= 2
+                BitmapFactory.decodeFile(
+                    f.absolutePath,
+                    BitmapFactory.Options().apply {
+                        inSampleSize = sample
+                        inPreferredConfig = Bitmap.Config.ARGB_8888
+                    },
+                )
+            }
         }.getOrNull()
         return cachedHoverBmp
     }
@@ -1342,7 +1363,31 @@ internal class NoteCanvasDocLayer(
                 postInvalidateOnAnimation()
             }
         }
-        if (!owner.selectionTransformEnabled) return
+        val selItems = owner.pages.getOrNull(owner.selectionPage)?.items?.filter { it.id in owner.selection }.orEmpty()
+        val allLocked = selItems.isNotEmpty() && selItems.all { it.isLocked }
+        val anyLocked = selItems.any { it.isLocked }
+        if (anyLocked) {
+            val wbLock = owner.selectionPageBounds()
+            if (wbLock != null) {
+                val sbLock = tmpSelRect
+                sbLock.set(wbLock)
+                owner.pageMatrix(owner.selectionPage, m).mapRect(sbLock)
+                val badgeTxt = if (allLocked) "\uD83D\uDD12 Locked" else "\uD83D\uDD12 Protected"
+                val pad = 8f * density
+                val tw = transformLabelText.measureText(badgeTxt)
+                val bw = tw + pad * 2f
+                val bh = 24f * density
+                val bx = (sbLock.right - bw).coerceAtLeast(sbLock.left)
+                val by = (sbLock.top - bh - 6f * density).coerceAtLeast(6f * density)
+                transformLabelBounds.set(bx, by, bx + bw, by + bh)
+                val oldColor = transformLabelFill.color
+                transformLabelFill.color = 0xEBF59E0B.toInt()
+                canvas.drawRoundRect(transformLabelBounds, bh * 0.5f, bh * 0.5f, transformLabelFill)
+                transformLabelFill.color = oldColor
+                canvas.drawText(badgeTxt, bx + pad, by + bh * 0.68f, transformLabelText)
+            }
+        }
+        if (!owner.selectionTransformEnabled || allLocked) return
         val rotating = owner.grab == NoteCanvasView.Grab.ROTATE && owner.liveMatrix != null
         val wb = (if (rotating) owner.selectionBaseBounds() else owner.selectionPageBounds()) ?: return
         val sb = tmpSelRect

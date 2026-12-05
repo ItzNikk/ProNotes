@@ -97,6 +97,7 @@ interface CanvasHost {
     fun onStickyChecklistToggle(page: Int, sticky: StickyItem, lineIndex: Int) {}
     fun onWebLinkTap(page: Int, x: Float, y: Float, existing: WebLinkItem?) {}
     fun onTableTap(page: Int, item: TableItem, row: Int, col: Int) {}
+    fun onTableCheckboxToggle(page: Int, item: TableItem, row: Int, col: Int) {}
     fun onTableToolTap(page: Int, x: Float, y: Float) {}
     fun onDiagramTap(page: Int, item: DiagramItem) {}
     fun onDiagramToolTap(page: Int, x: Float, y: Float) {}
@@ -1059,7 +1060,7 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
 
     // ------------------------------------------------------------------ input
 
-    internal enum class Mode { NONE, INK, ERASE, LASSO, MOVE, LASER, PAN, TAP, SHAPE_DRAG, HOLD_SHAPE_ADJUST, TAPE, MIND_DRAG, WRITE_BOX_DRAG, STICKY_DRAG, IGNORE }
+    internal enum class Mode { NONE, INK, ERASE, LASSO, MOVE, LASER, PAN, TAP, SHAPE_DRAG, HOLD_SHAPE_ADJUST, TAPE, MIND_DRAG, WRITE_BOX_DRAG, STICKY_DRAG, ITEM_RESIZE, IGNORE }
 
     private var pendingConvertPage = -1
     private var pendingConvertBoxId = -1L
@@ -1184,15 +1185,16 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
             val updated = p.items.map { item ->
                 when {
                     item is StickyItem && item.id == dragStickyId -> {
-                        val merged = item.allText().ifBlank { item.text }
-                        val optFont = StickyPagination.optimalFontSize(merged, nw, nh, item.font)
+                        val (reflowed, nextIdx) = StickyPagination.reflowPagesForResize(item, nw, nh, scaledFont)
+                        val activeTxt = reflowed.getOrElse(nextIdx) { item.text }
+                        val optFont = StickyPagination.optimalFontSize(activeTxt, nw, nh, item.font)
                         item.copy(
                             w = nw,
                             h = nh,
                             fontSize = optFont,
-                            text = merged,
-                            pages = listOf(merged),
-                            currentPage = 0,
+                            text = activeTxt,
+                            pages = reflowed,
+                            currentPage = nextIdx,
                         )
                     }
                     canStretchAttached && item.id in dragStickyOrigItems -> {
@@ -1232,6 +1234,97 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         dragStickyOrigRect = RectF()
         dragStickyOrigItems = emptyMap()
         dragStickyWasExpanded = false
+    }
+
+    internal var dragCardResizeId: Long = -1L
+    internal var dragCardResizePage: Int = -1
+    internal var dragCardResizeIsDiagram: Boolean = false
+    internal var dragCardResizeOrigW: Float = 0f
+    internal var dragCardResizeOrigH: Float = 0f
+    internal var dragCardResizeDownWx: Float = 0f
+    internal var dragCardResizeDownWy: Float = 0f
+
+    internal fun clearCardResizeDrag() {
+        dragCardResizeId = -1L
+        dragCardResizePage = -1
+        dragCardResizeIsDiagram = false
+    }
+
+    internal fun hitCardResizeCorner(page: Int, wx: Float, wy: Float): Triple<Long, Boolean, Pair<Float, Float>>? {
+        val items = pages.getOrNull(page)?.items ?: return null
+        val zone = (42f / scale.coerceIn(0.4f, 2.5f)).coerceIn(28f, 64f)
+        for (i in items.indices.reversed()) {
+            val it = items[i]
+            if (it is TableItem && !it.locked) {
+                val r = it.raw
+                if (wx in (r.right - zone)..(r.right + zone * 0.35f) && wy in (r.bottom - zone)..(r.bottom + zone * 0.35f)) {
+                    return Triple(it.id, false, it.w to it.h)
+                }
+            } else if (it is DiagramItem && !it.locked) {
+                val r = it.raw
+                if (wx in (r.right - zone)..(r.right + zone * 0.35f) && wy in (r.bottom - zone)..(r.bottom + zone * 0.35f)) {
+                    return Triple(it.id, true, it.w to it.h)
+                }
+            }
+        }
+        return null
+    }
+
+    internal fun startCardResize(page: Int, id: Long, isDiagram: Boolean, origW: Float, origH: Float, wx: Float, wy: Float) {
+        dragCardResizeId = id
+        dragCardResizePage = page
+        dragCardResizeIsDiagram = isDiagram
+        dragCardResizeOrigW = origW
+        dragCardResizeOrigH = origH
+        dragCardResizeDownWx = wx
+        dragCardResizeDownWy = wy
+        mode = Mode.ITEM_RESIZE
+        buzz(HapticFeedbackConstants.CLOCK_TICK)
+        host.beginEdit(page)
+    }
+
+    internal fun moveDraggedCardResize(screenX: Float, screenY: Float) {
+        val p = pages.getOrNull(dragCardResizePage) ?: return
+        val (wx, wy) = toLocal(screenX, screenY, dragCardResizePage)
+        val dx = wx - dragCardResizeDownWx
+        val dy = wy - dragCardResizeDownWy
+        val updated = p.items.map { item ->
+            if (item.id != dragCardResizeId) {
+                item
+            } else if (item is TableItem && !item.locked) {
+                val nw = (dragCardResizeOrigW + dx).coerceIn(220f, (p.width - item.x - 16f).coerceAtLeast(220f))
+                val nh = (dragCardResizeOrigH + dy).coerceIn(110f, (p.height - item.y - 16f).coerceAtLeast(110f))
+                item.copy(w = nw, h = nh)
+            } else if (item is DiagramItem && !item.locked) {
+                val nw = (dragCardResizeOrigW + dx).coerceIn(240f, (p.width - item.x - 16f).coerceAtLeast(240f))
+                val nh = (dragCardResizeOrigH + dy).coerceIn(180f, (p.height - item.y - 16f).coerceAtLeast(180f))
+                item.copy(w = nw, h = nh)
+            } else {
+                item
+            }
+        }
+        pages = pages.toMutableList().also { it[dragCardResizePage] = p.copy(items = updated) }
+        layer.invalidate()
+    }
+
+    internal fun finishCardResize() {
+        val p = pages.getOrNull(dragCardResizePage)
+        if (p != null && dragCardResizeId != -1L) {
+            updatePage(dragCardResizePage, p.items)
+        }
+        clearCardResizeDrag()
+    }
+
+    internal fun isTableCheckboxHit(table: TableItem, row: Int, col: Int, wx: Float): Boolean {
+        val raw = table.cellText(row, col)
+        if (!TableEngine.isCheckboxCell(raw)) return false
+        if (table.headerRow && row == 0) return false
+        val colW = table.w / table.cols.coerceAtLeast(1)
+        val cellLeft = table.x + col * colW
+        val parsed = TableEngine.parseCheckboxCell(raw)
+        val hasLabel = parsed?.second?.isNotBlank() == true
+        // If there is label text, tap in the left checkbox region toggles directly; pure checkbox cell toggles anywhere
+        return !hasLabel || wx <= cellLeft + (colW * 0.42f).coerceIn(48f, 92f)
     }
     private var holdFired = false
     // Live hold-to-shape adjustment state while the pen/finger stays held down after snap
@@ -1819,7 +1912,35 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                 return
             }
 
-            // 2) Check collapsed Notein anchor pin (with generous zoom-aware touch padding) or expanded header bar controls
+            // 2) Check collapsed Notein anchor pin (with generous zoom-aware touch padding), footer controls, or expanded header bar controls
+            val hitFooterPrev = pageStickies.lastOrNull { s ->
+                !s.collapsed && StickyHitZones.prevPageHitRect(s.raw)?.contains(wx, wy) == true
+            }
+            if (hitFooterPrev != null) {
+                buzz(HapticFeedbackConstants.CLOCK_TICK)
+                host.onStickyFlipPage(activePage, hitFooterPrev, -1)
+                mode = Mode.IGNORE
+                return
+            }
+            val hitFooterNext = pageStickies.lastOrNull { s ->
+                !s.collapsed && StickyHitZones.nextPageHitRect(s.raw)?.contains(wx, wy) == true
+            }
+            if (hitFooterNext != null) {
+                buzz(HapticFeedbackConstants.CLOCK_TICK)
+                host.onStickyFlipPage(activePage, hitFooterNext, 1)
+                mode = Mode.IGNORE
+                return
+            }
+            val hitFooterAdd = pageStickies.lastOrNull { s ->
+                !s.collapsed && StickyHitZones.addPageHitRect(s.raw)?.contains(wx, wy) == true
+            }
+            if (hitFooterAdd != null) {
+                buzz(HapticFeedbackConstants.CLOCK_TICK)
+                host.onStickyAddPage(activePage, hitFooterAdd)
+                mode = Mode.IGNORE
+                return
+            }
+
             val hitSticky = pageStickies.lastOrNull { s ->
                 if (s.collapsed) StickyHitZones.collapsedHitRect(s.raw, scale).contains(wx, wy)
                 else s.raw.contains(wx, wy) && wy <= s.raw.top + StickyHitZones.HEADER_HIT_HEIGHT
@@ -1968,7 +2089,16 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                     }
                 }
             }
-            Tool.STICKY, Tool.WEBLINK, Tool.TABLE, Tool.DIAGRAM -> mode = Mode.TAP
+            Tool.STICKY, Tool.WEBLINK -> mode = Mode.TAP
+            Tool.TABLE, Tool.DIAGRAM -> {
+                val cardCorner = hitCardResizeCorner(activePage, wx, wy)
+                if (cardCorner != null) {
+                    val (cid, isDiag, origSize) = cardCorner
+                    startCardResize(activePage, cid, isDiag, origSize.first, origSize.second, wx, wy)
+                } else {
+                    mode = Mode.TAP
+                }
+            }
             Tool.IMAGE, Tool.STICKER -> mode = Mode.IGNORE
         }
     }
@@ -2259,6 +2389,9 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                             }
                         }
                     }
+                    Mode.ITEM_RESIZE -> {
+                        moveDraggedCardResize(e.getX(idx), e.getY(idx))
+                    }
                     else -> Unit
                 }
             }
@@ -2427,6 +2560,9 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                         }
                         clearStickyDrag()
                     }
+                    Mode.ITEM_RESIZE -> {
+                        finishCardResize()
+                    }
                     Mode.TAP -> {
                         val (wx, wy) = toLocal(px, py, activePage)
                         val items = pages[activePage].items
@@ -2455,7 +2591,11 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                                 layer.pulseTouch(px, py, hit?.color ?: 0xFF2563EB.toInt())
                                 if (hit != null) {
                                     val (r, c) = hit.cellAt(wx, wy) ?: (0 to 0)
-                                    host.onTableTap(activePage, hit, r, c)
+                                    if (isTableCheckboxHit(hit, r, c, wx)) {
+                                        host.onTableCheckboxToggle(activePage, hit, r, c)
+                                    } else {
+                                        host.onTableTap(activePage, hit, r, c)
+                                    }
                                 } else {
                                     host.onTableToolTap(activePage, wx, wy)
                                 }

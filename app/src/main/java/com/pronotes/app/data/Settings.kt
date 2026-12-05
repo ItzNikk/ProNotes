@@ -205,6 +205,7 @@ data class EraserFilter(
     val shapes: Boolean = true,
     val text: Boolean = false,
     val stickyAndTape: Boolean = false,
+    val tablesAndCharts: Boolean = false,
     val images: Boolean = false,
 )
 
@@ -765,6 +766,7 @@ class SettingsStore private constructor(context: Context, file: String = "settin
                 shapes = b("eraseShapes", true),
                 text = b("eraseText", false),
                 stickyAndTape = b("eraseStickyTape", false),
+                tablesAndCharts = b("eraseTablesCharts", false),
                 images = b("eraseImages", false),
             ),
             eraserAutoSwitch = b("eraserAutoSwitch", d.eraserAutoSwitch),
@@ -946,6 +948,7 @@ class SettingsStore private constructor(context: Context, file: String = "settin
             putB("eraseShapes", prev.eraserFilter.shapes, s.eraserFilter.shapes)
             putB("eraseText", prev.eraserFilter.text, s.eraserFilter.text)
             putB("eraseStickyTape", prev.eraserFilter.stickyAndTape, s.eraserFilter.stickyAndTape)
+            putB("eraseTablesCharts", prev.eraserFilter.tablesAndCharts, s.eraserFilter.tablesAndCharts)
             putB("eraseImages", prev.eraserFilter.images, s.eraserFilter.images)
         }
         putB("eraserAutoSwitch", prev.eraserAutoSwitch, s.eraserAutoSwitch)

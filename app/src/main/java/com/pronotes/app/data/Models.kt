@@ -118,7 +118,7 @@ sealed class ItemDoc {
     @Immutable
     @Serializable
     @SerialName("ink")
-    data class Ink(val inputs: String, val brush: BrushDoc, val dx: Float = 0f, val dy: Float = 0f) : ItemDoc()
+    data class Ink(val inputs: String, val brush: BrushDoc, val dx: Float = 0f, val dy: Float = 0f, val locked: Boolean = false) : ItemDoc()
 
     @Immutable
     @Serializable
@@ -129,17 +129,18 @@ sealed class ItemDoc {
         val underline: Boolean = false, val gradient: Int? = null, val align: String = "LEFT",
         val rot: Float = 0f, val customFontPath: String = "",
         val equationInkIndices: List<Int> = emptyList(),
+        val locked: Boolean = false,
     ) : ItemDoc()
 
     @Immutable
     @Serializable
     @SerialName("fill")
-    data class Fill(val points: List<Float>, val color: Int, val dx: Float = 0f, val dy: Float = 0f) : ItemDoc()
+    data class Fill(val points: List<Float>, val color: Int, val dx: Float = 0f, val dy: Float = 0f, val locked: Boolean = false) : ItemDoc()
 
     @Immutable
     @Serializable
     @SerialName("image")
-    data class Image(val file: String, val x: Float, val y: Float, val w: Float, val h: Float, val rot: Float = 0f) : ItemDoc()
+    data class Image(val file: String, val x: Float, val y: Float, val w: Float, val h: Float, val rot: Float = 0f, val locked: Boolean = false) : ItemDoc()
 
     @Immutable
     @Serializable
@@ -150,6 +151,7 @@ sealed class ItemDoc {
         val pts: List<Float> = emptyList(), val thick: Float = 46f,
         /** "stripes", "plain", "dots", "grid", "checks", "zigzag", "stars", "hearts" or "image:<file>". */
         val pattern: String = "stripes",
+        val locked: Boolean = false,
     ) : ItemDoc()
 
     @Immutable
@@ -179,6 +181,7 @@ sealed class ItemDoc {
         val collapsed: Boolean = false,
         val notes: String = "",
         val tag: String = "",
+        val locked: Boolean = false,
     ) : ItemDoc()
 
     @Immutable
@@ -195,6 +198,7 @@ sealed class ItemDoc {
         val color: Int = 0xFF2A78D6.toInt(),
         val rot: Float = 0f,
         val embedded: Boolean = false,
+        val locked: Boolean = false,
     ) : ItemDoc()
 
     @Serializable
@@ -213,6 +217,7 @@ sealed class ItemDoc {
         val font: String = "SANS",
         val fontSize: Float = 24f,
         val rot: Float = 0f,
+        val locked: Boolean = false,
     ) : ItemDoc()
 
     @Immutable
@@ -230,6 +235,7 @@ sealed class ItemDoc {
         val headerRow: Boolean = true,
         val fontSize: Float = 22f,
         val rot: Float = 0f,
+        val locked: Boolean = false,
     ) : ItemDoc()
 
     @Immutable
@@ -246,6 +252,7 @@ sealed class ItemDoc {
         val values: List<Float> = emptyList(),
         val color: Int = 0xFF2563EB.toInt(),
         val rot: Float = 0f,
+        val locked: Boolean = false,
     ) : ItemDoc()
 }
 

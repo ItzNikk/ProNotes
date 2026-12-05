@@ -20,6 +20,7 @@ object ItemIds {
 sealed interface PageItem {
     val id: Long
     val bounds: RectF
+    val isLocked: Boolean get() = false
     fun translated(dx: Float, dy: Float): PageItem
     fun withId(newId: Long): PageItem
 }
@@ -32,6 +33,7 @@ class InkItem(
     val dy: Float = 0f,
     private val cachedLocal: RectF? = null,
     val familyHint: String? = null,
+    val locked: Boolean = false,
 ) : PageItem {
     /** Bounds in the stroke's own coordinates, before the dx/dy offset. */
     val localBounds: RectF = cachedLocal ?: strokeBounds(stroke)
@@ -46,15 +48,19 @@ class InkItem(
     val isBallPen: Boolean get() = brushFamily == Brushes.BALL
     val isFineliner: Boolean get() = brushFamily == Brushes.FINELINER || brushFamily == Brushes.MARKER
 
+    override val isLocked: Boolean get() = locked
+
     override val bounds: RectF
         get() = RectF(localBounds).apply { offset(dx, dy) }
 
     override fun translated(dx: Float, dy: Float): PageItem =
-        InkItem(id, stroke, this.dx + dx, this.dy + dy, localBounds, familyHint)
+        if (locked) this else InkItem(id, stroke, this.dx + dx, this.dy + dy, localBounds, familyHint, locked)
 
-    override fun withId(newId: Long): PageItem = InkItem(newId, stroke, dx, dy, localBounds, familyHint)
+    override fun withId(newId: Long): PageItem = InkItem(newId, stroke, dx, dy, localBounds, familyHint, locked)
 
-    fun withStroke(newStroke: Stroke): InkItem = InkItem(id, newStroke, dx, dy, localBounds, familyHint)
+    fun withStroke(newStroke: Stroke): InkItem = InkItem(id, newStroke, dx, dy, localBounds, familyHint, locked)
+
+    fun withLocked(value: Boolean): InkItem = if (locked == value) this else InkItem(id, stroke, dx, dy, localBounds, familyHint, value)
 }
 
 enum class TextFont(val label: String, val typeface: Typeface) {
@@ -101,11 +107,13 @@ data class TextItem(
     val style: TextStyleSpec = TextStyleSpec(),
     val rot: Float = 0f,
     val equationInkIds: List<Long> = emptyList(),
+    val locked: Boolean = false,
 ) : PageItem {
     /** Unrotated box. */
     val raw: RectF by lazy { measureText(text, size, x, y, style) }
     override val bounds: RectF by lazy { rotatedBounds(raw, rot) }
-    override fun translated(dx: Float, dy: Float): PageItem = copy(x = x + dx, y = y + dy)
+    override val isLocked: Boolean get() = locked
+    override fun translated(dx: Float, dy: Float): PageItem = if (locked) this else copy(x = x + dx, y = y + dy)
     override fun withId(newId: Long): PageItem = copy(id = newId)
 }
 
@@ -130,10 +138,12 @@ data class ImageItem(
     val w: Float,
     val h: Float,
     val rot: Float = 0f,
+    val locked: Boolean = false,
 ) : PageItem {
     val raw: RectF get() = RectF(x, y, x + w, y + h)
     override val bounds: RectF get() = rotatedBounds(raw, rot)
-    override fun translated(dx: Float, dy: Float): PageItem = copy(x = x + dx, y = y + dy)
+    override val isLocked: Boolean get() = locked
+    override fun translated(dx: Float, dy: Float): PageItem = if (locked) this else copy(x = x + dx, y = y + dy)
     override fun withId(newId: Long): PageItem = copy(id = newId)
 }
 
@@ -153,6 +163,7 @@ data class TapeItem(
     val thick: Float = 46f,
     /** See ItemDoc.Tape.pattern. */
     val pattern: String = "stripes",
+    val locked: Boolean = false,
 ) : PageItem {
     val path: android.graphics.Path? by lazy {
         pts?.let { p ->
@@ -164,7 +175,8 @@ data class TapeItem(
     }
     val raw: RectF get() = RectF(x, y, x + w, y + h)
     override val bounds: RectF get() = rotatedBounds(raw, rot)
-    override fun translated(dx: Float, dy: Float): PageItem = copy(x = x + dx, y = y + dy)
+    override val isLocked: Boolean get() = locked
+    override fun translated(dx: Float, dy: Float): PageItem = if (locked) this else copy(x = x + dx, y = y + dy)
     override fun withId(newId: Long): PageItem = copy(id = newId)
 }
 
@@ -190,6 +202,7 @@ data class StickyItem(
     val paperBounds: RectF get() = RectF(x, y, x + w, y + h)
     val raw: RectF get() = if (collapsed) RectF(x, y, x + COLLAPSED_SIZE, y + COLLAPSED_SIZE) else paperBounds
     override val bounds: RectF get() = rotatedBounds(raw, rot)
+    override val isLocked: Boolean get() = pinned
     override fun translated(dx: Float, dy: Float): PageItem = if (pinned) this else copy(x = x + dx, y = y + dy)
     override fun withId(newId: Long): PageItem = copy(id = newId)
 
@@ -200,7 +213,7 @@ data class StickyItem(
     fun allText(): String = resolvedPages().filter { it.isNotBlank() }.joinToString("\n\n")
 
     companion object {
-        const val COLLAPSED_SIZE = 74f
+        const val COLLAPSED_SIZE = 48f
     }
 }
 
@@ -212,6 +225,7 @@ class FillItem(
     val color: Int,
     val dx: Float = 0f,
     val dy: Float = 0f,
+    val locked: Boolean = false,
 ) : PageItem {
     val path: Path by lazy {
         Path().apply {
@@ -224,10 +238,12 @@ class FillItem(
         }
     }
     private val local: RectF by lazy { RectF().also { path.computeBounds(it, true) } }
+    override val isLocked: Boolean get() = locked
     override val bounds: RectF get() = RectF(local).apply { offset(dx, dy) }
-    override fun translated(dx: Float, dy: Float): PageItem = FillItem(id, points, color, this.dx + dx, this.dy + dy)
-    override fun withId(newId: Long): PageItem = FillItem(newId, points, color, dx, dy)
-    fun recolored(c: Int) = FillItem(id, points, c, dx, dy)
+    override fun translated(dx: Float, dy: Float): PageItem = if (locked) this else FillItem(id, points, color, this.dx + dx, this.dy + dy, locked)
+    override fun withId(newId: Long): PageItem = FillItem(newId, points, color, dx, dy, locked)
+    fun recolored(c: Int) = FillItem(id, points, c, dx, dy, locked)
+    fun withLocked(value: Boolean) = if (locked == value) this else FillItem(id, points, color, dx, dy, value)
 }
 
 @Immutable
@@ -244,9 +260,11 @@ data class MindNodeItem(
     val collapsed: Boolean = false,
     val notes: String = "",
     val tag: String = "",
+    val locked: Boolean = false,
 ) : PageItem {
     override val bounds: RectF get() = RectF(x, y, x + w, y + h)
-    override fun translated(dx: Float, dy: Float): PageItem = copy(x = x + dx, y = y + dy)
+    override val isLocked: Boolean get() = locked
+    override fun translated(dx: Float, dy: Float): PageItem = if (locked) this else copy(x = x + dx, y = y + dy)
     override fun withId(newId: Long): PageItem = copy(id = newId)
 }
 
@@ -263,6 +281,7 @@ data class WebLinkItem(
     val color: Int = 0xFF2A78D6.toInt(),
     val rot: Float = 0f,
     val embedded: Boolean = false,
+    val locked: Boolean = false,
 ) : PageItem {
     val domain: String
         get() = runCatching {
@@ -272,7 +291,8 @@ data class WebLinkItem(
 
     val raw: RectF get() = RectF(x, y, x + w, y + h)
     override val bounds: RectF get() = rotatedBounds(raw, rot)
-    override fun translated(dx: Float, dy: Float): PageItem = copy(x = x + dx, y = y + dy)
+    override val isLocked: Boolean get() = locked
+    override fun translated(dx: Float, dy: Float): PageItem = if (locked) this else copy(x = x + dx, y = y + dy)
     override fun withId(newId: Long): PageItem = copy(id = newId)
 }
 
@@ -292,10 +312,12 @@ data class WriteBoxItem(
     val font: TextFont = TextFont.SANS,
     val fontSize: Float = 24f,
     val rot: Float = 0f,
+    val locked: Boolean = false,
 ) : PageItem {
     val raw: RectF get() = RectF(x, y, x + w, y + h)
     override val bounds: RectF get() = rotatedBounds(raw, rot)
-    override fun translated(dx: Float, dy: Float): PageItem = copy(x = x + dx, y = y + dy)
+    override val isLocked: Boolean get() = locked
+    override fun translated(dx: Float, dy: Float): PageItem = if (locked) this else copy(x = x + dx, y = y + dy)
     override fun withId(newId: Long): PageItem = copy(id = newId)
 }
 
@@ -314,10 +336,12 @@ data class TableItem(
     val headerRow: Boolean = true,
     val fontSize: Float = 22f,
     val rot: Float = 0f,
+    val locked: Boolean = false,
 ) : PageItem {
     val raw: RectF get() = RectF(x, y, x + w, y + h)
     override val bounds: RectF get() = rotatedBounds(raw, rot)
-    override fun translated(dx: Float, dy: Float): PageItem = copy(x = x + dx, y = y + dy)
+    override val isLocked: Boolean get() = locked
+    override fun translated(dx: Float, dy: Float): PageItem = if (locked) this else copy(x = x + dx, y = y + dy)
     override fun withId(newId: Long): PageItem = copy(id = newId)
     fun cellText(r: Int, c: Int): String = cells.getOrNull(r * cols + c).orEmpty()
     fun cellAt(px: Float, py: Float): Pair<Int, Int>? {
@@ -351,10 +375,12 @@ data class DiagramItem(
     val values: List<Float> = listOf(38f, 64f, 52f, 88f),
     val color: Int = 0xFF2563EB.toInt(),
     val rot: Float = 0f,
+    val locked: Boolean = false,
 ) : PageItem {
     val raw: RectF get() = RectF(x, y, x + w, y + h)
     override val bounds: RectF get() = rotatedBounds(raw, rot)
-    override fun translated(dx: Float, dy: Float): PageItem = copy(x = x + dx, y = y + dy)
+    override val isLocked: Boolean get() = locked
+    override fun translated(dx: Float, dy: Float): PageItem = if (locked) this else copy(x = x + dx, y = y + dy)
     override fun withId(newId: Long): PageItem = copy(id = newId)
 }
 
@@ -418,13 +444,27 @@ fun InkItem.worldPoints(): List<Pair<Float, Float>> {
     }
 }
 
+fun PageItem.withLocked(value: Boolean): PageItem = when (this) {
+    is InkItem -> withLocked(value)
+    is FillItem -> withLocked(value)
+    is TextItem -> copy(locked = value)
+    is ImageItem -> copy(locked = value)
+    is TapeItem -> copy(locked = value)
+    is StickyItem -> copy(pinned = value)
+    is MindNodeItem -> copy(locked = value)
+    is WebLinkItem -> copy(locked = value)
+    is WriteBoxItem -> copy(locked = value)
+    is TableItem -> copy(locked = value)
+    is DiagramItem -> copy(locked = value)
+}
+
 /** Builds a freehand tape from absolute page points. */
-fun freehandTape(id: Long, abs: FloatArray, color: Int, thick: Float, pattern: String = "stripes"): TapeItem {
+fun freehandTape(id: Long, abs: FloatArray, color: Int, thick: Float, pattern: String = "stripes", locked: Boolean = false): TapeItem {
     var l = Float.MAX_VALUE; var t = Float.MAX_VALUE; var r = -Float.MAX_VALUE; var b = -Float.MAX_VALUE
     for (i in abs.indices step 2) { l = minOf(l, abs[i]); r = maxOf(r, abs[i]); t = minOf(t, abs[i + 1]); b = maxOf(b, abs[i + 1]) }
     val x = l - thick / 2f; val y = t - thick / 2f
     val rel = FloatArray(abs.size) { i -> abs[i] - if (i % 2 == 0) x else y }
-    return TapeItem(id, x, y, (r - l) + thick, (b - t) + thick, color, pts = rel, thick = thick, pattern = pattern)
+    return TapeItem(id, x, y, (r - l) + thick, (b - t) + thick, color, pts = rel, thick = thick, pattern = pattern, locked = locked)
 }
 
 /** Axis-aligned bounds of [r] rotated by [deg] about its centre. */
@@ -439,19 +479,20 @@ fun rotatedBounds(r: RectF, deg: Float): RectF {
  * [s] is its uniform scale and [deg] its rotation.
  */
 fun PageItem.transformed(m: android.graphics.Matrix, s: Float, deg: Float): PageItem {
+    if (isLocked) return this
     fun movedCenter(r: RectF): Pair<Float, Float> {
         val pt = floatArrayOf(r.centerX(), r.centerY()); m.mapPoints(pt); return pt[0] to pt[1]
     }
     return when (this) {
         is InkItem -> {
             val full = android.graphics.Matrix(m).apply { preTranslate(dx, dy) }
-            InkItem(id, InkCodec.transformStroke(stroke, full, s), familyHint = familyHint)
+            InkItem(id, InkCodec.transformStroke(stroke, full, s), familyHint = familyHint, locked = locked)
         }
         is FillItem -> {
             val pts = FloatArray(points.size)
             for (i in points.indices step 2) { pts[i] = points[i] + dx; pts[i + 1] = points[i + 1] + dy }
             m.mapPoints(pts)
-            FillItem(id, pts, color)
+            FillItem(id, pts, color, locked = locked)
         }
         is TextItem -> {
             val (cx, cy) = movedCenter(raw)
@@ -492,7 +533,7 @@ fun PageItem.transformed(m: android.graphics.Matrix, s: Float, deg: Float): Page
         is TapeItem -> if (pts != null) {
             val abs = FloatArray(pts.size) { i -> pts[i] + if (i % 2 == 0) x else y }
             m.mapPoints(abs)
-            freehandTape(id, abs, color, thick * s)
+            freehandTape(id, abs, color, thick * s, pattern, locked)
         } else { val (cx, cy) = movedCenter(raw); copy(x = cx - w * s / 2f, y = cy - h * s / 2f, w = w * s, h = h * s, rot = (rot + deg) % 360f) }
     }
 }
@@ -501,6 +542,7 @@ fun PageItem.transformed(m: android.graphics.Matrix, s: Float, deg: Float): Page
  * Applies free horizontal/vertical stretching from [oldBox] to [newBox] for EVERY PageItem subtype.
  */
 fun PageItem.stretched(oldBox: RectF, newBox: RectF): PageItem {
+    if (isLocked) return this
     val sx = (newBox.width() / oldBox.width().coerceAtLeast(1f)).coerceIn(0.15f, 12f)
     val sy = (newBox.height() / oldBox.height().coerceAtLeast(1f)).coerceIn(0.15f, 12f)
     val m = android.graphics.Matrix().apply { setRectToRect(oldBox, newBox, android.graphics.Matrix.ScaleToFit.FILL) }
@@ -518,7 +560,7 @@ fun PageItem.stretched(oldBox: RectF, newBox: RectF): PageItem {
                 mapPt(p.x + dx, p.y + dy)
             }
             val b = Brushes.create(brushFamily, stroke.brush.colorIntArgb, (stroke.brush.size * avgS).coerceIn(1f, 80f))
-            InkItem(id, InkCodec.strokeFromPoints(newPts, b), familyHint = familyHint)
+            InkItem(id, InkCodec.strokeFromPoints(newPts, b), familyHint = familyHint, locked = locked)
         }
         is FillItem -> {
             val pts = FloatArray(points.size)
@@ -527,7 +569,7 @@ fun PageItem.stretched(oldBox: RectF, newBox: RectF): PageItem {
                 pts[i + 1] = points[i + 1] + dy
             }
             m.mapPoints(pts)
-            FillItem(id, pts, color)
+            FillItem(id, pts, color, locked = locked)
         }
         is TextItem -> {
             val (cx, cy) = mapPt(raw.centerX(), raw.centerY())
@@ -600,7 +642,7 @@ fun PageItem.stretched(oldBox: RectF, newBox: RectF): PageItem {
             val abs = FloatArray(pts.size) { i -> pts[i] + if (i % 2 == 0) x else y }
             m.mapPoints(abs)
             val avgS = ((sx + sy) / 2f).coerceIn(0.3f, 4f)
-            freehandTape(id, abs, color, thick * avgS, pattern)
+            freehandTape(id, abs, color, thick * avgS, pattern, locked)
         } else {
             val (cx, cy) = mapPt(raw.centerX(), raw.centerY())
             val nw = (w * sx).coerceIn(40f, 2000f)

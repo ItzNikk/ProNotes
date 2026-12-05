@@ -47,6 +47,7 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material3.HorizontalDivider
@@ -1009,6 +1010,7 @@ private fun EraserCardContent(vm: EditorViewModel) {
         },
     )
     val strings = com.pronotes.app.data.LocalAppStrings.current
+    Text("ERASER BEHAVIOUR", style = MaterialTheme.typography.labelSmall, color = fgColor.copy(alpha = 0.68f))
     SheetSegments(listOf(strings.wholeStroke, strings.pixelEraser), s.eraserMode.ordinal) { i ->
         store.update { it.copy(eraserMode = EraserMode.entries[i]) }
     }
@@ -1023,36 +1025,119 @@ private fun EraserCardContent(vm: EditorViewModel) {
     SheetSliderRow(strings.size, "%.0f dp".format(currentDp), currentDp, 4f..64f) { v ->
         vm.eraserCustomDp = v
     }
-    Text(strings.eraserFilters.uppercase(), style = MaterialTheme.typography.labelSmall, color = fgColor.copy(alpha = 0.68f))
-    val ef = s.eraserFilter
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        AppChip(ef.ink && !s.eraseHighlighterOnly, {
-            store.update { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(ink = !ef.ink)) }
-        }, label = strings.toolPen)
-        AppChip(ef.highlighter, {
-            store.update { it.copy(eraserFilter = ef.copy(highlighter = !ef.highlighter)) }
-        }, label = strings.toolHighlighter)
-        AppChip(ef.shapes && !s.eraseHighlighterOnly, {
-            store.update { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(shapes = !ef.shapes)) }
-        }, label = strings.toolShape)
-        AppChip(ef.text && !s.eraseHighlighterOnly, {
-            store.update { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(text = !ef.text)) }
-        }, label = strings.toolText)
-        AppChip(ef.stickyAndTape && !s.eraseHighlighterOnly, {
-            store.update { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(stickyAndTape = !ef.stickyAndTape)) }
-        }, label = "${strings.toolSticky} & ${strings.toolTape}")
-        AppChip(ef.images && !s.eraseHighlighterOnly, {
-            store.update { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(images = !ef.images)) }
-        }, label = strings.toolImage)
-    }
-    Text("SCRIBBLE SENSITIVITY", style = MaterialTheme.typography.labelSmall, color = fgColor.copy(alpha = 0.68f))
-    SheetSegments(ScribbleSensitivity.entries.map { it.label }, s.scribbleSensitivity.ordinal) { i ->
-        store.update { it.copy(scribbleSensitivity = ScribbleSensitivity.entries[i]) }
-    }
-    SheetToggleLine("Highlighter only quick-lock", s.eraseHighlighterOnly, fgColor) { v -> store.update { it.copy(eraseHighlighterOnly = v) } }
-    SheetToggleLine("Switch back after erasing", s.eraserAutoSwitch, fgColor) { v -> store.update { it.copy(eraserAutoSwitch = v) } }
+    SheetToggleLine("Auto-switch back to pen", s.eraserAutoSwitch, fgColor) { v -> store.update { it.copy(eraserAutoSwitch = v) } }
     SheetToggleLine(strings.scribbleToErase, s.scribbleToErase, fgColor) { v -> store.update { it.copy(scribbleToErase = v) } }
-    HorizontalDivider(color = fgColor.copy(alpha = 0.08f))
+    if (s.scribbleToErase) {
+        Text("SCRIBBLE SENSITIVITY", style = MaterialTheme.typography.labelSmall, color = fgColor.copy(alpha = 0.68f))
+        SheetSegments(ScribbleSensitivity.entries.map { it.label }, s.scribbleSensitivity.ordinal) { i ->
+            store.update { it.copy(scribbleSensitivity = ScribbleSensitivity.entries[i]) }
+        }
+    }
+
+    HorizontalDivider(color = fgColor.copy(alpha = 0.10f))
+
+    // Separated section: "What the eraser erases"
+    val ef = s.eraserFilter
+    val inkPlusHlSelected = !s.eraseHighlighterOnly && ef.ink && ef.highlighter && !ef.shapes && !ef.text && !ef.stickyAndTape && !ef.tablesAndCharts && !ef.images
+    val everythingSelected = !s.eraseHighlighterOnly && ef.ink && ef.highlighter && ef.shapes && ef.text && ef.stickyAndTape && ef.tablesAndCharts && ef.images
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = fgColor.copy(alpha = 0.05f),
+        border = BorderStroke(1.dp, fgColor.copy(alpha = 0.10f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                "WHAT THE ERASER ERASES",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = fgColor.copy(alpha = 0.78f),
+            )
+            // Quick presets
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                AppChip(
+                    selected = inkPlusHlSelected,
+                    onClick = {
+                        store.update {
+                            it.copy(
+                                eraseHighlighterOnly = false,
+                                eraserFilter = EraserFilter(
+                                    ink = true, highlighter = true, shapes = false,
+                                    text = false, stickyAndTape = false, tablesAndCharts = false, images = false,
+                                ),
+                            )
+                        }
+                    },
+                    label = "Ink + HL",
+                )
+                AppChip(
+                    selected = s.eraseHighlighterOnly,
+                    onClick = {
+                        store.update {
+                            it.copy(
+                                eraseHighlighterOnly = !it.eraseHighlighterOnly,
+                                eraserFilter = if (!it.eraseHighlighterOnly) it.eraserFilter.copy(highlighter = true) else it.eraserFilter,
+                            )
+                        }
+                    },
+                    label = "HL Only",
+                )
+                AppChip(
+                    selected = everythingSelected,
+                    onClick = {
+                        store.update {
+                            it.copy(
+                                eraseHighlighterOnly = false,
+                                eraserFilter = EraserFilter(
+                                    ink = true, highlighter = true, shapes = true,
+                                    text = true, stickyAndTape = true, tablesAndCharts = true, images = true,
+                                ),
+                            )
+                        }
+                    },
+                    label = "Everything",
+                )
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                AppChip(ef.ink && !s.eraseHighlighterOnly, {
+                    store.update { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(ink = !ef.ink)) }
+                }, label = strings.toolPen)
+                AppChip(ef.highlighter || s.eraseHighlighterOnly, {
+                    store.update { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(highlighter = !ef.highlighter)) }
+                }, label = strings.toolHighlighter)
+                AppChip(ef.shapes && !s.eraseHighlighterOnly, {
+                    store.update { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(shapes = !ef.shapes)) }
+                }, label = strings.toolShape)
+                AppChip(ef.text && !s.eraseHighlighterOnly, {
+                    store.update { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(text = !ef.text)) }
+                }, label = strings.toolText)
+                AppChip(ef.stickyAndTape && !s.eraseHighlighterOnly, {
+                    store.update { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(stickyAndTape = !ef.stickyAndTape)) }
+                }, label = "${strings.toolSticky} & ${strings.toolTape}")
+                AppChip(ef.tablesAndCharts && !s.eraseHighlighterOnly, {
+                    store.update { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(tablesAndCharts = !ef.tablesAndCharts)) }
+                }, label = "Tables & Charts")
+                AppChip(ef.images && !s.eraseHighlighterOnly, {
+                    store.update { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(images = !ef.images)) }
+                }, label = strings.toolImage)
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(Icons.Outlined.Lock, contentDescription = null, modifier = Modifier.size(13.dp), tint = Color(0xFFD97706))
+                Text(
+                    "Locked stickies & locked items are always immune to erase.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = fgColor.copy(alpha = 0.68f),
+                )
+            }
+        }
+    }
+
     var confirmClearMode by remember { mutableStateOf<String?>(null) } // "ink" | "all"
     confirmClearMode?.let { mode ->
         val clearAll = mode == "all"
@@ -1061,8 +1146,8 @@ private fun EraserCardContent(vm: EditorViewModel) {
             title = { Text(if (clearAll) "Clear entire page?" else "Clear all ink on this page?") },
             text = {
                 Text(
-                    if (clearAll) "This removes all strokes, text, shapes, images, and sticky notes on the current page. You can undo right after."
-                    else "This removes all pen and highlighter strokes on the current page. You can undo right after.",
+                    if (clearAll) "This removes all unlocked strokes, text, shapes, images, and sticky notes on the current page. Locked items stay safe."
+                    else "This removes all unlocked pen and highlighter strokes on the current page. Locked ink stays safe.",
                 )
             },
             confirmButton = {
@@ -1275,7 +1360,20 @@ private fun LaserCardContent(vm: EditorViewModel) {
 @Composable
 private fun TableCardContent(vm: EditorViewModel) {
     val fgColor = LocalContentColor.current
-    Text("TABLE PRESETS", style = MaterialTheme.typography.labelSmall, color = fgColor.copy(alpha = 0.68f))
+    Text("QUICK GRID", style = MaterialTheme.typography.labelSmall, color = fgColor.copy(alpha = 0.68f))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        listOf(3 to 3, 4 to 3, 5 to 4).forEach { (r, c) ->
+            com.pronotes.app.ui.AppChip(
+                selected = false,
+                onClick = {
+                    val hdrs = (1..c).map { "Column $it" } + List((r - 1) * c) { "" }
+                    vm.insertTable(r, c, headerRow = true, color = vm.tableColor, initialCells = hdrs, openEditorAfter = true)
+                },
+                label = "${r}\u00D7$c",
+            )
+        }
+    }
+    Text("INTERACTIVE TEMPLATES", style = MaterialTheme.typography.labelSmall, color = fgColor.copy(alpha = 0.68f))
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         BUILT_IN_TABLE_PRESETS.forEach { preset ->
             com.pronotes.app.ui.AppChip(
@@ -1295,7 +1393,7 @@ private fun TableCardContent(vm: EditorViewModel) {
         }
     }
     Text(
-        "Tap anywhere on the page to place a custom table, or tap a preset above for instant insertion.",
+        "Tap any checkbox right on the page to tick it, drag the bottom-right corner to resize, or tap any cell to add =SUM / =AVG formulas and turn tables into charts.",
         style = MaterialTheme.typography.bodySmall,
         color = fgColor.copy(alpha = 0.72f),
     )
@@ -1304,7 +1402,7 @@ private fun TableCardContent(vm: EditorViewModel) {
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
     ) {
-        Text("Custom Table Builder…", fontWeight = FontWeight.SemiBold)
+        Text("Open Table Studio\u2026", fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -1331,7 +1429,7 @@ private fun DiagramCardContent(vm: EditorViewModel) {
         }
     }
     Text(
-        "Insert Bar, Line, Pie/Donut charts, Flowcharts, Venn diagrams, or Timelines. Tap any diagram to edit values.",
+        "Tap any diagram to open the live visual studio — tap bars or slices directly, scrub values smoothly, or drag the bottom-right corner to resize.",
         style = MaterialTheme.typography.bodySmall,
         color = fgColor.copy(alpha = 0.72f),
     )
@@ -1340,7 +1438,7 @@ private fun DiagramCardContent(vm: EditorViewModel) {
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
     ) {
-        Text("Open Diagram Studio…", fontWeight = FontWeight.SemiBold)
+        Text("Open Chart Studio\u2026", fontWeight = FontWeight.SemiBold)
     }
 }
 

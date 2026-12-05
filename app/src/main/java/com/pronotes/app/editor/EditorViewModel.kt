@@ -239,6 +239,12 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         private set
     var canRedo by mutableStateOf(false)
         private set
+    var activeLoaderLabel by mutableStateOf("")
+        private set
+
+    internal fun setLoader(label: String) {
+        activeLoaderLabel = label
+    }
 
     // ---------------------------------------------------------------- voice memos & search
     internal val voiceStore = VoiceMemoStore(app, noteId)
@@ -804,9 +810,13 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
 
     fun clearPageInk() {
         val p = currentPage ?: return
-        if (p.items.none { it is InkItem }) return
+        val removable = p.items.any { it is InkItem && !it.isLocked }
+        if (!removable) {
+            if (p.items.any { it is InkItem && it.isLocked }) say("Locked items are protected — unlock them in Lasso first")
+            return
+        }
         beginEdit(pageIndex)
-        applyItems(pageIndex, p.items.filterNot { it is InkItem })
+        applyItems(pageIndex, p.items.filter { it !is InkItem || it.isLocked })
     }
 
     /** Places a sticker picture onto [targetPage] near ([targetX], [targetY]) or page centre and returns it for selection. */
@@ -819,27 +829,32 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
     ) {
         val td = settingsFlow.value.toolDefaults
         viewModelScope.launch {
-            val processed = withContext(Dispatchers.Default) {
-                if (td.stickerOpacity >= 0.99f) bmp
-                else applyBitmapEffects(bmp, td.stickerOpacity, drawBorder = false)
-            }
-            val name = withContext(Dispatchers.IO) {
-                val n = "sticker_${UUID.randomUUID()}.png"
-                AtomicFiles.writeBytesAtomic(File(repo.noteDir(noteId), n)) { out ->
-                    processed.compress(Bitmap.CompressFormat.PNG, 100, out)
+            activeLoaderLabel = "Adding sticker…"
+            try {
+                val processed = withContext(Dispatchers.Default) {
+                    if (td.stickerOpacity >= 0.99f) bmp
+                    else applyBitmapEffects(bmp, td.stickerOpacity, drawBorder = false)
                 }
-                n
+                val name = withContext(Dispatchers.IO) {
+                    val n = "sticker_${UUID.randomUUID()}.png"
+                    AtomicFiles.writeBytesAtomic(File(repo.noteDir(noteId), n)) { out ->
+                        processed.compress(Bitmap.CompressFormat.PNG, 100, out)
+                    }
+                    n
+                }
+                val idx = targetPage.coerceIn(0, (pages.size - 1).coerceAtLeast(0))
+                val p = pages.getOrNull(idx) ?: return@launch
+                val w = (300f * td.stickerScale.coerceIn(0.4f, 2f)).coerceIn(90f, p.width * 0.85f)
+                val h = if (td.stickerLockAspect && bmp.width > 0) w * bmp.height / bmp.width else w
+                val ix = ((targetX ?: (p.width / 2f)) - w / 2f).coerceIn(16f, (p.width - w - 16f).coerceAtLeast(16f))
+                val iy = ((targetY ?: (p.height / 3f + h / 2f)) - h / 2f).coerceIn(16f, (p.height - h - 16f).coerceAtLeast(16f))
+                val item = ImageItem(ItemIds.next(), name, ix, iy, w, h)
+                beginEdit(idx)
+                applyItems(idx, p.items + item)
+                onPlaced(idx, item.id)
+            } finally {
+                if (activeLoaderLabel == "Adding sticker…") activeLoaderLabel = ""
             }
-            val idx = targetPage.coerceIn(0, (pages.size - 1).coerceAtLeast(0))
-            val p = pages.getOrNull(idx) ?: return@launch
-            val w = (300f * td.stickerScale.coerceIn(0.4f, 2f)).coerceIn(90f, p.width * 0.85f)
-            val h = if (td.stickerLockAspect && bmp.width > 0) w * bmp.height / bmp.width else w
-            val ix = ((targetX ?: (p.width / 2f)) - w / 2f).coerceIn(16f, (p.width - w - 16f).coerceAtLeast(16f))
-            val iy = ((targetY ?: (p.height / 3f + h / 2f)) - h / 2f).coerceIn(16f, (p.height - h - 16f).coerceAtLeast(16f))
-            val item = ImageItem(ItemIds.next(), name, ix, iy, w, h)
-            beginEdit(idx)
-            applyItems(idx, p.items + item)
-            onPlaced(idx, item.id)
         }
     }
 
@@ -1300,14 +1315,38 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         val index = pages.indexOfFirst { it.id == pageId }
         val page = pages.getOrNull(index) ?: return
         if (readOnly || page.items.none { it.id in ids }) return
+        val unlockedIds = page.items.filter { it.id in ids && !it.isLocked }.map { it.id }.toSet()
+        if (unlockedIds.isEmpty()) {
+            say("Selected items are locked — unlock first to delete")
+            return
+        }
+        val lockedSkipped = page.items.any { it.id in ids && it.isLocked }
         beginEdit(index)
-        applyItems(index, page.items.filterNot { it.id in ids })
+        applyItems(index, page.items.filterNot { it.id in unlockedIds })
+        if (lockedSkipped) say("Deleted unlocked items; locked items stayed protected")
+    }
+
+    fun selectionLockState(): Pair<Boolean, Boolean> {
+        val p = pages.getOrNull(selectionPage) ?: return false to false
+        val selItems = p.items.filter { it.id in selection }
+        if (selItems.isEmpty()) return false to false
+        return selItems.any { it.isLocked } to selItems.all { it.isLocked }
+    }
+
+    fun toggleSelectionLock() {
+        val p = pages.getOrNull(selectionPage) ?: return
+        if (readOnly || selection.isEmpty()) return
+        val (_, allLocked) = selectionLockState()
+        val nextLocked = !allLocked
+        beginEdit(selectionPage)
+        applyItems(selectionPage, p.items.map { if (it.id in selection) it.withLocked(nextLocked) else it })
+        say(if (nextLocked) "Protected from eraser & edits" else "Selection unlocked")
     }
 
     fun duplicateSelection(): Set<Long> {
         val p = pages.getOrNull(selectionPage) ?: return emptySet()
         beginEdit(selectionPage)
-        val copies = p.items.filter { it.id in selection }.map { it.translated(30f, 30f).withId(ItemIds.next()) }
+        val copies = p.items.filter { it.id in selection }.map { it.withLocked(false).translated(30f, 30f).withId(ItemIds.next()) }
         applyItems(selectionPage, p.items + copies)
         return copies.map { it.id }.toSet()
     }
@@ -1316,7 +1355,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         val p = pages.getOrNull(selectionPage) ?: return
         beginEdit(selectionPage)
         applyItems(selectionPage, p.items.map { item ->
-            if (item.id !in selection) item
+            if (item.id !in selection || item.isLocked) item
             else when (item) {
                 is InkItem -> item.withStroke(Stroke(Brushes.recolor(item.stroke.brush, color, item.brushFamily), item.stroke.inputs))
                 is TextItem -> item.copy(color = color)
@@ -2095,12 +2134,21 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         applyItems(page, p.items.map { if (it.id == sticky.id) updated else it })
     }
 
-    /**
-     * Expanded on-page sticky notes are explicitly kept open by the user as reading/writing references;
-     * never collapse them unexpectedly when writing or tapping elsewhere on the page.
-     */
+    /** Notein-style behavior: tapping blank canvas outside an unlocked expanded sticky folds it back into its margin pin. */
     fun collapseExpandedStickiesOutside(page: Int, x: Float, y: Float) {
-        // Intentionally no-op: floating pop-ups dismiss on tap outside, while on-page notes stay calmly open until folded.
+        if (readOnly) return
+        val p = pages.getOrNull(page) ?: return
+        var changed = false
+        val updated = p.items.map { item ->
+            if (item is StickyItem && !item.collapsed && !item.pinned && !item.bounds.contains(x, y)) {
+                changed = true
+                item.copy(collapsed = true)
+            } else item
+        }
+        if (changed) {
+            beginEdit(page)
+            applyItems(page, updated)
+        }
     }
 
     fun collapseAllStickies() {
@@ -2211,17 +2259,23 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         val edit = stickyEdit ?: return
         stickyEdit = null
         val p = pages.getOrNull(edit.page) ?: return
-        val resolvedPages = pagesList?.takeIf { it.isNotEmpty() } ?: listOf(text)
-        val mainText = resolvedPages.firstOrNull() ?: text
-        val optSize = StickyPagination.optimalFontSize(mainText, edit.item.w, edit.item.h, font)
+        val basePages = pagesList?.takeIf { it.isNotEmpty() } ?: listOf(text)
+        val resolvedPages = if (autoPaginate) {
+            StickyPagination.autoPaginatePages(basePages, edit.item.w, edit.item.h, fontSize, font)
+        } else {
+            basePages
+        }
+        val clampedPage = (currentPageIndex ?: edit.item.activePageIndex()).coerceIn(0, resolvedPages.lastIndex)
+        val activeText = resolvedPages.getOrElse(clampedPage) { text }
+        val optSize = StickyPagination.optimalFontSize(activeText, edit.item.w, edit.item.h, font)
         val clampedX = if (!collapsed) edit.item.x.coerceIn(16f, (p.width - edit.item.w - 16f).coerceAtLeast(16f)) else edit.item.x
         val clampedY = if (!collapsed) edit.item.y.coerceIn(16f, (p.height - edit.item.h - 16f).coerceAtLeast(16f)) else edit.item.y
         val item = edit.item.copy(
             x = clampedX,
             y = clampedY,
-            text = mainText,
+            text = activeText,
             pages = resolvedPages,
-            currentPage = (currentPageIndex ?: 0).coerceIn(0, resolvedPages.lastIndex),
+            currentPage = clampedPage,
             color = color,
             fontSize = optSize,
             font = font,
@@ -2237,7 +2291,9 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
 
     fun toggleStickyCheckLine(page: Int, sticky: StickyItem, lineIndex: Int) {
         val p = pages.getOrNull(page) ?: return
-        val activeText = sticky.allText().ifBlank { sticky.text }
+        val resolved = sticky.resolvedPages().toMutableList()
+        val pageIdx = sticky.activePageIndex()
+        val activeText = resolved.getOrElse(pageIdx) { sticky.text }
         val lines = activeText.split('\n').toMutableList()
         val raw = lines.getOrNull(lineIndex) ?: return
         val indent = raw.takeWhile { it == ' ' || it == '\t' }
@@ -2250,7 +2306,8 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
             else -> return
         }
         val nextText = lines.joinToString("\n")
-        val updated = sticky.copy(text = nextText, pages = listOf(nextText), currentPage = 0)
+        resolved[pageIdx] = nextText
+        val updated = sticky.copy(text = nextText, pages = resolved, currentPage = pageIdx)
         beginEdit(page)
         applyItems(page, p.items.map { if (it.id == sticky.id) updated else it })
     }
@@ -2370,6 +2427,11 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
 
     fun removeWebLinkItem(page: Int, id: Long) {
         val p = pages.getOrNull(page) ?: return
+        val target = p.items.firstOrNull { it.id == id }
+        if (target?.isLocked == true) {
+            say("Unlock this element before deleting it")
+            return
+        }
         beginEdit(page)
         applyItems(page, p.items.filterNot { it.id == id })
     }
@@ -2379,6 +2441,11 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         webLinkEdit = null
         if (edit.isNew) return
         val p = pages.getOrNull(edit.page) ?: return
+        val current = p.items.firstOrNull { it.id == edit.item.id }
+        if (current?.isLocked == true || edit.item.isLocked) {
+            say("Unlock this element before deleting it")
+            return
+        }
         beginEdit(edit.page)
         applyItems(edit.page, p.items.filterNot { it.id == edit.item.id })
     }
@@ -2433,6 +2500,53 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         say("Table added — tap any cell to edit or write on top with pen")
     }
 
+    fun toggleTableCheckbox(page: Int, item: TableItem, row: Int, col: Int) {
+        if (readOnly) return
+        val p = pages.getOrNull(page) ?: return
+        val idx = row * item.cols + col
+        if (idx !in item.cells.indices) return
+        val nextCell = TableEngine.toggleCheckbox(item.cells[idx])
+        val nextCells = item.cells.toMutableList().also { it[idx] = nextCell }
+        val updated = item.copy(cells = nextCells)
+        beginEdit(page)
+        applyItems(page, p.items.map { if (it.id == item.id) updated else it })
+    }
+
+    fun openDiagramFromTable(page: Int, table: TableItem, valueCol: Int) {
+        val extracted = TableEngine.extractChartData(table, preferredValueCol = valueCol)
+        if (extracted == null) {
+            say("Add numbers to a column first to chart this table")
+            return
+        }
+        val (labels, values) = extracted
+        val titleText = if (table.headerRow) {
+            table.cellText(0, valueCol.coerceIn(0, (table.cols - 1).coerceAtLeast(0))).ifBlank { "Table Chart" }
+        } else "Table Chart"
+        tableEdit = null
+        val targetPage = page.coerceIn(0, (pages.size - 1).coerceAtLeast(0))
+        val p = pages.getOrNull(targetPage) ?: return
+        val dw = 560f.coerceAtMost((p.width - 96f).coerceAtLeast(280f))
+        val dh = 390f.coerceAtMost((p.height - 160f).coerceAtLeast(220f))
+        val sx = table.x.coerceIn(36f, (p.width - dw - 36f).coerceAtLeast(36f))
+        val sy = (table.y + table.h + 28f).coerceIn(64f, (p.height - dh - 64f).coerceAtLeast(64f))
+        val created = DiagramItem(
+            id = ItemIds.next(),
+            x = sx,
+            y = sy,
+            w = dw,
+            h = dh,
+            kind = DiagramKind.BAR,
+            title = titleText,
+            labels = labels,
+            values = values,
+            color = table.color,
+        )
+        beginEdit(targetPage)
+        applyItems(targetPage, p.items + created)
+        diagramEdit = DiagramEdit(targetPage, created)
+        say("Chart created from table")
+    }
+
     fun openTableEditor(page: Int, item: TableItem, row: Int = 0, col: Int = 0) {
         tableEdit = TableEdit(
             page = page,
@@ -2454,6 +2568,11 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
     fun deleteTable(page: Int, id: Long) {
         tableEdit = null
         val p = pages.getOrNull(page) ?: return
+        val target = p.items.firstOrNull { it.id == id }
+        if (target?.isLocked == true) {
+            say("Table is locked — unlock it first to delete")
+            return
+        }
         beginEdit(page)
         applyItems(page, p.items.filterNot { it.id == id })
     }
@@ -2531,6 +2650,11 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
     fun deleteDiagram(page: Int, id: Long) {
         diagramEdit = null
         val p = pages.getOrNull(page) ?: return
+        val target = p.items.firstOrNull { it.id == id }
+        if (target?.isLocked == true) {
+            say("Unlock this element before deleting it")
+            return
+        }
         beginEdit(page)
         applyItems(page, p.items.filterNot { it.id == id })
     }
@@ -2572,39 +2696,44 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         val destination = pages.getOrNull(targetPage)?.id
         val td = settingsFlow.value.toolDefaults
         return viewModelScope.launch {
-            val savedName = runCatching { repo.saveImage(noteId, uri) }.getOrNull()
-            if (savedName == null) {
-                say("Could not read image.")
-                return@launch
-            }
-            val rawBmp = withContext(Dispatchers.IO) { renderer().image(savedName) }
-            if (rawBmp == null) {
-                say("Could not decode image.")
-                return@launch
-            }
-            val finalName = if (td.imageOpacity < 0.99f || td.imageBorder) {
-                val processed = withContext(Dispatchers.Default) {
-                    applyBitmapEffects(rawBmp, td.imageOpacity, td.imageBorder)
+            activeLoaderLabel = "Importing image…"
+            try {
+                val savedName = runCatching { repo.saveImage(noteId, uri) }.getOrNull()
+                if (savedName == null) {
+                    say("Could not read image.")
+                    return@launch
                 }
-                val styledName = "img_styled_${UUID.randomUUID()}.png"
-                withContext(Dispatchers.IO) {
-                    AtomicFiles.writeBytesAtomic(File(repo.noteDir(noteId), styledName)) { out ->
-                        processed.compress(Bitmap.CompressFormat.PNG, 100, out)
+                val rawBmp = withContext(Dispatchers.IO) { renderer().image(savedName, 4096) }
+                if (rawBmp == null) {
+                    say("Could not decode image.")
+                    return@launch
+                }
+                val finalName = if (td.imageOpacity < 0.99f || td.imageBorder) {
+                    val processed = withContext(Dispatchers.Default) {
+                        applyBitmapEffects(rawBmp, td.imageOpacity, td.imageBorder)
                     }
-                }
-                styledName
-            } else savedName
-            val idx = pages.indexOfFirst { it.id == destination }
-            val p = pages.getOrNull(idx) ?: return@launch
-            val w = (p.width * td.imageWidthRatio.coerceIn(0.2f, 0.95f))
-                .coerceAtMost(rawBmp.width.toFloat().coerceAtLeast(200f))
-            val h = if (td.imageLockAspect && rawBmp.width > 0) w * rawBmp.height / rawBmp.width else w * 0.75f
-            val ix = ((targetX ?: (p.width / 2f)) - w / 2f).coerceIn(16f, (p.width - w - 16f).coerceAtLeast(16f))
-            val iy = ((targetY ?: ((p.height - h) / 3f + h / 2f)) - h / 2f).coerceIn(16f, (p.height - h - 16f).coerceAtLeast(16f))
-            val item = ImageItem(ItemIds.next(), finalName, ix, iy, w, h)
-            beginEdit(idx)
-            applyItems(idx, p.items + item)
-            onPlaced(idx, item.id)
+                    val styledName = "img_styled_${UUID.randomUUID()}.png"
+                    withContext(Dispatchers.IO) {
+                        AtomicFiles.writeBytesAtomic(File(repo.noteDir(noteId), styledName)) { out ->
+                            processed.compress(Bitmap.CompressFormat.PNG, 100, out)
+                        }
+                    }
+                    styledName
+                } else savedName
+                val idx = pages.indexOfFirst { it.id == destination }
+                val p = pages.getOrNull(idx) ?: return@launch
+                val w = (p.width * td.imageWidthRatio.coerceIn(0.2f, 0.95f))
+                    .coerceAtMost(rawBmp.width.toFloat().coerceAtLeast(220f))
+                val h = if (td.imageLockAspect && rawBmp.width > 0) w * rawBmp.height / rawBmp.width else w * 0.75f
+                val ix = ((targetX ?: (p.width / 2f)) - w / 2f).coerceIn(16f, (p.width - w - 16f).coerceAtLeast(16f))
+                val iy = ((targetY ?: ((p.height - h) / 3f + h / 2f)) - h / 2f).coerceIn(16f, (p.height - h - 16f).coerceAtLeast(16f))
+                val item = ImageItem(ItemIds.next(), finalName, ix, iy, w, h)
+                beginEdit(idx)
+                applyItems(idx, p.items + item)
+                onPlaced(idx, item.id)
+            } finally {
+                if (activeLoaderLabel == "Importing image…") activeLoaderLabel = ""
+            }
         }
     }
 
@@ -2627,16 +2756,21 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
     fun setPageBackground(uri: Uri?) {
         val idx = pageIndex
         viewModelScope.launch {
-            val name = if (uri == null) null else runCatching { repo.saveImage(noteId, uri) }.getOrNull()
-            if (uri != null && name == null) {
-                say("Could not read background image.")
-                return@launch
+            if (uri != null) activeLoaderLabel = "Applying background…"
+            try {
+                val name = if (uri == null) null else runCatching { repo.saveImage(noteId, uri) }.getOrNull()
+                if (uri != null && name == null) {
+                    say("Could not read background image.")
+                    return@launch
+                }
+                val p = pages.getOrNull(idx) ?: return@launch
+                pages[idx] = p.copy(bgImage = name)
+                dirtyPageIds += p.id
+                thumbs.evictAll()
+                scheduleSave(); onPagesChanged?.invoke()
+            } finally {
+                if (activeLoaderLabel == "Applying background…") activeLoaderLabel = ""
             }
-            val p = pages.getOrNull(idx) ?: return@launch
-            pages[idx] = p.copy(bgImage = name)
-            dirtyPageIds += p.id
-            thumbs.evictAll()
-            scheduleSave(); onPagesChanged?.invoke()
         }
     }
 
@@ -4208,7 +4342,14 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         }
     }
 
-    suspend fun exportPdf(out: OutputStream) = repo.exportPdf(noteId, pages.toList(), out)
+    suspend fun exportPdf(out: OutputStream) {
+        activeLoaderLabel = "Exporting PDF…"
+        try {
+            repo.exportPdf(noteId, pages.toList(), out)
+        } finally {
+            if (activeLoaderLabel == "Exporting PDF…") activeLoaderLabel = ""
+        }
+    }
 
     var activeWriteBoxId by mutableStateOf<Long?>(null)
     var activeWriteBoxPage by mutableStateOf(0)

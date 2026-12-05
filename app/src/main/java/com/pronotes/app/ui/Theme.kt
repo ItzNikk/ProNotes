@@ -554,17 +554,57 @@ fun WorkspaceBackdropWallpaper(
             runCatching {
                 val f = java.io.File(path)
                 if (!f.exists()) return@runCatching null
-                val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                android.graphics.BitmapFactory.decodeFile(f.absolutePath, bounds)
-                var sample = 1
-                while (bounds.outWidth / sample > 1600 || bounds.outHeight / sample > 1600) sample *= 2
-                val opts = android.graphics.BitmapFactory.Options().apply {
-                    inSampleSize = sample
-                    inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
+                val maxDim = 3840
+                val bmp: android.graphics.Bitmap? = if (android.os.Build.VERSION.SDK_INT >= 28) {
+                    runCatching {
+                        val src = android.graphics.ImageDecoder.createSource(f)
+                        android.graphics.ImageDecoder.decodeBitmap(src) { decoder, info, _ ->
+                            decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                            decoder.isMutableRequired = false
+                            val longest = maxOf(info.size.width, info.size.height)
+                            if (longest > maxDim) {
+                                val sc = maxDim.toFloat() / longest.toFloat()
+                                decoder.setTargetSize(
+                                    (info.size.width * sc).toInt().coerceAtLeast(1),
+                                    (info.size.height * sc).toInt().coerceAtLeast(1),
+                                )
+                            }
+                        }
+                    }.getOrNull()
+                } else {
+                    null
+                } ?: run {
+                    val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    android.graphics.BitmapFactory.decodeFile(f.absolutePath, bounds)
+                    var sample = 1
+                    while (bounds.outWidth / (sample * 2) >= maxDim || bounds.outHeight / (sample * 2) >= maxDim) sample *= 2
+                    val opts = android.graphics.BitmapFactory.Options().apply {
+                        inSampleSize = sample
+                        inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888
+                    }
+                    val raw = android.graphics.BitmapFactory.decodeFile(f.absolutePath, opts) ?: return@runCatching null
+                    val orient = runCatching {
+                        android.media.ExifInterface(f.absolutePath).getAttributeInt(
+                            android.media.ExifInterface.TAG_ORIENTATION,
+                            android.media.ExifInterface.ORIENTATION_NORMAL,
+                        )
+                    }.getOrDefault(android.media.ExifInterface.ORIENTATION_NORMAL)
+                    val matrix = android.graphics.Matrix()
+                    when (orient) {
+                        android.media.ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+                        android.media.ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+                        android.media.ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+                        android.media.ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+                        android.media.ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+                        android.media.ExifInterface.ORIENTATION_TRANSPOSE -> { matrix.postRotate(90f); matrix.postScale(-1f, 1f) }
+                        android.media.ExifInterface.ORIENTATION_TRANSVERSE -> { matrix.postRotate(270f); matrix.postScale(-1f, 1f) }
+                    }
+                    if (!matrix.isIdentity) {
+                        runCatching { android.graphics.Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, matrix, true) }
+                            .getOrNull()?.also { if (it !== raw) raw.recycle() } ?: raw
+                    } else raw
                 }
-                android.graphics.BitmapFactory.decodeFile(f.absolutePath, opts)?.let {
-                    it.asImageBitmap()
-                }
+                bmp?.asImageBitmap()
             }.getOrNull()
         }
     }

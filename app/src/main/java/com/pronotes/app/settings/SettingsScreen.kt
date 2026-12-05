@@ -1032,10 +1032,29 @@ private fun Detail(
                         Toggle("Haptic feedback", "Small buzz on shapes, selection and page add", s.haptics) { v -> up { it.copy(haptics = v) } }
                         Toggle("Pen touch tick", "A light tick when the pen lands", s.penHaptics) { v -> up { it.copy(penHaptics = v) } }
                     }
-                    Section("What the eraser erases") {
+                    Section("Eraser behaviour") {
                         Segmented(EraserMode.entries.map { it.label }, s.eraserMode.ordinal) { i ->
                             up { it.copy(eraserMode = EraserMode.entries[i]) }
                         }
+                        Toggle("Auto-switch back to pen", "Return to your previous tool as soon as you lift the eraser", s.eraserAutoSwitch) { v ->
+                            up { it.copy(eraserAutoSwitch = v) }
+                        }
+                        Toggle("Scribble to erase", "Scrub back and forth with the pen to erase ink or words", s.scribbleToErase) { v ->
+                            up { it.copy(scribbleToErase = v) }
+                        }
+                        if (s.scribbleToErase) {
+                            Text(
+                                "Scribble sensitivity",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(start = 16.dp, top = 6.dp, bottom = 2.dp),
+                            )
+                            Segmented(com.pronotes.app.data.ScribbleSensitivity.entries.map { it.label }, s.scribbleSensitivity.ordinal) { i ->
+                                up { it.copy(scribbleSensitivity = com.pronotes.app.data.ScribbleSensitivity.entries[i]) }
+                            }
+                        }
+                    }
+                    Section("What the eraser erases") {
                         val ef = s.eraserFilter
                         FlowRow(
                             Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
@@ -1068,7 +1087,12 @@ private fun Detail(
                             AppChip(
                                 selected = ef.stickyAndTape && !s.eraseHighlighterOnly,
                                 onClick = { up { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(stickyAndTape = !ef.stickyAndTape)) } },
-                                label = "Sticky notes and masking tape",
+                                label = "Sticky notes & masking tape",
+                            )
+                            AppChip(
+                                selected = ef.tablesAndCharts && !s.eraseHighlighterOnly,
+                                onClick = { up { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(tablesAndCharts = !ef.tablesAndCharts)) } },
+                                label = "Tables & Charts",
                             )
                             AppChip(
                                 selected = ef.images && !s.eraseHighlighterOnly,
@@ -1084,9 +1108,12 @@ private fun Detail(
                                 )
                             }
                         }
-                        Toggle("Auto-switch back to pen", "Return to your previous tool as soon as you lift the eraser", s.eraserAutoSwitch) { v ->
-                            up { it.copy(eraserAutoSwitch = v) }
-                        }
+                        Text(
+                            "Locked sticky notes and elements locked via Lasso are always protected from erasing.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
                     }
                     Section("Paper feel & sounds") {
                         Toggle("Writing sound", "A soft pencil-on-paper sound that follows your speed", s.paperSound) { v -> up { it.copy(paperSound = v) } }
@@ -1588,17 +1615,14 @@ private fun Detail(
                             if (uri != null) {
                                 bgScope.launch(kotlinx.coroutines.Dispatchers.IO) {
                                     val saved = runCatching {
-                                        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                                        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
-                                        var sample = 1
-                                        while (opts.outWidth / sample > 1600 || opts.outHeight / sample > 1600) sample *= 2
-                                        val decOpts = BitmapFactory.Options().apply { inSampleSize = sample }
-                                        val bmp = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, decOpts) }
-                                            ?: return@runCatching null
-                                        val outFile = File(context.filesDir, "workspace_bg_${System.currentTimeMillis()}.jpg")
-                                        FileOutputStream(outFile).use { bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, it) }
-                                        bmp.recycle()
-                                        outFile.absolutePath
+                                        val outFile = File(context.filesDir, "workspace_bg_${System.currentTimeMillis()}.img")
+                                        val copied = context.contentResolver.openInputStream(uri)?.use { input ->
+                                            FileOutputStream(outFile).use { output -> input.copyTo(output) }
+                                            true
+                                        } ?: false
+                                        if (copied && outFile.exists() && outFile.length() > 0L) {
+                                            outFile.absolutePath
+                                        } else null
                                     }.getOrNull()
                                     if (saved != null) {
                                         up { it.copy(workspaceBgImage = saved) }
@@ -2314,14 +2338,40 @@ private fun PerToolDefaultsSection(
                 }
             }
             2 -> { // Eraser
+                Text(
+                    "Behaviour",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 16.dp, top = 4.dp),
+                )
                 Segmented(EraserMode.entries.map { it.label }, s.eraserMode.ordinal) { i ->
                     up { it.copy(eraserMode = EraserMode.entries[i]) }
                 }
                 Toggle("Auto-switch back to pen", "Return to previous tool when lifting eraser", s.eraserAutoSwitch) { v ->
                     up { it.copy(eraserAutoSwitch = v) }
                 }
+                Text(
+                    "What it erases",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 2.dp),
+                )
+                val ef = s.eraserFilter
+                FlowRow(
+                    Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    AppChip(ef.ink && !s.eraseHighlighterOnly, { up { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(ink = !ef.ink)) } }, "Pen Ink")
+                    AppChip(ef.highlighter || s.eraseHighlighterOnly, { up { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(highlighter = !ef.highlighter)) } }, "Highlighter")
+                    AppChip(ef.shapes && !s.eraseHighlighterOnly, { up { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(shapes = !ef.shapes)) } }, "Shapes")
+                    AppChip(ef.text && !s.eraseHighlighterOnly, { up { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(text = !ef.text)) } }, "Text")
+                    AppChip(ef.stickyAndTape && !s.eraseHighlighterOnly, { up { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(stickyAndTape = !ef.stickyAndTape)) } }, "Sticky & Tape")
+                    AppChip(ef.tablesAndCharts && !s.eraseHighlighterOnly, { up { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(tablesAndCharts = !ef.tablesAndCharts)) } }, "Tables & Charts")
+                    AppChip(ef.images && !s.eraseHighlighterOnly, { up { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(images = !ef.images)) } }, "Images")
+                }
                 Toggle("Erase highlighter only", "Protect ink & text when erasing highlights", s.eraseHighlighterOnly) { v ->
-                    up { it.copy(eraseHighlighterOnly = v) }
+                    up { it.copy(eraseHighlighterOnly = v, eraserFilter = if (v) it.eraserFilter.copy(highlighter = true) else it.eraserFilter) }
                 }
             }
             3 -> { // Shapes
@@ -2769,6 +2819,7 @@ private fun BackupRows() {
     val repo = remember { Repository.get(context) }
     val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf<String?>(null) }
+    var backupBusyLabel by remember { mutableStateOf("") }
     var askExportPass by remember { mutableStateOf(false) }
     var exportPass by remember { mutableStateOf("") }
     var pendingRestoreUri by remember { mutableStateOf<android.net.Uri?>(null) }
@@ -2776,10 +2827,15 @@ private fun BackupRows() {
 
     val saveZip = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         if (uri != null) scope.launch {
-            status = runCatching {
-                context.contentResolver.openOutputStream(uri)?.use { repo.backup(it) } ?: error("Unable to write file")
-                "Backup saved."
-            }.getOrElse { "Backup failed: ${it.message}" }
+            backupBusyLabel = "Creating ZIP backup…"
+            status = try {
+                runCatching {
+                    context.contentResolver.openOutputStream(uri)?.use { repo.backup(it) } ?: error("Unable to write file")
+                    "Backup saved."
+                }.getOrElse { "Backup failed: ${it.message}" }
+            } finally {
+                backupBusyLabel = ""
+            }
         }
     }
     val saveEnc = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
@@ -2787,10 +2843,15 @@ private fun BackupRows() {
             val pw = exportPass
             exportPass = ""
             scope.launch {
-                status = runCatching {
-                    context.contentResolver.openOutputStream(uri)?.use { repo.backupEncrypted(it, pw) } ?: error("Unable to write file")
-                    "Encrypted .pnbak backup saved."
-                }.getOrElse { "Encrypted backup failed: ${it.message}" }
+                backupBusyLabel = "Encrypting .pnbak backup…"
+                status = try {
+                    runCatching {
+                        context.contentResolver.openOutputStream(uri)?.use { repo.backupEncrypted(it, pw) } ?: error("Unable to write file")
+                        "Encrypted .pnbak backup saved."
+                    }.getOrElse { "Encrypted backup failed: ${it.message}" }
+                } finally {
+                    backupBusyLabel = ""
+                }
             }
         } else {
             exportPass = ""
@@ -2798,8 +2859,13 @@ private fun BackupRows() {
     }
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
-            val res = runCatching {
-                context.contentResolver.openInputStream(uri)?.use { repo.restoreAuto(it, null) } ?: error("Unable to open file")
+            backupBusyLabel = "Restoring backup…"
+            val res = try {
+                runCatching {
+                    context.contentResolver.openInputStream(uri)?.use { repo.restoreAuto(it, null) } ?: error("Unable to open file")
+                }
+            } finally {
+                backupBusyLabel = ""
             }
             if (res.isSuccess) {
                 status = "Restored ${res.getOrThrow()} notebook(s)."
@@ -2837,6 +2903,12 @@ private fun BackupRows() {
             Text("Restore from backup (.zip or .pnbak)")
             Text("Adds notebooks from a backup file; nothing is overwritten", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+    }
+    if (backupBusyLabel.isNotBlank()) {
+        com.pronotes.app.ui.BottomGeometricInlineStrip(
+            label = backupBusyLabel,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+        )
     }
     status?.let { Info(it) }
 

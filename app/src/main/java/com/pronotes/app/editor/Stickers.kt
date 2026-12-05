@@ -425,28 +425,76 @@ object StickerLibrary {
     @Volatile var lastImportCutout: Boolean = false
 
     /**
-     * Copies a picked picture into the sticker library (downsampled & scaled to 800 px).
+     * Copies a picked picture into the sticker library at crisp high resolution (up to 1600 px)
+     * with EXIF orientation preserved.
      * When a recognizable foreground subject is detected against its background, automatically
      * removes the background with soft anti-aliased edges and crops cleanly around the subject.
      */
     fun import(context: Context, uri: Uri, autoRemoveBg: Boolean = true): File? = runCatching {
         lastImportCutout = false
-        val maxSide = 800
-        val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        (context.contentResolver.openInputStream(uri) ?: error("Can't open file")).use {
-            BitmapFactory.decodeStream(it, null, boundsOpts)
-        }
-        var sample = 1
-        val rawMax = maxOf(boundsOpts.outWidth, boundsOpts.outHeight)
-        if (rawMax > maxSide) {
-            while (rawMax / (sample * 2) >= maxSide) {
-                sample *= 2
+        val maxSide = 1600
+        val src: Bitmap = if (android.os.Build.VERSION.SDK_INT >= 28) {
+            runCatching {
+                val imgSrc = android.graphics.ImageDecoder.createSource(context.contentResolver, uri)
+                android.graphics.ImageDecoder.decodeBitmap(imgSrc) { decoder, info, _ ->
+                    decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                    decoder.isMutableRequired = true
+                    val w = info.size.width
+                    val h = info.size.height
+                    val longest = maxOf(w, h)
+                    if (longest > maxSide) {
+                        val sc = maxSide.toFloat() / longest.toFloat()
+                        decoder.setTargetSize(
+                            (w * sc).toInt().coerceAtLeast(1),
+                            (h * sc).toInt().coerceAtLeast(1),
+                        )
+                    }
+                }
+            }.getOrNull()
+        } else {
+            null
+        } ?: run {
+            val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            (context.contentResolver.openInputStream(uri) ?: error("Can't open file")).use {
+                BitmapFactory.decodeStream(it, null, boundsOpts)
             }
+            var sample = 1
+            val rawMax = maxOf(boundsOpts.outWidth, boundsOpts.outHeight)
+            if (rawMax > maxSide) {
+                while (rawMax / (sample * 2) >= maxSide) {
+                    sample *= 2
+                }
+            }
+            val decodeOpts = BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            val decoded = (context.contentResolver.openInputStream(uri) ?: error("Can't open file")).use {
+                BitmapFactory.decodeStream(it, null, decodeOpts)
+            } ?: return null
+            val orient = runCatching {
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    android.media.ExifInterface(stream).getAttributeInt(
+                        android.media.ExifInterface.TAG_ORIENTATION,
+                        android.media.ExifInterface.ORIENTATION_NORMAL,
+                    )
+                }
+            }.getOrNull() ?: android.media.ExifInterface.ORIENTATION_NORMAL
+            val matrix = android.graphics.Matrix()
+            when (orient) {
+                android.media.ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+                android.media.ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+                android.media.ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+                android.media.ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+                android.media.ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+                android.media.ExifInterface.ORIENTATION_TRANSPOSE -> { matrix.postRotate(90f); matrix.postScale(-1f, 1f) }
+                android.media.ExifInterface.ORIENTATION_TRANSVERSE -> { matrix.postRotate(270f); matrix.postScale(-1f, 1f) }
+            }
+            if (!matrix.isIdentity) {
+                runCatching { Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true) }
+                    .getOrNull()?.also { if (it !== decoded) decoded.recycle() } ?: decoded
+            } else decoded
         }
-        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
-        val src = (context.contentResolver.openInputStream(uri) ?: error("Can't open file")).use {
-            BitmapFactory.decodeStream(it, null, decodeOpts)
-        } ?: return null
         var scaled: Bitmap? = null
         var cutout: Bitmap? = null
         try {

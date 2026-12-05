@@ -314,9 +314,9 @@ class PageRenderer(
     private val activeHighlight = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x99FF9F0A.toInt() }
     private val images = object : LruCache<String, Bitmap>(
         if (isBackgroundRenderer) {
-            (Runtime.getRuntime().maxMemory() / 24).coerceIn(6L * 1024 * 1024, 12L * 1024 * 1024).toInt()
+            (Runtime.getRuntime().maxMemory() / 20).coerceIn(8L * 1024 * 1024, 16L * 1024 * 1024).toInt()
         } else {
-            (Runtime.getRuntime().maxMemory() / 12).coerceIn(16L * 1024 * 1024, 36L * 1024 * 1024).toInt()
+            (Runtime.getRuntime().maxMemory() / 8).coerceIn(24L * 1024 * 1024, 64L * 1024 * 1024).toInt()
         },
     ) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
@@ -559,21 +559,76 @@ class PageRenderer(
         }
     }
 
-    fun image(name: String, maxDimPx: Int = 2048): Bitmap? {
+    fun image(name: String, maxDimPx: Int = 4096): Bitmap? {
         val dir = noteDir ?: return null
-        val targetMax = maxDimPx.coerceIn(128, 2048)
-        val cacheKey = if (targetMax >= 2048) name else "$name@$targetMax"
-        images.get(cacheKey)?.let { return it }
-        images.get(name)?.let { return it }
+        val targetMax = maxDimPx.coerceIn(128, 4096)
+        val cacheKey = if (targetMax >= 4096) name else "$name@$targetMax"
+        images.get(cacheKey)?.takeUnless { it.isRecycled }?.let { return it }
+        images.get(name)?.takeUnless { it.isRecycled }?.let { return it }
         val f = File(dir, name)
         if (!f.exists()) return null
+        val bmp = decodeHighQualityImageBitmap(f, targetMax) ?: return null
+        images.put(cacheKey, bmp)
+        return bmp
+    }
+
+    private fun decodeHighQualityImageBitmap(f: File, targetMax: Int): Bitmap? {
+        if (android.os.Build.VERSION.SDK_INT >= 28) {
+            val decoded = runCatching {
+                val src = android.graphics.ImageDecoder.createSource(f)
+                android.graphics.ImageDecoder.decodeBitmap(src) { decoder, info, _ ->
+                    decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                    decoder.isMutableRequired = false
+                    val w = info.size.width
+                    val h = info.size.height
+                    val longest = maxOf(w, h)
+                    if (longest > targetMax) {
+                        val scale = targetMax.toFloat() / longest.toFloat()
+                        decoder.setTargetSize(
+                            (w * scale).toInt().coerceAtLeast(1),
+                            (h * scale).toInt().coerceAtLeast(1),
+                        )
+                    }
+                }
+            }.getOrNull()
+            if (decoded != null) return decoded
+        }
         val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(f.path, opts)
         var sample = 1
-        while (opts.outWidth / sample > targetMax || opts.outHeight / sample > targetMax) sample *= 2
-        val bmp = BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
-        images.put(cacheKey, bmp)
-        return bmp
+        while (opts.outWidth / (sample * 2) >= targetMax && opts.outHeight / (sample * 2) >= targetMax) {
+            sample *= 2
+        }
+        val raw = BitmapFactory.decodeFile(
+            f.path,
+            BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            },
+        ) ?: return null
+        val orient = runCatching {
+            android.media.ExifInterface(f.path).getAttributeInt(
+                android.media.ExifInterface.TAG_ORIENTATION,
+                android.media.ExifInterface.ORIENTATION_NORMAL,
+            )
+        }.getOrDefault(android.media.ExifInterface.ORIENTATION_NORMAL)
+        val matrix = Matrix()
+        when (orient) {
+            android.media.ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+            android.media.ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+            android.media.ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+            android.media.ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+            android.media.ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+            android.media.ExifInterface.ORIENTATION_TRANSPOSE -> { matrix.postRotate(90f); matrix.postScale(-1f, 1f) }
+            android.media.ExifInterface.ORIENTATION_TRANSVERSE -> { matrix.postRotate(270f); matrix.postScale(-1f, 1f) }
+            else -> return raw
+        }
+        val rotated = runCatching { Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, matrix, true) }.getOrNull()
+        if (rotated != null && rotated !== raw) {
+            raw.recycle()
+            return rotated
+        }
+        return raw
     }
 
     private val pdfSkeletonPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -1319,11 +1374,13 @@ class PageRenderer(
         worldToScreen.getValues(cacheMatrixVals)
         val zoom = kotlin.math.hypot(cacheMatrixVals[Matrix.MSCALE_X].toDouble(), cacheMatrixVals[Matrix.MSKEW_Y].toDouble()).toFloat()
 
+        val hasSharpMedia = cacheItems.any { it is ImageItem || it is TableItem || it is DiagramItem }
         val canUseBitmapCache = !isBackgroundRenderer &&
             !page.isWhiteboard &&
             cacheItems.size >= 16 &&
             hiddenTextItemId == null &&
             hiddenStickyItemId == null &&
+            !(hasSharpMedia && zoom > 1.05f) &&
             zoom <= 2.25f &&
             page.width > 1f &&
             page.height > 1f
@@ -1395,13 +1452,13 @@ class PageRenderer(
         exec.execute {
             try {
                 val maxEdge = when (bucket) {
-                    1 -> 860f
-                    2 -> 1240f
-                    else -> 1600f
+                    1 -> 1200f
+                    2 -> 1800f
+                    else -> 2400f
                 }
-                val sc = (maxEdge / maxOf(pageW, pageH)).coerceIn(0.25f, 2.0f)
-                val bw = (pageW * sc).toInt().coerceIn(64, 1680)
-                val bh = (pageH * sc).toInt().coerceIn(64, 1680)
+                val sc = (maxEdge / maxOf(pageW, pageH)).coerceIn(0.3f, 2.4f)
+                val bw = (pageW * sc).toInt().coerceIn(64, 2400)
+                val bh = (pageH * sc).toInt().coerceIn(64, 2400)
                 val bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
                 val bc = Canvas(bmp)
                 val m = Matrix().apply { setScale(bw / pageW, bh / pageH) }
@@ -1726,7 +1783,7 @@ class PageRenderer(
                     canvas.save(); canvas.translate(item.dx, item.dy); canvas.drawPath(item.path, fillPaint); canvas.restore()
                 }
                 is ImageItem -> {
-                    val bmp = image(item.file, maxOf(item.w, item.h).toInt().coerceIn(256, 2048))
+                    val bmp = image(item.file, if (isBackgroundRenderer) 1600 else 4096)
                     if (bmp != null && !bmp.isRecycled) rotated(canvas, item.raw, item.rot) { canvas.drawBitmap(bmp, null, item.raw, bitmapPaint) }
                 }
                 is TapeItem -> {
@@ -1740,6 +1797,7 @@ class PageRenderer(
                         canvas.save(); canvas.translate(item.x, item.y); canvas.drawPath(tp, tapePaint); canvas.restore()
                         tapePaint.style = Paint.Style.FILL
                         tapePaint.shader = null
+                        if (item.locked) drawLockBadge(canvas, item.bounds)
                         if (dimSave != -1) canvas.restoreToCount(dimSave)
                         if (moved) canvas.restore()
                         continue
@@ -1763,9 +1821,26 @@ class PageRenderer(
                 is TableItem -> drawTable(canvas, item)
                 is DiagramItem -> DiagramRenderer.drawDiagram(canvas, item, isDark)
             }
+            if (item !is StickyItem && item.isLocked) {
+                drawLockBadge(canvas, item.bounds)
+            }
             if (dimSave != -1) canvas.restoreToCount(dimSave)
             if (moved) canvas.restore()
         }
+    }
+
+    private fun drawLockBadge(canvas: Canvas, bounds: RectF) {
+        val cx = (bounds.right - 14f).coerceAtLeast(bounds.left + 12f)
+        val cy = (bounds.top + 14f).coerceAtMost(bounds.bottom - 12f)
+        fillPaint.color = 0xE6F59E0B.toInt()
+        canvas.drawCircle(cx, cy, 10.5f, fillPaint)
+        stickyStroke.color = 0xFFFFFFFF.toInt()
+        stickyStroke.strokeWidth = 1.8f
+        // Compact padlock shackle & body inside badge
+        val shackle = RectF(cx - 3.6f, cy - 5.2f, cx + 3.6f, cy + 1.0f)
+        canvas.drawArc(shackle, 180f, 180f, false, stickyStroke)
+        fillPaint.color = 0xFFFFFFFF.toInt()
+        canvas.drawRoundRect(RectF(cx - 4.8f, cy - 0.8f, cx + 4.8f, cy + 5.6f), 1.8f, 1.8f, fillPaint)
     }
 
     private val useCompatibleInkPaths = CompatibleInkDevice.needsCompatibleInkPaths
@@ -2059,13 +2134,12 @@ class PageRenderer(
         }
         val fgMuted = (fg and 0x00FFFFFF) or (0x99 shl 24)
 
-        // Classic folded sticky square badge with corner fold
+        // Notein compact 48x48 anchor pin badge
         if (item.collapsed) {
             rotated(canvas, r, item.rot) {
-                val radius = 14f
-                val ear = 18f
-                stickyTmpRect.set(r.left, r.top + 3f, r.right, r.bottom + 4f)
-                fillPaint.color = if (isDark) 0x42000000 else 0x1E000000
+                val radius = 15f
+                stickyTmpRect.set(r.left, r.top + 2.5f, r.right, r.bottom + 3.5f)
+                fillPaint.color = if (isDark) 0x48000000 else 0x22000000
                 canvas.drawRoundRect(stickyTmpRect, radius, radius, fillPaint)
 
                 stickyPaint.color = if (style == "outline") {
@@ -2073,32 +2147,26 @@ class PageRenderer(
                 } else item.color
                 canvas.drawRoundRect(r, radius, radius, stickyPaint)
 
-                stickyStroke.color = if (style == "outline") item.color else 0x26000000
-                stickyStroke.strokeWidth = if (style == "outline") 2.6f else 1.5f
+                stickyStroke.color = if (style == "outline") item.color else 0x2A000000
+                stickyStroke.strokeWidth = if (style == "outline") 2.4f else 1.4f
                 canvas.drawRoundRect(r, radius, radius, stickyStroke)
 
-                // Classic folded dog-ear corner on bottom-right
-                stickyCornerPath.reset()
-                stickyCornerPath.moveTo(r.right - ear, r.bottom)
-                stickyCornerPath.lineTo(r.right, r.bottom - ear)
-                stickyCornerPath.lineTo(r.right - ear, r.bottom - ear)
-                stickyCornerPath.close()
-                fillPaint.color = 0x24000000
-                canvas.drawPath(stickyCornerPath, fillPaint)
-
-                // Classic 3 horizontal note lines inside folded badge
-                val lx = r.left + 14f
-                val rx = r.right - 14f
-                stickyStroke.color = (fg and 0x00FFFFFF) or (0xB8 shl 24)
-                stickyStroke.strokeWidth = 2.6f
+                // Notein pin glyph: clean 2 note lines inside rounded pill
+                val cx = r.centerX()
+                val cy = r.centerY()
+                stickyStroke.color = (fg and 0x00FFFFFF) or (0xCC shl 24)
+                stickyStroke.strokeWidth = 2.4f
                 stickyStroke.strokeCap = Paint.Cap.ROUND
-                canvas.drawLine(lx, r.top + 22f, rx, r.top + 22f, stickyStroke)
-                canvas.drawLine(lx, r.top + 34f, rx - 6f, r.top + 34f, stickyStroke)
-                canvas.drawLine(lx, r.top + 46f, lx + (rx - lx) * 0.58f, r.top + 46f, stickyStroke)
+                canvas.drawLine(cx - 10f, cy - 5f, cx + 10f, cy - 5f, stickyStroke)
+                canvas.drawLine(cx - 10f, cy + 4f, cx + 5f, cy + 4f, stickyStroke)
 
+                // Top-right badge for multi-page or pinned lock
                 if (item.pinned) {
                     fillPaint.color = 0xFFC2410C.toInt()
-                    canvas.drawCircle(r.right - 11f, r.top + 11f, 4.5f, fillPaint)
+                    canvas.drawCircle(r.right - 8f, r.top + 8f, 4f, fillPaint)
+                } else if (item.pageCount() > 1) {
+                    fillPaint.color = 0xFF2563EB.toInt()
+                    canvas.drawCircle(r.right - 8f, r.top + 8f, 4f, fillPaint)
                 }
             }
             return
@@ -2278,8 +2346,61 @@ class PageRenderer(
                 }
             }
 
-            val activeText = item.allText().ifBlank { item.text }
-            val bodyBottom = r.bottom - 10f
+            val activeText = item.activePageText()
+            val footerTop = r.bottom - StickyHitZones.FOOTER_HEIGHT
+            val hasFooter = r.width() >= 165f && r.height() >= 110f
+            val bodyBottom = if (hasFooter) footerTop - 3f else r.bottom - 10f
+
+            if (hasFooter) {
+                fillPaint.color = if (style == "outline") ((item.color and 0x00FFFFFF) or (0x16 shl 24)) else 0x0A000000
+                canvas.drawRect(r.left, footerTop, r.right, r.bottom, fillPaint)
+                stickyStroke.color = (fg and 0x00FFFFFF) or (0x14 shl 24)
+                stickyStroke.strokeWidth = 1f
+                canvas.drawLine(r.left, footerTop, r.right - 22f, footerTop, stickyStroke)
+
+                val pageIdx = item.activePageIndex()
+                val pageTotal = item.pageCount()
+                val fCy = footerTop + StickyHitZones.FOOTER_HEIGHT * 0.5f
+
+                StickyHitZones.prevPageHitRect(r)?.let { pr ->
+                    stickyBtnRect.set(pr.left + 4f, fCy - 11f, pr.right - 4f, fCy + 11f)
+                    fillPaint.color = if (pageIdx > 0) 0x14000000 else 0x06000000
+                    canvas.drawRoundRect(stickyBtnRect, 7f, 7f, fillPaint)
+                    stickyStroke.color = if (pageIdx > 0) fg else fgMuted
+                    stickyStroke.strokeWidth = 2f
+                    val px = stickyBtnRect.centerX()
+                    canvas.drawLine(px + 2.5f, fCy - 4f, px - 2.5f, fCy, stickyStroke)
+                    canvas.drawLine(px - 2.5f, fCy, px + 2.5f, fCy + 4f, stickyStroke)
+                }
+
+                stickyTitleText.color = fgMuted
+                stickyTitleText.textSize = 12.5f
+                val pageLabel = "${pageIdx + 1}/$pageTotal"
+                val lw = stickyTitleText.measureText(pageLabel)
+                canvas.drawText(pageLabel, r.left + 61f - lw * 0.5f, fCy + 4.5f, stickyTitleText)
+
+                StickyHitZones.nextPageHitRect(r)?.let { nr ->
+                    stickyBtnRect.set(nr.left + 4f, fCy - 11f, nr.right - 4f, fCy + 11f)
+                    fillPaint.color = if (pageIdx < pageTotal - 1) 0x14000000 else 0x06000000
+                    canvas.drawRoundRect(stickyBtnRect, 7f, 7f, fillPaint)
+                    stickyStroke.color = if (pageIdx < pageTotal - 1) fg else fgMuted
+                    stickyStroke.strokeWidth = 2f
+                    val nx = stickyBtnRect.centerX()
+                    canvas.drawLine(nx - 2.5f, fCy - 4f, nx + 2.5f, fCy, stickyStroke)
+                    canvas.drawLine(nx + 2.5f, fCy, nx - 2.5f, fCy + 4f, stickyStroke)
+                }
+
+                StickyHitZones.addPageHitRect(r)?.let { ar ->
+                    stickyBtnRect.set(ar.left + 4f, fCy - 11f, ar.right - 4f, fCy + 11f)
+                    fillPaint.color = 0x14000000
+                    canvas.drawRoundRect(stickyBtnRect, 7f, 7f, fillPaint)
+                    stickyStroke.color = fg
+                    stickyStroke.strokeWidth = 2f
+                    val ax = stickyBtnRect.centerX()
+                    canvas.drawLine(ax - 4.5f, fCy, ax + 4.5f, fCy, stickyStroke)
+                    canvas.drawLine(ax, fCy - 4.5f, ax, fCy + 4.5f, stickyStroke)
+                }
+            }
 
             if (activeText.isNotEmpty()) {
                 stickyText.typeface = resolveStickyTypeface(item.font)
@@ -2465,32 +2586,78 @@ class PageRenderer(
                 canvas.drawLine(x, r.top, x, r.bottom, tableGridPaint)
             }
 
-            // Cell text
+            // Cell text, formulas & interactive checkboxes
             val padX = (colW * 0.08f).coerceIn(8f, 16f)
             val padY = (rowH * 0.12f).coerceIn(6f, 12f)
-            val availW = (colW - padX * 2f).toInt().coerceAtLeast(16)
             for (row in 0 until rows) {
                 val isHdr = item.headerRow && row == 0
-                tableTextPaint.color = textCol
-                tableTextPaint.textSize = (if (isHdr) item.fontSize * 1.02f else item.fontSize).coerceIn(13f, 44f)
-                tableTextPaint.typeface = if (isHdr) android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.DEFAULT
+                val baseTextSize = (if (isHdr) item.fontSize * 1.02f else item.fontSize).coerceIn(13f, 44f)
                 for (col in 0 until cols) {
-                    val txt = item.cellText(row, col)
-                    if (txt.isEmpty()) continue
+                    val rawTxt = item.cellText(row, col)
+                    if (rawTxt.isEmpty()) continue
                     val cx = r.left + col * colW
                     val cy = r.top + row * rowH
-                    val layout = StaticLayout.Builder.obtain(txt, 0, txt.length, tableTextPaint, availW)
-                        .setAlignment(android.text.Layout.Alignment.ALIGN_NORMAL)
-                        .setIncludePad(false)
-                        .build()
+                    val chk = if (!isHdr) TableEngine.parseCheckboxCell(rawTxt) else null
+                    val (displayTxt, isFormula) = if (chk != null) {
+                        chk.second to false
+                    } else {
+                        TableEngine.evaluateCell(item, row, col)
+                    }
+
+                    tableTextPaint.textSize = baseTextSize
+                    tableTextPaint.typeface = if (isHdr || isFormula) android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.DEFAULT
+                    tableTextPaint.flags = if (chk?.first == true) {
+                        tableTextPaint.flags or Paint.STRIKE_THRU_TEXT_FLAG
+                    } else {
+                        tableTextPaint.flags and Paint.STRIKE_THRU_TEXT_FLAG.inv()
+                    }
+                    tableTextPaint.color = when {
+                        isFormula -> accent
+                        chk?.first == true -> (textCol and 0x00FFFFFF) or (0x88 shl 24)
+                        else -> textCol
+                    }
+
+                    val boxSize = if (chk != null) (baseTextSize * 0.92f).coerceIn(14f, minOf(rowH * 0.52f, 24f)) else 0f
+                    val textStartX = cx + padX + if (chk != null) boxSize + 8f else 0f
+                    val availW = (cx + colW - padX - textStartX).toInt().coerceAtLeast(16)
+
                     canvas.save()
-                    canvas.clipRect(cx + padX * 0.5f, cy + padY * 0.5f, cx + colW - padX * 0.5f, cy + rowH - padY * 0.5f)
-                    val ty = cy + ((rowH - layout.height) * 0.5f).coerceAtLeast(padY)
-                    canvas.translate(cx + padX, ty)
-                    layout.draw(canvas)
+                    canvas.clipRect(cx + padX * 0.4f, cy + padY * 0.4f, cx + colW - padX * 0.4f, cy + rowH - padY * 0.4f)
+
+                    if (chk != null) {
+                        val bx = cx + padX
+                        val by = cy + (rowH - boxSize) * 0.5f
+                        val boxRect = RectF(bx, by, bx + boxSize, by + boxSize)
+                        val boxRadius = (boxSize * 0.26f).coerceIn(3f, 6f)
+                        if (chk.first) {
+                            tableBgPaint.color = accent
+                            canvas.drawRoundRect(boxRect, boxRadius, boxRadius, tableBgPaint)
+                            tableGridPaint.color = Color.WHITE
+                            tableGridPaint.strokeWidth = 2.4f
+                            tableGridPaint.strokeCap = Paint.Cap.ROUND
+                            tableGridPaint.strokeJoin = Paint.Join.ROUND
+                            canvas.drawLine(bx + boxSize * 0.24f, by + boxSize * 0.54f, bx + boxSize * 0.44f, by + boxSize * 0.74f, tableGridPaint)
+                            canvas.drawLine(bx + boxSize * 0.44f, by + boxSize * 0.74f, bx + boxSize * 0.78f, by + boxSize * 0.30f, tableGridPaint)
+                        } else {
+                            tableGridPaint.color = borderCol
+                            tableGridPaint.strokeWidth = 2.0f
+                            canvas.drawRoundRect(boxRect, boxRadius, boxRadius, tableGridPaint)
+                        }
+                    }
+
+                    if (displayTxt.isNotEmpty()) {
+                        val layout = StaticLayout.Builder.obtain(displayTxt, 0, displayTxt.length, tableTextPaint, availW)
+                            .setAlignment(android.text.Layout.Alignment.ALIGN_NORMAL)
+                            .setIncludePad(false)
+                            .build()
+                        val ty = cy + ((rowH - layout.height) * 0.5f).coerceAtLeast(padY)
+                        canvas.translate(textStartX, ty)
+                        layout.draw(canvas)
+                    }
                     canvas.restore()
                 }
             }
+            tableTextPaint.flags = tableTextPaint.flags and Paint.STRIKE_THRU_TEXT_FLAG.inv()
 
             canvas.restore()
 
@@ -2498,6 +2665,15 @@ class PageRenderer(
             tableGridPaint.color = borderCol
             tableGridPaint.strokeWidth = 2.2f
             canvas.drawRoundRect(r, radius, radius, tableGridPaint)
+
+            // Subtle bottom-right resize corner grip on unlocked tables
+            if (!item.locked && r.width() > 140f && r.height() > 96f) {
+                tableGridPaint.color = borderCol
+                tableGridPaint.strokeWidth = 2.0f
+                tableGridPaint.strokeCap = Paint.Cap.ROUND
+                canvas.drawLine(r.right - 15f, r.bottom - 5f, r.right - 5f, r.bottom - 15f, tableGridPaint)
+                canvas.drawLine(r.right - 9.5f, r.bottom - 5f, r.right - 5f, r.bottom - 9.5f, tableGridPaint)
+            }
         }
     }
 

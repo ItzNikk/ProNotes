@@ -500,10 +500,7 @@ class Repository private constructor(private val context: Context) {
         if (imageUris.size == uris.size) {
             for (u in imageUris) {
                 val imgName = runCatching { saveImage(id, u) }.getOrNull() ?: continue
-                val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                File(noteDir(id), imgName).inputStream().use { android.graphics.BitmapFactory.decodeStream(it, null, opts) }
-                val bw = opts.outWidth.coerceAtLeast(200).toFloat()
-                val bh = opts.outHeight.coerceAtLeast(200).toFloat()
+                val (bw, bh) = orientedImageBounds(File(noteDir(id), imgName))
                 val maxW = PageSize.WIDTH - 120f
                 val maxH = PageSize.HEIGHT - 160f
                 val sc = minOf(maxW / bw, maxH / bh).coerceAtMost(3f)
@@ -549,10 +546,7 @@ class Repository private constructor(private val context: Context) {
                     }
                     mime.startsWith("image/") || name.endsWith(".png", true) || name.endsWith(".jpg", true) || name.endsWith(".jpeg", true) || name.endsWith(".webp", true) -> {
                         val imgName = runCatching { saveImage(id, u) }.getOrNull() ?: continue
-                        val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                        File(noteDir(id), imgName).inputStream().use { android.graphics.BitmapFactory.decodeStream(it, null, opts) }
-                        val bw = opts.outWidth.coerceAtLeast(200).toFloat()
-                        val bh = opts.outHeight.coerceAtLeast(200).toFloat()
+                        val (bw, bh) = orientedImageBounds(File(noteDir(id), imgName))
                         val sc = minOf((PageSize.WIDTH - 120f) / bw, (PageSize.HEIGHT - 160f) / bh).coerceAtMost(3f)
                         pageDocs += PageDoc(
                             id = UUID.randomUUID().toString(),
@@ -644,10 +638,7 @@ class Repository private constructor(private val context: Context) {
                 )
             } else if (mime.startsWith("image/") || name.endsWith(".png", true) || name.endsWith(".jpg", true) || name.endsWith(".jpeg", true) || name.endsWith(".webp", true)) {
                 val imgName = runCatching { saveImage(noteId, u) }.getOrNull() ?: continue
-                val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                File(noteDir(noteId), imgName).inputStream().use { android.graphics.BitmapFactory.decodeStream(it, null, opts) }
-                val bw = opts.outWidth.coerceAtLeast(200).toFloat()
-                val bh = opts.outHeight.coerceAtLeast(200).toFloat()
+                val (bw, bh) = orientedImageBounds(File(noteDir(noteId), imgName))
                 val sc = minOf((PageSize.WIDTH - 120f) / bw, (PageSize.HEIGHT - 160f) / bh).coerceAtMost(3f)
                 out += PageDoc(
                     id = UUID.randomUUID().toString(),
@@ -1277,6 +1268,26 @@ class Repository private constructor(private val context: Context) {
         } finally {
             doc.close()
             pdfPages.close()
+        }
+    }
+
+    private fun orientedImageBounds(file: File): Pair<Float, Float> {
+        val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        runCatching { file.inputStream().use { android.graphics.BitmapFactory.decodeStream(it, null, opts) } }
+        val rawW = opts.outWidth.coerceAtLeast(200).toFloat()
+        val rawH = opts.outHeight.coerceAtLeast(200).toFloat()
+        val orient = runCatching {
+            android.media.ExifInterface(file.absolutePath).getAttributeInt(
+                android.media.ExifInterface.TAG_ORIENTATION,
+                android.media.ExifInterface.ORIENTATION_NORMAL,
+            )
+        }.getOrDefault(android.media.ExifInterface.ORIENTATION_NORMAL)
+        return when (orient) {
+            android.media.ExifInterface.ORIENTATION_ROTATE_90,
+            android.media.ExifInterface.ORIENTATION_ROTATE_270,
+            android.media.ExifInterface.ORIENTATION_TRANSPOSE,
+            android.media.ExifInterface.ORIENTATION_TRANSVERSE -> rawH to rawW
+            else -> rawW to rawH
         }
     }
 

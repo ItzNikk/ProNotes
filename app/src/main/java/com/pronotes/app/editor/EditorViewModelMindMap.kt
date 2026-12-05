@@ -181,15 +181,21 @@ fun EditorViewModel.deleteMindNode(id: Long? = activeMindNodeId) {
     val target = id ?: return
     val p = pages.getOrNull(pageIndex) ?: return
     val nodes = p.items.filterIsInstance<MindNodeItem>()
-    if (nodes.none { it.id == target }) return
+    val targetNode = nodes.firstOrNull { it.id == target } ?: return
+    if (targetNode.isLocked) {
+        say("Unlock this element before deleting it")
+        return
+    }
     val toRemove = HashSet<Long>()
     val stack = ArrayDeque<Long>().apply { add(target) }
     while (stack.isNotEmpty()) {
         val cur = stack.removeFirst()
-        if (toRemove.add(cur)) {
+        val node = nodes.firstOrNull { it.id == cur } ?: continue
+        if (!node.isLocked && toRemove.add(cur)) {
             nodes.filter { it.parentId == cur }.forEach { stack.addLast(it.id) }
         }
     }
+    if (toRemove.isEmpty()) return
     beginEdit(pageIndex)
     applyItems(pageIndex, p.items.filterNot { it.id in toRemove })
     if (activeMindNodeId in toRemove) activeMindNodeId = null

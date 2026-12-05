@@ -29,16 +29,59 @@ private fun transform(context: Context, inputs: List<Uri>, task: PdfTask, range:
     PDDocument().use { result ->
         if (task == PdfTask.IMAGES) {
             for (uri in inputs) {
-                val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                context.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, bounds) }
-                require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Unreadable image." }
-                val options = android.graphics.BitmapFactory.Options()
-                while (maxOf(bounds.outWidth, bounds.outHeight) / options.inSampleSize.coerceAtLeast(1) > 2200) {
-                    options.inSampleSize = options.inSampleSize.coerceAtLeast(1) * 2
+                val bitmap: android.graphics.Bitmap = if (android.os.Build.VERSION.SDK_INT >= 28) {
+                    runCatching {
+                        val src = android.graphics.ImageDecoder.createSource(context.contentResolver, uri)
+                        android.graphics.ImageDecoder.decodeBitmap(src) { decoder, info, _ ->
+                            decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                            val maxDim = maxOf(info.size.width, info.size.height)
+                            if (maxDim > 4096) {
+                                val s = 4096f / maxDim.toFloat()
+                                decoder.setTargetSize(
+                                    (info.size.width * s).toInt().coerceAtLeast(1),
+                                    (info.size.height * s).toInt().coerceAtLeast(1),
+                                )
+                            }
+                        }
+                    }.getOrNull()
+                } else {
+                    null
+                } ?: run {
+                    val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    context.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, bounds) }
+                    require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Unreadable image." }
+                    val options = android.graphics.BitmapFactory.Options().apply {
+                        inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888
+                    }
+                    while (maxOf(bounds.outWidth, bounds.outHeight) / options.inSampleSize.coerceAtLeast(1) > 4096) {
+                        options.inSampleSize = options.inSampleSize.coerceAtLeast(1) * 2
+                    }
+                    val raw = requireNotNull(context.contentResolver.openInputStream(uri)?.use {
+                        android.graphics.BitmapFactory.decodeStream(it, null, options)
+                    })
+                    val orient = runCatching {
+                        context.contentResolver.openInputStream(uri)?.use { stream ->
+                            android.media.ExifInterface(stream).getAttributeInt(
+                                android.media.ExifInterface.TAG_ORIENTATION,
+                                android.media.ExifInterface.ORIENTATION_NORMAL,
+                            )
+                        }
+                    }.getOrNull() ?: android.media.ExifInterface.ORIENTATION_NORMAL
+                    val matrix = android.graphics.Matrix()
+                    when (orient) {
+                        android.media.ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+                        android.media.ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+                        android.media.ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+                        android.media.ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+                        android.media.ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+                        android.media.ExifInterface.ORIENTATION_TRANSPOSE -> { matrix.postRotate(90f); matrix.postScale(-1f, 1f) }
+                        android.media.ExifInterface.ORIENTATION_TRANSVERSE -> { matrix.postRotate(270f); matrix.postScale(-1f, 1f) }
+                    }
+                    if (!matrix.isIdentity) {
+                        runCatching { android.graphics.Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, matrix, true) }
+                            .getOrNull()?.also { if (it !== raw) raw.recycle() } ?: raw
+                    } else raw
                 }
-                val bitmap = requireNotNull(context.contentResolver.openInputStream(uri)?.use {
-                    android.graphics.BitmapFactory.decodeStream(it, null, options)
-                })
                 try {
                     val width = bitmap.width.toFloat()
                     val height = bitmap.height.toFloat()

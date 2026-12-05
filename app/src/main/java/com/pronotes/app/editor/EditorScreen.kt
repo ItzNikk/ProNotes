@@ -1015,6 +1015,8 @@ fun EditorScreen(
                                         vm.openWebLink(page, x, y, existing)
                                     override fun onTableTap(page: Int, item: TableItem, row: Int, col: Int) =
                                         vm.openTableEditor(page, item, row, col)
+                                    override fun onTableCheckboxToggle(page: Int, item: TableItem, row: Int, col: Int) =
+                                        vm.toggleTableCheckbox(page, item, row, col)
                                     override fun onTableToolTap(page: Int, x: Float, y: Float) =
                                         vm.openAddTable(page, x, y)
                                     override fun onDiagramTap(page: Int, item: DiagramItem) =
@@ -2095,18 +2097,6 @@ fun EditorScreen(
                             )
                         }
                     }
-                    val editorLoadingLabel = when {
-                        vm.pages.isEmpty() -> "Opening notebook…"
-                        preparingReadAloud -> "Reading handwriting…"
-                        vm.handwritingBusy -> "Converting handwriting…"
-                        vm.searching -> "Searching pages…"
-                        else -> ""
-                    }
-                    com.pronotes.app.ui.BottomGeometricLoaderOverlay(
-                        visible = editorLoadingLabel.isNotEmpty(),
-                        label = editorLoadingLabel,
-                        modifier = Modifier.align(Alignment.BottomCenter),
-                    )
                 }
 
                 if (!hideTools && isFixedBar && settings.toolbarDock == ToolbarDock.RIGHT) {
@@ -2138,7 +2128,21 @@ fun EditorScreen(
                 )
             }
         }
-    }
+        }
+        val editorLoadingLabel = when {
+            !vm.loaded || vm.pages.isEmpty() -> "Opening notebook…"
+            vm.activeLoaderLabel.isNotEmpty() -> vm.activeLoaderLabel
+            preparingReadAloud -> "Reading handwriting…"
+            vm.handwritingBusy -> "Converting handwriting…"
+            vm.searching -> "Searching pages…"
+            else -> ""
+        }
+        val hasBottomDockedBar = !hideTools && isFixedBar && settings.toolbarDock == ToolbarDock.BOTTOM
+        com.pronotes.app.ui.BottomGeometricLoaderOverlay(
+            visible = editorLoadingLabel.isNotEmpty(),
+            label = editorLoadingLabel,
+            bottomPadding = if (hasBottomDockedBar) 96.dp else 24.dp,
+        )
     }
 
     // ------------------------------------------------------------------ dialogs & sheets
@@ -2168,8 +2172,8 @@ fun EditorScreen(
                 vm.addingTable = false
                 vm.pendingTableOrigin = null
             },
-            onCreate = { rows, cols, headerRow, color, cells ->
-                vm.insertTable(rows, cols, headerRow, color, initialCells = cells, openEditorAfter = cells.isEmpty())
+            onCreate = { rows, cols, headerRow, color, cells, openEditorAfter ->
+                vm.insertTable(rows, cols, headerRow, color, initialCells = cells, openEditorAfter = openEditorAfter)
             },
         )
     }
@@ -2178,6 +2182,7 @@ fun EditorScreen(
         TableEditorDialog(
             edit = edit,
             onSave = { updated -> vm.commitTableEdit(updated) },
+            onMakeChart = { tbl, col -> vm.openDiagramFromTable(edit.page, tbl, col) },
             onDelete = { vm.deleteTable(edit.page, edit.item.id) },
             onDismiss = { vm.tableEdit = null },
         )

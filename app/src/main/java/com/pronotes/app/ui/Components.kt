@@ -131,8 +131,11 @@ fun Swatch(color: Int, selected: Boolean, size: Int = 26, onLongClick: (() -> Un
         }
     } else Color.Transparent
 
+    val waveKey = remember { Any() }
+
     Box(
         Modifier
+            .craftTouchWave(waveKey)
             .size(maxOf(size + 8, 34).dp)
             .semantics { contentDescription = label; this.selected = selected }
             .border(

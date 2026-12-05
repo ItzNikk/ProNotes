@@ -47,6 +47,7 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -170,12 +171,14 @@ fun BottomGeometricLoaderOverlay(
     visible: Boolean,
     label: String = "Loading…",
     modifier: Modifier = Modifier,
+    bottomPadding: Dp = 24.dp,
 ) {
     Box(
         modifier = modifier
             .fillMaxSize()
+            .zIndex(80f)
             .navigationBarsPadding()
-            .padding(bottom = 20.dp),
+            .padding(bottom = bottomPadding),
         contentAlignment = Alignment.BottomCenter,
     ) {
         AnimatedVisibility(

@@ -389,6 +389,49 @@ Characteristic equation: det(A - λI) = 0.</textarea>
 </body>
 </html>`;
 
+const DOCS_DIR = path.join(ROOT, 'docs');
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.ico': 'image/x-icon',
+  '.md': 'text/markdown; charset=utf-8',
+};
+
+function resolveStaticFile(reqPath) {
+  const cleanPath = decodeURIComponent(reqPath).replace(/^\/+/, '');
+  const candidates = [];
+  if (!cleanPath || cleanPath === 'index.html') {
+    candidates.push(path.join(DOCS_DIR, 'index.html'));
+  } else {
+    candidates.push(path.join(DOCS_DIR, cleanPath));
+    if (cleanPath.startsWith('docs/')) {
+      candidates.push(path.join(ROOT, cleanPath));
+    }
+  }
+  for (const candidate of candidates) {
+    const resolved = path.resolve(candidate);
+    if (!resolved.startsWith(DOCS_DIR + path.sep) && resolved !== path.join(DOCS_DIR, 'index.html')) {
+      continue;
+    }
+    try {
+      const st = fs.statSync(resolved);
+      if (st.isFile()) return resolved;
+    } catch (_) {
+      // try next candidate
+    }
+  }
+  return null;
+}
+
 const server = http.createServer((req, res) => {
   const url = (req.url || '/').split('?')[0];
   if (url.endsWith('.apk') || url === '/download-apk') {
@@ -411,6 +454,21 @@ const server = http.createServer((req, res) => {
   if (url === '/health' || url === '/api/health') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ status: 'ok', apkAvailable: Boolean(findApkPath()) }));
+    return;
+  }
+
+  if (url === '/preview') {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end(HTML);
+    return;
+  }
+
+  const staticFile = resolveStaticFile(url);
+  if (staticFile) {
+    const ext = path.extname(staticFile).toLowerCase();
+    const contentType = MIME_TYPES[ext] || 'application/octet-stream';
+    res.writeHead(200, { 'Content-Type': contentType });
+    fs.createReadStream(staticFile).pipe(res);
     return;
   }
 

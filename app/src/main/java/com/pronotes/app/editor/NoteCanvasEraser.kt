@@ -17,6 +17,7 @@ private val WORD_TOKEN_REGEX = Regex("\\S+")
 private val eraserTextPaint = TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG)
 
 internal fun NoteCanvasView.eraserAllows(item: PageItem): Boolean {
+    if (item.isLocked) return false
     if (settings.eraseHighlighterOnly) {
         return item is InkItem && item.isHighlighter
     }
@@ -25,7 +26,8 @@ internal fun NoteCanvasView.eraserAllows(item: PageItem): Boolean {
         is InkItem -> if (item.isHighlighter) ef.highlighter else ef.ink
         is FillItem -> ef.shapes
         is TextItem, is WriteBoxItem -> ef.text
-        is StickyItem, is TapeItem, is WebLinkItem, is MindNodeItem, is TableItem, is DiagramItem -> ef.stickyAndTape
+        is StickyItem, is TapeItem, is WebLinkItem, is MindNodeItem -> ef.stickyAndTape
+        is TableItem, is DiagramItem -> ef.tablesAndCharts
         is ImageItem -> ef.images
     }
 }
@@ -317,8 +319,12 @@ internal fun NoteCanvasView.scribbleEraseTextWords(page: Int, pts: List<Pt>): Sc
     }
 
     for (item in sheet.items) {
+        if (item.isLocked) {
+            nextItems += item
+            continue
+        }
         when {
-            item is TextItem && RectF.intersects(envelope, item.bounds) -> {
+            item is TextItem && eraserAllows(item) && RectF.intersects(envelope, item.bounds) -> {
                 val (changed, updated) = scrubTextItem(item)
                 if (!changed) {
                     nextItems += item
@@ -326,7 +332,7 @@ internal fun NoteCanvasView.scribbleEraseTextWords(page: Int, pts: List<Pt>): Sc
                     nextItems += updated
                 }
             }
-            item is WriteBoxItem && item.convertedText.isNotBlank() && RectF.intersects(envelope, item.bounds) -> {
+            item is WriteBoxItem && eraserAllows(item) && item.convertedText.isNotBlank() && RectF.intersects(envelope, item.bounds) -> {
                 val synthetic = TextItem(
                     id = item.id,
                     x = item.x + 14f,

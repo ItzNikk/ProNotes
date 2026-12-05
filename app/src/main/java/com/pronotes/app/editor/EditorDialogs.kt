@@ -1434,9 +1434,10 @@ private fun InlineFmtIcon(
 }
 
 /**
- * Classic direct-on-page inline sticky note editor.
- * Renders directly on the colored sticky note with editable title, scrollable body,
- * checklist insertion, color swatches, paper styles, Type/Write toggle, lock, fold, duplicate, and delete.
+ * Notein-inspired collapsible floating pop-up sticky note editor.
+ * Supports multi-page sticky pagination, live auto-paginate overflow splitting, font picker
+ * (Sans/Serif/Mono/Hand), paper styles, built-in & custom presets, checklist insertion,
+ * Type/Write toggle, Pin lock, Collapse-to-pin, duplicate, and delete.
  */
 @Composable
 internal fun InlineStickyNoteEditor(
@@ -1449,16 +1450,29 @@ internal fun InlineStickyNoteEditor(
     val context = LocalContext.current
     val density = LocalDensity.current
     val item = edit.item
+    val settingsStore = remember(context) { com.pronotes.app.data.SettingsStore.get(context) }
 
     var handwritingMode by remember(edit.item.id) { mutableStateOf(false) }
-    var text by remember(edit.item.id) { mutableStateOf(item.allText().ifBlank { item.text }) }
+    val pagesState = remember(edit.item.id) {
+        mutableStateListOf<String>().apply {
+            addAll(item.resolvedPages().ifEmpty { listOf(item.text) })
+        }
+    }
+    var pageIdx by remember(edit.item.id) {
+        mutableIntStateOf(item.activePageIndex().coerceIn(0, (pagesState.size - 1).coerceAtLeast(0)))
+    }
+    var autoPaginate by remember(edit.item.id) { mutableStateOf(true) }
     var title by remember(edit.item.id) { mutableStateOf(item.title) }
     var color by remember(edit.item.id) { mutableIntStateOf(item.color) }
     var style by remember(edit.item.id) { mutableStateOf(item.style.ifBlank { "classic" }) }
+    var font by remember(edit.item.id) { mutableStateOf(item.font.ifBlank { "SANS" }) }
     var pinned by remember(edit.item.id) { mutableStateOf(item.pinned) }
     var collapsed by remember(edit.item.id) { mutableStateOf(false) }
+    var showPresets by remember(edit.item.id) { mutableStateOf(false) }
     var editTextRef by remember { mutableStateOf<EditText?>(null) }
     var suppressWatcher by remember { mutableStateOf(false) }
+
+    val activeText = pagesState.getOrElse(pageIdx) { "" }
 
     val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val hasExternalKeyboard = remember(context) {
@@ -1474,53 +1488,126 @@ internal fun InlineStickyNoteEditor(
         imm?.hideSoftInputFromWindow(et.windowToken, 0)
     }
 
+    fun syncCurrentPageFromEditor() {
+        val live = editTextRef?.text?.toString() ?: return
+        if (pageIdx in pagesState.indices && pagesState[pageIdx] != live) {
+            pagesState[pageIdx] = live
+        }
+    }
+
     fun persistLive(
         nextColor: Int = color,
         nextStyle: String = style,
+        nextFont: String = font,
         nextPinned: Boolean = pinned,
         nextCollapsed: Boolean = collapsed,
+        nextPageIdx: Int = pageIdx,
     ) {
-        val liveText = editTextRef?.text?.toString() ?: text
+        syncCurrentPageFromEditor()
+        val safeIdx = nextPageIdx.coerceIn(0, (pagesState.size - 1).coerceAtLeast(0))
+        val pageTxt = pagesState.getOrElse(safeIdx) { "" }
         vm.stickyColor = nextColor
         vm.saveStickyLive(
-            text = liveText,
+            text = pageTxt,
             color = nextColor,
-            fontSize = StickyPagination.optimalFontSize(liveText, item.w, item.h, item.font),
-            font = item.font,
+            fontSize = StickyPagination.optimalFontSize(pageTxt, item.w, item.h, nextFont),
+            font = nextFont,
             collapsed = nextCollapsed,
             pinned = nextPinned,
             title = title,
             style = nextStyle,
-            pagesList = listOf(liveText),
-            currentPageIndex = 0,
+            pagesList = pagesState.toList(),
+            currentPageIndex = safeIdx,
         )
     }
 
     fun commitAndClose(forceCollapsed: Boolean? = null) {
         hideStickyKeyboard()
-        val liveText = editTextRef?.text?.toString() ?: text
+        syncCurrentPageFromEditor()
+        val safeIdx = pageIdx.coerceIn(0, (pagesState.size - 1).coerceAtLeast(0))
+        val pageTxt = pagesState.getOrElse(safeIdx) { "" }
         vm.stickyColor = color
         vm.commitSticky(
-            text = liveText,
+            text = pageTxt,
             color = color,
-            fontSize = StickyPagination.optimalFontSize(liveText, item.w, item.h, item.font),
-            font = item.font,
+            fontSize = StickyPagination.optimalFontSize(pageTxt, item.w, item.h, font),
+            font = font,
             collapsed = forceCollapsed ?: collapsed,
             pinned = pinned,
             title = title,
             style = style,
-            pagesList = listOf(liveText),
-            currentPageIndex = 0,
+            pagesList = pagesState.toList(),
+            currentPageIndex = safeIdx,
+            autoPaginate = autoPaginate,
         )
+    }
+
+    fun handleLiveTextChanged(newPageText: String, cursorInPage: Int) {
+        if (pageIdx !in pagesState.indices) return
+        pagesState[pageIdx] = newPageText
+        if (!autoPaginate) return
+
+        val joinedOffset = run {
+            var off = 0
+            for (i in 0 until pageIdx) {
+                off += pagesState[i].length + 2
+            }
+            off + cursorInPage.coerceIn(0, newPageText.length)
+        }
+        val combined = pagesState.joinToString("\n\n")
+        val fSize = StickyPagination.optimalFontSize(newPageText, item.w, item.h, font)
+        val res = StickyPagination.paginateWithCursor(
+            fullText = combined,
+            cursorOffset = joinedOffset,
+            stickyW = item.w,
+            stickyH = item.h,
+            fontSize = fSize,
+            font = font,
+        )
+        if (res.pages.size != pagesState.size || res.pageIndex != pageIdx) {
+            pagesState.clear()
+            pagesState.addAll(res.pages.ifEmpty { listOf("") })
+            pageIdx = res.pageIndex.coerceIn(0, pagesState.lastIndex)
+            val et = editTextRef
+            val nextTxt = pagesState.getOrElse(pageIdx) { "" }
+            if (et != null && et.text?.toString() != nextTxt) {
+                suppressWatcher = true
+                et.setText(nextTxt)
+                et.setSelection(res.cursorInPage.coerceIn(0, nextTxt.length))
+                suppressWatcher = false
+            }
+        }
+    }
+
+    fun switchStickyPage(targetIdx: Int) {
+        syncCurrentPageFromEditor()
+        val next = targetIdx.coerceIn(0, (pagesState.size - 1).coerceAtLeast(0))
+        if (next == pageIdx) return
+        pageIdx = next
+        persistLive(nextPageIdx = next)
+    }
+
+    fun addStickyPage() {
+        syncCurrentPageFromEditor()
+        pagesState.add("")
+        pageIdx = pagesState.lastIndex
+        persistLive(nextPageIdx = pageIdx)
+    }
+
+    fun removeCurrentStickyPage() {
+        if (pagesState.size <= 1) return
+        pagesState.removeAt(pageIdx)
+        pageIdx = pageIdx.coerceIn(0, pagesState.lastIndex)
+        persistLive(nextPageIdx = pageIdx)
     }
 
     fun insertChecklistItem() {
         val et = editTextRef
-        val cur = et?.text?.toString() ?: text
+        val cur = et?.text?.toString() ?: activeText
         val sel = (et?.selectionStart ?: cur.length).coerceIn(0, cur.length)
         val prefix = if (sel > 0 && cur[sel - 1] != '\n') "\n- [ ] " else "- [ ] "
         val updated = cur.substring(0, sel) + prefix + cur.substring(sel)
-        text = updated
+        if (pageIdx in pagesState.indices) pagesState[pageIdx] = updated
         if (et != null) {
             suppressWatcher = true
             et.setText(updated)
@@ -1594,7 +1681,7 @@ internal fun InlineStickyNoteEditor(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                             Icon(Icons.Outlined.UnfoldLess, contentDescription = null, Modifier.size(14.dp))
-                            Text("Fold", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                            Text("Pin", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                         }
                     }
                     AppPill(
@@ -1615,27 +1702,28 @@ internal fun InlineStickyNoteEditor(
         canvas?.pageToScreen(edit.page, item.paperBounds)
     }
 
-    val barReservePx = with(density) { 108.dp.toPx() }
+    val barReservePx = with(density) { 142.dp.toPx() }
     val padPx = with(density) { 14.dp.toPx() }
     val availW = areaSize.width.toFloat().coerceAtLeast(260f)
-    val availH = (areaSize.height.toFloat() - barReservePx).coerceAtLeast(200f)
+    val availH = (areaSize.height.toFloat() - barReservePx).coerceAtLeast(210f)
     val maxW = (availW - padPx * 2f).coerceAtLeast(220f)
-    val maxH = (availH - padPx * 2f).coerceAtLeast(180f)
+    val maxH = (availH - padPx * 2f).coerceAtLeast(190f)
 
-    val cardW = (mappedRect?.width() ?: with(density) { 300.dp.toPx() })
-        .coerceIn(minOf(with(density) { 260.dp.toPx() }, maxW), minOf(with(density) { 420.dp.toPx() }, maxW))
-    val cardH = (mappedRect?.height() ?: with(density) { 260.dp.toPx() })
-        .coerceIn(minOf(with(density) { 210.dp.toPx() }, maxH), minOf(with(density) { 400.dp.toPx() }, maxH))
+    val cardW = (mappedRect?.width() ?: with(density) { 320.dp.toPx() })
+        .coerceIn(minOf(with(density) { 276.dp.toPx() }, maxW), minOf(with(density) { 440.dp.toPx() }, maxW))
+    val cardH = (mappedRect?.height() ?: with(density) { 280.dp.toPx() })
+        .coerceIn(minOf(with(density) { 228.dp.toPx() }, maxH), minOf(with(density) { 420.dp.toPx() }, maxH))
     val leftPx = (mappedRect?.left ?: ((availW - cardW) * 0.5f))
         .coerceIn(padPx, (availW - cardW - padPx).coerceAtLeast(padPx))
-    val topPx = (mappedRect?.top ?: ((availH - cardH) * 0.35f))
+    val topPx = (mappedRect?.top ?: ((availH - cardH) * 0.30f))
         .coerceIn(padPx, (availH - cardH - padPx).coerceAtLeast(padPx))
 
     val lum = android.graphics.Color.luminance(color)
-    val isTranslucent = style == "outline" || style == "glass"
+    val isTranslucent = style == "outline" || style == "glass" || style == "tinted"
     val cardFill = when (style) {
         "outline" -> if (darkUi) Color(0xF2181C24) else Color(0xFAFFFFFF)
-        "glass" -> Color(color).copy(alpha = 0.62f)
+        "glass" -> Color(color).copy(alpha = 0.54f)
+        "tinted" -> Color(color).copy(alpha = 0.72f)
         else -> Color(color)
     }
     val fgColor = if (isTranslucent) {
@@ -1649,27 +1737,28 @@ internal fun InlineStickyNoteEditor(
         if (lum < 0.38f) android.graphics.Color.WHITE else 0xFF1B1F2A.toInt()
     }
     val fgMuted = fgColor.copy(alpha = 0.62f)
-    val cardShape = RoundedCornerShape(16.dp)
-    val barBg = if (darkUi) Color(0xF51D2029) else Color(0xFAFFFFFF)
+    val cardShape = RoundedCornerShape(18.dp)
+    val barBg = if (darkUi) Color(0xF61A1E28) else Color(0xFAFFFFFF)
     val barFg = if (darkUi) Color(0xFFF3F5F8) else Color(0xFF1A1F28)
     val barBorder = if (darkUi) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.10f)
+    val presets = remember { settingsStore.stickyPresets() }
 
     Box(Modifier.fillMaxSize()) {
-        // Tap outside to save & close
+        // Tap outside to save & collapse to Notein pin (unless locked open)
         Box(
             Modifier
                 .fillMaxSize()
-                .pointerInput(edit) {
-                    detectTapGestures { commitAndClose() }
+                .pointerInput(edit, pinned) {
+                    detectTapGestures { commitAndClose(forceCollapsed = if (pinned) false else true) }
                 },
         )
 
-        // Direct on-page colored sticky note card
+        // Notein floating pop-up sticky card
         Column(
             modifier = Modifier
                 .offset { IntOffset(leftPx.roundToInt(), topPx.roundToInt()) }
                 .size(with(density) { cardW.toDp() }, with(density) { cardH.toDp() })
-                .shadow(14.dp, cardShape)
+                .shadow(16.dp, cardShape)
                 .clip(cardShape)
                 .background(cardFill)
                 .border(
@@ -1682,7 +1771,7 @@ internal fun InlineStickyNoteEditor(
                     indication = null,
                 ) {},
         ) {
-            // Sticky header: Title + Type/Write + Fold + Done
+            // Notein card header: Title + Pin/Lock + Collapse to Pin + Done
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1694,7 +1783,7 @@ internal fun InlineStickyNoteEditor(
                 Box(modifier = Modifier.weight(1f)) {
                     if (title.isBlank()) {
                         Text(
-                            "Title…",
+                            "Sticky note…",
                             style = MaterialTheme.typography.titleSmall,
                             color = fgMuted,
                             fontWeight = FontWeight.Medium,
@@ -1714,7 +1803,7 @@ internal fun InlineStickyNoteEditor(
                 }
                 Icon(
                     if (pinned) Icons.Outlined.Lock else Icons.Outlined.LockOpen,
-                    contentDescription = if (pinned) "Unlock" else "Lock",
+                    contentDescription = if (pinned) "Unlock sticky" else "Pin open",
                     tint = if (pinned) Color(0xFFC2410C) else fgMuted,
                     modifier = Modifier
                         .size(18.dp)
@@ -1725,7 +1814,7 @@ internal fun InlineStickyNoteEditor(
                 )
                 Icon(
                     Icons.Outlined.UnfoldLess,
-                    contentDescription = "Fold sticky",
+                    contentDescription = "Collapse to pin",
                     tint = fgColor,
                     modifier = Modifier
                         .size(19.dp)
@@ -1737,11 +1826,11 @@ internal fun InlineStickyNoteEditor(
                     tint = fgColor,
                     modifier = Modifier
                         .size(20.dp)
-                        .clickable { commitAndClose() },
+                        .clickable { commitAndClose(forceCollapsed = false) },
                 )
             }
 
-            // Editable sticky body directly on the colored paper
+            // Active sticky page body editor
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1765,11 +1854,11 @@ internal fun InlineStickyNoteEditor(
                             isCursorVisible = true
                             isVerticalScrollBarEnabled = true
                             hint = "Write a note…"
-                            setText(text)
-                            setSelection(text.length)
+                            setText(activeText)
+                            setSelection(activeText.length)
                             setOnKeyListener { _, keyCode, event ->
                                 if (event.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_ESCAPE) {
-                                    commitAndClose()
+                                    commitAndClose(forceCollapsed = false)
                                     return@setOnKeyListener true
                                 }
                                 false
@@ -1779,7 +1868,8 @@ internal fun InlineStickyNoteEditor(
                                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
                                 override fun afterTextChanged(s: Editable?) {
                                     if (suppressWatcher) return
-                                    text = s?.toString() ?: ""
+                                    val cur = s?.toString() ?: ""
+                                    handleLiveTextChanged(cur, selectionStart.coerceIn(0, cur.length))
                                 }
                             })
                             editTextRef = this
@@ -1797,23 +1887,97 @@ internal fun InlineStickyNoteEditor(
                         }
                     },
                     update = { et ->
-                        et.typeface = StickyPagination.resolveTypeface(item.font)
-                        et.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                        et.typeface = StickyPagination.resolveTypeface(font)
+                        et.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
                         et.setTextColor(fgArgb)
                         et.setHintTextColor((fgArgb and 0x00FFFFFF) or (0x80 shl 24))
-                        et.setLineSpacing(0f, 1.18f)
-                        if (et.text?.toString() != text) {
+                        et.setLineSpacing(0f, 1.15f)
+                        if (et.text?.toString() != activeText) {
                             suppressWatcher = true
-                            et.setText(text)
-                            et.setSelection(text.length.coerceAtLeast(0))
+                            et.setText(activeText)
+                            et.setSelection(activeText.length.coerceAtLeast(0))
                             suppressWatcher = false
                         }
                     },
                 )
             }
+
+            // Notein multi-page sticky pagination footer right on the floating card
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color.Black.copy(alpha = 0.055f))
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    IconButton(
+                        onClick = { switchStickyPage(pageIdx - 1) },
+                        enabled = pageIdx > 0,
+                        modifier = Modifier.size(26.dp),
+                    ) {
+                        Icon(
+                            Icons.Filled.ChevronLeft,
+                            contentDescription = "Previous sticky page",
+                            tint = if (pageIdx > 0) fgColor else fgMuted.copy(alpha = 0.35f),
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                    Text(
+                        "${pageIdx + 1} / ${pagesState.size}",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = fgColor,
+                    )
+                    IconButton(
+                        onClick = { switchStickyPage(pageIdx + 1) },
+                        enabled = pageIdx < pagesState.lastIndex,
+                        modifier = Modifier.size(26.dp),
+                    ) {
+                        Icon(
+                            Icons.Filled.ChevronRight,
+                            contentDescription = "Next sticky page",
+                            tint = if (pageIdx < pagesState.lastIndex) fgColor else fgMuted.copy(alpha = 0.35f),
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                    IconButton(
+                        onClick = { addStickyPage() },
+                        modifier = Modifier.size(26.dp),
+                    ) {
+                        Icon(Icons.Outlined.Add, contentDescription = "Add sticky page", tint = fgColor, modifier = Modifier.size(15.dp))
+                    }
+                    if (pagesState.size > 1) {
+                        IconButton(
+                            onClick = { removeCurrentStickyPage() },
+                            modifier = Modifier.size(26.dp),
+                        ) {
+                            Icon(Icons.Outlined.Remove, contentDescription = "Remove sticky page", tint = fgMuted, modifier = Modifier.size(14.dp))
+                        }
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (autoPaginate) fgColor.copy(alpha = 0.14f) else Color.Transparent)
+                        .clickable { autoPaginate = !autoPaginate }
+                        .padding(horizontal = 7.dp, vertical = 3.dp),
+                ) {
+                    Text(
+                        if (autoPaginate) "Auto-flow" else "Manual",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Medium,
+                        color = fgColor,
+                    )
+                }
+            }
         }
 
-        // Bottom compact sticky formatting bar above keyboard
+        // Bottom compact Notein sticky formatting bar above keyboard
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -1826,7 +1990,49 @@ internal fun InlineStickyNoteEditor(
                 .padding(horizontal = 10.dp, vertical = 7.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            // Row 1: Colors + Style chips
+            if (showPresets) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    presets.forEach { preset ->
+                        val active = color == preset.color && style == preset.style && font == preset.font
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(preset.color).copy(alpha = 0.25f))
+                                .border(
+                                    width = if (active) 1.5.dp else 1.dp,
+                                    color = if (active) ProButtonPalette.ElectricBlue else barBorder,
+                                    shape = RoundedCornerShape(10.dp),
+                                )
+                                .clickable {
+                                    color = preset.color
+                                    style = preset.style
+                                    font = preset.font
+                                    persistLive(nextColor = preset.color, nextStyle = preset.style, nextFont = preset.font)
+                                }
+                                .padding(horizontal = 9.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(11.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(preset.color))
+                                    .border(0.8.dp, Color.Black.copy(alpha = 0.2f), CircleShape),
+                            )
+                            Text(preset.name, style = MaterialTheme.typography.labelSmall, color = barFg, fontWeight = FontWeight.Medium)
+                        }
+                    }
+                }
+            }
+
+            // Row 1: Colors + Font switcher + Style chips
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1853,7 +2059,29 @@ internal fun InlineStickyNoteEditor(
                     )
                 }
                 Box(Modifier.width(1.dp).height(18.dp).background(barBorder))
-                listOf("classic" to "Plain", "lined" to "Lined", "grid" to "Grid", "dotted" to "Dots", "glass" to "Glass", "outline" to "Outline").forEach { (key, label) ->
+                listOf("SANS" to "Sans", "SERIF" to "Serif", "MONO" to "Mono", "HAND" to "Hand").forEach { (key, label) ->
+                    val sel = font.equals(key, ignoreCase = true)
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (sel) ProButtonPalette.ElectricBlue.copy(alpha = 0.16f) else Color.Transparent)
+                            .border(1.dp, if (sel) ProButtonPalette.ElectricBlue else barBorder, RoundedCornerShape(8.dp))
+                            .clickable {
+                                font = key
+                                persistLive(nextFont = key)
+                            }
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                    ) {
+                        Text(
+                            label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (sel) ProButtonPalette.ElectricBlue else barFg,
+                            fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+                        )
+                    }
+                }
+                Box(Modifier.width(1.dp).height(18.dp).background(barBorder))
+                listOf("classic" to "Plain", "lined" to "Lined", "grid" to "Grid", "dotted" to "Dots", "glass" to "Glass", "tinted" to "Tinted", "outline" to "Outline").forEach { (key, label) ->
                     val sel = style == key
                     Box(
                         modifier = Modifier
@@ -1876,15 +2104,16 @@ internal fun InlineStickyNoteEditor(
                 }
             }
 
-            // Row 2: Actions (Write on sticky, Checklist, Duplicate, Delete, Done)
+            // Row 2: Actions (Write, Checklist, Presets, Duplicate, Delete, Done)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Row(
+                    modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Row(
                         modifier = Modifier
@@ -1917,6 +2146,18 @@ internal fun InlineStickyNoteEditor(
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
+                            .background(if (showPresets) ProButtonPalette.ElectricBlue.copy(alpha = 0.14f) else Color.Transparent)
+                            .clickable { showPresets = !showPresets }
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(Icons.Outlined.Palette, null, Modifier.size(15.dp), tint = if (showPresets) ProButtonPalette.ElectricBlue else barFg)
+                        Text("Presets", style = MaterialTheme.typography.labelSmall, color = if (showPresets) ProButtonPalette.ElectricBlue else barFg, fontWeight = FontWeight.Medium)
+                    }
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
                             .clickable {
                                 persistLive()
                                 vm.duplicateSticky()
@@ -1926,7 +2167,7 @@ internal fun InlineStickyNoteEditor(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Icon(Icons.Outlined.ContentCopy, null, Modifier.size(14.dp), tint = barFg)
-                        Text("Duplicate", style = MaterialTheme.typography.labelSmall, color = barFg, fontWeight = FontWeight.Medium)
+                        Text("Copy", style = MaterialTheme.typography.labelSmall, color = barFg, fontWeight = FontWeight.Medium)
                     }
                 }
                 Row(
@@ -1968,7 +2209,7 @@ internal fun InlineStickyNoteEditor(
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
                             .background(ProButtonPalette.ElectricBlue)
-                            .clickable { commitAndClose() }
+                            .clickable { commitAndClose(forceCollapsed = false) }
                             .padding(horizontal = 12.dp, vertical = 5.dp),
                     ) {
                         Text("Done", style = MaterialTheme.typography.labelSmall, color = Color.White, fontWeight = FontWeight.SemiBold)
@@ -2658,437 +2899,6 @@ internal fun WebLinkDialog(vm: EditorViewModel, edit: EditorViewModel.WebLinkEdi
     )
 }
 
-private val TableAccentPalette = listOf(
-    0xFF2563EB.toInt(),
-    0xFF0F766E.toInt(),
-    0xFF7C3AED.toInt(),
-    0xFFDC2626.toInt(),
-    0xFFD97706.toInt(),
-    0xFF334155.toInt(),
-    0xFF059669.toInt(),
-    0xFFDB2777.toInt(),
-)
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun AddTableDialog(
-    defaultColor: Int,
-    onDismiss: () -> Unit,
-    onCreate: (rows: Int, cols: Int, headerRow: Boolean, color: Int, cells: List<String>) -> Unit,
-) {
-    var selectedPresetId by remember { mutableStateOf("blank") }
-    var rows by remember { mutableIntStateOf(4) }
-    var cols by remember { mutableIntStateOf(3) }
-    var headerRow by remember { mutableStateOf(true) }
-    var color by remember { mutableIntStateOf(defaultColor) }
-    var presetCells by remember { mutableStateOf<List<String>>(emptyList()) }
-    val accent = Color(color)
-
-    AppDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.TableChart, contentDescription = null, tint = accent, modifier = Modifier.size(22.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Insert Table")
-            }
-        },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("PRESETS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    BUILT_IN_TABLE_PRESETS.forEach { preset ->
-                        com.pronotes.app.ui.AppChip(
-                            selected = selectedPresetId == preset.id,
-                            onClick = {
-                                selectedPresetId = preset.id
-                                rows = preset.rows
-                                cols = preset.cols
-                                headerRow = preset.headerRow
-                                color = preset.color
-                                presetCells = preset.cells
-                            },
-                            label = preset.label,
-                        )
-                    }
-                }
-                Text(
-                    "Works on both notebooks and PDFs. Write directly on cells with your pen or tap any cell to type.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                // Mini live table preview
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .border(1.2.dp, accent.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerLowest),
-                ) {
-                    val previewRows = rows.coerceAtMost(6)
-                    val previewCols = cols.coerceAtMost(6)
-                    repeat(previewRows) { r ->
-                        val isHdr = headerRow && r == 0
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .height(if (isHdr) 22.dp else 18.dp)
-                                .background(
-                                    when {
-                                        isHdr -> accent.copy(alpha = 0.20f)
-                                        r % 2 == 1 -> accent.copy(alpha = 0.05f)
-                                        else -> Color.Transparent
-                                    },
-                                ),
-                        ) {
-                            repeat(previewCols) { c ->
-                                val cellPreview = presetCells.getOrNull(r * cols + c).orEmpty()
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxSize()
-                                        .border(0.5.dp, accent.copy(alpha = 0.28f))
-                                        .padding(horizontal = 3.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    if (cellPreview.isNotBlank()) {
-                                        Text(
-                                            cellPreview,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = if (isHdr) FontWeight.Bold else FontWeight.Normal,
-                                            maxLines = 1,
-                                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isHdr) 0.9f else 0.72f),
-                                        )
-                                    } else if (isHdr) {
-                                        Box(
-                                            Modifier
-                                                .fillMaxWidth(0.5f)
-                                                .height(3.dp)
-                                                .clip(CircleShape)
-                                                .background(accent.copy(alpha = 0.55f)),
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                // Rows & Columns steppers
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    TableStepper("Rows", rows, 2, 14, Modifier.weight(1f)) {
-                        rows = it
-                        selectedPresetId = "custom"
-                    }
-                    TableStepper("Columns", cols, 2, 8, Modifier.weight(1f)) {
-                        cols = it
-                        selectedPresetId = "custom"
-                    }
-                }
-                // Header row toggle
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Header row", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                        Text("Tinted bold top row", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    androidx.compose.material3.Switch(checked = headerRow, onCheckedChange = { headerRow = it })
-                }
-                Text("ACCENT COLOUR", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    TableAccentPalette.forEach { c -> Swatch(c, c == color, 22) { color = c } }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { onCreate(rows, cols, headerRow, color, presetCells) }) {
-                Text("Insert Table")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        },
-    )
-}
-
-@Composable
-private fun TableStepper(
-    label: String,
-    value: Int,
-    min: Int,
-    max: Int,
-    modifier: Modifier = Modifier,
-    onChange: (Int) -> Unit,
-) {
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            IconButton(onClick = { if (value > min) onChange(value - 1) }, enabled = value > min, modifier = Modifier.size(32.dp)) {
-                Icon(Icons.Outlined.Remove, contentDescription = "Decrease $label", modifier = Modifier.size(18.dp))
-            }
-            Text("$value", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            IconButton(onClick = { if (value < max) onChange(value + 1) }, enabled = value < max, modifier = Modifier.size(32.dp)) {
-                Icon(Icons.Outlined.Add, contentDescription = "Increase $label", modifier = Modifier.size(18.dp))
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun TableEditorDialog(
-    edit: EditorViewModel.TableEdit,
-    onSave: (TableItem) -> Unit,
-    onDelete: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var rows by remember(edit) { mutableIntStateOf(edit.item.rows) }
-    var cols by remember(edit) { mutableIntStateOf(edit.item.cols) }
-    var headerRow by remember(edit) { mutableStateOf(edit.item.headerRow) }
-    var color by remember(edit) { mutableIntStateOf(edit.item.color) }
-    val cells = remember(edit) {
-        mutableStateListOf<String>().apply {
-            val total = edit.item.rows * edit.item.cols
-            for (i in 0 until total) add(edit.item.cells.getOrElse(i) { "" })
-        }
-    }
-    var selRow by remember(edit) { mutableIntStateOf(edit.row.coerceIn(0, (edit.item.rows - 1).coerceAtLeast(0))) }
-    var selCol by remember(edit) { mutableIntStateOf(edit.col.coerceIn(0, (edit.item.cols - 1).coerceAtLeast(0))) }
-
-    fun cellIndex(r: Int, c: Int): Int = r * cols + c
-    fun cellValue(r: Int, c: Int): String = cells.getOrElse(cellIndex(r, c)) { "" }
-    fun setCellValue(r: Int, c: Int, value: String) {
-        val idx = cellIndex(r, c)
-        if (idx in cells.indices) cells[idx] = value
-    }
-
-    fun addRow() {
-        if (rows >= 20) return
-        repeat(cols) { cells.add("") }
-        rows++
-        selRow = rows - 1
-    }
-
-    fun removeRow() {
-        if (rows <= 1) return
-        repeat(cols) { if (cells.isNotEmpty()) cells.removeAt(cells.lastIndex) }
-        rows--
-        selRow = selRow.coerceIn(0, rows - 1)
-    }
-
-    fun addCol() {
-        if (cols >= 12) return
-        val next = ArrayList<String>(rows * (cols + 1))
-        for (r in 0 until rows) {
-            for (c in 0 until cols) next.add(cellValue(r, c))
-            next.add("")
-        }
-        cells.clear()
-        cells.addAll(next)
-        cols++
-        selCol = cols - 1
-    }
-
-    fun removeCol() {
-        if (cols <= 1) return
-        val next = ArrayList<String>(rows * (cols - 1))
-        for (r in 0 until rows) {
-            for (c in 0 until cols - 1) next.add(cellValue(r, c))
-        }
-        cells.clear()
-        cells.addAll(next)
-        cols--
-        selCol = selCol.coerceIn(0, cols - 1)
-    }
-
-    fun stepCell(delta: Int) {
-        val total = (rows * cols).coerceAtLeast(1)
-        val next = ((selRow * cols + selCol) + delta + total) % total
-        selRow = next / cols
-        selCol = next % cols
-    }
-
-    val accent = Color(color)
-    val activeIdx = cellIndex(selRow, selCol)
-    val activeText = cells.getOrElse(activeIdx) { "" }
-    val activeLabel = if (headerRow && selRow == 0) "Header ${selCol + 1}" else "Row ${selRow + 1} · Col ${selCol + 1}"
-
-    AppDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.TableChart, contentDescription = null, tint = accent, modifier = Modifier.size(22.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Edit Table", Modifier.weight(1f))
-                Text(
-                    "${rows}×${cols}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                // Interactive mini-table grid: tap any cell to select and type
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 210.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .border(1.2.dp, accent.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerLowest)
-                        .horizontalScroll(rememberScrollState())
-                        .verticalScroll(rememberScrollState()),
-                ) {
-                    Column {
-                        for (r in 0 until rows) {
-                            val isHdr = headerRow && r == 0
-                            Row {
-                                for (c in 0 until cols) {
-                                    val isSel = r == selRow && c == selCol
-                                    val txt = cellValue(r, c)
-                                    Box(
-                                        modifier = Modifier
-                                            .width(96.dp)
-                                            .height(38.dp)
-                                            .background(
-                                                when {
-                                                    isSel -> accent.copy(alpha = 0.22f)
-                                                    isHdr -> accent.copy(alpha = 0.12f)
-                                                    r % 2 == 1 -> accent.copy(alpha = 0.04f)
-                                                    else -> Color.Transparent
-                                                },
-                                            )
-                                            .border(
-                                                width = if (isSel) 2.dp else 0.5.dp,
-                                                color = if (isSel) accent else accent.copy(alpha = 0.28f),
-                                            )
-                                            .clickable {
-                                                selRow = r
-                                                selCol = c
-                                            }
-                                            .padding(horizontal = 6.dp, vertical = 4.dp),
-                                        contentAlignment = Alignment.CenterStart,
-                                    ) {
-                                        Text(
-                                            text = txt.ifBlank { if (isHdr) "H${c + 1}" else "·" },
-                                            maxLines = 1,
-                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            fontWeight = if (isHdr || isSel) FontWeight.SemiBold else FontWeight.Normal,
-                                            color = if (txt.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-                                            else MaterialTheme.colorScheme.onSurface,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Active cell keyboard input + Prev/Next navigation
-                OutlinedTextField(
-                    value = activeText,
-                    onValueChange = { setCellValue(selRow, selCol, it) },
-                    label = { Text(activeLabel) },
-                    placeholder = { Text("Type cell text…") },
-                    minLines = 1,
-                    maxLines = 3,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    TextButton(onClick = { stepCell(-1) }, modifier = Modifier.weight(1f)) {
-                        Text("← Prev Cell")
-                    }
-                    TextButton(onClick = { stepCell(1) }, modifier = Modifier.weight(1f)) {
-                        Text("Next Cell →")
-                    }
-                }
-
-                // Row & Column quick structure controls
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    TextButton(onClick = { addRow() }, enabled = rows < 20, modifier = Modifier.weight(1f)) {
-                        Text("+ Row")
-                    }
-                    TextButton(onClick = { removeRow() }, enabled = rows > 1, modifier = Modifier.weight(1f)) {
-                        Text("− Row")
-                    }
-                    TextButton(onClick = { addCol() }, enabled = cols < 12, modifier = Modifier.weight(1f)) {
-                        Text("+ Col")
-                    }
-                    TextButton(onClick = { removeCol() }, enabled = cols > 1, modifier = Modifier.weight(1f)) {
-                        Text("− Col")
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("Header row", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                    androidx.compose.material3.Switch(checked = headerRow, onCheckedChange = { headerRow = it })
-                }
-
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    TableAccentPalette.forEach { c -> Swatch(c, c == color, 20) { color = c } }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    val rowScale = rows.toFloat() / edit.item.rows.coerceAtLeast(1)
-                    val colScale = cols.toFloat() / edit.item.cols.coerceAtLeast(1)
-                    val nextW = (edit.item.w * colScale).coerceIn(220f, 1120f)
-                    val nextH = (edit.item.h * rowScale).coerceIn(96f, 1400f)
-                    onSave(
-                        edit.item.copy(
-                            rows = rows,
-                            cols = cols,
-                            w = nextW,
-                            h = nextH,
-                            cells = cells.toList(),
-                            color = color,
-                            headerRow = headerRow,
-                        ),
-                    )
-                },
-            ) {
-                Text("Save")
-            }
-        },
-        dismissButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = onDelete) {
-                    Text("Delete", color = MaterialTheme.colorScheme.error)
-                }
-                TextButton(onClick = onDismiss) {
-                    Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        },
-    )
-}
 
 @androidx.annotation.RequiresApi(29)
 private object Api29EditTextHelper {

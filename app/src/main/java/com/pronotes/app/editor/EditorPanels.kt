@@ -1,6 +1,7 @@
 package com.pronotes.app.editor
 
 import com.pronotes.app.ui.craftElement
+import com.pronotes.app.ui.craftTouchWave
 
 import android.graphics.Bitmap
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -171,6 +172,7 @@ internal fun TabStrip(
         val homeInteraction = remember { MutableInteractionSource() }
         Box(
             modifier = Modifier
+                .craftTouchWave("tab_strip_home")
                 .defaultMinSize(minWidth = 42.dp, minHeight = 42.dp)
                 .tactilePressScale(homeInteraction, pressedScale = 0.90f)
                 .clip(CircleShape)
@@ -206,6 +208,7 @@ internal fun TabStrip(
                 val labelColor = if (sel) fgColor else mutedFg
                 Row(
                     modifier = Modifier
+                        .craftTouchWave("tab_$id")
                         .height(if (sel) 38.dp else 34.dp)
                         .widthIn(min = 126.dp, max = 240.dp)
                         .clip(shape)
@@ -245,6 +248,7 @@ internal fun TabStrip(
         val addInteraction = remember { MutableInteractionSource() }
         Box(
             modifier = Modifier
+                .craftTouchWave("tab_strip_add")
                 .defaultMinSize(minWidth = 42.dp, minHeight = 42.dp)
                 .tactilePressScale(addInteraction, pressedScale = 0.90f)
                 .clip(CircleShape)
@@ -1480,7 +1484,7 @@ internal fun VoiceRecordingFloatingPill(
                     Spacer(Modifier.weight(1f))
                     IconButton(
                         onClick = { vm.bookmarkVoiceRecording() },
-                        modifier = Modifier.size(32.dp),
+                        modifier = Modifier.craftTouchWave("voice_bm").size(32.dp),
                     ) {
                         Icon(
                             Icons.Outlined.BookmarkAdd,
@@ -1491,7 +1495,7 @@ internal fun VoiceRecordingFloatingPill(
                     }
                     IconButton(
                         onClick = { vm.toggleVoiceRecordingPause() },
-                        modifier = Modifier.size(32.dp),
+                        modifier = Modifier.craftTouchWave("voice_pause").size(32.dp),
                     ) {
                         Icon(
                             if (rec.isPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
@@ -1512,7 +1516,7 @@ internal fun VoiceRecordingFloatingPill(
                     }
                     IconButton(
                         onClick = { vm.cancelVoiceRecording() },
-                        modifier = Modifier.size(28.dp),
+                        modifier = Modifier.craftTouchWave("voice_close").size(28.dp),
                     ) {
                         Icon(Icons.Filled.Close, contentDescription = "Discard recording", tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(16.dp))
                     }
@@ -1630,6 +1634,7 @@ internal fun AudioReplayFloatingPlayer(
                     IconButton(
                         onClick = { vm.toggleVoicePlayback(m) },
                         modifier = Modifier
+                            .craftTouchWave("replay_play")
                             .size(34.dp)
                             .clip(CircleShape)
                             .background(Color(0xFFF59E0B)),
@@ -1643,7 +1648,7 @@ internal fun AudioReplayFloatingPlayer(
                     }
                     IconButton(
                         onClick = { vm.restartAudioReplay() },
-                        modifier = Modifier.size(30.dp),
+                        modifier = Modifier.craftTouchWave("replay_restart").size(30.dp),
                     ) {
                         Icon(
                             Icons.Outlined.Replay,
@@ -1680,6 +1685,7 @@ internal fun AudioReplayFloatingPlayer(
                     }
                     TextButton(
                         onClick = { vm.setVoicePlaybackSpeed(nextSpd) },
+                        modifier = Modifier.craftTouchWave("replay_speed"),
                         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                     ) {
                         Text(
@@ -1691,7 +1697,7 @@ internal fun AudioReplayFloatingPlayer(
                     }
                     IconButton(
                         onClick = { vm.stopAudioReplay() },
-                        modifier = Modifier.size(28.dp),
+                        modifier = Modifier.craftTouchWave("replay_close").size(28.dp),
                     ) {
                         Icon(
                             Icons.Filled.Close,

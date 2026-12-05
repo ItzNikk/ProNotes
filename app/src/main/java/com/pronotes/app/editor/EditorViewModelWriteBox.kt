@@ -250,6 +250,8 @@ fun EditorViewModel.clipTextAsPageItem(snippet: String, sourceTitle: String = ""
 fun EditorViewModel.importFilesIntoCurrent(uris: List<Uri>) {
     if (uris.isEmpty()) return
     viewModelScope.launch {
+        setLoader("Importing files\u2026")
+        try {
         var addedPages = 0
         var addedImages = 0
         var failed = 0
@@ -276,20 +278,20 @@ fun EditorViewModel.importFilesIntoCurrent(uris: List<Uri>) {
                                     PdfRenderer(pfd).use { doc ->
                                         for (i in 0 until doc.pageCount) {
                                             doc.openPage(i).use { pdfPage ->
-                                                val pw = 1240
-                                                val ph = (pw * pdfPage.height / pdfPage.width.coerceAtLeast(1)).coerceIn(400, 2600)
+                                                val pw = 2400
+                                                val ph = (pw * pdfPage.height / pdfPage.width.coerceAtLeast(1)).coerceIn(400, 4800)
                                                 val bmp = Bitmap.createBitmap(pw, ph, Bitmap.Config.ARGB_8888)
                                                 bmp.eraseColor(Color.WHITE)
                                                 val imgName = "pdf_${UUID.randomUUID().toString().take(8)}.png"
                                                 val outFile = File(repo.noteDir(noteId), imgName)
                                                 try {
                                                     pdfPage.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                                                    outFile.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 90, it) }
+                                                    outFile.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
                                                 } finally {
                                                     bmp.recycle()
                                                 }
                                                 val w = 1000f
-                                                val h = (1000f * ph / pw.toFloat()).coerceIn(600f, 2200f)
+                                                val h = (1000f * ph / pw.toFloat()).coerceAtLeast(240f)
                                                 importedPages += Page(
                                                     id = UUID.randomUUID().toString(),
                                                     width = w,
@@ -345,6 +347,9 @@ fun EditorViewModel.importFilesIntoCurrent(uris: List<Uri>) {
             else -> "Could not import selected file"
         }
         say(msg)
+        } finally {
+            setLoader("")
+        }
     }
 }
 
@@ -630,10 +635,18 @@ fun EditorViewModel.clearPageAll() {
     val idx = pageIndex
     val p = pages.getOrNull(idx) ?: return
     if (p.items.isEmpty()) return
+    val keptLocked = p.items.filter { it.isLocked }
+    if (keptLocked.size == p.items.size) {
+        say("All items on this page are locked — unlock them in Lasso first")
+        return
+    }
     beginEdit(idx)
-    applyItems(idx, emptyList())
+    applyItems(idx, keptLocked)
     onSelection(-1, emptySet(), null)
     activeWriteBoxId = null
     activeMindNodeId = null
-    say("Cleared page ${idx + 1}")
+    say(
+        if (keptLocked.isNotEmpty()) "Cleared page ${idx + 1} (${keptLocked.size} locked kept)"
+        else "Cleared page ${idx + 1}",
+    )
 }
