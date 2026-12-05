@@ -2,6 +2,13 @@
 
 All notable changes to Pro Notes are documented here.
 
+## v21.4.4 - 2026-12-05
+
+- Handle legacy S Pen button events delivered during touch and active strokes.
+- Combine offline and downloaded-model handwriting candidates for math. Keep model downloads optional and disable automatic solving by default for new installs.
+- Refine the ink fade and add a position-only reset in Workbench.
+
+
 ## v21.4.3 - 2026-12-05
 
 - Route held S Pen erasing ahead of selection transforms, ink links, and circle-to-lasso. Handle button presses during contact.

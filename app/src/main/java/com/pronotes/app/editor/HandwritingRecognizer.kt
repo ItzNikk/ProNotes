@@ -282,6 +282,7 @@ object HandwritingRecognizer {
         languageTag: String = "en-US",
         allowFallback: Boolean = true,
         singleLine: Boolean = false,
+        mathMode: Boolean = false,
     ): HandwritingRecognitionResult = withContext(Dispatchers.Default) {
         runCatching {
             val cleaned = preprocessStrokes(strokes)
@@ -343,6 +344,7 @@ object HandwritingRecognizer {
                 languageTag = languageTag,
                 allowFallback = allowFallback,
                 boostSymbols = isLatinOrMathFriendly,
+                mathMode = mathMode,
             )
         }.getOrElse {
             HandwritingRecognitionResult("")
@@ -357,6 +359,7 @@ object HandwritingRecognizer {
         languageTag: String,
         allowFallback: Boolean,
         boostSymbols: Boolean,
+        mathMode: Boolean = false,
     ): HandwritingRecognitionResult {
         // Compute direct geometric symbol evidence for short symbol/math clusters (1..4 strokes)
         val geoHit = if (boostSymbols && strokes.size in 1..4) {
@@ -370,6 +373,7 @@ object HandwritingRecognizer {
             writingHeight = writingHeight,
             preContext = preContext,
             languageTag = languageTag,
+            downloadIfMissing = !mathMode,
         )
         if (mlResult != null && mlResult.candidates.isNotEmpty()) {
             val reranked = rerankAndNormalizeCandidates(
@@ -383,7 +387,9 @@ object HandwritingRecognizer {
             if (best.isNotBlank()) {
                 return HandwritingRecognitionResult(
                     text = best,
-                    candidates = reranked.take(6),
+                    candidates = if (mathMode) (reranked.take(6) +
+                        OfflineStrokeRecognizer.recognizeWithCandidates(strokes).take(4)).distinct()
+                    else reranked.take(6),
                     usedMlKit = true,
                 )
             }
@@ -596,10 +602,13 @@ object HandwritingRecognizer {
         writingHeight: Float,
         preContext: String,
         languageTag: String,
+        downloadIfMissing: Boolean,
     ): HandwritingRecognitionResult? {
         val resolvedTag = findLanguage(languageTag).mlKitTag
-        if (!ensureModelReady(resolvedTag)) return null
         val model = buildModel(resolvedTag) ?: return null
+        val ready = if (downloadIfMissing) ensureModelReady(resolvedTag) else
+            RemoteModelManager.getInstance().isModelDownloaded(model).await()
+        if (!ready) return null
 
         var minX = Float.MAX_VALUE
         var minY = Float.MAX_VALUE

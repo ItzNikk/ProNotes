@@ -40,7 +40,7 @@ data class ToolDefaults(
     val autoScript: String = "CURSIVE",
     val customHandwritingFontPath: String = "",
     val autoHandwriting: Boolean = false,
-    val writeToMath: Boolean = true,
+    val writeToMath: Boolean = false,
     val alignHandwriting: Boolean = true,
     val dynamicBoldHandwriting: Boolean = true,
     val autoSpellCheck: Boolean = true,

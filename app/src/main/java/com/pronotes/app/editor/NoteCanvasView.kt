@@ -1431,7 +1431,12 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
      */
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         recordLastTouchEvent(event)
-        val action = normalizeStylusAction(event)
+        val reportedAction = event.actionMasked
+        if (reportedAction == MotionEvent.ACTION_BUTTON_PRESS || reportedAction == MotionEvent.ACTION_BUTTON_RELEASE) {
+            if (isStylusPointer(event, 0)) return dispatchGenericMotionEvent(event)
+        }
+        val action = if (stylusPointer != -1 && reportedAction in listOf(211, 215))
+            MotionEvent.ACTION_MOVE else normalizeStylusAction(event)
         if (action == event.actionMasked && action in MotionEvent.ACTION_DOWN..MotionEvent.ACTION_POINTER_UP) {
             predictor?.record(event)
         }

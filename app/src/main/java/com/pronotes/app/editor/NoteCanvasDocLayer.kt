@@ -741,7 +741,8 @@ internal class NoteCanvasDocLayer(
                 }
                 val edge = equationBounds.left + equationBounds.width() * (sweep / 0.7f).coerceAtMost(1f)
                 canvas.clipRect(equationBounds.left, equationBounds.top, edge, equationBounds.bottom)
-                orangeInk.alpha = (255 * ((1f - sweep) / 0.3f).coerceIn(0f, 1f)).roundToInt()
+                val remaining = 255 - (revealItemId?.let(r.textRevealAlpha::get) ?: 255)
+                orangeInk.alpha = remaining
                 canvas.saveLayer(equationBounds, orangeInk)
                 r.drawItems(canvas, equationInk, m)
                 canvas.restoreToCount(save)

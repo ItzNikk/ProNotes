@@ -364,6 +364,9 @@ private fun WorkbenchControls(screen: CraftScreen) {
                 TextButton(onClick = { screen.save(selected, style.copy(hidden = !style.hidden)) }) {
                     Text(if (style.hidden) "Show" else "Hide")
                 }
+                TextButton(onClick = {
+                    screen.save(selected, style.copy(x = 0f, y = 0f))
+                }) { Text("Center on original position") }
                 TextButton(onClick = { screen.save(selected, ElementStyle()) }) { Text("Reset") }
                 val group = screen.groups.entries.firstOrNull { selected in it.value }
                 if (group != null) {

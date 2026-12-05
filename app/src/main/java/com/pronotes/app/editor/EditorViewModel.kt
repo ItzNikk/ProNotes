@@ -1574,11 +1574,12 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
                 writingHeight = union.height().coerceAtLeast(48f),
                 languageTag = settingsFlow.value.toolDefaults.handwritingLanguage,
                 singleLine = true,
+                mathMode = true,
             )
         }.getOrNull() ?: return emptyList()
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
         return (sequenceOf(res.text) + res.candidates.asSequence()).filter { it.isNotBlank() }
-            .distinct().take(5).toList()
+            .distinct().take(10).toList()
     }
 
     internal fun extractTimedStrokes(
