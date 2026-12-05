@@ -47,8 +47,12 @@ internal fun NoteCanvasView.handleFingers(e: MotionEvent, action: Int) {
                     Triple(pi, resizeHit, Triple(lx, ly, true))
                 } else {
                     val s = stickies.lastOrNull {
-                        val headerButtonsW = StickyHitZones.headerButtonsWidth(it.raw.width())
-                        it.bounds.contains(lx, ly) && (it.collapsed || (ly <= it.raw.top + StickyHitZones.HEADER_HIT_HEIGHT && lx < it.raw.right - headerButtonsW))
+                        if (it.collapsed) {
+                            StickyHitZones.collapsedHitRect(it.raw, scale).contains(lx, ly)
+                        } else {
+                            val headerButtonsW = StickyHitZones.headerButtonsWidth(it.raw.width())
+                            it.bounds.contains(lx, ly) && ly <= it.raw.top + StickyHitZones.HEADER_HIT_HEIGHT && lx < it.raw.right - headerButtonsW
+                        }
                     }
                     if (s != null) Triple(pi, s, Triple(lx, ly, false)) else null
                 }
@@ -77,7 +81,7 @@ internal fun NoteCanvasView.handleFingers(e: MotionEvent, action: Int) {
                 } else {
                     dragStickyResize = false
                     dragStickyActive = false
-                    postDelayed(stickyHoldRunnable, 280L)
+                    postDelayed(stickyHoldRunnable, 175L)
                 }
             } else {
                 // Long-press on PDF text selects it.
@@ -277,16 +281,24 @@ internal fun NoteCanvasView.handleFingers(e: MotionEvent, action: Int) {
                 val pi = pageAt(dx, dy)
                 val (lx, ly) = toLocal(e.x, e.y, pi)
                 val pItems = pages.getOrNull(pi)?.items.orEmpty()
-                val taskSticky = if (!readOnly) pItems.lastOrNull { it is StickyItem && it.bounds.contains(lx, ly) } as StickyItem? else null
-                val hitCollapse = taskSticky != null && (taskSticky.collapsed || StickyHitZones.foldHitRect(taskSticky.raw).contains(lx, ly))
+                val taskSticky = if (!readOnly) pItems.lastOrNull {
+                    it is StickyItem && (if (it.collapsed) StickyHitZones.collapsedHitRect(it.raw, scale).contains(lx, ly) else it.bounds.contains(lx, ly))
+                } as StickyItem? else null
+                val hitCollapse = taskSticky != null && !taskSticky.collapsed && StickyHitZones.foldHitRect(taskSticky.raw).contains(lx, ly)
                 val hitEdit = taskSticky != null && !taskSticky.collapsed && !hitCollapse &&
                     StickyHitZones.editHitRect(taskSticky.raw).contains(lx, ly)
                 val hitPin = taskSticky != null && !taskSticky.collapsed && !hitCollapse && !hitEdit &&
                     (StickyHitZones.pinHitRect(taskSticky.raw)?.contains(lx, ly) == true)
-                val taskIdx = if (!hitCollapse && !hitEdit && !hitPin) {
-                    taskSticky?.let { findStickyChecklistLine(it, lx, ly) }
+                val taskIdx = if (taskSticky != null && !taskSticky.collapsed && !hitCollapse && !hitEdit && !hitPin) {
+                    findStickyChecklistLine(taskSticky, lx, ly)
                 } else null
-                if (taskSticky != null && hitCollapse) {
+                if (taskSticky != null && taskSticky.collapsed) {
+                    // 1-tap on a compact Notein pin opens the sleek floating pop-up note card immediately!
+                    buzz(HapticFeedbackConstants.CLOCK_TICK)
+                    host.onStickyTap(pi, lx, ly, taskSticky)
+                    lastTapTime = 0L
+                    null
+                } else if (taskSticky != null && hitCollapse) {
                     buzz(HapticFeedbackConstants.CLOCK_TICK)
                     host.onStickyToggleCollapse(pi, taskSticky)
                     lastTapTime = 0L

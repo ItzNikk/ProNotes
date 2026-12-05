@@ -1946,7 +1946,7 @@ fun EditorScreen(
                     // Sync canvas hiddenTextItemId / hiddenStickyItemId and close popovers whenever inline text editing starts
                     LaunchedEffect(vm.textEdit, vm.stickyEdit, canvas) {
                         canvas?.editingTextItemId = vm.textEdit?.existing?.id
-                        canvas?.editingStickyItemId = vm.stickyEdit?.item?.id
+                        canvas?.editingStickyItemId = vm.stickyEdit?.item?.takeIf { !it.collapsed }?.id
                         if (vm.textEdit != null || vm.stickyEdit != null) {
                             activePopoverTool = null
                         }

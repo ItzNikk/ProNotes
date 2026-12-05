@@ -20,10 +20,12 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.Search
@@ -37,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -57,12 +60,18 @@ private data class StickyBoardEntry(
     val inkCount: Int,
 )
 
-/** Notein-style Sticky Notes Manager across the notebook: search, color filter, ink count, fold/pin toggles, and tap-to-jump. */
+/**
+ * Notein-inspired Notes & Comments manager across the notebook:
+ * search, status & color filters, Fold All / Expand All actions, quick Copy/Lock/Fold/Delete,
+ * and 1-tap jump to page + open floating pop-up note card.
+ */
 @Composable
 fun StickyBoard(vm: EditorViewModel, onDismiss: () -> Unit) {
     val clipboard = LocalClipboardManager.current
     var query by remember { mutableStateOf("") }
     var colorFilter by remember { mutableStateOf<Int?>(null) }
+    // 0 = All, 1 = Pins (collapsed), 2 = On page (expanded)
+    var stateFilter by remember { mutableIntStateOf(0) }
 
     val allEntries = remember(vm.pages.toList()) {
         vm.pages.flatMapIndexed { pageIdx, page ->
@@ -77,16 +86,24 @@ fun StickyBoard(vm: EditorViewModel, onDismiss: () -> Unit) {
         }
     }
 
-    val filtered = remember(allEntries, query, colorFilter) {
+    val filtered = remember(allEntries, query, colorFilter, stateFilter) {
         val q = query.trim().lowercase()
         allEntries.filter { entry ->
             val colorOk = colorFilter == null || entry.sticky.color == colorFilter
+            val stateOk = when (stateFilter) {
+                1 -> entry.sticky.collapsed
+                2 -> !entry.sticky.collapsed
+                else -> true
+            }
             val queryOk = q.isEmpty() ||
                 entry.sticky.title.lowercase().contains(q) ||
                 entry.sticky.allText().lowercase().contains(q)
-            colorOk && queryOk
+            colorOk && stateOk && queryOk
         }
     }
+
+    val hasExpanded = remember(allEntries) { allEntries.any { !it.sticky.collapsed } }
+    val hasCollapsed = remember(allEntries) { allEntries.any { it.sticky.collapsed } }
 
     AppDialog(
         onDismissRequest = onDismiss,
@@ -96,18 +113,50 @@ fun StickyBoard(vm: EditorViewModel, onDismiss: () -> Unit) {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Sticky notes (${allEntries.size})", fontWeight = FontWeight.SemiBold)
-                TextButton(onClick = {
-                    val idx = vm.pageIndex
-                    val p = vm.pages.getOrNull(idx)
-                    if (p != null) {
-                        vm.openSticky(idx, p.width * 0.5f, p.height * 0.35f, null)
+                Text("Notes & Comments (${allEntries.size})", fontWeight = FontWeight.SemiBold)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    if (hasExpanded) {
+                        IconButton(
+                            onClick = { vm.collapseAllStickies() },
+                            modifier = Modifier.size(32.dp),
+                        ) {
+                            Icon(
+                                Icons.Outlined.UnfoldLess,
+                                contentDescription = "Fold all notes to pins",
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
                     }
-                    onDismiss()
-                }) {
-                    Icon(Icons.Outlined.Add, null, Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("New Sticky")
+                    if (hasCollapsed) {
+                        IconButton(
+                            onClick = { vm.expandAllStickies() },
+                            modifier = Modifier.size(32.dp),
+                        ) {
+                            Icon(
+                                Icons.Outlined.UnfoldMore,
+                                contentDescription = "Expand all notes on page",
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                    TextButton(
+                        onClick = {
+                            val idx = vm.pageIndex
+                            val p = vm.pages.getOrNull(idx)
+                            if (p != null) {
+                                vm.openSticky(idx, p.width * 0.5f, p.height * 0.35f, null)
+                            }
+                            onDismiss()
+                        },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    ) {
+                        Icon(Icons.Outlined.Add, null, Modifier.size(16.dp))
+                        Spacer(Modifier.width(3.dp))
+                        Text("New")
+                    }
                 }
             }
         },
@@ -121,12 +170,13 @@ fun StickyBoard(vm: EditorViewModel, onDismiss: () -> Unit) {
                         value = query,
                         onValueChange = { query = it },
                         singleLine = true,
-                        placeholder = { Text("Search sticky notes…") },
+                        placeholder = { Text("Search notes & comments…") },
                         leadingIcon = { Icon(Icons.Outlined.Search, null, Modifier.size(18.dp)) },
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    // Square color filter strip
+
+                    // Status + color filter bar
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -134,38 +184,47 @@ fun StickyBoard(vm: EditorViewModel, onDismiss: () -> Unit) {
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(
-                                    if (colorFilter == null) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-                                    else MaterialTheme.colorScheme.surfaceVariant,
+                        listOf(0 to "All", 1 to "Pins", 2 to "On page").forEach { (idx, label) ->
+                            val sel = stateFilter == idx
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(
+                                        if (sel) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                        else MaterialTheme.colorScheme.surfaceVariant,
+                                    )
+                                    .border(
+                                        width = if (sel) 1.4.dp else 0.dp,
+                                        color = if (sel) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                        shape = RoundedCornerShape(8.dp),
+                                    )
+                                    .clickable { stateFilter = idx }
+                                    .padding(horizontal = 9.dp, vertical = 4.dp),
+                            ) {
+                                Text(
+                                    label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
                                 )
-                                .border(
-                                    width = if (colorFilter == null) 1.5.dp else 0.dp,
-                                    color = if (colorFilter == null) MaterialTheme.colorScheme.primary else Color.Transparent,
-                                    shape = RoundedCornerShape(6.dp),
-                                )
-                                .clickable { colorFilter = null }
-                                .padding(horizontal = 9.dp, vertical = 4.dp),
-                        ) {
-                            Text(
-                                "All",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = if (colorFilter == null) FontWeight.SemiBold else FontWeight.Normal,
-                            )
+                            }
                         }
+                        Box(
+                            Modifier
+                                .width(1.dp)
+                                .height(16.dp)
+                                .background(MaterialTheme.colorScheme.outlineVariant),
+                        )
                         StickyColors.forEach { c ->
                             val sel = colorFilter == c
                             Box(
                                 modifier = Modifier
                                     .size(22.dp)
-                                    .clip(RoundedCornerShape(5.dp))
+                                    .clip(CircleShape)
                                     .background(Color(c))
                                     .border(
-                                        width = if (sel) 2.dp else 1.dp,
+                                        width = if (sel) 2.2.dp else 1.dp,
                                         color = if (sel) MaterialTheme.colorScheme.onSurface else Color.Black.copy(alpha = 0.22f),
-                                        shape = RoundedCornerShape(5.dp),
+                                        shape = CircleShape,
                                     )
                                     .clickable { colorFilter = if (sel) null else c },
                             )
@@ -181,8 +240,8 @@ fun StickyBoard(vm: EditorViewModel, onDismiss: () -> Unit) {
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            if (allEntries.isEmpty()) "No sticky notes in this notebook yet."
-                            else "No matching sticky notes.",
+                            if (allEntries.isEmpty()) "No collapsible notes or comments yet."
+                            else "No matching notes.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -205,12 +264,12 @@ fun StickyBoard(vm: EditorViewModel, onDismiss: () -> Unit) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .clip(RoundedCornerShape(14.dp))
                                     .background(Color(sticky.color))
-                                    .border(1.dp, Color.Black.copy(alpha = 0.12f), RoundedCornerShape(12.dp))
+                                    .border(1.dp, Color.Black.copy(alpha = 0.12f), RoundedCornerShape(14.dp))
                                     .clickable {
-                                        if (sticky.collapsed) vm.toggleStickyCollapse(entry.pageIndex, sticky)
                                         vm.onScrollTo?.invoke(entry.pageIndex)
+                                        vm.openSticky(entry.pageIndex, sticky.x, sticky.y, sticky)
                                         onDismiss()
                                     }
                                     .padding(10.dp),
@@ -221,7 +280,7 @@ fun StickyBoard(vm: EditorViewModel, onDismiss: () -> Unit) {
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
                                     Text(
-                                        sticky.title.ifBlank { "Sticky note" },
+                                        sticky.title.ifBlank { "Note" },
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.SemiBold,
                                         color = fg,
@@ -232,37 +291,48 @@ fun StickyBoard(vm: EditorViewModel, onDismiss: () -> Unit) {
                                     IconButton(
                                         onClick = {
                                             clipboard.setText(AnnotatedString(sticky.allText()))
-                                            vm.showHint("Copied sticky note text")
+                                            vm.showHint("Copied note text")
                                         },
-                                        modifier = Modifier.size(24.dp),
+                                        modifier = Modifier.size(22.dp),
                                     ) {
                                         Icon(
                                             Icons.Outlined.ContentCopy,
-                                            contentDescription = "Copy all sticky pages",
+                                            contentDescription = "Copy note text",
                                             tint = fgMuted,
                                             modifier = Modifier.size(13.dp),
                                         )
                                     }
                                     IconButton(
                                         onClick = { vm.toggleStickyPin(entry.pageIndex, sticky) },
-                                        modifier = Modifier.size(24.dp),
+                                        modifier = Modifier.size(22.dp),
                                     ) {
                                         Icon(
                                             if (sticky.pinned) Icons.Outlined.Lock else Icons.Outlined.LockOpen,
-                                            contentDescription = if (sticky.pinned) "Unpin" else "Pin",
+                                            contentDescription = if (sticky.pinned) "Unlock" else "Lock",
                                             tint = if (sticky.pinned) fg else fgMuted,
-                                            modifier = Modifier.size(14.dp),
+                                            modifier = Modifier.size(13.dp),
                                         )
                                     }
                                     IconButton(
                                         onClick = { vm.toggleStickyCollapse(entry.pageIndex, sticky) },
-                                        modifier = Modifier.size(24.dp),
+                                        modifier = Modifier.size(22.dp),
                                     ) {
                                         Icon(
                                             if (sticky.collapsed) Icons.Outlined.UnfoldMore else Icons.Outlined.UnfoldLess,
-                                            contentDescription = if (sticky.collapsed) "Expand" else "Fold",
+                                            contentDescription = if (sticky.collapsed) "Show on page" else "Fold to pin",
                                             tint = fg,
-                                            modifier = Modifier.size(15.dp),
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { vm.deleteStickyItem(entry.pageIndex, sticky) },
+                                        modifier = Modifier.size(22.dp),
+                                    ) {
+                                        Icon(
+                                            Icons.Outlined.DeleteOutline,
+                                            contentDescription = "Delete note",
+                                            tint = fgMuted,
+                                            modifier = Modifier.size(13.dp),
                                         )
                                     }
                                 }
@@ -270,7 +340,7 @@ fun StickyBoard(vm: EditorViewModel, onDismiss: () -> Unit) {
                                 val preview = sticky.allText().ifBlank { sticky.text }
                                 Text(
                                     preview.ifBlank {
-                                        if (entry.inkCount > 0) "Handwritten sticky" else "Empty note"
+                                        if (entry.inkCount > 0) "Handwritten note" else "Empty note"
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = if (preview.isBlank()) fgMuted else fg,
@@ -285,24 +355,23 @@ fun StickyBoard(vm: EditorViewModel, onDismiss: () -> Unit) {
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Text(
-                                        "p.${entry.pageIndex + 1}" + if (sticky.collapsed) " · Folded" else "",
+                                        "P.${entry.pageIndex + 1} · " + if (sticky.collapsed) "Pin" else "On page",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = fgMuted,
+                                        fontWeight = FontWeight.Medium,
                                     )
-                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        if (entry.inkCount > 0) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .clip(RoundedCornerShape(5.dp))
-                                                    .background(fg.copy(alpha = 0.12f))
-                                                    .padding(horizontal = 5.dp, vertical = 1.dp),
-                                            ) {
-                                                Text(
-                                                    "${entry.inkCount} ink",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = fg,
-                                                )
-                                            }
+                                    if (entry.inkCount > 0) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(5.dp))
+                                                .background(fg.copy(alpha = 0.12f))
+                                                .padding(horizontal = 5.dp, vertical = 1.dp),
+                                        ) {
+                                            Text(
+                                                "${entry.inkCount} ink",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = fg,
+                                            )
                                         }
                                     }
                                 }

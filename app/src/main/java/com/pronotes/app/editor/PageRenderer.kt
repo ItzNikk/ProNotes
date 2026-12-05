@@ -2052,76 +2052,93 @@ class PageRenderer(
         }
         val fgMuted = (fg and 0x00FFFFFF) or (0x99 shl 24)
 
-        // Notein 1:1 folded sticky-note badge (~76x76 world units): crisp folded paper corner + mini ruled lines + pin dot.
+        // Sleek Notein-style compact anchor pin (48x48 world units): never blocks textbook/PDF lines.
         if (item.collapsed) {
             rotated(canvas, r, item.rot) {
-                val pad = 5f
-                val fold = 18f
+                val pad = 3f
+                val cornerR = 12f
+                val fold = 11f
                 stickyTmpRect.set(r.left + pad, r.top + pad, r.right - pad, r.bottom - pad)
+
+                // Soft ambient drop shadow beneath the pin
                 stickyBubblePath.reset()
-                stickyBubblePath.moveTo(stickyTmpRect.left + 12f, stickyTmpRect.top)
-                stickyBubblePath.lineTo(stickyTmpRect.right - 12f, stickyTmpRect.top)
-                stickyBubblePath.quadTo(stickyTmpRect.right, stickyTmpRect.top, stickyTmpRect.right, stickyTmpRect.top + 12f)
+                stickyBubblePath.moveTo(stickyTmpRect.left + cornerR, stickyTmpRect.top + 2.5f)
+                stickyBubblePath.lineTo(stickyTmpRect.right - cornerR, stickyTmpRect.top + 2.5f)
+                stickyBubblePath.quadTo(stickyTmpRect.right, stickyTmpRect.top + 2.5f, stickyTmpRect.right, stickyTmpRect.top + cornerR + 2.5f)
+                stickyBubblePath.lineTo(stickyTmpRect.right, stickyTmpRect.bottom - fold + 2.5f)
+                stickyBubblePath.lineTo(stickyTmpRect.right - fold, stickyTmpRect.bottom + 2.5f)
+                stickyBubblePath.lineTo(stickyTmpRect.left + cornerR, stickyTmpRect.bottom + 2.5f)
+                stickyBubblePath.quadTo(stickyTmpRect.left, stickyTmpRect.bottom + 2.5f, stickyTmpRect.left, stickyTmpRect.bottom - cornerR + 2.5f)
+                stickyBubblePath.lineTo(stickyTmpRect.left, stickyTmpRect.top + cornerR + 2.5f)
+                stickyBubblePath.quadTo(stickyTmpRect.left, stickyTmpRect.top + 2.5f, stickyTmpRect.left + cornerR, stickyTmpRect.top + 2.5f)
+                stickyBubblePath.close()
+                fillPaint.color = if (isDark) 0x44000000 else 0x22000000
+                canvas.drawPath(stickyBubblePath, fillPaint)
+
+                // Pin body path (rounded square with refined Notein micro-fold ear at bottom-right)
+                stickyBubblePath.reset()
+                stickyBubblePath.moveTo(stickyTmpRect.left + cornerR, stickyTmpRect.top)
+                stickyBubblePath.lineTo(stickyTmpRect.right - cornerR, stickyTmpRect.top)
+                stickyBubblePath.quadTo(stickyTmpRect.right, stickyTmpRect.top, stickyTmpRect.right, stickyTmpRect.top + cornerR)
                 stickyBubblePath.lineTo(stickyTmpRect.right, stickyTmpRect.bottom - fold)
                 stickyBubblePath.lineTo(stickyTmpRect.right - fold, stickyTmpRect.bottom)
-                stickyBubblePath.lineTo(stickyTmpRect.left + 12f, stickyTmpRect.bottom)
-                stickyBubblePath.quadTo(stickyTmpRect.left, stickyTmpRect.bottom, stickyTmpRect.left, stickyTmpRect.bottom - 12f)
-                stickyBubblePath.lineTo(stickyTmpRect.left, stickyTmpRect.top + 12f)
-                stickyBubblePath.quadTo(stickyTmpRect.left, stickyTmpRect.top, stickyTmpRect.left + 12f, stickyTmpRect.top)
+                stickyBubblePath.lineTo(stickyTmpRect.left + cornerR, stickyTmpRect.bottom)
+                stickyBubblePath.quadTo(stickyTmpRect.left, stickyTmpRect.bottom, stickyTmpRect.left, stickyTmpRect.bottom - cornerR)
+                stickyBubblePath.lineTo(stickyTmpRect.left, stickyTmpRect.top + cornerR)
+                stickyBubblePath.quadTo(stickyTmpRect.left, stickyTmpRect.top, stickyTmpRect.left + cornerR, stickyTmpRect.top)
                 stickyBubblePath.close()
 
                 stickyPaint.color = when (style) {
-                    "outline" -> if (isDark) 0xEE181C24.toInt() else 0xF8FFFFFF.toInt()
-                    "tinted", "glass" -> (item.color and 0x00FFFFFF) or (0xAA shl 24)
+                    "outline" -> if (isDark) 0xF21A1F2A.toInt() else 0xFCFFFFFF.toInt()
+                    "tinted", "glass" -> (item.color and 0x00FFFFFF) or (0xD8 shl 24)
                     else -> item.color
                 }
                 canvas.drawPath(stickyBubblePath, stickyPaint)
 
-                // Subtle top accent tape strip on folded badge
-                canvas.save()
-                canvas.clipPath(stickyBubblePath)
-                fillPaint.color = if (style == "outline") ((item.color and 0x00FFFFFF) or (0x3A shl 24)) else 0x1A000000
-                canvas.drawRect(stickyTmpRect.left, stickyTmpRect.top, stickyTmpRect.right, stickyTmpRect.top + 14f, fillPaint)
-                canvas.restore()
-
-                // Folded paper corner triangle
+                // Micro-folded ear triangle at bottom-right
                 stickyCornerPath.reset()
                 stickyCornerPath.moveTo(stickyTmpRect.right - fold, stickyTmpRect.bottom)
                 stickyCornerPath.lineTo(stickyTmpRect.right, stickyTmpRect.bottom - fold)
                 stickyCornerPath.lineTo(stickyTmpRect.right - fold, stickyTmpRect.bottom - fold)
                 stickyCornerPath.close()
-                fillPaint.color = 0x2B000000
+                fillPaint.color = if (style == "outline") ((item.color and 0x00FFFFFF) or (0x55 shl 24)) else 0x28000000
                 canvas.drawPath(stickyCornerPath, fillPaint)
 
-                stickyStroke.color = if (style == "outline") item.color else ((fg and 0x00FFFFFF) or (0x2E shl 24))
-                stickyStroke.strokeWidth = if (style == "outline") 3.0f else 1.8f
+                // Crisp border outline
+                stickyStroke.color = if (style == "outline") item.color else ((fg and 0x00FFFFFF) or (0x2A shl 24))
+                stickyStroke.strokeWidth = if (style == "outline") 2.4f else 1.4f
                 canvas.drawPath(stickyBubblePath, stickyStroke)
 
-                // Clean mini paper note lines inside badge
-                stickyStroke.color = (fg and 0x00FFFFFF) or (0xBB shl 24)
-                stickyStroke.strokeWidth = 2.8f
+                // Minimalist Notein comment/note glyph inside (two clean rounded horizontal strokes)
+                stickyStroke.color = (fg and 0x00FFFFFF) or (0xC8 shl 24)
+                stickyStroke.strokeWidth = 2.4f
                 stickyStroke.strokeCap = Paint.Cap.ROUND
-                val lx = stickyTmpRect.left + 13f
-                val rx = stickyTmpRect.right - 13f
-                canvas.drawLine(lx, stickyTmpRect.top + 26f, rx, stickyTmpRect.top + 26f, stickyStroke)
-                canvas.drawLine(lx, stickyTmpRect.top + 37f, rx - 6f, stickyTmpRect.top + 37f, stickyStroke)
-                canvas.drawLine(lx, stickyTmpRect.top + 48f, lx + (rx - lx) * 0.48f, stickyTmpRect.top + 48f, stickyStroke)
+                val lx = stickyTmpRect.left + 10.5f
+                val rx = stickyTmpRect.right - 10.5f
+                val cy = stickyTmpRect.centerY()
+                canvas.drawLine(lx, cy - 4.5f, rx, cy - 4.5f, stickyStroke)
+                canvas.drawLine(lx, cy + 3.5f, lx + (rx - lx) * 0.62f, cy + 3.5f, stickyStroke)
 
-                // Pin / content indicator dot on top-right
+                // Subtle indicator dot only when locked/pinned or carrying hidden handwriting
                 val hasInkInside = allItems.any { it is InkItem && item.paperBounds.contains(it.bounds.centerX(), it.bounds.centerY()) }
-                if (item.pinned || item.allText().isNotBlank() || item.title.isNotBlank() || hasInkInside) {
-                    fillPaint.color = if (item.pinned) 0xFFE65100.toInt() else 0xFF2563EB.toInt()
-                    canvas.drawCircle(r.right - 9f, r.top + 9f, 7.5f, fillPaint)
+                if (item.pinned || hasInkInside) {
+                    fillPaint.color = if (item.pinned) 0xFFD97706.toInt() else 0xFF3B82F6.toInt()
+                    canvas.drawCircle(r.right - 6.5f, r.top + 6.5f, 4.8f, fillPaint)
                     stickyStroke.color = Color.WHITE
-                    stickyStroke.strokeWidth = 2f
-                    canvas.drawCircle(r.right - 9f, r.top + 9f, 7.5f, stickyStroke)
+                    stickyStroke.strokeWidth = 1.4f
+                    canvas.drawCircle(r.right - 6.5f, r.top + 6.5f, 4.8f, stickyStroke)
                 }
             }
             return
         }
 
         rotated(canvas, r, item.rot) {
-            val radius = 14f
+            val radius = 16f
+            // Soft ambient shadow under expanded on-page sticky card
+            stickyTmpRect.set(r.left, r.top + 3f, r.right, r.bottom + 4f)
+            fillPaint.color = if (isDark) 0x36000000 else 0x1A000000
+            canvas.drawRoundRect(stickyTmpRect, radius, radius, fillPaint)
+
             canvas.save()
             stickyClipPath.reset()
             stickyClipPath.addRoundRect(r, radius, radius, Path.Direction.CW)
@@ -2129,99 +2146,109 @@ class PageRenderer(
 
             when (style) {
                 "glass", "tinted" -> {
-                    val fillAlpha = if (style == "tinted") 0x6A else 0x4E
+                    val fillAlpha = if (style == "tinted") 0x72 else 0x56
                     stickyPaint.color = (item.color and 0x00FFFFFF) or (fillAlpha shl 24)
                     canvas.drawRoundRect(r, radius, radius, stickyPaint)
                     stickyStroke.color = (item.color and 0x00FFFFFF) or (0xC0 shl 24)
-                    stickyStroke.strokeWidth = 2.4f
+                    stickyStroke.strokeWidth = 2.2f
                     canvas.drawRoundRect(r, radius, radius, stickyStroke)
                 }
                 "outline" -> {
-                    stickyPaint.color = if (isDark) 0xEE181C24.toInt() else 0xF7FFFFFF.toInt()
+                    stickyPaint.color = if (isDark) 0xF0181C24.toInt() else 0xF9FFFFFF.toInt()
                     canvas.drawRoundRect(r, radius, radius, stickyPaint)
                     stickyStroke.color = item.color
-                    stickyStroke.strokeWidth = 3.2f
+                    stickyStroke.strokeWidth = 2.8f
                     stickyTmpRect.set(r)
-                    stickyTmpRect.inset(1.5f, 1.5f)
+                    stickyTmpRect.inset(1.4f, 1.4f)
                     canvas.drawRoundRect(stickyTmpRect, radius - 1f, radius - 1f, stickyStroke)
                 }
                 else -> {
                     stickyPaint.color = item.color
                     canvas.drawRoundRect(r, radius, radius, stickyPaint)
-                    // Subtle Notein paper edge definition
                     stickyStroke.color = 0x1A000000
-                    stickyStroke.strokeWidth = 1.6f
+                    stickyStroke.strokeWidth = 1.5f
                     canvas.drawRoundRect(r, radius, radius, stickyStroke)
                 }
             }
 
-            // Compact sticky top accent header strip (drag to move, tap clear Pin / Edit / Fold pills on right)
-            val barH = minOf(r.height(), 36f)
-            fillPaint.color = if (style == "outline") ((item.color and 0x00FFFFFF) or (0x28 shl 24)) else 0x14000000
+            // Sleek Notein top header bar (drag to move; crisp vector icon buttons on right: Pin, Edit, Fold)
+            val barH = minOf(r.height(), 38f)
+            fillPaint.color = if (style == "outline") ((item.color and 0x00FFFFFF) or (0x24 shl 24)) else 0x10000000
             canvas.drawRect(r.left, r.top, r.right, r.top + barH, fillPaint)
-            // Hairline divider under header
-            stickyStroke.color = (fg and 0x00FFFFFF) or (0x18 shl 24)
-            stickyStroke.strokeWidth = 1.2f
+            stickyStroke.color = (fg and 0x00FFFFFF) or (0x16 shl 24)
+            stickyStroke.strokeWidth = 1.1f
             canvas.drawLine(r.left, r.top + barH, r.right, r.top + barH, stickyStroke)
 
-            val btnGap = 6f
-            val foldW = 44f
-            val editW = 44f
-            val pinW = if (item.pinned) 54f else 42f
-            stickyText.typeface = android.graphics.Typeface.SANS_SERIF
-            stickyText.textSize = 11.5f
-            stickyText.isFakeBoldText = true
+            val btnSize = 26f
+            val btnTop = r.top + (barH - btnSize) * 0.5f
+            val btnGap = 12f
 
-            // 1. Fold button (far right: right-52..right-8)
-            stickyBtnRect.set(r.right - foldW - 8f, r.top + 6f, r.right - 8f, r.top + barH - 6f)
-            fillPaint.color = 0x1C000000
-            canvas.drawRoundRect(stickyBtnRect, 8f, 8f, fillPaint)
-            stickyText.color = fg
-            val foldLabel = "Fold"
-            canvas.drawText(foldLabel, stickyBtnRect.centerX() - stickyText.measureText(foldLabel) / 2f, stickyBtnRect.centerY() + 4f, stickyText)
-
-            // 2. Edit button (middle-right: right-102..right-58)
-            val editRight = r.right - foldW - 8f - btnGap
-            stickyBtnRect.set(editRight - editW, r.top + 6f, editRight, r.top + barH - 6f)
+            // 1. Fold / Collapse-to-pin icon button (far right: aligned with StickyHitZones.foldHitRect)
+            val foldCx = r.right - 20f
+            val foldCy = r.top + barH * 0.5f
+            stickyBtnRect.set(foldCx - btnSize * 0.5f, btnTop, foldCx + btnSize * 0.5f, btnTop + btnSize)
             fillPaint.color = 0x16000000
             canvas.drawRoundRect(stickyBtnRect, 8f, 8f, fillPaint)
-            val editLabel = "Edit"
-            canvas.drawText(editLabel, stickyBtnRect.centerX() - stickyText.measureText(editLabel) / 2f, stickyBtnRect.centerY() + 4f, stickyText)
+            stickyStroke.color = fg
+            stickyStroke.strokeWidth = 2.1f
+            stickyStroke.strokeCap = Paint.Cap.ROUND
+            stickyStroke.strokeJoin = Paint.Join.ROUND
+            // Clean inward collapse chevron (↘ + ↖ style fold-in mark)
+            canvas.drawLine(foldCx - 5f, foldCy + 2f, foldCx, foldCy - 3.5f, stickyStroke)
+            canvas.drawLine(foldCx, foldCy - 3.5f, foldCx + 5f, foldCy + 2f, stickyStroke)
+            canvas.drawLine(foldCx - 4.5f, foldCy + 5.2f, foldCx + 4.5f, foldCy + 5.2f, stickyStroke)
 
-            // 3. Pin / Pinned button (left of Edit when wide enough)
-            var rightReserved = foldW + editW + btnGap + 20f
-            if (r.width() >= 220f) {
-                val pinRight = editRight - editW - btnGap
-                stickyBtnRect.set(pinRight - pinW, r.top + 6f, pinRight, r.top + barH - 6f)
-                fillPaint.color = if (item.pinned) 0x4AD95926 else 0x14000000
+            // 2. Edit / Open Pop-up icon button (aligned with StickyHitZones.editHitRect)
+            val editCx = r.right - 59f
+            val editCy = foldCy
+            stickyBtnRect.set(editCx - btnSize * 0.5f, btnTop, editCx + btnSize * 0.5f, btnTop + btnSize)
+            fillPaint.color = 0x12000000
+            canvas.drawRoundRect(stickyBtnRect, 8f, 8f, fillPaint)
+            stickyStroke.color = fg
+            stickyStroke.strokeWidth = 2.0f
+            // Crisp diagonal pencil icon
+            canvas.drawLine(editCx - 4.5f, editCy + 4.5f, editCx + 3.8f, editCy - 3.8f, stickyStroke)
+            canvas.drawLine(editCx + 1.4f, editCy - 5.2f, editCx + 5.2f, editCy - 1.4f, stickyStroke)
+            canvas.drawLine(editCx - 5.2f, editCy + 5.2f, editCx - 2.2f, editCy + 4.8f, stickyStroke)
+
+            // 3. Pin / Lock icon button (aligned with StickyHitZones.pinHitRect when wide enough)
+            var rightReserved = 86f
+            if (r.width() >= 195f) {
+                val pinCx = r.right - 97f
+                val pinCy = foldCy
+                stickyBtnRect.set(pinCx - btnSize * 0.5f, btnTop, pinCx + btnSize * 0.5f, btnTop + btnSize)
+                fillPaint.color = if (item.pinned) 0x3AD97706 else 0x10000000
                 canvas.drawRoundRect(stickyBtnRect, 8f, 8f, fillPaint)
-                val pinLabel = if (item.pinned) "Pinned" else "Pin"
-                stickyText.color = if (item.pinned) 0xFFC2410C.toInt() else fgMuted
-                canvas.drawText(pinLabel, stickyBtnRect.centerX() - stickyText.measureText(pinLabel) / 2f, stickyBtnRect.centerY() + 4f, stickyText)
-                rightReserved += pinW + btnGap
+                stickyStroke.color = if (item.pinned) 0xFFC2410C.toInt() else fgMuted
+                stickyStroke.strokeWidth = 1.9f
+                // Clean padlock glyph
+                stickyTmpRect.set(pinCx - 4.8f, pinCy - 0.5f, pinCx + 4.8f, pinCy + 5.8f)
+                canvas.drawRoundRect(stickyTmpRect, 2.2f, 2.2f, stickyStroke)
+                stickyTmpRect.set(pinCx - 3.2f, pinCy - 5.5f, pinCx + 3.2f, pinCy + 0.8f)
+                canvas.drawArc(stickyTmpRect, 180f, if (item.pinned) 180f else 135f, false, stickyStroke)
+                rightReserved += 38f
             }
-            stickyText.isFakeBoldText = false
 
             val headerTitle = item.title.trim()
             if (headerTitle.isNotBlank()) {
                 stickyTitleText.color = fg
-                stickyTitleText.textSize = (barH * 0.43f).coerceIn(13f, 18f)
+                stickyTitleText.textSize = (barH * 0.42f).coerceIn(13f, 17.5f)
                 val maxTitleW = r.width() - rightReserved - 18f
                 val tTitle = android.text.TextUtils.ellipsize(headerTitle, stickyTitleText, maxTitleW.coerceAtLeast(24f), android.text.TextUtils.TruncateAt.END).toString()
                 canvas.drawText(tTitle, r.left + 14f, r.top + barH / 2f + stickyTitleText.textSize * 0.35f, stickyTitleText)
             } else if (r.width() > 135f) {
                 // Subtle Notein header drag handle bar
-                fillPaint.color = (fg and 0x00FFFFFF) or (if (item.pinned) 0x24 else 0x42 shl 24)
-                val gripW = minOf(38f, (r.width() - rightReserved - 28f).coerceAtLeast(16f))
-                stickyBtnRect.set(r.left + 14f, r.top + barH * 0.5f - 2.2f, r.left + 14f + gripW, r.top + barH * 0.5f + 2.2f)
-                canvas.drawRoundRect(stickyBtnRect, 2.2f, 2.2f, fillPaint)
+                fillPaint.color = (fg and 0x00FFFFFF) or (if (item.pinned) 0x22 else 0x3C shl 24)
+                val gripW = minOf(36f, (r.width() - rightReserved - 28f).coerceAtLeast(16f))
+                stickyBtnRect.set(r.left + 14f, r.top + barH * 0.5f - 2.0f, r.left + 14f + gripW, r.top + barH * 0.5f + 2.0f)
+                canvas.drawRoundRect(stickyBtnRect, 2.0f, 2.0f, fillPaint)
             }
 
             // Notein paper templates inside expanded sticky note
             when (style) {
                 "lined" -> {
-                    stickyStroke.color = (fg and 0x00FFFFFF) or (0x22 shl 24)
-                    stickyStroke.strokeWidth = 1.4f
+                    stickyStroke.color = (fg and 0x00FFFFFF) or (0x20 shl 24)
+                    stickyStroke.strokeWidth = 1.3f
                     val step = (item.fontSize * 1.45f).coerceIn(24f, 44f)
                     var ly = r.top + barH + step
                     while (ly < r.bottom - 14f) {
@@ -2230,8 +2257,8 @@ class PageRenderer(
                     }
                 }
                 "grid" -> {
-                    stickyStroke.color = (fg and 0x00FFFFFF) or (0x1B shl 24)
-                    stickyStroke.strokeWidth = 1.05f
+                    stickyStroke.color = (fg and 0x00FFFFFF) or (0x18 shl 24)
+                    stickyStroke.strokeWidth = 1.0f
                     val step = (item.fontSize * 1.25f).coerceIn(22f, 38f)
                     var gx = r.left + 14f
                     while (gx < r.right - 14f) {
@@ -2245,13 +2272,13 @@ class PageRenderer(
                     }
                 }
                 "dotted" -> {
-                    fillPaint.color = (fg and 0x00FFFFFF) or (0x30 shl 24)
+                    fillPaint.color = (fg and 0x00FFFFFF) or (0x2C shl 24)
                     val step = (item.fontSize * 1.25f).coerceIn(22f, 38f)
                     var gx = r.left + 16f
                     while (gx < r.right - 14f) {
                         var gy = r.top + barH + step
                         while (gy < r.bottom - 14f) {
-                            canvas.drawCircle(gx, gy, 1.8f, fillPaint)
+                            canvas.drawCircle(gx, gy, 1.7f, fillPaint)
                             gy += step
                         }
                         gx += step
@@ -2259,23 +2286,23 @@ class PageRenderer(
                 }
             }
 
-            // Notein bottom-right corner peel & direct resize grip
+            // Subtle bottom-right resize grip when unlocked
             if (r.width() > 72f && r.height() > 72f) {
-                val ear = 26f
+                val ear = 22f
                 stickyCornerPath.reset()
                 stickyCornerPath.moveTo(r.right - ear, r.bottom)
                 stickyCornerPath.lineTo(r.right, r.bottom - ear)
                 stickyCornerPath.lineTo(r.right - ear, r.bottom - ear)
                 stickyCornerPath.close()
-                fillPaint.color = 0x20000000
+                fillPaint.color = 0x18000000
                 canvas.drawPath(stickyCornerPath, fillPaint)
 
                 if (!item.pinned) {
-                    stickyStroke.color = (fg and 0x00FFFFFF) or (0x55 shl 24)
-                    stickyStroke.strokeWidth = 2.0f
+                    stickyStroke.color = (fg and 0x00FFFFFF) or (0x4D shl 24)
+                    stickyStroke.strokeWidth = 1.8f
                     stickyStroke.strokeCap = Paint.Cap.ROUND
-                    canvas.drawLine(r.right - 15f, r.bottom - 5f, r.right - 5f, r.bottom - 15f, stickyStroke)
-                    canvas.drawLine(r.right - 10f, r.bottom - 5f, r.right - 5f, r.bottom - 10f, stickyStroke)
+                    canvas.drawLine(r.right - 14f, r.bottom - 5f, r.right - 5f, r.bottom - 14f, stickyStroke)
+                    canvas.drawLine(r.right - 9.5f, r.bottom - 5f, r.right - 5f, r.bottom - 9.5f, stickyStroke)
                 }
             }
 

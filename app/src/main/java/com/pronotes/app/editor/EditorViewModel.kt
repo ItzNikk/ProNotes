@@ -1985,26 +1985,38 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
     fun openSticky(page: Int, x: Float, y: Float, existing: StickyItem?) {
         val p = pages.getOrNull(page) ?: return
         if (existing == null) {
-            // Notein-inspired spacious default sticky note with automatic optimal typography.
-            val w = 500f
-            val h = 440f
-            val sx = (x - w / 2f).coerceIn(16f, (p.width - w - 16f).coerceAtLeast(16f))
-            val sy = (y - h / 2f).coerceIn(16f, (p.height - h - 16f).coerceAtLeast(16f))
+            // Notein-style collapsible note: places a sleek compact anchor pin at the tap spot
+            // and immediately opens the floating pop-up card (user can also toggle "On page" anytime).
+            val w = 440f
+            val h = 360f
+            val pinHalf = StickyItem.COLLAPSED_SIZE * 0.5f
+            val sx = (x - pinHalf).coerceIn(16f, (p.width - StickyItem.COLLAPSED_SIZE - 16f).coerceAtLeast(16f))
+            val sy = (y - pinHalf).coerceIn(16f, (p.height - StickyItem.COLLAPSED_SIZE - 16f).coerceAtLeast(16f))
             val optSize = StickyPagination.optimalFontSize("", w, h, "SANS")
-            val placed = StickyItem(ItemIds.next(), sx, sy, w, h, stickyColor, "", fontSize = optSize)
+            val startExpandedForHandwriting = stickyInputMode != 0
+            val placed = StickyItem(
+                id = ItemIds.next(),
+                x = if (startExpandedForHandwriting) (x - w * 0.5f).coerceIn(16f, (p.width - w - 16f).coerceAtLeast(16f)) else sx,
+                y = if (startExpandedForHandwriting) (y - h * 0.5f).coerceIn(16f, (p.height - h - 16f).coerceAtLeast(16f)) else sy,
+                w = w,
+                h = h,
+                color = stickyColor,
+                text = "",
+                fontSize = optSize,
+                collapsed = !startExpandedForHandwriting,
+            )
             beginEdit(page)
             applyItems(page, p.items + placed)
-            if (stickyInputMode == 0) {
+            if (!startExpandedForHandwriting) {
                 stickyEdit = StickyEdit(page, placed, isNew = false)
             } else {
                 if (tool == Tool.STICKY) {
                     tool = if (settingsFlow.value.toolDefaults.autoHandwriting) Tool.AUTO_TEXT else Tool.PEN
                 }
             }
-        } else if (existing.collapsed) {
-            toggleStickyCollapse(page, existing)
         } else {
-            stickyEdit = StickyEdit(page, existing, false)
+            // 1-tap on either a collapsed Notein pin or an expanded card opens the floating pop-up note card directly!
+            stickyEdit = StickyEdit(page, existing, isNew = false)
         }
     }
 
@@ -2043,25 +2055,70 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
 
     fun toggleStickyCollapse(page: Int, sticky: StickyItem) {
         val p = pages.getOrNull(page) ?: return
-        val updated = sticky.copy(collapsed = !sticky.collapsed)
+        val nextCollapsed = !sticky.collapsed
+        // Keep expanded card comfortably within page bounds when unfolding from a margin pin
+        val clampedX = if (!nextCollapsed) sticky.x.coerceIn(16f, (p.width - sticky.w - 16f).coerceAtLeast(16f)) else sticky.x
+        val clampedY = if (!nextCollapsed) sticky.y.coerceIn(16f, (p.height - sticky.h - 16f).coerceAtLeast(16f)) else sticky.y
+        val updated = sticky.copy(collapsed = nextCollapsed, x = clampedX, y = clampedY)
         beginEdit(page)
         applyItems(page, p.items.map { if (it.id == sticky.id) updated else it })
     }
 
+    /**
+     * Expanded on-page sticky notes are explicitly kept open by the user as reading/writing references;
+     * never collapse them unexpectedly when writing or tapping elsewhere on the page.
+     */
     fun collapseExpandedStickiesOutside(page: Int, x: Float, y: Float) {
+        // Intentionally no-op: floating pop-ups dismiss on tap outside, while on-page notes stay calmly open until folded.
+    }
+
+    fun collapseAllStickies() {
         if (readOnly) return
+        var foldedCount = 0
         pages.forEachIndexed { idx, pg ->
             var changed = false
             val nextItems = pg.items.map { item ->
-                if (item is StickyItem && !item.collapsed && !item.pinned &&
-                    (idx != page || !item.bounds.contains(x, y))
-                ) {
+                if (item is StickyItem && !item.collapsed) {
                     changed = true
+                    foldedCount++
                     item.copy(collapsed = true)
                 } else item
             }
-            if (changed) applyItems(idx, nextItems)
+            if (changed) {
+                beginEdit(idx)
+                applyItems(idx, nextItems)
+            }
         }
+        if (foldedCount > 0) say("Folded $foldedCount note${if (foldedCount == 1) "" else "s"} to pins")
+    }
+
+    fun expandAllStickies() {
+        if (readOnly) return
+        var expandedCount = 0
+        pages.forEachIndexed { idx, pg ->
+            var changed = false
+            val nextItems = pg.items.map { item ->
+                if (item is StickyItem && item.collapsed) {
+                    changed = true
+                    expandedCount++
+                    val cx = item.x.coerceIn(16f, (pg.width - item.w - 16f).coerceAtLeast(16f))
+                    val cy = item.y.coerceIn(16f, (pg.height - item.h - 16f).coerceAtLeast(16f))
+                    item.copy(collapsed = false, x = cx, y = cy)
+                } else item
+            }
+            if (changed) {
+                beginEdit(idx)
+                applyItems(idx, nextItems)
+            }
+        }
+        if (expandedCount > 0) say("Expanded $expandedCount note${if (expandedCount == 1) "" else "s"} on page")
+    }
+
+    fun deleteStickyItem(page: Int, sticky: StickyItem) {
+        val p = pages.getOrNull(page) ?: return
+        if (stickyEdit?.item?.id == sticky.id) stickyEdit = null
+        beginEdit(page)
+        applyItems(page, p.items.filterNot { it.id == sticky.id })
     }
 
     fun toggleStickyPin(page: Int, sticky: StickyItem) {
@@ -2069,7 +2126,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         val updated = sticky.copy(pinned = !sticky.pinned)
         beginEdit(page)
         applyItems(page, p.items.map { if (it.id == sticky.id) updated else it })
-        say(if (updated.pinned) "Sticky note locked in place" else "Sticky note unlocked")
+        say(if (updated.pinned) "Note locked in place" else "Note unlocked")
     }
 
     fun flipStickyPage(page: Int, sticky: StickyItem, delta: Int) {
@@ -2124,7 +2181,11 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         stickyEdit = null
         val p = pages.getOrNull(edit.page) ?: return
         val optSize = StickyPagination.optimalFontSize(text, edit.item.w, edit.item.h, font)
+        val clampedX = if (!collapsed) edit.item.x.coerceIn(16f, (p.width - edit.item.w - 16f).coerceAtLeast(16f)) else edit.item.x
+        val clampedY = if (!collapsed) edit.item.y.coerceIn(16f, (p.height - edit.item.h - 16f).coerceAtLeast(16f)) else edit.item.y
         val item = edit.item.copy(
+            x = clampedX,
+            y = clampedY,
             text = text,
             pages = listOf(text),
             currentPage = 0,

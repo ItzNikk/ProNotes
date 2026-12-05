@@ -77,7 +77,12 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.UnfoldLess
+import androidx.compose.material.icons.outlined.UnfoldMore
 import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.TableChart
 import androidx.compose.material.icons.outlined.Timer
@@ -112,6 +117,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -1448,8 +1454,18 @@ internal fun InlineStickyNoteEditor(
     var style by remember(edit.item.id) { mutableStateOf(item.style.ifBlank { "classic" }) }
     var pinned by remember(edit.item.id) { mutableStateOf(item.pinned) }
     var collapsed by remember(edit.item.id) { mutableStateOf(item.collapsed) }
+    var dragOffsetX by remember(edit.item.id) { mutableFloatStateOf(0f) }
+    var dragOffsetY by remember(edit.item.id) { mutableFloatStateOf(0f) }
     var editTextRef by remember { mutableStateOf<EditText?>(null) }
     var suppressWatcher by remember { mutableStateOf(false) }
+
+    val popProgress = remember(edit.item.id) { Animatable(0f) }
+    LaunchedEffect(edit.item.id) {
+        popProgress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 185, easing = FastOutSlowInEasing),
+        )
+    }
 
     val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val hasExternalKeyboard = remember(context) {
@@ -1465,17 +1481,18 @@ internal fun InlineStickyNoteEditor(
         imm?.hideSoftInputFromWindow(et.windowToken, 0)
     }
 
-    fun commitAndClose(collapseAfter: Boolean = false) {
+    fun commitAndClose(forceCollapsed: Boolean? = null) {
         hideStickyKeyboard()
         val liveText = editTextRef?.text?.toString() ?: text
         val optFont = StickyPagination.optimalFontSize(liveText, item.w, item.h, font)
+        val finalCollapsed = forceCollapsed ?: collapsed
         vm.stickyColor = color
         vm.commitSticky(
             text = liveText,
             color = color,
             fontSize = optFont,
             font = font,
-            collapsed = if (collapseAfter && !pinned) true else collapsed,
+            collapsed = finalCollapsed,
             pinned = pinned,
             title = title,
             style = style,
@@ -1486,13 +1503,15 @@ internal fun InlineStickyNoteEditor(
         commitAndClose()
     }
 
-    androidx.compose.runtime.LaunchedEffect(handwritingMode) {
+    LaunchedEffect(handwritingMode) {
         if (handwritingMode && vm.tool == Tool.STICKY) {
             vm.tool = Tool.PEN
         }
     }
     androidx.compose.runtime.SideEffect {
-        canvas?.editingStickyItemId = if (handwritingMode) null else item.id
+        // Keep the compact 48x48 anchor pin visible on the page when editing in floating pop-up mode!
+        // Only hide the canvas-drawn card when editing directly over an expanded on-page sticky.
+        canvas?.editingStickyItemId = if (handwritingMode || collapsed) null else item.id
         canvas?.refresh()
     }
     if (handwritingMode) {
@@ -1525,7 +1544,7 @@ internal fun InlineStickyNoteEditor(
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Icon(Icons.Outlined.Keyboard, contentDescription = null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text("Text", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("Type", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                         Box(
@@ -1541,9 +1560,20 @@ internal fun InlineStickyNoteEditor(
                         }
                     }
                     AppPill(
+                        selected = false,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        onClick = { commitAndClose(forceCollapsed = true) },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Icon(Icons.Outlined.UnfoldLess, contentDescription = null, Modifier.size(14.dp))
+                            Text("Fold", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    AppPill(
                         selected = true,
                         tint = ProButtonPalette.Emerald,
-                        onClick = { commitAndClose() },
+                        onClick = { commitAndClose(forceCollapsed = false) },
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     ) {
                         Text("Done", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Color.White)
@@ -1553,20 +1583,61 @@ internal fun InlineStickyNoteEditor(
         }
         return
     }
-    val zoomScale = (canvas?.currentZoomScale() ?: 1f).coerceIn(0.3f, 4f)
-    val mappedRect = remember(canvas, edit.page, item.x, item.y, item.w, item.h, areaSize) {
-        canvas?.pageToScreen(edit.page, item.raw)
+
+    val mappedRect = remember(canvas, edit.page, item.x, item.y, item.w, item.h, collapsed, areaSize) {
+        val targetRect = if (collapsed) {
+            RectF(item.x, item.y, item.x + StickyItem.COLLAPSED_SIZE, item.y + StickyItem.COLLAPSED_SIZE)
+        } else {
+            item.paperBounds
+        }
+        canvas?.pageToScreen(edit.page, targetRect)
     }
 
+    val edgePadPx = with(density) { 14.dp.toPx() }
     val availW = areaSize.width.toFloat().coerceAtLeast(280f)
     val availH = areaSize.height.toFloat().coerceAtLeast(220f)
+    val maxCardW = (availW - edgePadPx * 2f).coerceAtLeast(220f)
+    val maxCardH = (availH - edgePadPx * 2f).coerceAtLeast(200f)
 
-    val maxCardW = (availW - with(density) { 24.dp.toPx() }).coerceAtLeast(1f)
-    val cardW = (mappedRect?.width() ?: (item.w * zoomScale)).coerceIn(minOf(with(density) { 350.dp.toPx() }, maxCardW), maxCardW)
-    val maxCardH = (availH - with(density) { 32.dp.toPx() }).coerceAtLeast(1f)
-    val cardH = (mappedRect?.height() ?: (item.h * zoomScale)).coerceIn(minOf(with(density) { 310.dp.toPx() }, maxCardH), maxCardH)
-    val screenLeft = (mappedRect?.left ?: ((availW - cardW) * 0.5f)).coerceIn(with(density) { 12.dp.toPx() }, (availW - cardW - with(density) { 12.dp.toPx() }).coerceAtLeast(with(density) { 12.dp.toPx() }))
-    val screenTop = (mappedRect?.top ?: ((availH - cardH) * 0.35f)).coerceIn(with(density) { 12.dp.toPx() }, (availH - cardH - with(density) { 12.dp.toPx() }).coerceAtLeast(with(density) { 12.dp.toPx() }))
+    // Sleek Notein-proportioned floating pop-up card (consistent readable size independent of canvas zoom)
+    val preferredW = with(density) { (if (availW > 900f) 388.dp else 348.dp).toPx() }
+    val preferredH = with(density) { (if (availH > 900f) 356.dp else 306.dp).toPx() }
+    val cardW = if (collapsed) {
+        preferredW.coerceAtMost(maxCardW)
+    } else {
+        (mappedRect?.width() ?: preferredW).coerceIn(minOf(preferredW, maxCardW), minOf(with(density) { 460.dp.toPx() }, maxCardW))
+    }
+    val cardH = if (collapsed) {
+        preferredH.coerceAtMost(maxCardH)
+    } else {
+        (mappedRect?.height() ?: preferredH).coerceIn(minOf(preferredH, maxCardH), minOf(with(density) { 440.dp.toPx() }, maxCardH))
+    }
+
+    // Anchor cleanly right below (or above if near bottom) the compact pin so the anchor stays visible on screen
+    val anchorGapPx = with(density) { 10.dp.toPx() }
+    val baseLeft = if (mappedRect != null) {
+        if (collapsed) mappedRect.centerX() - cardW * 0.5f else mappedRect.left
+    } else {
+        (availW - cardW) * 0.5f
+    }
+    val baseTop = if (mappedRect != null) {
+        if (collapsed) {
+            val below = mappedRect.bottom + anchorGapPx
+            val above = mappedRect.top - cardH - anchorGapPx
+            when {
+                below + cardH <= availH - edgePadPx -> below
+                above >= edgePadPx -> above
+                else -> (availH - cardH) * 0.35f
+            }
+        } else {
+            mappedRect.top
+        }
+    } else {
+        (availH - cardH) * 0.32f
+    }
+
+    val screenLeft = (baseLeft + dragOffsetX).coerceIn(edgePadPx, (availW - cardW - edgePadPx).coerceAtLeast(edgePadPx))
+    val screenTop = (baseTop + dragOffsetY).coerceIn(edgePadPx, (availH - cardH - edgePadPx).coerceAtLeast(edgePadPx))
 
     val cardWDp = with(density) { cardW.toDp() }
     val cardHDp = with(density) { cardH.toDp() }
@@ -1578,57 +1649,75 @@ internal fun InlineStickyNoteEditor(
     } else {
         if (lum < 0.38f) Color.White else Color(0xFF1E293B)
     }
-    val fgMuted = fgColor.copy(alpha = 0.65f)
-    val optimalFontPx = remember(text, item.w, item.h, font) {
-        StickyPagination.optimalFontSize(text, item.w, item.h, font)
-    }
+    val fgMuted = fgColor.copy(alpha = 0.62f)
+    val cardShape = RoundedCornerShape(18.dp)
 
     Box(Modifier.fillMaxSize()) {
-        // Tapping outside commits cleanly and auto-collapses the sticky note
+        // Tapping outside cleanly saves and dismisses the pop-up while preserving collapsed vs on-page state
         Box(
             Modifier
                 .fillMaxSize()
                 .pointerInput(edit) {
-                    detectTapGestures { commitAndClose(collapseAfter = true) }
+                    detectTapGestures { commitAndClose() }
                 },
         )
 
-        // Notein-inspired inline sticky card
+        // Notein-inspired floating pop-up note card (draggable by header, crisp fade-pop spring entrance)
         Column(
             modifier = Modifier
                 .offset { IntOffset(screenLeft.roundToInt(), screenTop.roundToInt()) }
                 .size(cardWDp, cardHDp)
-                .shadow(16.dp, RoundedCornerShape(16.dp))
-                .clip(RoundedCornerShape(16.dp))
+                .graphicsLayer {
+                    val p = popProgress.value
+                    alpha = p
+                    val s = 0.92f + 0.08f * p
+                    scaleX = s
+                    scaleY = s
+                }
+                .shadow(18.dp, cardShape)
+                .clip(cardShape)
                 .background(
                     when (style) {
-                        "tinted", "glass" -> Color(color).copy(alpha = 0.78f)
-                        "outline" -> if (darkUi) Color(0xF51E222B) else Color(0xFCFFFFFF)
+                        "tinted", "glass" -> Color(color).copy(alpha = 0.88f)
+                        "outline" -> if (darkUi) Color(0xFA1B202A) else Color(0xFEFFFFFF)
                         else -> Color(color)
                     },
                 )
                 .then(
-                    if (style == "outline") Modifier.border(2.5.dp, Color(color), RoundedCornerShape(16.dp))
-                    else Modifier.border(1.dp, Color.Black.copy(alpha = 0.14f), RoundedCornerShape(16.dp)),
+                    if (style == "outline") Modifier.border(2.2.dp, Color(color), cardShape)
+                    else Modifier.border(1.dp, Color.Black.copy(alpha = if (darkUi) 0.28f else 0.12f), cardShape),
                 )
                 .clickable(
                     interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                     indication = null,
                 ) {},
         ) {
-            // Notein header bar: Title + [Text | Write] + Style + Done
+            // Draggable Notein header bar: Drag grip + Title + [Pin/On-page toggle] + Write + Palette + Done
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(Color.Black.copy(alpha = if (lum < 0.38f) 0.16f else 0.055f))
-                    .padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                    .pointerInput(edit.item.id) {
+                        detectDragGestures { change, dragAmount ->
+                            change.consume()
+                            dragOffsetX += dragAmount.x
+                            dragOffsetY += dragAmount.y
+                        }
+                    }
+                    .padding(start = 8.dp, end = 7.dp, top = 7.dp, bottom = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
+                Icon(
+                    Icons.Outlined.DragIndicator,
+                    contentDescription = "Drag floating note",
+                    tint = fgMuted.copy(alpha = 0.7f),
+                    modifier = Modifier.size(16.dp),
+                )
                 Box(Modifier.weight(1f)) {
                     if (title.isBlank()) {
                         Text(
-                            "Sticky title…",
+                            "Note title…",
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                             color = fgMuted,
                             maxLines = 1,
@@ -1646,47 +1735,64 @@ internal fun InlineStickyNoteEditor(
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
+                // Toggle: Keep Expanded On-Page vs Collapse to Compact Pin
                 Row(
                     modifier = Modifier
-                        .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.08f))
-                        .padding(2.dp),
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (!collapsed) ProButtonPalette.ElectricBlue.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.08f))
+                        .clickable { collapsed = !collapsed }
+                        .padding(horizontal = 7.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(fgColor.copy(alpha = 0.16f))
-                            .padding(horizontal = 8.dp, vertical = 3.dp),
-                    ) {
-                        Text("Text", style = MaterialTheme.typography.labelSmall, color = fgColor, fontWeight = FontWeight.Bold)
-                    }
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .clickable {
-                                val live = editTextRef?.text?.toString() ?: text
-                                text = live
-                                vm.updateStickyInputMode(1)
-                                vm.saveStickyLive(
-                                    text = live,
-                                    color = color,
-                                    fontSize = StickyPagination.optimalFontSize(live, item.w, item.h, font),
-                                    font = font,
-                                    collapsed = collapsed,
-                                    pinned = pinned,
-                                    title = title,
-                                    style = style,
-                                )
-                                handwritingMode = true
-                                keyboardController?.hide()
-                                vm.tool = Tool.PEN
-                            }
-                            .padding(horizontal = 8.dp, vertical = 3.dp),
-                    ) {
-                        Text("Write", style = MaterialTheme.typography.labelSmall, color = fgMuted, fontWeight = FontWeight.SemiBold)
-                    }
+                    Icon(
+                        if (collapsed) Icons.Outlined.UnfoldMore else Icons.Outlined.UnfoldLess,
+                        contentDescription = if (collapsed) "Keep open on page" else "Fold to compact pin",
+                        tint = if (!collapsed) ProButtonPalette.ElectricBlue else fgColor,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Text(
+                        if (collapsed) "Pin" else "On page",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (!collapsed) ProButtonPalette.ElectricBlue else fgColor,
+                        fontWeight = FontWeight.SemiBold,
+                    )
                 }
+                // Switch directly to Handwriting inside the note
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color.Black.copy(alpha = 0.08f))
+                        .clickable {
+                            val live = editTextRef?.text?.toString() ?: text
+                            text = live
+                            collapsed = false
+                            vm.updateStickyInputMode(1)
+                            vm.saveStickyLive(
+                                text = live,
+                                color = color,
+                                fontSize = StickyPagination.optimalFontSize(live, item.w, item.h, font),
+                                font = font,
+                                collapsed = false,
+                                pinned = pinned,
+                                title = title,
+                                style = style,
+                            )
+                            handwritingMode = true
+                            keyboardController?.hide()
+                            vm.tool = Tool.PEN
+                        }
+                        .padding(horizontal = 7.dp, vertical = 5.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Outlined.Edit,
+                        contentDescription = "Handwrite in note",
+                        tint = fgColor,
+                        modifier = Modifier.size(14.dp),
+                    )
+                }
+                // Style & actions tray toggle
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
@@ -1697,23 +1803,30 @@ internal fun InlineStickyNoteEditor(
                 ) {
                     Icon(
                         Icons.Outlined.Palette,
-                        contentDescription = "Sticky style & actions",
+                        contentDescription = "Note color & actions",
                         tint = if (showStyleTray) Color.White else fgColor,
-                        modifier = Modifier.size(15.dp),
+                        modifier = Modifier.size(14.dp),
                     )
                 }
+                // Done button
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .background(ProButtonPalette.ElectricBlue)
                         .clickable { commitAndClose() }
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Text("Done", style = MaterialTheme.typography.labelSmall, color = Color.White, fontWeight = FontWeight.Bold)
+                    Icon(
+                        Icons.Outlined.Check,
+                        contentDescription = "Done",
+                        tint = Color.White,
+                        modifier = Modifier.size(15.dp),
+                    )
                 }
             }
 
-            // Style & quick actions tray (no font-size clutter, no page clutter)
+            // Sleek collapsible style & quick actions tray
             androidx.compose.animation.AnimatedVisibility(
                 visible = showStyleTray,
                 enter = androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn(),
@@ -1749,7 +1862,7 @@ internal fun InlineStickyNoteEditor(
                             )
                         }
                         Box(Modifier.width(1.dp).height(16.dp).background(fgColor.copy(alpha = 0.18f)))
-                        listOf("classic" to "Plain", "lined" to "Lined", "grid" to "Grid", "dotted" to "Dots").forEach { (key, label) ->
+                        listOf("classic" to "Plain", "lined" to "Lined", "grid" to "Grid", "dotted" to "Dots", "outline" to "Clean").forEach { (key, label) ->
                             val sel = style == key
                             Box(
                                 modifier = Modifier
@@ -1806,22 +1919,7 @@ internal fun InlineStickyNoteEditor(
                         Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(7.dp))
-                                .background(Color.Black.copy(alpha = 0.07f))
-                                .clickable {
-                                    collapsed = true
-                                    commitAndClose()
-                                }
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                        ) {
-                            Icon(Icons.Outlined.UnfoldLess, null, Modifier.size(13.dp), tint = fgColor)
-                            Text("Fold", style = MaterialTheme.typography.labelSmall, color = fgColor, fontWeight = FontWeight.Medium)
-                        }
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(7.dp))
-                                .background(if (pinned) Color(0x38D95926) else Color.Black.copy(alpha = 0.07f))
+                                .background(if (pinned) Color(0x38D97706) else Color.Black.copy(alpha = 0.07f))
                                 .clickable { pinned = !pinned }
                                 .padding(horizontal = 8.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -1834,7 +1932,7 @@ internal fun InlineStickyNoteEditor(
                                 tint = if (pinned) Color(0xFFC2410C) else fgColor,
                             )
                             Text(
-                                if (pinned) "Pinned" else "Pin",
+                                if (pinned) "Locked" else "Lock",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (pinned) Color(0xFFC2410C) else fgColor,
                                 fontWeight = if (pinned) FontWeight.Bold else FontWeight.Medium,
@@ -1873,7 +1971,7 @@ internal fun InlineStickyNoteEditor(
                 }
             }
 
-            // Notein Card Body with live paper template backdrop & automatic optimal typography
+            // Comfortable fixed-readable scrollable note body with optional paper ruling
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1882,24 +1980,24 @@ internal fun InlineStickyNoteEditor(
                 if (style == "lined" || style == "grid" || style == "dotted") {
                     Canvas(Modifier.fillMaxSize()) {
                         val lineCol = fgColor.copy(alpha = if (style == "dotted") 0.22f else 0.14f)
-                        val stepPx = (optimalFontPx * zoomScale * 1.42f).coerceIn(24f, 52f)
+                        val stepPx = 26.dp.toPx()
                         when (style) {
                             "lined" -> {
-                                var y = stepPx + 6.dp.toPx()
+                                var y = stepPx + 4.dp.toPx()
                                 while (y < size.height - 8.dp.toPx()) {
-                                    drawLine(lineCol, Offset(12.dp.toPx(), y), Offset(size.width - 12.dp.toPx(), y), strokeWidth = 1.dp.toPx())
+                                    drawLine(lineCol, Offset(14.dp.toPx(), y), Offset(size.width - 14.dp.toPx(), y), strokeWidth = 1.dp.toPx())
                                     y += stepPx
                                 }
                             }
                             "grid" -> {
-                                var x = 12.dp.toPx()
-                                while (x < size.width - 12.dp.toPx()) {
+                                var x = 14.dp.toPx()
+                                while (x < size.width - 14.dp.toPx()) {
                                     drawLine(lineCol, Offset(x, 6.dp.toPx()), Offset(x, size.height - 8.dp.toPx()), strokeWidth = 0.85.dp.toPx())
                                     x += stepPx
                                 }
-                                var y = stepPx + 6.dp.toPx()
+                                var y = stepPx + 4.dp.toPx()
                                 while (y < size.height - 8.dp.toPx()) {
-                                    drawLine(lineCol, Offset(12.dp.toPx(), y), Offset(size.width - 12.dp.toPx(), y), strokeWidth = 0.85.dp.toPx())
+                                    drawLine(lineCol, Offset(14.dp.toPx(), y), Offset(size.width - 14.dp.toPx(), y), strokeWidth = 0.85.dp.toPx())
                                     y += stepPx
                                 }
                             }
@@ -1921,7 +2019,7 @@ internal fun InlineStickyNoteEditor(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
                 ) {
                     AndroidView(
                         modifier = Modifier.fillMaxSize(),
@@ -1940,13 +2038,13 @@ internal fun InlineStickyNoteEditor(
                                 isCursorVisible = true
                                 isVerticalScrollBarEnabled = true
                                 hint = "Write your note…"
-                                setHintTextColor(if (lum < 0.38f) 0x88FFFFFF.toInt() else 0x55475569)
+                                setHintTextColor(if (lum < 0.38f && !isTranslucent) 0x88FFFFFF.toInt() else 0x55475569)
                                 if (Build.VERSION.SDK_INT >= 29) {
                                     val cursorW = (2f * ctx.resources.displayMetrics.density).roundToInt().coerceAtLeast(3)
                                     Api29EditTextHelper.setCursor(
                                         this,
                                         cursorW,
-                                        if (lum < 0.38f) android.graphics.Color.WHITE else 0xFF3D6CF4.toInt(),
+                                        if (lum < 0.38f && !isTranslucent) android.graphics.Color.WHITE else 0xFF3D6CF4.toInt(),
                                     )
                                 }
                                 setText(text)
@@ -2048,14 +2146,14 @@ internal fun InlineStickyNoteEditor(
                                 val openIme = {
                                     requestFocus()
                                     setSelection(length())
-                                    if (!hasExternalKeyboard) {
+                                    if (!hasExternalKeyboard && text.isBlank()) {
                                         keyboardController?.show()
                                         val imm = ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
                                         imm?.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)
                                     }
                                 }
                                 post { openIme() }
-                                postDelayed({ openIme() }, 100L)
+                                postDelayed({ openIme() }, 90L)
                             }
                         },
                         update = { et ->
@@ -2065,9 +2163,15 @@ internal fun InlineStickyNoteEditor(
                                 "HAND" -> android.graphics.Typeface.create("cursive", android.graphics.Typeface.NORMAL)
                                 else -> android.graphics.Typeface.SANS_SERIF
                             }
-                            et.setTextSize(TypedValue.COMPLEX_UNIT_PX, (optimalFontPx * zoomScale).coerceIn(13f, 68f))
-                            et.setTextColor(if (lum < 0.38f) android.graphics.Color.WHITE else 0xFF1E293B.toInt())
-                            et.setLineSpacing(0f, 1.12f)
+                            et.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
+                            val bodyColor = if (isTranslucent) {
+                                if (darkUi) 0xFFF1F5F9.toInt() else 0xFF1E293B.toInt()
+                            } else {
+                                if (lum < 0.38f) android.graphics.Color.WHITE else 0xFF1E293B.toInt()
+                            }
+                            et.setTextColor(bodyColor)
+                            et.setHintTextColor(if (lum < 0.38f && !isTranslucent) 0x88FFFFFF.toInt() else 0x55475569)
+                            et.setLineSpacing(0f, 1.24f)
                             if (et.text?.toString() != text) {
                                 suppressWatcher = true
                                 et.setText(text)

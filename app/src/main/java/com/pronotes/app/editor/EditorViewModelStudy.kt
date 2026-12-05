@@ -480,20 +480,31 @@ fun EditorViewModel.autoGenerateFlashcards() {
     say("Generated ${added.size} flashcard${if (added.size == 1) "" else "s"}")
 }
 
-/** A comment uses the existing sticky editor and persisted bidirectional content links. */
+/** A comment uses the Notein-style collapsible pin + floating pop-up card and persisted bidirectional content links. */
 fun EditorViewModel.addSelectionComment() {
     val page = selectionPage
     val p = pages.getOrNull(page) ?: return
     val bounds = selectionUnion() ?: return
-    val x = (bounds.right + 32f).coerceIn(16f, (p.width - 336f).coerceAtLeast(16f))
-    val y = bounds.top.coerceIn(16f, (p.height - 256f).coerceAtLeast(16f))
-    val comment = StickyItem(ItemIds.next(), x, y, 320f, 240f, stickyColor, "", title = "Comment")
+    val pinSize = StickyItem.COLLAPSED_SIZE
+    val x = (bounds.right + 18f).coerceIn(16f, (p.width - pinSize - 16f).coerceAtLeast(16f))
+    val y = bounds.top.coerceIn(16f, (p.height - pinSize - 16f).coerceAtLeast(16f))
+    val comment = StickyItem(
+        id = ItemIds.next(),
+        x = x,
+        y = y,
+        w = 400f,
+        h = 320f,
+        color = stickyColor,
+        text = "",
+        collapsed = true,
+        title = "Comment",
+    )
     beginEdit(page)
     applyItems(page, p.items + comment)
     links = links + InkLink(
         id = UUID.randomUUID().toString(),
         aPage = p.id, ax = bounds.centerX(), ay = bounds.centerY(),
-        bPage = p.id, bx = x + 38f, by = y + 38f,
+        bPage = p.id, bx = x + pinSize * 0.5f, by = y + pinSize * 0.5f,
         box = listOf(bounds.left, bounds.top, bounds.right, bounds.bottom),
     )
     saveStudy()

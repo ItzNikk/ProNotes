@@ -188,7 +188,7 @@ data class StickyItem(
     val currentPage: Int = 0,
 ) : PageItem {
     val paperBounds: RectF get() = RectF(x, y, x + w, y + h)
-    val raw: RectF get() = if (collapsed) RectF(x, y, x + 76f, y + 76f) else paperBounds
+    val raw: RectF get() = if (collapsed) RectF(x, y, x + COLLAPSED_SIZE, y + COLLAPSED_SIZE) else paperBounds
     override val bounds: RectF get() = rotatedBounds(raw, rot)
     override fun translated(dx: Float, dy: Float): PageItem = if (pinned) this else copy(x = x + dx, y = y + dy)
     override fun withId(newId: Long): PageItem = copy(id = newId)
@@ -198,6 +198,11 @@ data class StickyItem(
     fun activePageText(): String = resolvedPages().getOrElse(activePageIndex()) { text }
     fun pageCount(): Int = resolvedPages().size
     fun allText(): String = resolvedPages().filter { it.isNotBlank() }.joinToString("\n\n")
+
+    companion object {
+        /** Compact Notein-style anchor pin size in page-world units so collapsed notes never obscure text. */
+        const val COLLAPSED_SIZE = 48f
+    }
 }
 
 /** Solid fill inside a closed shape. Drawn under the shape's outline. */

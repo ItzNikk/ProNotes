@@ -16,16 +16,22 @@ object StickyHitZones {
     const val FOOTER_HEIGHT = 0f
     const val RESIZE_ZONE = 46f
 
-    fun headerButtonsWidth(stickyWidth: Float): Float = if (stickyWidth >= 220f) 166f else 106f
+    fun headerButtonsWidth(stickyWidth: Float): Float = if (stickyWidth >= 195f) 118f else 82f
+
+    /** Generous zoom-aware hit area around the compact 48x48 collapsed Notein pin so it stays effortless to tap at any zoom. */
+    fun collapsedHitRect(r: RectF, zoomScale: Float = 1f): RectF {
+        val pad = (14f / zoomScale.coerceIn(0.35f, 3f)).coerceIn(8f, 28f)
+        return RectF(r.left - pad, r.top - pad, r.right + pad, r.bottom + pad)
+    }
 
     fun foldHitRect(r: RectF): RectF =
-        RectF(r.right - 56f, r.top, r.right, r.top + HEADER_HIT_HEIGHT)
+        RectF(r.right - 40f, r.top, r.right, r.top + HEADER_HIT_HEIGHT)
 
     fun editHitRect(r: RectF): RectF =
-        RectF(r.right - 106f, r.top, r.right - 56f, r.top + HEADER_HIT_HEIGHT)
+        RectF(r.right - 78f, r.top, r.right - 40f, r.top + HEADER_HIT_HEIGHT)
 
-    fun pinHitRect(r: RectF): RectF? = if (r.width() >= 220f) {
-        RectF(r.right - 168f, r.top, r.right - 106f, r.top + HEADER_HIT_HEIGHT)
+    fun pinHitRect(r: RectF): RectF? = if (r.width() >= 195f) {
+        RectF(r.right - 116f, r.top, r.right - 78f, r.top + HEADER_HIT_HEIGHT)
     } else null
 
     fun resizeHitRect(r: RectF): RectF =
@@ -52,7 +58,7 @@ object StickyPagination {
 
     /**
      * Computes the optimal, Notein-inspired font size automatically for [text] inside a sticky note
-     * of size ([stickyW], [stickyH]), so users never have to adjust font sizes manually.
+     * of size ([stickyW], [stickyH]), keeping on-page text comfortably readable without microscopic shrinking.
      */
     fun optimalFontSize(
         text: String,
@@ -60,14 +66,14 @@ object StickyPagination {
         stickyH: Float,
         font: String,
     ): Float {
-        val idealBase = ((minOf(stickyW, stickyH) * 0.052f)).coerceIn(19f, 26f)
+        val idealBase = ((minOf(stickyW, stickyH) * 0.056f)).coerceIn(20f, 26f)
         return adaptiveFontSize(text, stickyW, stickyH, idealBase, font)
     }
 
     /**
      * Computes an adaptive font size for [text] inside a sticky note of size ([stickyW], [stickyH]).
-     * Automatically adapts [baseFontSize] so text fits the sticky note box comfortably without clipping
-     * when a note is resized smaller/larger or contains dense lines.
+     * Never crushes text below a comfortable 16f floor — longer notes cleanly show an overflow cue
+     * and scroll smoothly in the floating pop-up card.
      */
     fun adaptiveFontSize(
         text: String,
@@ -76,9 +82,9 @@ object StickyPagination {
         baseFontSize: Float,
         font: String,
     ): Float {
-        val clampedBase = baseFontSize.coerceIn(14f, 34f)
+        val clampedBase = baseFontSize.coerceIn(16f, 34f)
         if (text.isBlank()) return clampedBase
-        val barH = minOf(stickyH, 36f)
+        val barH = minOf(stickyH, 38f)
         val availW = (stickyW - 26f).toInt().coerceAtLeast(64)
         val availH = (stickyH - barH - 16f).coerceAtLeast(48f)
         val paint = TextPaint(TextPaint.ANTI_ALIAS_FLAG).apply {
@@ -88,13 +94,12 @@ object StickyPagination {
         val initialLayout = StaticLayout.Builder
             .obtain(text, 0, text.length, paint, availW)
             .setAlignment(Layout.Alignment.ALIGN_NORMAL)
-            .setLineSpacing(1f, 1.10f)
+            .setLineSpacing(1f, 1.12f)
             .build()
         if (initialLayout.height <= availH) {
             return clampedBase
         }
-        // Step down smoothly so text adapts to fit inside the sticky note box down to a readable floor
-        val minAdaptive = 14f
+        val minAdaptive = 16f
         var lo = minAdaptive
         var hi = clampedBase
         var best = minAdaptive
@@ -104,7 +109,7 @@ object StickyPagination {
             val lay = StaticLayout.Builder
                 .obtain(text, 0, text.length, paint, availW)
                 .setAlignment(Layout.Alignment.ALIGN_NORMAL)
-                .setLineSpacing(1f, 1.10f)
+                .setLineSpacing(1f, 1.12f)
                 .build()
             if (lay.height <= availH) {
                 best = mid
@@ -113,7 +118,7 @@ object StickyPagination {
                 hi = mid
             }
         }
-        return best.coerceIn(14f, 34f)
+        return best.coerceIn(16f, 34f)
     }
 
     /**

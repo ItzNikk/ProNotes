@@ -1772,9 +1772,9 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                 return
             }
 
-            // 2) Check collapsed badge or expanded header bar controls using exact StickyHitZones
+            // 2) Check collapsed Notein anchor pin (with generous zoom-aware touch padding) or expanded header bar controls
             val hitSticky = pageStickies.lastOrNull { s ->
-                if (s.collapsed) s.raw.contains(wx, wy)
+                if (s.collapsed) StickyHitZones.collapsedHitRect(s.raw, scale).contains(wx, wy)
                 else s.raw.contains(wx, wy) && wy <= s.raw.top + StickyHitZones.HEADER_HIT_HEIGHT
             }
             if (hitSticky != null) {
@@ -1790,7 +1790,6 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                     dragStickyFromFinger = false
                     dragStickyWasExpanded = false
                     mode = Mode.STICKY_DRAG
-                    postDelayed(stickyHoldRunnable, 280L)
                     return
                 } else if (StickyHitZones.foldHitRect(hitSticky.raw).contains(wx, wy)) {
                     buzz(HapticFeedbackConstants.CLOCK_TICK)
@@ -1823,9 +1822,6 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                     mode = Mode.STICKY_DRAG
                     return
                 }
-            }
-            if (!readOnly && pages.getOrNull(activePage)?.items?.any { it is StickyItem && !it.collapsed && !it.pinned } == true) {
-                host.onStickyAutoCollapseOutside(activePage, wx, wy)
             }
         }
 
@@ -2201,16 +2197,15 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                     Mode.STICKY_DRAG -> {
                         if (dragStickyActive) {
                             moveDraggedSticky(e.getX(idx), e.getY(idx))
-                        } else if (dragStickyWasExpanded) {
-                            if (hypot(e.getX(idx) - downX, e.getY(idx) - downY) > effectiveTouchSlop * 0.65f) {
+                        } else if (hypot(e.getX(idx) - downX, e.getY(idx) - downY) > effectiveTouchSlop * 0.7f) {
+                            val sticky = draggedSticky()
+                            if (sticky != null && !sticky.pinned) {
                                 captureStickyAttachments()
                                 dragStickyActive = true
                                 buzz(HapticFeedbackConstants.CLOCK_TICK)
                                 host.beginEdit(dragStickyPage)
                                 moveDraggedSticky(e.getX(idx), e.getY(idx))
                             }
-                        } else if (hypot(e.getX(idx) - downX, e.getY(idx) - downY) > effectiveTouchSlop * 2f) {
-                            removeCallbacks(stickyHoldRunnable)
                         }
                     }
                     else -> Unit
@@ -2371,13 +2366,9 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                             val sticky = sp.items.filterIsInstance<StickyItem>().firstOrNull { it.id == dragStickyId }
                             if (sticky != null) {
                                 buzz(HapticFeedbackConstants.CLOCK_TICK)
-                                if (dragStickyWasExpanded) {
-                                    // Quick tap on expanded sticky header opens Sticky Studio to edit text/color/style.
-                                    val (wx, wy) = toLocal(px, py, dragStickyPage)
-                                    host.onStickyTap(dragStickyPage, wx, wy, sticky)
-                                } else {
-                                    host.onStickyToggleCollapse(dragStickyPage, sticky)
-                                }
+                                // Quick tap on either a compact Notein pin or an expanded header opens the floating pop-up note card!
+                                val (wx, wy) = toLocal(px, py, dragStickyPage)
+                                host.onStickyTap(dragStickyPage, wx, wy, sticky)
                             }
                         }
                         clearStickyDrag()
@@ -2404,8 +2395,10 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                                 host.onMindMapTap(activePage, wx, wy, hit)
                             }
                             else -> {
-                                val hit = items.lastOrNull { it is StickyItem && it.bounds.contains(wx, wy) } as StickyItem?
-                                val lineHit = hit?.let { findStickyChecklistLine(it, wx, wy) }
+                                val hit = items.lastOrNull {
+                                    it is StickyItem && (if (it.collapsed) StickyHitZones.collapsedHitRect(it.raw, scale).contains(wx, wy) else it.bounds.contains(wx, wy))
+                                } as StickyItem?
+                                val lineHit = hit?.takeIf { !it.collapsed }?.let { findStickyChecklistLine(it, wx, wy) }
                                 if (hit != null && lineHit != null) host.onStickyChecklistToggle(activePage, hit, lineHit)
                                 else host.onStickyTap(activePage, wx, wy, hit)
                             }
