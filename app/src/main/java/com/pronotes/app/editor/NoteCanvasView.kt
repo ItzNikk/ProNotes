@@ -172,9 +172,12 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
     // The document layer uses density to configure its paints and dash lengths at construction.
     internal val density = resources.displayMetrics.density
     internal val layer = NoteCanvasDocLayer(context, this)
+    private val useCompatibleInk = CompatibleInkDevice.needsCompatibleInkPaths
     private val wetInk = InProgressStrokesView(context)
-    // Lenovo digitizers can report irregular batches that produce visible predicted hooks.
-    private val predictor = if ((android.os.Build.MANUFACTURER.equals("Lenovo", ignoreCase = true) || android.os.Build.BRAND.equals("Lenovo", ignoreCase = true))) null
+    internal var compatLiveStroke: CompatibleLiveStroke? = null
+    private var compatStrokeSeq = 0L
+    // Lenovo/Mali-G710 digitizers can report irregular batches that produce visible predicted hooks.
+    private val predictor = if (useCompatibleInk) null
         else MotionEventPredictor.newInstance(this)
     internal val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     internal val effectiveTouchSlop: Float
@@ -377,63 +380,69 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
     internal var liveScaleX = 1f
     internal var liveScaleY = 1f
 
-    private val strokePages = HashMap<InProgressStrokeId, Int>()
-    private val strokeTools = HashMap<InProgressStrokeId, Tool>()
-    private val strokeFamilies = HashMap<InProgressStrokeId, String>()
-    private val consumedCircleStrokes = HashSet<InProgressStrokeId>()
+    private val strokePages = HashMap<Any, Int>()
+    private val strokeTools = HashMap<Any, Tool>()
+    private val strokeFamilies = HashMap<Any, String>()
+    private val consumedCircleStrokes = HashSet<Any>()
+
+    private fun commitFinishedStrokes(strokes: Map<out Any, Stroke>) {
+        val byPage = strokes.entries.groupBy { strokePages.remove(it.key) ?: currentIndex }
+        for ((pi, entries) in byPage) {
+            val p = pages.getOrNull(pi)
+            val entryTools = entries.associate { it.key to (strokeTools.remove(it.key) ?: tool) }
+            val keptEntries = if (p == null) emptyList() else entries.filterNot { e ->
+                consumedCircleStrokes.remove(e.key)
+            }
+            if (p == null || keptEntries.isEmpty()) continue
+            val added = ArrayList<InkItem>(keptEntries.size)
+            val autoTextAdded = ArrayList<InkItem>()
+            val circleCandKey = circleDetector.activeCandidate(SystemClock.uptimeMillis(), gestureConfig)?.strokeKey
+            for (e in keptEntries) {
+                val famHint = strokeFamilies.remove(e.key)
+                val item = InkItem(ItemIds.next(), e.value, familyHint = famHint)
+                if (!circleDetector.attachItemId(e.key, item.id)) {
+                    added += item
+                    // Never hand an active Circle-to-Lasso loop stroke to Auto Handwriting so it stays ready to hold
+                    if (entryTools[e.key] == Tool.AUTO_TEXT && e.key != circleCandKey) autoTextAdded += item
+                }
+            }
+            if (added.isEmpty()) continue
+            host.beginEdit(pi)
+            updatePage(pi, p.items + added)
+            val boxes = pages.getOrNull(pi)?.items?.filterIsInstance<WriteBoxItem>().orEmpty()
+            if (autoTextAdded.isNotEmpty()) {
+                host.onFreshInk(pi, autoTextAdded)
+            } else if (settings.toolDefaults.autoHandwriting || settings.toolDefaults.writeToMath) {
+                val circleItemId = circleDetector.activeCandidate(SystemClock.uptimeMillis(), gestureConfig)?.itemId ?: -1L
+                host.onFreshInk(pi, added.filter { ink ->
+                    !ink.isHighlighter && ink.id != circleItemId && boxes.none { RectF.intersects(it.raw, ink.bounds) }
+                })
+            }
+            if (boxes.isNotEmpty()) {
+                for (wb in boxes) {
+                    val boxRect = wb.raw
+                    val hit = added.any { ink -> RectF.intersects(boxRect, ink.bounds) || boxRect.contains(ink.bounds.centerX(), ink.bounds.centerY()) }
+                    if (hit) {
+                        scheduleAutoConvert(pi, wb.id)
+                    }
+                }
+            }
+        }
+    }
 
     init {
         setWillNotDraw(false)
         addView(layer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        addView(wetInk, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        runCatching { wetInk.eagerInit() }
-        wetInk.addFinishedStrokesListener(object : InProgressStrokesFinishedListener {
-            override fun onStrokesFinished(strokes: Map<InProgressStrokeId, Stroke>) {
-                val byPage = strokes.entries.groupBy { strokePages.remove(it.key) ?: currentIndex }
-                for ((pi, entries) in byPage) {
-                    val p = pages.getOrNull(pi)
-                    val entryTools = entries.associate { it.key to (strokeTools.remove(it.key) ?: tool) }
-                    val keptEntries = if (p == null) emptyList() else entries.filterNot { e ->
-                        consumedCircleStrokes.remove(e.key)
-                    }
-                    if (p == null || keptEntries.isEmpty()) continue
-                    val added = ArrayList<InkItem>(keptEntries.size)
-                    val autoTextAdded = ArrayList<InkItem>()
-                    val circleCandKey = circleDetector.activeCandidate(SystemClock.uptimeMillis(), gestureConfig)?.strokeKey
-                    for (e in keptEntries) {
-                        val famHint = strokeFamilies.remove(e.key)
-                        val item = InkItem(ItemIds.next(), e.value, familyHint = famHint)
-                        if (!circleDetector.attachItemId(e.key, item.id)) {
-                            added += item
-                            // Never hand an active Circle-to-Lasso loop stroke to Auto Handwriting so it stays ready to hold
-                            if (entryTools[e.key] == Tool.AUTO_TEXT && e.key != circleCandKey) autoTextAdded += item
-                        }
-                    }
-                    if (added.isEmpty()) continue
-                    host.beginEdit(pi)
-                    updatePage(pi, p.items + added)
-                    val boxes = pages.getOrNull(pi)?.items?.filterIsInstance<WriteBoxItem>().orEmpty()
-                    if (autoTextAdded.isNotEmpty()) {
-                        host.onFreshInk(pi, autoTextAdded)
-                    } else if (settings.toolDefaults.autoHandwriting || settings.toolDefaults.writeToMath) {
-                        val circleItemId = circleDetector.activeCandidate(SystemClock.uptimeMillis(), gestureConfig)?.itemId ?: -1L
-                        host.onFreshInk(pi, added.filter { ink ->
-                            !ink.isHighlighter && ink.id != circleItemId && boxes.none { RectF.intersects(it.raw, ink.bounds) }
-                        })
-                    }
-                    if (boxes.isNotEmpty()) {
-                        for (wb in boxes) {
-                            val boxRect = wb.raw
-                            val hit = added.any { ink -> RectF.intersects(boxRect, ink.bounds) || boxRect.contains(ink.bounds.centerX(), ink.bounds.centerY()) }
-                            if (hit) {
-                                scheduleAutoConvert(pi, wb.id)
-                            }
-                        }
-                    }
+        if (!useCompatibleInk) {
+            addView(wetInk, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+            runCatching { wetInk.eagerInit() }
+            wetInk.addFinishedStrokesListener(object : InProgressStrokesFinishedListener {
+                override fun onStrokesFinished(strokes: Map<InProgressStrokeId, Stroke>) {
+                    commitFinishedStrokes(strokes)
+                    wetInk.removeFinishedStrokes(strokes.keys)
                 }
-                wetInk.removeFinishedStrokes(strokes.keys)
-            }
-        })
+            })
+        }
     }
 
     private var dragLocation: Pt? = null
@@ -1451,7 +1460,7 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> touchActive = false
         }
         // Ink link badges answer any finger or pen, even in read-only mode.
-        if (event.actionMasked == MotionEvent.ACTION_DOWN && !capturing && !linkPicking &&
+        if (action == MotionEvent.ACTION_DOWN && !capturing && !linkPicking &&
             effectiveTool(event) != Tool.ERASER) {
             linkAt(event.x, event.y)?.let { hit ->
                 linkPress = hit; linkLongFired = false; linkPressX = event.x; linkPressY = event.y
@@ -1646,10 +1655,6 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
 
     private fun effectiveTool(e: MotionEvent, index: Int = 0, commitDown: Boolean = false): Tool {
         val safeIdx = index.coerceIn(0, (e.pointerCount - 1).coerceAtLeast(0))
-        if (e.getToolType(safeIdx) == MotionEvent.TOOL_TYPE_ERASER) {
-            if (commitDown) stylusButtons.commitStylusDown(latchedForSideAction = true)
-            return Tool.ERASER
-        }
         val normAction = normalizeStylusAction(e)
         val isDown = normAction == MotionEvent.ACTION_DOWN || normAction == MotionEvent.ACTION_POINTER_DOWN
         val heldNow = if (isDown) {
@@ -1658,13 +1663,26 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
             sideButtonHeld(e, safeIdx) || stylusButtons.strokeSideButtonLatched
         }
         val sideAction = resolvedSideButtonAction()
-        if (isStylusPointer(e, safeIdx) && heldNow && sideAction != SideButton.NONE) {
-            if (commitDown) stylusButtons.commitStylusDown(latchedForSideAction = true)
-            return when (sideAction) {
-                SideButton.ERASER -> Tool.ERASER
-                SideButton.LASSO -> Tool.LASSO
-                SideButton.NONE -> tool
+        // Honor configured side-button action FIRST so older S Pens (Tab S7+/S6/Note) that report
+        // TOOL_TYPE_ERASER alongside barrel-button hold still work when mapped to Lasso or None.
+        if (isStylusPointer(e, safeIdx) && heldNow) {
+            if (sideAction != SideButton.NONE) {
+                if (commitDown) stylusButtons.commitStylusDown(latchedForSideAction = true)
+                return when (sideAction) {
+                    SideButton.ERASER -> Tool.ERASER
+                    SideButton.LASSO -> Tool.LASSO
+                    SideButton.NONE -> tool
+                }
             }
+            if (e.getToolType(safeIdx) == MotionEvent.TOOL_TYPE_ERASER) {
+                if (commitDown) stylusButtons.commitStylusDown(latchedForSideAction = false)
+                return tool
+            }
+        }
+        // Pure physical tail-end eraser (Wacom / STAEDTLER Noris Jumbo) with no barrel button active.
+        if (e.getToolType(safeIdx) == MotionEvent.TOOL_TYPE_ERASER) {
+            if (commitDown) stylusButtons.commitStylusDown(latchedForSideAction = true)
+            return Tool.ERASER
         }
         if (commitDown) stylusButtons.commitStylusDown(latchedForSideAction = false)
         return tool
@@ -1984,8 +2002,8 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                         val isStylusOrEraser = isStylusPointer(e, idx) || e.getToolType(idx) == MotionEvent.TOOL_TYPE_ERASER
                         val sideHeldNow = isStylusOrEraser && (sideButtonHeld(e, idx) || stylusButtons.isCurrentlyHeld())
                         val sideAction = resolvedSideButtonAction()
-                        val switchToEraser = e.getToolType(idx) == MotionEvent.TOOL_TYPE_ERASER ||
-                            (sideHeldNow && sideAction == SideButton.ERASER)
+                        val isPhysicalTailEraser = e.getToolType(idx) == MotionEvent.TOOL_TYPE_ERASER && !sideHeldNow
+                        val switchToEraser = isPhysicalTailEraser || (sideHeldNow && sideAction == SideButton.ERASER)
                         val switchToLasso = !switchToEraser && sideHeldNow && sideAction == SideButton.LASSO
                         if (switchToEraser) {
                             stylusButtons.latchMidStroke()
@@ -2016,7 +2034,6 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                             layer.invalidate()
                             return
                         }
-                        val id = strokeId ?: return
                         val fx = e.getX(idx); val fy = e.getY(idx)
                         feel.move(hypot(fx - feelX, fy - feelY), e.eventTime - feelT)
                         feelX = fx; feelY = fy; feelT = e.eventTime
@@ -2025,6 +2042,18 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                         points += cur
                         trackHold(cur)
                         if (holdFired) return
+                        val compat = compatLiveStroke
+                        if (compat != null) {
+                            val remapped = remapInkEvent(e, activePointer, isPredicted = false)
+                            try {
+                                appendCompatSamples(compat, remapped, activePointer)
+                            } finally {
+                                if (remapped !== e) remapped.recycle()
+                            }
+                            layer.invalidate()
+                            return
+                        }
+                        val id = strokeId ?: return
                         val rawPredicted = predictor?.predict()
                         val validPredicted = rawPredicted?.takeIf { pred ->
                             val pIdx = pred.findPointerIndex(activePointer)
@@ -2769,23 +2798,59 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
             runCatching { wetInk.cancelStroke(lingering, e) }
             strokeId = null
         }
-        val toWorld = Matrix(inverse).apply { postTranslate(-ox(activePage), -oy(activePage)) }
-        val remapped = remapInkEvent(e, pid)
-        val id = try {
-            wetInk.startStroke(remapped, pid, host.brush(t), toWorld, Matrix())
-        } finally {
-            if (remapped !== e) remapped.recycle()
-        }
-        strokeId = id
-        strokePages[id] = activePage
-        strokeTools[id] = t
-        strokeFamilies[id] = when (t) {
+        val famHint = when (t) {
             Tool.PEN, Tool.AUTO_TEXT -> host.activePenType().family
             Tool.CRAYON -> Brushes.CRAYON
             Tool.HIGHLIGHTER -> Brushes.HIGHLIGHTER
             else -> Brushes.nameOf(host.brush(t))
         }
+        val remapped = remapInkEvent(e, pid)
+        if (useCompatibleInk) {
+            val compatId = "compat-${++compatStrokeSeq}"
+            val toolType = if (isStylusPointer(e, ptrIdx)) androidx.ink.brush.InputToolType.STYLUS else androidx.ink.brush.InputToolType.TOUCH
+            val live = CompatibleLiveStroke(
+                id = compatId,
+                pageIndex = activePage,
+                tool = t,
+                familyHint = famHint,
+                brush = host.brush(t),
+                toolType = toolType,
+            )
+            try {
+                appendCompatSamples(live, remapped, pid)
+            } finally {
+                if (remapped !== e) remapped.recycle()
+            }
+            compatLiveStroke = live
+            strokePages[compatId] = activePage
+            strokeTools[compatId] = t
+            strokeFamilies[compatId] = famHint
+            layer.invalidate()
+        } else {
+            val toWorld = Matrix(inverse).apply { postTranslate(-ox(activePage), -oy(activePage)) }
+            val id = try {
+                wetInk.startStroke(remapped, pid, host.brush(t), toWorld, Matrix())
+            } finally {
+                if (remapped !== e) remapped.recycle()
+            }
+            strokeId = id
+            strokePages[id] = activePage
+            strokeTools[id] = t
+            strokeFamilies[id] = famHint
+        }
         if (shouldTrackHold()) postDelayed(holdRunnable, gestureConfig.holdDelayMs)
+    }
+
+    private fun appendCompatSamples(live: CompatibleLiveStroke, remapped: MotionEvent, pid: Int) {
+        val pIdx = remapped.findPointerIndex(pid)
+        if (pIdx < 0) return
+        val page = live.pageIndex
+        for (h in 0 until remapped.historySize) {
+            val (lx, ly) = toLocal(remapped.getHistoricalX(pIdx, h), remapped.getHistoricalY(pIdx, h), page)
+            live.addSample(lx, ly, remapped.getHistoricalPressure(pIdx, h), remapped.getHistoricalEventTime(h))
+        }
+        val (lx, ly) = toLocal(remapped.getX(pIdx), remapped.getY(pIdx), page)
+        live.addSample(lx, ly, remapped.getPressure(pIdx), remapped.eventTime)
     }
 
     private fun shouldTrackHold(): Boolean =
@@ -2794,7 +2859,9 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
             (settings.holdToShape && strokeTool in setOf(Tool.PEN, Tool.CRAYON, Tool.AUTO_TEXT))
 
     private fun finishInk(e: MotionEvent, isTap: Boolean) {
-        val id = strokeId ?: return
+        val compat = compatLiveStroke
+        val id = strokeId
+        val activeKey: Any = compat?.id ?: id ?: return
         if (holdFired) {
             cancelActiveWetStroke(e)
             return
@@ -2879,7 +2946,7 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         ) {
             val ids = loopSelects(activePage, points)
             if (ids.isNotEmpty()) {
-                val cand = circleDetector.offerCandidate(id, activePage, ids, points, SystemClock.uptimeMillis())
+                val cand = circleDetector.offerCandidate(activeKey, activePage, ids, points, SystemClock.uptimeMillis())
                 if (cand != null) {
                     val loopBox = RectF(points.minOf { it.first }, points.minOf { it.second }, points.maxOf { it.first }, points.maxOf { it.second })
                     host.onCircleCandidate(pageToScreen(activePage, loopBox))
@@ -2887,6 +2954,26 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                 }
             }
         }
+        if (compat != null) {
+            compatLiveStroke = null
+            val remapped = remapInkEvent(e, activePointer)
+            try {
+                appendCompatSamples(compat, remapped, activePointer)
+            } finally {
+                if (remapped !== e) remapped.recycle()
+            }
+            val built = compat.toFinishedStroke()
+            if (built != null) {
+                commitFinishedStrokes(mapOf(compat.id to built))
+            } else {
+                strokePages.remove(compat.id)
+                strokeTools.remove(compat.id)
+                strokeFamilies.remove(compat.id)
+            }
+            layer.invalidate()
+            return
+        }
+        if (id == null) return
         strokeId = null
         val remapped = remapInkEvent(e, activePointer)
         try {
@@ -3004,7 +3091,7 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
     /** Pen held still at the end of a stroke: circle-to-lasso or snap to a shape. */
     private fun onHold() {
         if (mode != Mode.INK || holdFired || SystemClock.uptimeMillis() - downTime < gestureConfig.holdDelayMs) return
-        if (strokeId == null || tool != strokeTool) return
+        if ((strokeId == null && compatLiveStroke == null) || tool != strokeTool) return
         pages.getOrNull(activePage) ?: return
         if (points.size < 5 || pathLength(points) < 24f) return
         // A scribble that ends with a pause is still a scribble (erase), never a shape (Highlighter excluded).
@@ -3168,6 +3255,13 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
     }
 
     private fun cancelActiveWetStroke(event: MotionEvent? = lastTouchEvent) {
+        compatLiveStroke?.let { live ->
+            compatLiveStroke = null
+            strokePages.remove(live.id)
+            strokeTools.remove(live.id)
+            strokeFamilies.remove(live.id)
+            layer.invalidate()
+        }
         val id = strokeId ?: return
         strokeId = null
         strokePages.remove(id)
@@ -3538,7 +3632,7 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
             doubleClickWindowMs = settings.penClickDelay.ms,
             hasDoubleClickAction = prof.doubleClick != com.pronotes.app.data.PenAction.NONE,
         )
-        if (event.action == KeyEvent.ACTION_DOWN) applyHeldEraserAtContact()
+        if (event.action == KeyEvent.ACTION_DOWN) applyHeldSideActionAtContact()
         if (stylusHovering && stylusPointer == -1) {
             updateHoverVisuals(hx, hy, stylusButtons.isCurrentlyHeld(), toolTypeEraser = false)
         }
@@ -3546,9 +3640,9 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         return true
     }
 
-    private fun applyHeldEraserAtContact() {
-        if (stylusPointer == -1 || resolvedSideButtonAction() != SideButton.ERASER ||
-            !stylusButtons.isCurrentlyHeld()) return
+    private fun applyHeldSideActionAtContact() {
+        val action = resolvedSideButtonAction()
+        if (stylusPointer == -1 || action == SideButton.NONE || !stylusButtons.isCurrentlyHeld()) return
         if (mode != Mode.INK && !circleDetector.isHoldArmed()) return
         val contact = lastTouchEvent ?: return
         if (contact.findPointerIndex(stylusPointer) < 0) return
@@ -3557,13 +3651,16 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
 
     // Stylus hover & side button events: show the eraser ring when the side button is held over the page,
     // preserve hover-to-touch button handoff across ACTION_HOVER_EXIT (critical on Samsung Galaxy Tab S7+),
-    // and return true so One UI / Compose do not swallow stylus button presses as context clicks.
+    // handle legacy Samsung hover actions (215..218), and return true so One UI / Compose do not swallow
+    // stylus button presses as context clicks.
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
         val tt = event.getToolType(0)
         val action = event.actionMasked
         val isButtonEvent = action == MotionEvent.ACTION_BUTTON_PRESS || action == MotionEvent.ACTION_BUTTON_RELEASE
+        val isLegacyHover = action in 215..218
         val isStylusEvent = tt == MotionEvent.TOOL_TYPE_STYLUS ||
             tt == MotionEvent.TOOL_TYPE_ERASER ||
+            isLegacyHover ||
             isStylusPointer(event, 0) ||
             (isButtonEvent && stylusButtons.buttonDown && tt != MotionEvent.TOOL_TYPE_MOUSE)
         if (isStylusEvent && action != MotionEvent.ACTION_SCROLL) {
@@ -3574,11 +3671,12 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                 penSide = host.penProfile(devName).sideButton
             }
             when (action) {
-                MotionEvent.ACTION_HOVER_EXIT -> {
+                MotionEvent.ACTION_HOVER_EXIT, 216, 218 -> {
                     // Android always dispatches ACTION_HOVER_EXIT right before ACTION_DOWN (often with buttonState == 0 on Tab S7+).
                     // Preserve the button-held handoff timestamp instead of wiping it or treating hover exit as a click!
                     stylusHovering = false
-                    stylusButtons.onHoverExit(now, sideButtonHeld(event, 0))
+                    val heldOnExit = sideButtonHeld(event, 0) || tt == MotionEvent.TOOL_TYPE_ERASER
+                    stylusButtons.onHoverExit(now, heldOnExit)
                     if (penBtnTransformActive && mode != Mode.MOVE) {
                         penBtnTransformActive = false
                         selectionTransformEnabled = false
@@ -3588,22 +3686,23 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                 }
                 MotionEvent.ACTION_HOVER_MOVE,
                 MotionEvent.ACTION_HOVER_ENTER,
+                215, 217,
                 MotionEvent.ACTION_BUTTON_PRESS,
                 MotionEvent.ACTION_BUTTON_RELEASE -> {
                     lastHoverX = event.x
                     lastHoverY = event.y
-                    if (action == MotionEvent.ACTION_HOVER_ENTER || action == MotionEvent.ACTION_HOVER_MOVE) {
+                    if (action == MotionEvent.ACTION_HOVER_ENTER || action == MotionEvent.ACTION_HOVER_MOVE || action == 215 || action == 217) {
                         stylusHovering = true
                     }
                     trackPenButton(event)
-                    if (action == MotionEvent.ACTION_BUTTON_PRESS) applyHeldEraserAtContact()
+                    if (action == MotionEvent.ACTION_BUTTON_PRESS || action == 215) applyHeldSideActionAtContact()
                     val sideHeld = sideButtonHeld(event, 0) || stylusButtons.isCurrentlyHeld()
                     if (stylusPointer == -1) {
                         updateHoverVisuals(
                             x = event.x,
                             y = event.y,
                             sideHeld = sideHeld,
-                            toolTypeEraser = tt == MotionEvent.TOOL_TYPE_ERASER,
+                            toolTypeEraser = tt == MotionEvent.TOOL_TYPE_ERASER && resolvedSideButtonAction() == SideButton.ERASER,
                         )
                     }
                     return true

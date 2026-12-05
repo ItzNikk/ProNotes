@@ -615,15 +615,19 @@ internal fun NoteCanvasView.spacing(e: MotionEvent, skip: Int = -1): Float {
 }
 
 internal fun NoteCanvasView.trackPenButton(e: MotionEvent) {
-    if (e.actionMasked == MotionEvent.ACTION_HOVER_EXIT) return
+    val action = e.actionMasked
+    if (action == MotionEvent.ACTION_HOVER_EXIT || action == 216 || action == 218) return
     val now = SystemClock.uptimeMillis()
     val name = e.device?.name?.takeIf { it.isNotBlank() } ?: lastStylusDeviceName
     val prof = host.penProfile(name)
-    val held = sideButtonHeld(e, 0)
+    // Older Tab S6/S7+ EMR firmware can signal a hovering side-button press via TOOL_TYPE_ERASER
+    // or Samsung action 215/217 without setting BUTTON_STYLUS_PRIMARY.
+    val held = sideButtonHeld(e, 0) ||
+        (e.getToolType(0) == MotionEvent.TOOL_TYPE_ERASER && action != MotionEvent.ACTION_BUTTON_RELEASE)
     val outcome = stylusButtons.onHoverOrButtonEvent(
         nowMs = now,
         heldNow = held,
-        isExplicitRelease = e.actionMasked == MotionEvent.ACTION_BUTTON_RELEASE,
+        isExplicitRelease = action == MotionEvent.ACTION_BUTTON_RELEASE,
         isTouchingCanvas = touchActive,
         suppressClick = selection.isNotEmpty() || penBtnTransformActive,
         lastPenTouchAtMs = lastPenTouchAt,

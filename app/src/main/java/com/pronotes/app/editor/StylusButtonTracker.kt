@@ -201,10 +201,17 @@ internal class StylusButtonTracker {
 
     /** Called on stylus `ACTION_UP` / `ACTION_POINTER_UP`. */
     fun onStylusUp(nowMs: Long, heldInUpEvent: Boolean) {
-        lastStylusUpButtonHeldAt = if (heldInUpEvent || stylusKeyButtonHeld) nowMs else 0L
+        val stillHeld = heldInUpEvent || stylusKeyButtonHeld
+        lastStylusUpButtonHeldAt = if (stillHeld) nowMs else 0L
         strokeSideButtonLatched = false
-        if (heldInUpEvent || stylusKeyButtonHeld) {
+        if (stillHeld) {
             buttonUsedForTouch = true
+        } else {
+            // Clear stale buttonDown after touch lift so the very next intentional hover click fires cleanly.
+            buttonDown = false
+            lastHoverButtonHeldAt = 0L
+            hoverExitButtonHeldAt = 0L
+            buttonUsedForTouch = false
         }
     }
 
@@ -333,16 +340,28 @@ internal class StylusButtonTracker {
                 keyCode == KEYCODE_STYLUS_BUTTON_TERTIARY ||
                 keyCode == KEYCODE_STYLUS_BUTTON_TAIL
 
+        fun isStylusDeviceName(name: String?): Boolean {
+            val n = name?.lowercase() ?: return false
+            return "s pen" in n || "spen" in n || "sec_e-pen" in n || "e-pen" in n ||
+                "stylus" in n || "wacom" in n || "ble_pen" in n || "lenovo" in n
+        }
+
         fun isStylusKeyEvent(event: KeyEvent): Boolean {
             if (isStylusKeyCode(event.keyCode)) return true
             val src = event.source
-            val fromStylus = (src and InputDevice.SOURCE_STYLUS) == InputDevice.SOURCE_STYLUS ||
+            val fromStylusSource = (src and InputDevice.SOURCE_STYLUS) == InputDevice.SOURCE_STYLUS ||
                 (src and InputDevice.SOURCE_BLUETOOTH_STYLUS) == InputDevice.SOURCE_BLUETOOTH_STYLUS
-            if (!fromStylus) return false
-            // Only intercept button-like keys from stylus sources, never standard typing keys.
+            val fromNamedPen = isStylusDeviceName(event.device?.name)
+            if (!fromStylusSource && !fromNamedPen) return false
+            // Only intercept stylus button / BLE S Pen Air Action key codes, never standard keyboard typing keys.
             return event.keyCode == KeyEvent.KEYCODE_BUTTON_1 ||
                 event.keyCode == KeyEvent.KEYCODE_BUTTON_2 ||
                 event.keyCode == KeyEvent.KEYCODE_BUTTON_SELECT ||
+                event.keyCode == KeyEvent.KEYCODE_BUTTON_THUMBL ||
+                event.keyCode == KeyEvent.KEYCODE_BUTTON_THUMBR ||
+                event.keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE ||
+                event.keyCode == KeyEvent.KEYCODE_ENTER ||
+                event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
                 event.keyCode == KeyEvent.KEYCODE_UNKNOWN
         }
 
@@ -352,8 +371,9 @@ internal class StylusButtonTracker {
             actionButton: Int,
             isStylusDevice: Boolean,
         ): Boolean {
-            // Samsung legacy/One UI S Pen touch actions with side button held: 211..214
-            if (actionMasked in 211..214) return true
+            // Samsung legacy/One UI S Pen touch & hover pressed actions (211=PEN_DOWN, 213=PEN_MOVE,
+            // 215=HOVER_DOWN, 217=HOVER_MOVE). Exclude 212/214/216/218 which signal button release/exit.
+            if (actionMasked == 211 || actionMasked == 213 || actionMasked == 215 || actionMasked == 217) return true
             val mask = if (isStylusDevice) STYLUS_DEVICE_EXTRA_MASK else STYLUS_BUTTON_MASK
             if (actionMasked == MotionEvent.ACTION_BUTTON_RELEASE) {
                 val remaining = buttonState and actionButton.inv()

@@ -3,6 +3,7 @@ package com.pronotes.app.editor
 import com.pronotes.app.ui.craftElement
 
 import android.graphics.Bitmap
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -343,7 +344,7 @@ internal fun TopBar(
     val fgColor = LocalContentColor.current
     val dividerColor = fgColor.copy(alpha = 0.20f)
     val compact = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 540
-    val automaticHandwriting = vm.settingsFlow.collectAsState().value.toolDefaults.autoHandwriting
+    val automaticHandwriting = vm.settingsFlow.collectAsStateWithLifecycle().value.toolDefaults.autoHandwriting
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -377,8 +378,8 @@ internal fun TopBar(
                 .padding(horizontal = 10.dp, vertical = 12.dp),
         )
 
-        val recState by vm.voiceRecorder.state.collectAsState()
-        val readAloudState by com.pronotes.app.audio.ReadAloudEngine.state.collectAsState()
+        val recState by vm.voiceRecorder.state.collectAsStateWithLifecycle()
+        val readAloudState by com.pronotes.app.audio.ReadAloudEngine.state.collectAsStateWithLifecycle()
         val voiceInteraction = remember { MutableInteractionSource() }
         Box(
             modifier = Modifier
@@ -1344,7 +1345,7 @@ internal fun VoiceRecordingFloatingPill(
     vm: EditorViewModel,
     modifier: Modifier = Modifier,
 ) {
-    val rec by vm.voiceRecorder.state.collectAsState()
+    val rec by vm.voiceRecorder.state.collectAsStateWithLifecycle()
     val reduceMotion = LocalReduceMotion.current
 
     androidx.compose.animation.AnimatedVisibility(
@@ -1470,8 +1471,8 @@ internal fun VoiceMemosDialog(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
-    val playback by vm.voicePlayer.state.collectAsState()
-    val trans by vm.voiceTranscriber.state.collectAsState()
+    val playback by vm.voicePlayer.state.collectAsStateWithLifecycle()
+    val trans by vm.voiceTranscriber.state.collectAsStateWithLifecycle()
     val memos = vm.voiceMemos
     val dateFmt = remember { SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()) }
     var editingMemoId by remember { mutableStateOf<String?>(null) }

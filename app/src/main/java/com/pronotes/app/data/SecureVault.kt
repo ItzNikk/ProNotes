@@ -42,24 +42,36 @@ object SecureVault {
     private val random = SecureRandom()
     @Volatile private var fallbackKey: SecretKey? = null
 
-    private fun getOrCreateMasterKey(context: Context? = null): SecretKey {
-        runCatching {
-            val ks = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
-            val existing = ks.getKey(MASTER_KEY_ALIAS, null) as? SecretKey
-            if (existing != null) return existing
+    private fun readFallbackKeyIfPresent(context: Context?): SecretKey? {
+        fallbackKey?.let { return it }
+        val appSeed = File(context?.filesDir ?: File("."), ".vault_fallback_seed")
+        if (!appSeed.exists() || appSeed.length() != 32L) return null
+        return runCatching { SecretKeySpec(appSeed.readBytes(), "AES") }.getOrNull()
+            ?.also { fallbackKey = it }
+    }
 
-            val spec = KeyGenParameterSpec.Builder(
-                MASTER_KEY_ALIAS,
-                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
-            )
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .setKeySize(256)
-                .setRandomizedEncryptionRequired(true)
-                .build()
-            val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE_PROVIDER)
-            gen.init(spec)
-            return gen.generateKey()
+    private fun getOrCreateMasterKey(context: Context? = null): SecretKey {
+        repeat(2) { attempt ->
+            val key = runCatching {
+                val ks = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
+                val existing = ks.getKey(MASTER_KEY_ALIAS, null) as? SecretKey
+                if (existing != null) return@runCatching existing
+
+                val spec = KeyGenParameterSpec.Builder(
+                    MASTER_KEY_ALIAS,
+                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+                )
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setKeySize(256)
+                    .setRandomizedEncryptionRequired(true)
+                    .build()
+                val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE_PROVIDER)
+                gen.init(spec)
+                gen.generateKey()
+            }.getOrNull()
+            if (key != null) return key
+            if (attempt == 0) runCatching { Thread.sleep(15L) }
         }
         // Fallback only for JVM unit tests / headless environments without AndroidKeyStore
         fallbackKey?.let { return it }
@@ -110,9 +122,21 @@ object SecureVault {
         val ivStart = MAGIC_LOCAL.size + 1
         val ctStart = ivStart + ivLen
         val key = getOrCreateMasterKey(context)
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, raw, ivStart, ivLen))
-        return cipher.doFinal(raw, ctStart, raw.size - ctStart)
+        return try {
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, raw, ivStart, ivLen))
+            cipher.doFinal(raw, ctStart, raw.size - ctStart)
+        } catch (primaryError: Throwable) {
+            // If an older build fell back to the local seed during a KeyStore glitch, recover transparently.
+            val legacy = readFallbackKeyIfPresent(context)
+            if (legacy != null && legacy != key) {
+                val cipher = Cipher.getInstance(TRANSFORMATION)
+                cipher.init(Cipher.DECRYPT_MODE, legacy, GCMParameterSpec(TAG_BITS, raw, ivStart, ivLen))
+                cipher.doFinal(raw, ctStart, raw.size - ctStart)
+            } else {
+                throw primaryError
+            }
+        }
     }
 
     fun encryptStringToken(context: Context?, plain: String): String {
@@ -202,5 +226,5 @@ object SecureVault {
     }
 
     fun openDecryptedStream(context: Context?, file: File): InputStream =
-        ByteArrayInputStream(unwrapStreamBytes(context, file.inputStream()))
+        ByteArrayInputStream(file.inputStream().use { unwrapStreamBytes(context, it) })
 }

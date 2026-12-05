@@ -718,17 +718,30 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
             return
         }
         viewModelScope.launch {
-            val inkSolutions = equationGroups(selectedInk).mapNotNull { line ->
-                recognizeEquationInk(line).firstNotNullOfOrNull(MathSolver::solveExpression)
+            val union = RectF(selected.first().bounds)
+            selected.forEach { union.union(it.bounds) }
+            val vars = collectPageMathVariables(page, beforeBottom = union.bottom + 8f, excludeIds = selection).toMutableMap()
+            val textSolutions = mutableListOf<String>()
+            for (line in selectedText.flatMap { it.lines() }) {
+                MathSolver.extractVariableAssignment(line, vars)?.let { (k, v) ->
+                    vars[k] = v
+                } ?: MathSolver.solveExpression(line, vars)?.let(textSolutions::add)
             }
-            val solved = (selectedText.flatMap { it.lines() }.mapNotNull(MathSolver::solveExpression) +
-                inkSolutions).distinct()
+            val inkSolutions = equationGroups(selectedInk).mapNotNull { line ->
+                val candidates = recognizeEquationInk(line)
+                val assigned = candidates.firstNotNullOfOrNull { MathSolver.extractVariableAssignment(it, vars) }
+                if (assigned != null && !candidates.any { it.trim().endsWith("=") }) {
+                    vars[assigned.first] = assigned.second
+                    null
+                } else {
+                    candidates.firstNotNullOfOrNull { MathSolver.solveExpression(it, vars) }
+                }
+            }
+            val solved = (textSolutions + inkSolutions).distinct()
             if (solved.isEmpty()) {
                 say("Could not solve selection as math")
             } else {
                 val result = solved.joinToString("\n")
-                val union = RectF(selected.first().bounds)
-                selected.forEach { union.union(it.bounds) }
                 val idx = pages.indexOfFirst { it.id == page.id }
                 val p = pages.getOrNull(idx) ?: return@launch
                 if (readOnly || !p.items.containsAll(selected)) return@launch
@@ -1508,7 +1521,32 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
     var lastConvertedTextReveal by mutableStateOf<InkReveal?>(null)
     internal var animateHandwritingConversion = false
 
-    private suspend fun recognizeEquation(ink: List<InkItem>, spatialOrder: Boolean): String? {
+    private val pageMathVariables = HashMap<String, LinkedHashMap<String, Double>>()
+
+    private fun collectPageMathVariables(
+        page: Page,
+        beforeBottom: Float = Float.POSITIVE_INFINITY,
+        excludeIds: Set<Long> = emptySet(),
+    ): Map<String, Double> {
+        val vars = LinkedHashMap<String, Double>()
+        pageMathVariables[page.id]?.let { vars.putAll(it) }
+        page.items.filterIsInstance<TextItem>()
+            .filter { it.id !in excludeIds && it.bounds.top <= beforeBottom }
+            .sortedBy { it.bounds.top }
+            .forEach { item ->
+                item.text.lines().forEach { line ->
+                    MathSolver.extractVariableAssignment(line, vars)?.let { (k, v) -> vars[k] = v }
+                }
+            }
+        return vars
+    }
+
+    private suspend fun recognizeEquation(
+        ink: List<InkItem>,
+        spatialOrder: Boolean,
+        variables: Map<String, Double> = emptyMap(),
+        pageIdForVars: String? = null,
+    ): String? {
         if (ink.isEmpty()) return null
         if (ink.size >= 5) {
             val groups = equationGlyphs(ink)
@@ -1522,7 +1560,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
                 val leftTexts = recognizeEquationInk(left).take(2)
                 val rightTexts = recognizeEquationInk(right).take(3)
                 for (leftText in leftTexts) for (rightText in rightTexts) {
-                    MathSolver.solveHandwritten("$leftText/$rightText")?.let { return it }
+                    MathSolver.solveHandwritten("$leftText/$rightText", variables)?.let { return it }
                 }
             }
 
@@ -1543,12 +1581,18 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
                 val prefixes = recognizeEquationInk(groups.take(index).flatten()).take(2)
                 val suffixes = recognizeEquationInk(groups.drop(index + 1).flatten()).take(2)
                 for (prefix in prefixes) for (suffix in suffixes) {
-                    MathSolver.solveHandwritten("$prefix^$exponent$suffix")?.let { return it }
+                    MathSolver.solveHandwritten("$prefix^$exponent$suffix", variables)?.let { return it }
                 }
             }
         }
-        return recognizeEquationInk(if (spatialOrder) equationGlyphs(ink).flatten() else ink)
-            .mapNotNull(MathSolver::solveHandwritten).firstOrNull()
+        val candidates = recognizeEquationInk(if (spatialOrder) equationGlyphs(ink).flatten() else ink)
+        candidates.firstNotNullOfOrNull { MathSolver.solveHandwritten(it, variables) }?.let { return it }
+        if (pageIdForVars != null) {
+            candidates.firstNotNullOfOrNull { MathSolver.extractVariableAssignment(it, variables) }?.let { (name, value) ->
+                pageMathVariables.getOrPut(pageIdForVars) { LinkedHashMap() }[name] = value
+            }
+        }
+        return null
     }
 
     private fun equationGlyphs(ink: List<InkItem>): List<List<InkItem>> {
@@ -1711,8 +1755,10 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
                         val edited = current.items.filterIsInstance<TextItem>().any {
                             it.equationInkIds.any(before::contains)
                         }
-                        val solved = recognizeEquation(line, spatialOrder = edited)
-                            ?: if (edited) recognizeEquation(line, spatialOrder = false) else null
+                        val lineBounds = RectF(line.first().bounds).apply { line.forEach { union(it.bounds) } }
+                        val pageVars = collectPageMathVariables(current, beforeBottom = lineBounds.bottom)
+                        val solved = recognizeEquation(line, spatialOrder = edited, variables = pageVars, pageIdForVars = id)
+                            ?: if (edited) recognizeEquation(line, spatialOrder = false, variables = pageVars, pageIdForVars = id) else null
                         kotlinx.coroutines.currentCoroutineContext().ensureActive()
                         val idx = pages.indexOfFirst { it.id == id }
                         val latest = pages.getOrNull(idx) ?: continue

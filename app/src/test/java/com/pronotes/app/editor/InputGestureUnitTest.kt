@@ -412,4 +412,32 @@ class InputGestureUnitTest {
         val keyUp = tracker.onStylusKeyEvent(6400L, android.view.KeyEvent.ACTION_UP, 0, false, false, 6300L, 700L, true)
         assertEquals(StylusButtonTracker.ReleaseAction.NONE, keyUp.action)
     }
+
+    @Test
+    fun stylusButtonTracker_tabS7PlusHoverClickWorksImmediatelyAfterLiftingStroke() {
+        val tracker = StylusButtonTracker()
+
+        // Tab S7+ erase stroke where user releases side button right as the nib lifts
+        tracker.onHoverOrButtonEvent(7000L, true, false, false, false, 0L, 700L, true)
+        tracker.commitStylusDown(latchedForSideAction = true)
+        tracker.onStylusUp(nowMs = 7400L, heldInUpEvent = false)
+
+        // Immediately hovering & clicking the S Pen button 300ms later MUST fire a click (not be swallowed!)
+        tracker.onHoverOrButtonEvent(7700L, true, false, false, false, 7400L, 700L, false)
+        val click = tracker.onHoverOrButtonEvent(7740L, false, true, false, false, 7400L, 700L, false)
+        assertEquals(StylusButtonTracker.ReleaseAction.SINGLE_CLICK_NOW, click.action)
+
+        // Legacy Samsung hover action codes 215 (HOVER_DOWN) and 217 (HOVER_MOVE) are recognized
+        assertTrue(StylusButtonTracker.isStylusSideButtonEvent(215, 0, 0, true))
+        assertTrue(StylusButtonTracker.isStylusSideButtonEvent(217, 0, 0, true))
+        assertFalse(StylusButtonTracker.isStylusSideButtonEvent(216, 0, 0, true))
+        assertFalse(StylusButtonTracker.isStylusSideButtonEvent(218, 0, 0, true))
+
+        // Tab S7+ Bluetooth S Pen device names are recognized for BLE Air Action KeyEvents
+        assertTrue(StylusButtonTracker.isStylusDeviceName("Samsung S Pen Pro"))
+        assertTrue(StylusButtonTracker.isStylusDeviceName("sec_e-pen"))
+        assertTrue(StylusButtonTracker.isStylusDeviceName("Wacom Stylus"))
+        assertFalse(StylusButtonTracker.isStylusDeviceName("Logitech MX Keys"))
+    }
 }
+

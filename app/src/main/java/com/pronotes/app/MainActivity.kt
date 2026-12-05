@@ -18,8 +18,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pronotes.app.data.SettingsStore
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -86,6 +86,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun enableHighRefreshRate() {
+        if (isFinishing || isDestroyed) return
         runCatching {
             val disp = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
                 Api30DisplayHelper.getDisplay(this)
@@ -145,9 +146,12 @@ class MainActivity : ComponentActivity() {
         UpdateCheckReceiver.schedule(this, SettingsStore.get(this).settings.value.updateReminders)
         // Clean only obsolete/old update APKs; never delete a newer downloaded update waiting to install.
         if (savedInstanceState == null) {
-            Thread { com.pronotes.app.data.Updater.cleanupObsoleteUpdates(this) }.start()
+            val appCtx = applicationContext
+            lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { com.pronotes.app.data.Updater.cleanupObsoleteUpdates(appCtx) }
+            }
             lifecycleScope.launch {
-                com.pronotes.app.support.CrashReporter.processPendingOnStartup(this@MainActivity)
+                com.pronotes.app.support.CrashReporter.processPendingOnStartup(appCtx)
             }
         }
         setContent {
@@ -231,7 +235,7 @@ class MainActivity : ComponentActivity() {
                             if (resumePending) {
                                 resumePending = false
                                 if (widgetAction.isEmpty() && pendingImport == null && initialDestination != "library") {
-                                    nav.navigate(initialDestination)
+                                    runCatching { nav.navigate(initialDestination) { launchSingleTop = true } }
                                 }
                             }
                             if (widgetAction.isNotEmpty()) {
@@ -244,14 +248,16 @@ class MainActivity : ComponentActivity() {
                                         widgetAction == "notebook/" + it.id && it.deletedAt == null
                                     }?.id
                                 }
-                                nav.popBackStack("library", false)
-                                if (id != null) nav.navigate("editor/$id")
+                                runCatching {
+                                    nav.popBackStack("library", false)
+                                    if (id != null) nav.navigate("editor/$id") { launchSingleTop = true }
+                                }
                                 widgetAction = ""
                             }
                         }
                         val currentSettings by androidx.compose.runtime.remember {
                             settingsStore.settings
-                        }.collectAsState(initial = settingsStore.settings.value)
+                        }.collectAsStateWithLifecycle(initialValue = settingsStore.settings.value)
                         var dismissingWelcome by androidx.compose.runtime.remember { mutableStateOf(false) }
                         val showPostUpdateWelcome = currentSettings.lastSeenVersionCode < BuildConfig.VERSION_CODE || dismissingWelcome
                         val welcomeBlur by androidx.compose.animation.core.animateDpAsState(

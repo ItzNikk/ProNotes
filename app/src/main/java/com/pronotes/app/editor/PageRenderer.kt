@@ -242,6 +242,7 @@ class PageRenderer(
 
     /** Optional per-item visible character cap used during quick letter-by-letter Auto-Text reveal. */
     internal val textRevealAlpha = HashMap<Long, Int>()
+    internal val textRevealProgress = HashMap<Long, Float>()
 
     fun evictCaches() {
         synchronized(cacheLock) {
@@ -252,6 +253,7 @@ class PageRenderer(
             hiddenMindCache.clear()
             spatialCache.clear()
             texturedStrokeCache.clear()
+            compatibleStrokeCache.clear()
             textLineCache.clear()
         }
         paperNodeCache?.evictAll()
@@ -1702,7 +1704,7 @@ class PageRenderer(
                     when {
                         item.isCrayon -> drawCrayonStroke(canvas, item)
                         item.isPencil -> drawPencilStroke(canvas, item)
-                        useLenovoInkPaths && !item.isHighlighter -> drawLenovoInkPath(canvas, item)
+                        useCompatibleInkPaths -> drawCompatibleInkPath(canvas, item)
                         item.isBrushPen -> drawBrushStroke(canvas, item, worldToScreen, activeTransform, moved)
                         else -> {
                             scratch.set(worldToScreen)
@@ -1758,38 +1760,20 @@ class PageRenderer(
         }
     }
 
-    private val useLenovoInkPaths = android.os.Build.MANUFACTURER.equals("Lenovo", ignoreCase = true) ||
-        android.os.Build.BRAND.equals("Lenovo", ignoreCase = true)
-    private val lenovoInkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val useCompatibleInkPaths = CompatibleInkDevice.needsCompatibleInkPaths
+    private val compatibleStrokeCache = java.util.WeakHashMap<InkItem, CompatibleDryStrokePaths>()
+    private val compatibleInkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
     }
 
-    private fun drawLenovoInkPath(canvas: Canvas, item: InkItem) {
-        val inputs = item.stroke.inputs
-        if (inputs.size == 0) return
-        val brush = item.stroke.brush
-        lenovoInkPaint.color = brush.colorIntArgb
-        lenovoInkPaint.strokeWidth = brush.size
-        if (inputs.size == 1) {
-            val point = inputs.get(0)
-            canvas.drawPoint(point.x, point.y, lenovoInkPaint)
-            return
+    private fun drawCompatibleInkPath(canvas: Canvas, item: InkItem) {
+        val cached = compatibleStrokeCache[item] ?: CompatibleDryInkRenderer.buildCache(item).also {
+            if (compatibleStrokeCache.size > 512) compatibleStrokeCache.clear()
+            compatibleStrokeCache[item] = it
         }
-        val paths = texturedStrokeCache[item] ?: buildTexturedStrokeCache(item, isCrayon = false).also {
-            if (texturedStrokeCache.size > 512) texturedStrokeCache.clear()
-            texturedStrokeCache[item] = it
-        }
-        val layer = if (lenovoInkPaint.alpha < 255) canvas.saveLayerAlpha(null, lenovoInkPaint.alpha) else null
-        lenovoInkPaint.alpha = 255
-        paths.tiers.forEachIndexed { tier, path ->
-            if (path != null) {
-                lenovoInkPaint.strokeWidth = paths.tierWidths[tier]
-                canvas.drawPath(path, lenovoInkPaint)
-            }
-        }
-        if (layer != null) canvas.restoreToCount(layer)
+        CompatibleDryInkRenderer.draw(canvas, item, cached, compatibleInkPaint)
     }
 
     private val crayonShaders = HashMap<Int, android.graphics.BitmapShader>()
@@ -2778,6 +2762,23 @@ class PageRenderer(
         val regularStyle = if (!item.style.bold) item.style else item.style.copy(bold = false)
         val revealAlpha = textRevealAlpha[item.id] ?: 255
         if (revealAlpha == 0) return
+        val revealProgress = textRevealProgress[item.id]
+        val animatingReveal = revealProgress != null && revealProgress < 0.999f
+        val revealSave = if (animatingReveal) {
+            val t = revealProgress.coerceIn(0f, 1f)
+            val eased = 1f - (1f - t) * (1f - t) * (1f - t)
+            val s = canvas.save()
+            // Progressive left-to-right unfurl + subtle gentle settle into final baseline
+            val clipPad = item.size * 0.45f
+            val clipRight = b.left - clipPad + (b.width() + clipPad * 2f) * (0.18f + 0.82f * eased)
+            canvas.clipRect(b.left - clipPad, b.top - clipPad, clipRight, b.bottom + clipPad)
+            val liftY = (1f - eased) * (item.size * 0.14f).coerceAtMost(9f)
+            val slideX = -(1f - eased) * (item.size * 0.12f).coerceAtMost(8f)
+            val scale = 0.975f + 0.025f * eased
+            canvas.translate(slideX, liftY)
+            canvas.scale(scale, scale, b.left, b.centerY())
+            s
+        } else null
         val fadeLayer = if (revealAlpha < 255) canvas.saveLayerAlpha(null, revealAlpha) else null
         for (i in lines.indices) {
             val w = widths[i]
@@ -2801,6 +2802,7 @@ class PageRenderer(
         }
         textPaint.shader = null
         if (fadeLayer != null) canvas.restoreToCount(fadeLayer)
+        if (revealSave != null) canvas.restoreToCount(revealSave)
     }
 
     /** Search hits, in page coordinates (viewport culled with safe margin). */

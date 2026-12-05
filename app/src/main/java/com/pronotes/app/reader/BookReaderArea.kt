@@ -927,10 +927,15 @@ fun BookReaderScreen(
         onDispose {
             com.pronotes.app.audio.ReadAloudEngine.stop()
             disposed.set(true)
-            kotlinx.coroutines.CoroutineScope(renderDispatcher).launch {
-                pdfPages.close()
-                bitmapCache.evictAll()
-                pageRenderer.evictCaches()
+            val cleanupJob = kotlinx.coroutines.SupervisorJob()
+            kotlinx.coroutines.CoroutineScope(cleanupJob + renderDispatcher).launch {
+                try {
+                    runCatching { pdfPages.close() }
+                    runCatching { bitmapCache.evictAll() }
+                    runCatching { pageRenderer.evictCaches() }
+                } finally {
+                    cleanupJob.cancel()
+                }
             }
         }
     }

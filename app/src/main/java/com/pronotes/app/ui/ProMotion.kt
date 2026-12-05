@@ -3,11 +3,11 @@ package com.pronotes.app.ui
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -21,15 +21,22 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.interaction.InteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
+import androidx.compose.ui.node.LayoutModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.currentValueOf
+import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import com.pronotes.app.data.MotionStyle
 import com.pronotes.app.data.PerformanceMode
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 /**
  * Unified crisp spring motion language for Pro Notes, calibrated for 60Hz–120Hz displays.
@@ -327,34 +334,111 @@ object ProMotion {
     }
 }
 
-/** GPU-only tactile press scale micro-interaction (zero layout invalidation or per-frame recomposition). */
+/** GPU-only tactile press scale micro-interaction implemented as a zero-overhead Modifier.Node. */
 fun Modifier.tactilePressScale(
     interactionSource: InteractionSource,
     enabled: Boolean = true,
     pressedScale: Float = 0.97f,
-): Modifier = composed {
-    val reduceMotion = LocalReduceMotion.current
-    val mode = LocalPerformanceMode.current
-    val style = LocalMotionStyle.current
-    val expressive = LocalMaterial3Expressive.current
-    if (!enabled || reduceMotion) {
-        this
-    } else {
-        val pressed by interactionSource.collectIsPressedAsState()
-        val targetScale = if (pressed) (if (expressive) (pressedScale - 0.035f).coerceAtLeast(0.86f) else pressedScale) else 1f
-        val scaleState = animateFloatAsState(
-            targetValue = targetScale,
-            animationSpec = if (expressive) {
-                spring(dampingRatio = 0.50f, stiffness = 400f)
-            } else {
-                ProMotion.snappySpring(false, mode, style)
-            },
-            label = "tactilePress",
-        )
-        this.graphicsLayer {
-            val s = scaleState.value
-            scaleX = s
-            scaleY = s
+): Modifier = if (!enabled) this else this then TactilePressScaleElement(interactionSource, pressedScale)
+
+private data class TactilePressScaleElement(
+    val interactionSource: InteractionSource,
+    val pressedScale: Float,
+) : ModifierNodeElement<TactilePressScaleNode>() {
+    override fun create(): TactilePressScaleNode = TactilePressScaleNode(interactionSource, pressedScale)
+    override fun update(node: TactilePressScaleNode) {
+        node.updateParams(interactionSource, pressedScale)
+    }
+    override fun InspectorInfo.inspectableProperties() {
+        name = "tactilePressScale"
+        properties["pressedScale"] = pressedScale
+    }
+}
+
+private class TactilePressScaleNode(
+    private var interactionSource: InteractionSource,
+    private var pressedScale: Float,
+) : Modifier.Node(), LayoutModifierNode, CompositionLocalConsumerModifierNode {
+
+    private val scaleAnim = Animatable(1f)
+    private var collectJob: Job? = null
+    private var animJob: Job? = null
+    private var isPressed = false
+
+    fun updateParams(newSource: InteractionSource, newPressedScale: Float) {
+        pressedScale = newPressedScale
+        if (interactionSource !== newSource) {
+            interactionSource = newSource
+            if (isAttached) startCollecting()
+        }
+    }
+
+    override fun onAttach() {
+        startCollecting()
+    }
+
+    override fun onDetach() {
+        collectJob?.cancel()
+        collectJob = null
+        animJob?.cancel()
+        animJob = null
+        isPressed = false
+    }
+
+    private fun startCollecting() {
+        collectJob?.cancel()
+        collectJob = coroutineScope.launch {
+            var activePresses = 0
+            interactionSource.interactions.collect { interaction ->
+                when (interaction) {
+                    is PressInteraction.Press -> activePresses++
+                    is PressInteraction.Release, is PressInteraction.Cancel -> activePresses = (activePresses - 1).coerceAtLeast(0)
+                }
+                val nextPressed = activePresses > 0
+                if (nextPressed != isPressed) {
+                    isPressed = nextPressed
+                    animateToState(nextPressed)
+                }
+            }
+        }
+    }
+
+    private fun animateToState(pressed: Boolean) {
+        if (!isAttached) return
+        val reduceMotion = currentValueOf(LocalReduceMotion)
+        if (reduceMotion) {
+            animJob?.cancel()
+            animJob = coroutineScope.launch { scaleAnim.snapTo(1f) }
+            return
+        }
+        val mode = currentValueOf(LocalPerformanceMode)
+        val style = currentValueOf(LocalMotionStyle)
+        val expressive = currentValueOf(LocalMaterial3Expressive)
+        val target = if (pressed) {
+            if (expressive) (pressedScale - 0.035f).coerceAtLeast(0.86f) else pressedScale
+        } else 1f
+        val spec = if (expressive) {
+            spring<Float>(dampingRatio = 0.50f, stiffness = 400f)
+        } else {
+            ProMotion.snappySpring(false, mode, style)
+        }
+        animJob?.cancel()
+        animJob = coroutineScope.launch {
+            scaleAnim.animateTo(targetValue = target, animationSpec = spec)
+        }
+    }
+
+    override fun MeasureScope.measure(
+        measurable: Measurable,
+        constraints: Constraints,
+    ): MeasureResult {
+        val placeable = measurable.measure(constraints)
+        return layout(placeable.width, placeable.height) {
+            placeable.placeWithLayer(0, 0) {
+                val s = scaleAnim.value
+                scaleX = s
+                scaleY = s
+            }
         }
     }
 }

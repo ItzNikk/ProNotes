@@ -230,22 +230,62 @@ class Repository private constructor(private val context: Context) {
     private fun shouldEncryptLocal(): Boolean =
         runCatching { SettingsStore.get(context).settings.value.encryptLocalData }.getOrDefault(true)
 
-    private fun loadIndex(): LibraryIndex = runCatching {
-        if (indexFile.exists()) {
-            val raw = AtomicFiles.readTextAutoDecrypted(context, indexFile)
-            if (raw.isNotBlank()) json.decodeFromString(LibraryIndex.serializer(), raw) else LibraryIndex()
-        } else LibraryIndex()
-    }.getOrElse { LibraryIndex() }
+    private val indexBackupFile: File get() = File(root, "library.json.bak")
+    @Volatile private var indexRecoveryNeeded = false
+
+    private fun decodeIndexFile(file: File): LibraryIndex? {
+        if (!file.exists() || file.length() <= 0L) return null
+        val raw = AtomicFiles.readTextAutoDecrypted(context, file)
+        if (raw.isBlank()) return null
+        return json.decodeFromString(LibraryIndex.serializer(), raw)
+    }
+
+    private fun loadIndex(): LibraryIndex {
+        if (!indexFile.exists() && !indexBackupFile.exists()) return LibraryIndex()
+        val primary = runCatching { decodeIndexFile(indexFile) }.getOrNull()
+        if (primary != null) {
+            indexRecoveryNeeded = false
+            return primary
+        }
+        val backup = runCatching { decodeIndexFile(indexBackupFile) }.getOrNull()
+        if (backup != null) {
+            indexRecoveryNeeded = false
+            // Heal primary from good backup
+            runCatching {
+                AtomicFiles.writeTextAutoEncrypted(
+                    context,
+                    indexFile,
+                    json.encodeToString(LibraryIndex.serializer(), backup),
+                    encrypt = shouldEncryptLocal(),
+                )
+            }
+            return backup
+        }
+        if (indexFile.exists() && indexFile.length() > 0L) {
+            indexRecoveryNeeded = true
+            runCatching {
+                val quarantine = File(root, "library.corrupt.${System.currentTimeMillis()}.bak")
+                if (!quarantine.exists()) indexFile.copyTo(quarantine, overwrite = false)
+            }
+        }
+        return LibraryIndex()
+    }
 
     private suspend fun updateIndex(block: (LibraryIndex) -> LibraryIndex) = withContext(Dispatchers.IO) {
         lock.withLock {
             val next = block(_library.value)
+            val encoded = json.encodeToString(LibraryIndex.serializer(), next)
+            val encrypt = shouldEncryptLocal()
+            if (indexFile.exists() && indexFile.length() > 0L && !indexRecoveryNeeded) {
+                runCatching { indexFile.copyTo(indexBackupFile, overwrite = true) }
+            }
             AtomicFiles.writeTextAutoEncrypted(
                 context,
                 indexFile,
-                json.encodeToString(LibraryIndex.serializer(), next),
-                encrypt = shouldEncryptLocal(),
+                encoded,
+                encrypt = encrypt,
             )
+            indexRecoveryNeeded = false
             _library.value = next
         }
     }

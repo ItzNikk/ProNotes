@@ -69,10 +69,10 @@ object OtaPatchManager {
     private fun parse(raw: String): OtaPatchState? = runCatching {
         val obj = JSONObject(raw)
         OtaPatchState(
-            patchVersion = obj.optInt("patchVersion", 0),
-            note = obj.optString("note", ""),
-            circleHoldDelayMs = obj.optLong("circleHoldDelayMs", -1L).takeIf { it > 0L },
-            holdToEraseMs = obj.optLong("holdToEraseMs", -1L).takeIf { it > 0L },
+            patchVersion = obj.optInt("patchVersion", 0).coerceAtLeast(0),
+            note = obj.optString("note", "").take(500),
+            circleHoldDelayMs = obj.optLong("circleHoldDelayMs", -1L).takeIf { it > 0L }?.coerceIn(120L, 1200L),
+            holdToEraseMs = obj.optLong("holdToEraseMs", -1L).takeIf { it > 0L }?.coerceIn(120L, 1500L),
         )
     }.getOrNull()
 }

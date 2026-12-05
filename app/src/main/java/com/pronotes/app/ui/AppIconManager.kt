@@ -31,7 +31,10 @@ object AppIconManager {
             if (entry != style) {
                 val other = ComponentName(pkg, entry.aliasClassName)
                 val otherState = runCatching { pm.getComponentEnabledSetting(other) }.getOrNull()
-                if (otherState != PackageManager.COMPONENT_ENABLED_STATE_DISABLED) {
+                // Alternate aliases declare android:enabled="false" in the manifest, so DEFAULT is already disabled.
+                val alreadyDisabled = otherState == PackageManager.COMPONENT_ENABLED_STATE_DISABLED ||
+                    (entry != AppIconStyle.AUTO && otherState == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT)
+                if (!alreadyDisabled) {
                     runCatching {
                         pm.setComponentEnabledSetting(
                             other,
