@@ -376,34 +376,6 @@ internal fun WorkbenchButton() {
 }
 
 @Composable
-internal fun MathSparkIcon(modifier: Modifier, tint: Color) {
-    Canvas(modifier) {
-        val unit = size.minDimension
-        val cx = unit * .7f
-        val cy = unit * .28f
-        val star = Path().apply {
-            moveTo(cx, cy - unit * .22f)
-            lineTo(cx + unit * .07f, cy - unit * .07f)
-            lineTo(cx + unit * .22f, cy)
-            lineTo(cx + unit * .07f, cy + unit * .07f)
-            lineTo(cx, cy + unit * .22f)
-            lineTo(cx - unit * .07f, cy + unit * .07f)
-            lineTo(cx - unit * .22f, cy)
-            lineTo(cx - unit * .07f, cy - unit * .07f)
-            close()
-        }
-        drawPath(star, tint)
-        val mark = Path().apply {
-            moveTo(unit * .08f, unit * .63f)
-            lineTo(unit * .24f, unit * .63f)
-            lineTo(unit * .37f, unit * .89f)
-            lineTo(unit * .52f, unit * .47f)
-        }
-        drawPath(mark, tint, style = Stroke(unit * .10f, cap = StrokeCap.Round))
-    }
-}
-
-@Composable
 internal fun ProCraftWorkspace(route: String, enabled: Boolean, content: @Composable () -> Unit) {
     if (!enabled) {
         content()

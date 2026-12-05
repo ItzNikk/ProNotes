@@ -6,11 +6,11 @@ All notable changes to Pro Notes are documented here.
 
 - **Lenovo tablet ink fix (GitHub #8):** Fixed stretched vertical ribbon artifacts on Lenovo Legion Y900 (Dimensity / Mali GPU) and similar Lenovo tablets by routing both live wet strokes and dry strokes through a smooth quadratic-Bezier compatible ink renderer.
 - **Older S Pen & stylus button reliability:** Improved Samsung Galaxy Tab S7+ and legacy S Pen compatibility for barrel-button hold (Eraser / Lasso / None), hover clicks and double-clicks, legacy Samsung hover codes (`211–218`), and Bluetooth Air Actions.
-- **Math Solver upgrades:** Added unit conversions (length, mass, volume, temperature, time, data, speed, angle), percentage additions/subtractions (`150 + 20% =`), combinatorics (`nCr`, `nPr`), inverse & hyperbolic trig, absolute value bars, page-level variables (`x = 5` reused below), and generalized equation solving.
 - **ProCraft Workbench improvements:** Added Undo history, 4dp snap-to-grid with magnetic alignment guides and live offset readout, per-control opacity slider, quick layout presets (Default, Compact, Large Touch), expanded tint swatches, and position-only reset.
-- **Enhanced handwriting convert & math reveal animation:** Replaced the basic sweep with a luminous feathered sweep beam, subtle micro-sparkles along the strokes, and a smooth progressive unfurl as converted text or orange math answers appear.
+- **Cleaner handwriting convert animation:** Replaced the heavy sweep/sparkle effect with a simple, snappy fade + gentle pop transition when converting handwriting to text.
+- **Removed Math & Split Notes (for now):** Temporarily removed Write-to-Math / Lasso Solve Math and Split Notes to keep the editor lean and focused while stabilizing core features.
 - **Stability & performance:** Added automatic library index backup/recovery, hardened vault decryption and stream handling, eliminated unnecessary launcher alias updates on cold start, refactored tactile press animations to a zero-overhead `Modifier.Node`, and migrated remaining screen flow collectors to lifecycle-aware collection.
-- Combine offline and downloaded-model handwriting candidates for math. Keep model downloads optional and disable automatic solving by default for new installs.
+
 
 
 

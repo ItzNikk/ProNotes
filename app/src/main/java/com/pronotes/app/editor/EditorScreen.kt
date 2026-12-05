@@ -413,8 +413,6 @@ fun EditorScreen(
     var activePopoverTool by remember { mutableStateOf<Tool?>(null) }
     var quickInsert by remember { mutableStateOf<QuickInsertRequest?>(null) }
     var pendingInsertCoords by remember { mutableStateOf<Triple<Int, Float, Float>?>(null) }
-    var splitId by remember { mutableStateOf<String?>(null) }
-    var splitWeight by remember { mutableFloatStateOf(0.8f) }
 
     val requestMicPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) {
@@ -864,9 +862,6 @@ fun EditorScreen(
                                     importFilesLauncher.launch(
                                         arrayOf("application/pdf", "text/*", "image/*", "application/json", "application/octet-stream"),
                                     )
-                                },
-                                onSplit = {
-                                    splitId = if (splitId != null) null else activeNotebookTitles.keys.firstOrNull { it != noteId } ?: noteId
                                 },
                                 onPageImage = {
                                     pickBackground.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
@@ -1993,44 +1988,6 @@ fun EditorScreen(
                         onSelectStyle = selectStyle,
                         onResetPosition = resetToolbarPos,
                         onVideo = { videoUrl = "" },
-                    )
-                }
-
-                // Split view (right)
-                splitId?.let { other ->
-                    Box(
-                        Modifier
-                            .width(12.dp)
-                            .fillMaxHeight()
-                            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                            .pointerInput(Unit) {
-                                detectHorizontalDragGestures { change, dragAmount ->
-                                    change.consume()
-                                    val delta = -dragAmount / 480f
-                                    splitWeight = (splitWeight + delta).coerceIn(0.40f, 2.35f)
-                                }
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Box(Modifier.width(4.dp).height(42.dp).clip(Pill).background(MaterialTheme.colorScheme.outline))
-                    }
-                    SplitPanel(
-                        noteId = other,
-                        mainPageIndex = vm.pageIndex,
-                        scrollDirection = settings.scroll,
-                        others = activeNotebookTitles.entries.filter { it.key != noteId }.map { it.key to it.value },
-                        onPick = { splitId = it },
-                        onOpen = { switchTo(it) },
-                        onSwap = {
-                            val cur = noteId
-                            splitId = cur
-                            switchTo(other)
-                        },
-                        onRatioPreset = { ratio -> splitWeight = ratio },
-                        onClipToSticky = { snippet, srcTitle -> vm.clipTextAsSticky(snippet, srcTitle) },
-                        onInsertToPage = { snippet, srcTitle -> vm.clipTextAsPageItem(snippet, srcTitle) },
-                        onClose = { splitId = null },
-                        modifier = Modifier.weight(splitWeight).fillMaxHeight(),
                     )
                 }
             }

@@ -38,7 +38,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Bookmark
 import androidx.compose.material.icons.outlined.BookmarkBorder
-import com.pronotes.app.ui.MathSparkIcon
 import androidx.compose.material.icons.outlined.ColorLens
 import androidx.compose.material.icons.outlined.Create
 import androidx.compose.material.icons.outlined.Keyboard
@@ -258,9 +257,6 @@ fun SelectionMenu(
                     SelectionActionIcon(label = "Convert to text", onClick = { vm.convertSelectionToText(onConvertToText) }) {
                         Icon(Icons.Outlined.TextFields, contentDescription = null, Modifier.size(19.dp), tint = ProButtonPalette.ElectricBlue)
                     }
-                    SelectionActionIcon(label = "Solve Math", onClick = { vm.solveSelectionMath() }) {
-                        MathSparkIcon(Modifier.size(21.dp), ProButtonPalette.VibrantOrange)
-                    }
                 }
                 SelectionActionIcon(label = "Save as sticker", onClick = { vm.saveSelectionAsSticker() }) {
                     ProIconView(ProIcon.STICKER, ProButtonPalette.MagentaPink, Modifier.size(19.dp), ink = ProButtonPalette.MagentaPink)
@@ -313,16 +309,6 @@ fun SelectionMenu(
                                     vm.convertSelectionToText(onConvertToText)
                                 },
                             )
-                            if (hasInkSelected) {
-                                add(
-                                    AppMenuItem(
-                                        "Solve Math",
-                                        icon = { MathSparkIcon(Modifier.size(19.dp), ProButtonPalette.VibrantOrange) },
-                                    ) {
-                                        vm.solveSelectionMath()
-                                    },
-                                )
-                            }
                             add(AppMenuItem("Add attached comment") { vm.addSelectionComment() })
                             add(
                                 AppMenuItem("Flip horizontally", icon = { Icon(Icons.Outlined.Flip, contentDescription = null, Modifier.size(18.dp)) }) {

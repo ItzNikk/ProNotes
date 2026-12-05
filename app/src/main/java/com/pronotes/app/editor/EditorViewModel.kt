@@ -708,65 +708,6 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         bmp
     }
 
-    fun solveSelectionMath() {
-        val page = currentPage ?: return
-        val selected = page.items.filter { it.id in selection }
-        val selectedInk = selected.filterIsInstance<InkItem>()
-        val selectedText = selected.filterIsInstance<TextItem>().mapNotNull { it.text.trim().takeIf { t -> t.isNotBlank() } }
-        if (selectedInk.isEmpty() && selectedText.isEmpty()) {
-            say("Select a math expression first")
-            return
-        }
-        viewModelScope.launch {
-            val union = RectF(selected.first().bounds)
-            selected.forEach { union.union(it.bounds) }
-            val vars = collectPageMathVariables(page, beforeBottom = union.bottom + 8f, excludeIds = selection).toMutableMap()
-            val textSolutions = mutableListOf<String>()
-            for (line in selectedText.flatMap { it.lines() }) {
-                MathSolver.extractVariableAssignment(line, vars)?.let { (k, v) ->
-                    vars[k] = v
-                } ?: MathSolver.solveExpression(line, vars)?.let(textSolutions::add)
-            }
-            val inkSolutions = equationGroups(selectedInk).mapNotNull { line ->
-                val candidates = recognizeEquationInk(line)
-                val assigned = candidates.firstNotNullOfOrNull { MathSolver.extractVariableAssignment(it, vars) }
-                if (assigned != null && !candidates.any { it.trim().endsWith("=") }) {
-                    vars[assigned.first] = assigned.second
-                    null
-                } else {
-                    candidates.firstNotNullOfOrNull { MathSolver.solveExpression(it, vars) }
-                }
-            }
-            val solved = (textSolutions + inkSolutions).distinct()
-            if (solved.isEmpty()) {
-                say("Could not solve selection as math")
-            } else {
-                val result = solved.joinToString("\n")
-                val idx = pages.indexOfFirst { it.id == page.id }
-                val p = pages.getOrNull(idx) ?: return@launch
-                if (readOnly || !p.items.containsAll(selected)) return@launch
-                run {
-                    beginEdit(idx)
-                    val item = TextItem(
-                        id = ItemIds.next(),
-                        x = (union.right + 16f).coerceIn(24f, (p.width - 220f).coerceAtLeast(24f)),
-                        y = union.top.coerceIn(24f, (p.height - 80f).coerceAtLeast(24f)),
-                        text = result.substringAfterLast('=').trim().ifBlank { result },
-                        color = 0xFFFF9500.toInt(),
-                        size = (union.height() * 1.05f).coerceIn(9f, 144f),
-                        style = TextStyleSpec(font = TextFont.ROUNDED),
-                        equationInkIds = selectedInk.map { it.id },
-                    )
-                    val previous = p.items.filterNot { it is TextItem && it.equationInkIds.isNotEmpty() &&
-                        it.equationInkIds.toSet() == item.equationInkIds.toSet() }
-                    applyItems(idx, previous + item)
-                    lastConvertedTextReveal = InkReveal(item.id, item.text.length)
-                }
-                say(result)
-            }
-        }
-    }
-
     /** Saves the current Lasso selection as a reusable custom sticker with automatic background cutout when separable. */
     fun saveSelectionAsSticker() {
         if (selection.isEmpty()) return
@@ -1198,12 +1139,6 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         val p = pages.getOrNull(page) ?: return
         val valid = items0.withValidMathAnswers(p.items)
         pages[page] = p.copy(items = valid)
-        if (settingsFlow.value.toolDefaults.writeToMath && valid !== items0) {
-            val ids = valid.mapTo(hashSetOf()) { it.id }
-            val affected = p.items.filterIsInstance<TextItem>().filter { it.id !in ids }
-                .flatMap { it.equationInkIds }.toHashSet()
-            if (affected.isNotEmpty()) queueHandwriting(page, valid.filterIsInstance<InkItem>().filter { it.id in affected })
-        }
         dirtyPageIds += p.id
         scheduleSave()
     }
@@ -1521,111 +1456,6 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
     var lastConvertedTextReveal by mutableStateOf<InkReveal?>(null)
     internal var animateHandwritingConversion = false
 
-    private val pageMathVariables = HashMap<String, LinkedHashMap<String, Double>>()
-
-    private fun collectPageMathVariables(
-        page: Page,
-        beforeBottom: Float = Float.POSITIVE_INFINITY,
-        excludeIds: Set<Long> = emptySet(),
-    ): Map<String, Double> {
-        val vars = LinkedHashMap<String, Double>()
-        pageMathVariables[page.id]?.let { vars.putAll(it) }
-        page.items.filterIsInstance<TextItem>()
-            .filter { it.id !in excludeIds && it.bounds.top <= beforeBottom }
-            .sortedBy { it.bounds.top }
-            .forEach { item ->
-                item.text.lines().forEach { line ->
-                    MathSolver.extractVariableAssignment(line, vars)?.let { (k, v) -> vars[k] = v }
-                }
-            }
-        return vars
-    }
-
-    private suspend fun recognizeEquation(
-        ink: List<InkItem>,
-        spatialOrder: Boolean,
-        variables: Map<String, Double> = emptyMap(),
-        pageIdForVars: String? = null,
-    ): String? {
-        if (ink.isEmpty()) return null
-        if (ink.size >= 5) {
-            val groups = equationGlyphs(ink)
-            val division = groups.indexOfFirst { glyph ->
-                glyph.size == 3 &&
-                    GeometricSymbolClassifier.classifyIsolated(extractTimedStrokes(glyph))?.symbol == "\u00F7"
-            }
-            if (division in 1 until groups.lastIndex) {
-                val left = groups.take(division).flatten()
-                val right = groups.drop(division + 1).flatten()
-                val leftTexts = recognizeEquationInk(left).take(2)
-                val rightTexts = recognizeEquationInk(right).take(3)
-                for (leftText in leftTexts) for (rightText in rightTexts) {
-                    MathSolver.solveHandwritten("$leftText/$rightText", variables)?.let { return it }
-                }
-            }
-
-            val boxes = groups.map { glyph ->
-                RectF(glyph.first().bounds).apply { glyph.forEach { union(it.bounds) } }
-            }
-            for (index in 1 until boxes.lastIndex) {
-                val base = boxes[index - 1]
-                val raised = boxes[index]
-                val next = boxes[index + 1]
-                if (base.height() < 14f || raised.height() > base.height() * 0.8f ||
-                    raised.bottom > base.top + base.height() * 0.6f ||
-                    raised.left - base.right > base.height() * 0.8f ||
-                    next.bottom < base.centerY()) continue
-                val exponent = recognizeEquationInk(groups[index]).firstOrNull {
-                    it.trim().matches(Regex("[0-9]"))
-                } ?: continue
-                val prefixes = recognizeEquationInk(groups.take(index).flatten()).take(2)
-                val suffixes = recognizeEquationInk(groups.drop(index + 1).flatten()).take(2)
-                for (prefix in prefixes) for (suffix in suffixes) {
-                    MathSolver.solveHandwritten("$prefix^$exponent$suffix", variables)?.let { return it }
-                }
-            }
-        }
-        val candidates = recognizeEquationInk(if (spatialOrder) equationGlyphs(ink).flatten() else ink)
-        candidates.firstNotNullOfOrNull { MathSolver.solveHandwritten(it, variables) }?.let { return it }
-        if (pageIdForVars != null) {
-            candidates.firstNotNullOfOrNull { MathSolver.extractVariableAssignment(it, variables) }?.let { (name, value) ->
-                pageMathVariables.getOrPut(pageIdForVars) { LinkedHashMap() }[name] = value
-            }
-        }
-        return null
-    }
-
-    private fun equationGlyphs(ink: List<InkItem>): List<List<InkItem>> {
-        val groups = mutableListOf<MutableList<InkItem>>()
-        var right = Float.NEGATIVE_INFINITY
-        for (stroke in ink.sortedBy { it.bounds.left }) {
-            if (stroke.bounds.left >= right) groups.add(mutableListOf())
-            groups.last().add(stroke)
-            right = maxOf(right, stroke.bounds.right)
-        }
-        val order = ink.withIndex().associate { (index, stroke) -> stroke.id to index }
-        return groups.map { glyph -> glyph.sortedBy { order.getValue(it.id) } }
-    }
-
-    private suspend fun recognizeEquationInk(ink: List<InkItem>): List<String> {
-        val union = RectF(ink.first().bounds)
-        ink.forEach { union.union(it.bounds) }
-        val timed = extractTimedStrokes(ink)
-        val res = runCatching {
-            HandwritingRecognizer.recognize(
-                strokes = timed,
-                writingWidth = union.width().coerceAtLeast(64f),
-                writingHeight = union.height().coerceAtLeast(48f),
-                languageTag = settingsFlow.value.toolDefaults.handwritingLanguage,
-                singleLine = true,
-                mathMode = true,
-            )
-        }.getOrNull() ?: return emptyList()
-        kotlinx.coroutines.currentCoroutineContext().ensureActive()
-        return (sequenceOf(res.text) + res.candidates.asSequence()).filter { it.isNotBlank() }
-            .distinct().take(10).toList()
-    }
-
     internal fun extractTimedStrokes(
         items: List<InkItem>,
         originX: Float = 0f,
@@ -1725,15 +1555,15 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
     fun queueHandwriting(page: Int, ink: List<InkItem>) {
         val viaAutoTool = tool == Tool.AUTO_TEXT
         val optsNow = settingsFlow.value.toolDefaults
-        if (ink.isEmpty() || readOnly || (!optsNow.autoHandwriting && !viaAutoTool && !optsNow.writeToMath)) return
+        if (ink.isEmpty() || readOnly || (!optsNow.autoHandwriting && !viaAutoTool)) return
         val sheet = pages.getOrNull(page) ?: return
         pendingInk.getOrPut(sheet.id) { mutableListOf() }.addAll(ink)
         writingPause?.cancel()
         writingPause = viewModelScope.launch {
-            delay(if (optsNow.writeToMath) 360 else 700)
+            delay(700)
             while (penActive || handwritingBusy) delay(50)
             val options = settingsFlow.value.toolDefaults
-            if ((!options.autoHandwriting && tool != Tool.AUTO_TEXT && !options.writeToMath) || readOnly) {
+            if ((!options.autoHandwriting && tool != Tool.AUTO_TEXT) || readOnly) {
                 pendingInk.clear()
                 return@launch
             }
@@ -1741,73 +1571,8 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
             for ((id, strokes) in pendingInk.entries.map { it.key to it.value.toList() }) {
                 val current = pages.firstOrNull { it.id == id }
                 val surviving = strokes.filter { current?.items?.contains(it) == true }
-                val solvedIds = mutableSetOf<Long>()
-                if (options.writeToMath && current != null && surviving.isNotEmpty()) {
-                    val freshIds = surviving.mapTo(hashSetOf()) { it.id }
-                    val region = RectF(surviving.first().bounds)
-                    surviving.forEach { region.union(it.bounds) }
-                    region.inset(0f, -maxOf(96f, region.height() * 0.6f))
-                    val ink = current.items.filterIsInstance<InkItem>().filter {
-                        !it.isHighlighter && it.bounds.bottom >= region.top && it.bounds.top <= region.bottom
-                    }
-                    for (line in equationGroups(ink).filter { group -> group.any { it.id in freshIds } }) {
-                        val before = line.mapTo(hashSetOf()) { it.id }
-                        val edited = current.items.filterIsInstance<TextItem>().any {
-                            it.equationInkIds.any(before::contains)
-                        }
-                        val lineBounds = RectF(line.first().bounds).apply { line.forEach { union(it.bounds) } }
-                        val pageVars = collectPageMathVariables(current, beforeBottom = lineBounds.bottom)
-                        val solved = recognizeEquation(line, spatialOrder = edited, variables = pageVars, pageIdForVars = id)
-                            ?: if (edited) recognizeEquation(line, spatialOrder = false, variables = pageVars, pageIdForVars = id) else null
-                        kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                        val idx = pages.indexOfFirst { it.id == id }
-                        val latest = pages.getOrNull(idx) ?: continue
-                        if (penActive || !latest.items.containsAll(line)) continue
-                        val sources = line.map { it.id }
-                        val previous = latest.items.filterIsInstance<TextItem>().filter {
-                            it.equationInkIds.any(sources::contains)
-                        }
-                        if (solved == null) {
-                            if (previous.isNotEmpty()) applyItems(idx, latest.items - previous.toSet())
-                            continue
-                        }
-                        if (previous.singleOrNull()?.let {
-                                it.text == solved && it.equationInkIds.toSet() == sources.toSet()
-                            } == true) {
-                            solvedIds.addAll(sources)
-                            continue
-                        }
-                        val bounds = RectF(line.first().bounds)
-                        line.forEach { bounds.union(it.bounds) }
-                        val heights = line.map { it.bounds.height() }
-                            .filter { it >= bounds.height() * 0.35f }.sorted()
-                        val size = ((heights.getOrNull(heights.size / 2) ?: bounds.height()) * 1.05f)
-                            .coerceIn(9f, 144f)
-                        var item = TextItem(
-                            id = ItemIds.next(),
-                            x = bounds.right + size * 0.24f,
-                            y = bounds.bottom - size,
-                            text = solved,
-                            color = 0xFFFF9500.toInt(),
-                            size = size,
-                            style = TextStyleSpec(font = TextFont.ROUNDED),
-                            equationInkIds = sources,
-                        )
-                        if (!latest.isWhiteboard && item.bounds.right > latest.width) {
-                            item = item.copy(x = bounds.left, y = bounds.bottom + size * 0.15f)
-                        }
-                        if (!latest.isWhiteboard && item.bounds.bottom > latest.height) continue
-                        val items = latest.items.filterNot {
-                            it is TextItem && it.equationInkIds.any(sources::contains)
-                        }
-                        beginEdit(idx)
-                        applyItems(idx, items + item)
-                        solvedIds.addAll(sources)
-                        lastConvertedTextReveal = InkReveal(item.id, item.text.length)
-                    }
-                }
                 if (options.autoHandwriting || tool == Tool.AUTO_TEXT) {
-                    for (line in handwritingLines(surviving.filterNot { it.id in solvedIds })) {
+                    for (line in handwritingLines(surviving)) {
                         while (penActive) delay(150)
                         recognizeInk(id, line, font, automatic = true) {}
                         pendingInk[id]?.removeAll(line.toSet())
@@ -3958,15 +3723,6 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         beginEdit(idx)
         applyItems(idx, p.items + TextItem(ItemIds.next(), clean, 72f, 96f, 26f, penStyle.color))
         say("Inserted onto page ${idx + 1}")
-    }
-
-    fun applySplitItems(page: Int, items: List<PageItem>) {
-        val p = pages.getOrNull(page) ?: return
-        pages[page] = p.copy(items = items)
-        dirtyPageIds += p.id
-        thumbs.evictAll()
-        scheduleSave()
-        onPagesChanged?.invoke()
     }
 
     // --------------------------------------------------------------- save

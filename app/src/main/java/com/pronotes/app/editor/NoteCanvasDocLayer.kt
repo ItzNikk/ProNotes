@@ -10,12 +10,10 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.DashPathEffect
-import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
-import android.graphics.Shader
 import java.io.File
 import android.os.SystemClock
 import android.text.TextPaint
@@ -520,287 +518,64 @@ internal class NoteCanvasDocLayer(
 
     private var revealPage: String? = null
     private var revealItemId: Long? = null
-    private var equationInk = emptyList<InkItem>()
-    private val equationBounds = RectF()
-    private val revealTargetBounds = RectF()
-    private var sweep = 0f
-    private var fadingSourceInk = false
-
-    // Zero-allocation paints & particle pool for the handwriting convert / math solve shimmer
-    private val orangeInk = Paint().apply {
-        colorFilter = android.graphics.PorterDuffColorFilter(
-            0xFFFF9500.toInt(), android.graphics.PorterDuff.Mode.SRC_IN,
-        )
-    }
-    private val convertInkTint = Paint().apply {
-        colorFilter = android.graphics.PorterDuffColorFilter(
-            0xFF6366F1.toInt(), android.graphics.PorterDuff.Mode.SRC_IN,
-        )
-    }
-    private val convertGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-    }
-    private val convertSparkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-    }
-    private val convertBeamMatrix = Matrix()
-    private val convertBeamRect = RectF()
-    private val convertBeamShader = LinearGradient(
-        0f, 0f, 1f, 0f,
-        intArrayOf(0x00FF9500, 0x38FF9500, 0x88FFD580.toInt(), 0x558B5CF6, 0x006366F1),
-        floatArrayOf(0f, 0.25f, 0.52f, 0.78f, 1f),
-        Shader.TileMode.CLAMP,
-    )
-    private val mathBeamShader = LinearGradient(
-        0f, 0f, 1f, 0f,
-        intArrayOf(0x00FF9500, 0x30FF9500, 0x8CFFBE4F.toInt(), 0x44FF9500, 0x00FF9500),
-        floatArrayOf(0f, 0.28f, 0.55f, 0.80f, 1f),
-        Shader.TileMode.CLAMP,
-    )
-
-    private val sparkMaxCount = 44
-    private var sparkCount = 0
-    private val sparkX = FloatArray(sparkMaxCount)
-    private val sparkY = FloatArray(sparkMaxCount)
-    private val sparkTriggerT = FloatArray(sparkMaxCount)
-    private val sparkVx = FloatArray(sparkMaxCount)
-    private val sparkVy = FloatArray(sparkMaxCount)
-    private val sparkRadius = FloatArray(sparkMaxCount)
-    private val sparkPhase = FloatArray(sparkMaxCount)
-    private val sparkColor = IntArray(sparkMaxCount)
-    private val sparkStar = BooleanArray(sparkMaxCount)
-
-    private fun seedConvertSparkles(bounds: RectF, ink: List<InkItem>, isHandwritingConvert: Boolean) {
-        sparkCount = 0
-        if (bounds.isEmpty || owner.settings.reduceEffects) return
-        val w = bounds.width().coerceAtLeast(16f)
-        val h = bounds.height().coerceAtLeast(12f)
-        val targetCount = ((w / 14f).roundToInt()).coerceIn(14, sparkMaxCount)
-        val palette = if (isHandwritingConvert) {
-            intArrayOf(0xFFFFB74D.toInt(), 0xFFA78BFA.toInt(), 0xFF60A5FA.toInt(), 0xFFFFF3C4.toInt(), 0xFF34D399.toInt())
-        } else {
-            intArrayOf(0xFFFF9500.toInt(), 0xFFFFC15E.toInt(), 0xFFFFE0A3.toInt(), 0xFFFF7A00.toInt())
-        }
-        val scratch = androidx.ink.strokes.StrokeInput()
-        var seed = (bounds.left.toBits() * 31) xor (bounds.top.toBits() * 17) xor (ink.size * 131)
-        fun nextFloat(): Float {
-            seed = seed * 1664525 + 1013904223
-            return ((seed ushr 8) and 0xFFFFFF) / 16777216f
-        }
-        for (i in 0 until targetCount) {
-            var px = bounds.left + nextFloat() * w
-            var py = bounds.top + nextFloat() * h
-            // Anchor most sparkles directly on actual handwritten stroke points for an organic dissolve
-            if (ink.isNotEmpty() && i % 4 != 0) {
-                val strokeItem = ink[(nextFloat() * ink.size).toInt().coerceIn(0, ink.lastIndex)]
-                val inputCount = strokeItem.stroke.inputs.size
-                if (inputCount > 0) {
-                    val sampleIdx = (nextFloat() * inputCount).toInt().coerceIn(0, inputCount - 1)
-                    strokeItem.stroke.inputs.populate(sampleIdx, scratch)
-                    px = scratch.x + strokeItem.dx + (nextFloat() - 0.5f) * 6f
-                    py = scratch.y + strokeItem.dy + (nextFloat() - 0.5f) * 6f
-                }
-            }
-            val normX = ((px - bounds.left) / w).coerceIn(0f, 1f)
-            sparkX[i] = px
-            sparkY[i] = py
-            sparkTriggerT[i] = (normX * 0.62f + nextFloat() * 0.08f).coerceIn(0.02f, 0.72f)
-            sparkVx[i] = (nextFloat() - 0.25f) * (h * 0.26f).coerceIn(8f, 26f)
-            sparkVy[i] = -(0.22f + nextFloat() * 0.55f) * (h * 0.42f).coerceIn(12f, 36f)
-            sparkRadius[i] = (1.3f + nextFloat() * 2.2f) * (h / 36f).coerceIn(0.7f, 1.5f)
-            sparkPhase[i] = nextFloat() * 6.283185f
-            sparkColor[i] = palette[(nextFloat() * palette.size).toInt().coerceIn(0, palette.lastIndex)]
-            sparkStar[i] = (i % 5 == 0)
-        }
-        sparkCount = targetCount
-    }
-
-    private fun drawStarGlint(canvas: Canvas, cx: Float, cy: Float, r: Float, paint: Paint) {
-        val arm = r * 2.15f
-        val inner = r * 0.42f
-        tmpPath.reset()
-        tmpPath.moveTo(cx, cy - arm)
-        tmpPath.lineTo(cx + inner, cy - inner)
-        tmpPath.lineTo(cx + arm, cy)
-        tmpPath.lineTo(cx + inner, cy + inner)
-        tmpPath.lineTo(cx, cy + arm)
-        tmpPath.lineTo(cx - inner, cy + inner)
-        tmpPath.lineTo(cx - arm, cy)
-        tmpPath.lineTo(cx - inner, cy - inner)
-        tmpPath.close()
-        canvas.drawPath(tmpPath, paint)
-    }
+    private var convertingInk = emptyList<InkItem>()
+    private val convertingBounds = RectF()
+    private var revealT = 0f
 
     private fun drawTextRevealEffect(canvas: Canvas, r: PageRenderer, m: Matrix) {
-        val hasBounds = !equationBounds.isEmpty
-        if (!hasBounds) return
-        val reduced = owner.settings.reduceEffects
-        val t = sweep.coerceIn(0f, 1f)
-        val waveT = (t / 0.72f).coerceIn(0f, 1f)
-        val easedWave = 1f - (1f - waveT) * (1f - waveT)
-        val edgeX = equationBounds.left + equationBounds.width() * easedWave
-        val revealAlphaVal = revealItemId?.let(r.textRevealAlpha::get) ?: 255
-        val remaining = (255 - revealAlphaVal).coerceIn(0, 255)
-
+        if (convertingInk.isEmpty() || convertingBounds.isEmpty) return
+        // Source ink fades out smoothly over the first 60% with a subtle settle shrink
+        val fadeProgress = (revealT / 0.60f).coerceIn(0f, 1f)
+        val easedOut = fadeProgress * fadeProgress * (3f - 2f * fadeProgress)
+        val sourceAlpha = ((1f - easedOut) * 255f).roundToInt().coerceIn(0, 255)
+        if (sourceAlpha <= 3) return
         val save = canvas.save()
-        if (fadingSourceInk) {
-            // Unconverted right side fades out smoothly as the luminous wave crosses it
-            val undissolvedSave = canvas.save()
-            val tailFadeStart = (edgeX - equationBounds.width() * 0.14f).coerceAtLeast(equationBounds.left - 8f)
-            canvas.clipRect(
-                tailFadeStart,
-                equationBounds.top - 12f,
-                equationBounds.right + 12f,
-                equationBounds.bottom + 12f,
-            )
-            val sourceAlpha = ((1f - (t - 0.18f).coerceAtLeast(0f) / 0.62f).coerceIn(0f, 1f) * 255f).roundToInt()
-            if (sourceAlpha > 4) {
-                val sourceLayer = canvas.saveLayerAlpha(equationBounds, sourceAlpha)
-                r.drawItems(canvas, equationInk, m)
-                canvas.restoreToCount(sourceLayer)
-            }
-            canvas.restoreToCount(undissolvedSave)
-
-            // Active shimmering ink crest along the sweep band
-            val bandW = (equationBounds.width() * 0.34f).coerceIn(28f, 140f)
-            val bandLeft = (edgeX - bandW).coerceAtLeast(equationBounds.left - 8f)
-            val bandRight = (edgeX + bandW * 0.35f).coerceAtMost(equationBounds.right + 8f)
-            if (bandRight > bandLeft && remaining > 4) {
-                val bandSave = canvas.save()
-                canvas.clipRect(bandLeft, equationBounds.top - 12f, bandRight, equationBounds.bottom + 12f)
-                convertInkTint.alpha = (remaining * 0.92f).roundToInt().coerceIn(0, 255)
-                val tintLayer = canvas.saveLayer(equationBounds, convertInkTint)
-                r.drawItems(canvas, equationInk, m)
-                canvas.restoreToCount(tintLayer)
-                canvas.restoreToCount(bandSave)
-            }
-        } else {
-            // Math equation ink: warm Apple-Notes orange sweep over the handwritten equation
-            val clipSave = canvas.save()
-            canvas.clipRect(equationBounds.left - 6f, equationBounds.top - 6f, edgeX, equationBounds.bottom + 6f)
-            val glowAlpha = if (t < 0.72f) 245 else ((1f - (t - 0.72f) / 0.28f).coerceIn(0f, 1f) * 245f).roundToInt()
-            if (glowAlpha > 4) {
-                orangeInk.alpha = glowAlpha
-                val orangeLayer = canvas.saveLayer(equationBounds, orangeInk)
-                r.drawItems(canvas, equationInk, m)
-                canvas.restoreToCount(orangeLayer)
-            }
-            canvas.restoreToCount(clipSave)
+        if (!owner.settings.reduceEffects) {
+            val s = 1f - 0.04f * easedOut
+            canvas.scale(s, s, convertingBounds.centerX(), convertingBounds.centerY())
         }
-
-        // Luminous feathered sweep beam + shimmering micro-sparkles (skipped in reduced motion/effects)
-        if (!reduced) {
-            val beamW = (equationBounds.width() * 0.32f).coerceIn(32f, 132f)
-            val padY = (equationBounds.height() * 0.22f).coerceIn(6f, 22f)
-            val beamAlpha = when {
-                t < 0.10f -> t / 0.10f
-                t > 0.72f -> ((1f - t) / 0.28f).coerceIn(0f, 1f)
-                else -> 1f
-            }
-            if (beamAlpha > 0.02f) {
-                val bx = edgeX - beamW * 0.55f
-                convertBeamRect.set(
-                    bx,
-                    equationBounds.top - padY,
-                    bx + beamW,
-                    equationBounds.bottom + padY,
-                )
-                convertBeamMatrix.reset()
-                convertBeamMatrix.setScale(beamW, 1f)
-                convertBeamMatrix.postTranslate(bx, 0f)
-                val shader = if (fadingSourceInk) convertBeamShader else mathBeamShader
-                shader.setLocalMatrix(convertBeamMatrix)
-                convertGlowPaint.shader = shader
-                convertGlowPaint.alpha = (beamAlpha * if (fadingSourceInk) 185f else 155f).roundToInt().coerceIn(0, 255)
-                val corner = (convertBeamRect.height() * 0.38f).coerceAtMost(28f)
-                canvas.drawRoundRect(convertBeamRect, corner, corner, convertGlowPaint)
-                convertGlowPaint.shader = null
-            }
-
-            // Pooled micro-sparkle particles emerging along the converting ink
-            for (i in 0 until sparkCount) {
-                val localT = (t - sparkTriggerT[i]) / 0.38f
-                if (localT <= 0f || localT >= 1f) continue
-                val easeOut = 1f - (1f - localT) * (1f - localT)
-                val px = sparkX[i] + sparkVx[i] * easeOut
-                val py = sparkY[i] + sparkVy[i] * easeOut
-                val twinkle = 0.65f + 0.35f * sin(localT * 11f + sparkPhase[i])
-                val env = if (localT < 0.22f) localT / 0.22f else ((1f - localT) / 0.78f)
-                val alpha = (env * twinkle * 235f).roundToInt().coerceIn(0, 255)
-                if (alpha <= 4) continue
-                val rad = sparkRadius[i] * (0.55f + 0.55f * (1f - localT * 0.45f))
-                convertSparkPaint.color = sparkColor[i]
-                convertSparkPaint.alpha = alpha
-                if (sparkStar[i]) {
-                    drawStarGlint(canvas, px, py, rad, convertSparkPaint)
-                } else {
-                    canvas.drawCircle(px, py, rad, convertSparkPaint)
-                }
-            }
-        }
+        val layerSave = canvas.saveLayerAlpha(convertingBounds, sourceAlpha)
+        r.drawItems(canvas, convertingInk, m)
+        canvas.restoreToCount(layerSave)
         canvas.restoreToCount(save)
     }
 
-    /** Luminous sweep + sparkle reveal for handwriting-to-text conversion and Write-to-Math answers. */
+    /** Clean, fast fade + gentle pop animation when converting handwritten ink into typed text. */
     fun playTextReveal(itemId: Long, totalChars: Int, convertedInk: List<InkItem>): Boolean {
         if (totalChars <= 0) return false
         val r = owner.renderer ?: return false
         val page = owner.pages.firstOrNull { p -> p.items.any { it.id == itemId } } ?: return false
-        val answer = page.items.firstOrNull { it.id == itemId } as? TextItem ?: return false
         textRevealAnimator?.cancel()
-        val sources = answer.equationInkIds.toHashSet()
-        equationInk = if (sources.isEmpty()) convertedInk else
-            page.items.filterIsInstance<InkItem>().filter { it.id in sources }
+        convertingInk = convertedInk
         revealPage = page.id
         revealItemId = itemId
-        revealTargetBounds.set(answer.bounds)
-        equationBounds.setEmpty()
-        equationInk.forEach { equationBounds.union(it.bounds) }
-        val hasInk = equationInk.isNotEmpty()
-        val converted = convertedInk.isNotEmpty()
-        fadingSourceInk = converted
-        sweep = 0f
-        seedConvertSparkles(
-            bounds = if (hasInk) equationBounds else revealTargetBounds,
-            ink = equationInk,
-            isHandwritingConvert = converted,
-        )
+        convertingBounds.setEmpty()
+        convertingInk.forEach { convertingBounds.union(it.bounds) }
+        revealT = 0f
         r.textRevealAlpha[itemId] = 0
         r.textRevealProgress[itemId] = 0f
         invalidate()
         val reduced = owner.settings.reduceEffects
         textRevealAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = when {
-                reduced -> 120L
-                converted -> (360L + 10L * convertedInk.size).coerceAtMost(540L)
-                hasInk -> (340L + 14L * sources.size).coerceAtMost(700L)
-                else -> 220L
-            }
-            interpolator = android.view.animation.LinearInterpolator()
+            duration = if (reduced) 100L else 220L
+            interpolator = DecelerateInterpolator(1.5f)
             addUpdateListener { anim ->
-                sweep = anim.animatedValue as Float
-                val revealAt = when {
-                    reduced -> 0f
-                    converted -> 0.22f
-                    else -> 0.48f
-                }
-                val shown = if (hasInk && !reduced) {
-                    ((sweep - revealAt) / (1f - revealAt)).coerceIn(0f, 1f)
+                revealT = anim.animatedValue as Float
+                val textT = if (convertingInk.isNotEmpty() && !reduced) {
+                    ((revealT - 0.15f) / 0.85f).coerceIn(0f, 1f)
                 } else {
-                    sweep
+                    revealT
                 }
-                val eased = shown * shown * (3f - 2f * shown)
-                r.textRevealAlpha[itemId] = (255 * eased).roundToInt()
-                r.textRevealProgress[itemId] = if (reduced) 1f else shown
+                val easedAlpha = textT * textT * (3f - 2f * textT)
+                r.textRevealAlpha[itemId] = (255 * easedAlpha).roundToInt()
+                r.textRevealProgress[itemId] = if (reduced) 1f else textT
                 invalidate()
             }
             addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
                     revealPage = null
                     revealItemId = null
-                    equationInk = emptyList()
-                    fadingSourceInk = false
-                    sparkCount = 0
+                    convertingInk = emptyList()
                     r.textRevealAlpha.remove(itemId)
                     r.textRevealProgress.remove(itemId)
                     textRevealAnimator = null
@@ -809,9 +584,7 @@ internal class NoteCanvasDocLayer(
                 override fun onAnimationCancel(animation: Animator) {
                     revealPage = null
                     revealItemId = null
-                    equationInk = emptyList()
-                    fadingSourceInk = false
-                    sparkCount = 0
+                    convertingInk = emptyList()
                     r.textRevealAlpha.remove(itemId)
                     r.textRevealProgress.remove(itemId)
                     textRevealAnimator = null
@@ -973,7 +746,7 @@ internal class NoteCanvasDocLayer(
                 else -> r.drawItems(canvas, p.items, m, transform = owner.liveMatrix, transformIds = owner.selection)
             }
             owner.compatLiveStroke?.takeIf { it.pageIndex == i }?.draw(canvas, compatLivePaint)
-            if (p.id == revealPage && equationInk.isNotEmpty() && p.items.any { it.id == revealItemId }) {
+            if (p.id == revealPage && convertingInk.isNotEmpty() && p.items.any { it.id == revealItemId }) {
                 drawTextRevealEffect(canvas, r, m)
             }
             if (owner.readAloudState.active && owner.readAloudState.pageIndex == i) {

@@ -2766,18 +2766,12 @@ class PageRenderer(
         val animatingReveal = revealProgress != null && revealProgress < 0.999f
         val revealSave = if (animatingReveal) {
             val t = revealProgress.coerceIn(0f, 1f)
+            // Simple crisp fade + gentle pop scale (0.92 -> slight overshoot 1.015 -> 1.0)
             val eased = 1f - (1f - t) * (1f - t) * (1f - t)
-            val s = canvas.save()
-            // Progressive left-to-right unfurl + subtle gentle settle into final baseline
-            val clipPad = item.size * 0.45f
-            val clipRight = b.left - clipPad + (b.width() + clipPad * 2f) * (0.18f + 0.82f * eased)
-            canvas.clipRect(b.left - clipPad, b.top - clipPad, clipRight, b.bottom + clipPad)
-            val liftY = (1f - eased) * (item.size * 0.14f).coerceAtMost(9f)
-            val slideX = -(1f - eased) * (item.size * 0.12f).coerceAtMost(8f)
-            val scale = 0.975f + 0.025f * eased
-            canvas.translate(slideX, liftY)
-            canvas.scale(scale, scale, b.left, b.centerY())
-            s
+            val pop = 0.92f + 0.08f * eased + 0.018f * kotlin.math.sin(t * Math.PI).toFloat()
+            canvas.save().also {
+                canvas.scale(pop, pop, b.centerX(), b.centerY())
+            }
         } else null
         val fadeLayer = if (revealAlpha < 255) canvas.saveLayerAlpha(null, revealAlpha) else null
         for (i in lines.indices) {

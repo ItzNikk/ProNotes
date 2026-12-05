@@ -325,7 +325,6 @@ internal fun TopBar(
     onAddWebLink: () -> Unit,
     onTemplates: () -> Unit,
     onImportFiles: () -> Unit,
-    onSplit: () -> Unit,
     onVoiceRecord: () -> Unit,
     onVoiceMemos: () -> Unit,
     onReadAloud: () -> Unit,

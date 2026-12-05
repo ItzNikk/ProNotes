@@ -412,7 +412,7 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
             val boxes = pages.getOrNull(pi)?.items?.filterIsInstance<WriteBoxItem>().orEmpty()
             if (autoTextAdded.isNotEmpty()) {
                 host.onFreshInk(pi, autoTextAdded)
-            } else if (settings.toolDefaults.autoHandwriting || settings.toolDefaults.writeToMath) {
+            } else if (settings.toolDefaults.autoHandwriting) {
                 val circleItemId = circleDetector.activeCandidate(SystemClock.uptimeMillis(), gestureConfig)?.itemId ?: -1L
                 host.onFreshInk(pi, added.filter { ink ->
                     !ink.isHighlighter && ink.id != circleItemId && boxes.none { RectF.intersects(it.raw, ink.bounds) }

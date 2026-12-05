@@ -439,5 +439,34 @@ class InputGestureUnitTest {
         assertTrue(StylusButtonTracker.isStylusDeviceName("Wacom Stylus"))
         assertFalse(StylusButtonTracker.isStylusDeviceName("Logitech MX Keys"))
     }
+
+    @Test
+    fun compatibleInkDeviceMatchesLenovoLegionY900AndNotSamsungOrPixel() {
+        assertTrue(
+            CompatibleInkDevice.matchesHardware(
+                manufacturer = "LENOVO",
+                brand = "Lenovo",
+                model = "TB570FU",
+                device = "TB570FU",
+                product = "TB570FU_PRC",
+                board = "mt6983",
+                hardware = "mt6983",
+                socModel = "MT6983",
+            ),
+        )
+        assertFalse(
+            CompatibleInkDevice.matchesHardware(
+                manufacturer = "samsung",
+                brand = "samsung",
+                model = "SM-T970",
+                device = "gts7xlwifi",
+                product = "gts7xlwifixx",
+                board = "kona",
+                hardware = "qcom",
+                socModel = "SM8250",
+            ),
+        )
+    }
 }
+
 
