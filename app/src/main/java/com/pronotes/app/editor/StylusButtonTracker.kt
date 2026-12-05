@@ -172,8 +172,8 @@ internal class StylusButtonTracker {
         heldInDownEvent: Boolean,
         isStylus: Boolean,
     ): Boolean {
-        if (heldInDownEvent || stylusKeyButtonHeld) return true
         if (!isStylus) return false
+        if (heldInDownEvent || stylusKeyButtonHeld) return true
         val fromActiveHover = buttonDown && lastHoverButtonHeldAt > 0L &&
             (nowMs - lastHoverButtonHeldAt) in 0L..HOVER_TO_TOUCH_WINDOW_MS
         val fromHoverExit = hoverExitButtonHeldAt > 0L &&

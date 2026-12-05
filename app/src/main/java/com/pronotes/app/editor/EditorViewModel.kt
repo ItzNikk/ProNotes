@@ -1508,21 +1508,42 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
     var lastConvertedTextReveal by mutableStateOf<InkReveal?>(null)
     internal var animateHandwritingConversion = false
 
-    private suspend fun recognizeEquation(ink: List<InkItem>, spatialOrder: Boolean, freshIds: Set<Long>): String? {
+    private suspend fun recognizeEquation(ink: List<InkItem>, spatialOrder: Boolean): String? {
         if (ink.isEmpty()) return null
-        if (spatialOrder) {
+        if (ink.size >= 5) {
             val groups = equationGlyphs(ink)
             val division = groups.indexOfFirst { glyph ->
-                glyph.size == 3 && glyph.any { it.id in freshIds } &&
+                glyph.size == 3 &&
                     GeometricSymbolClassifier.classifyIsolated(extractTimedStrokes(glyph))?.symbol == "\u00F7"
             }
             if (division in 1 until groups.lastIndex) {
                 val left = groups.take(division).flatten()
                 val right = groups.drop(division + 1).flatten()
-                val leftText = recognizeEquationInk(left).firstOrNull()
-                val rightText = recognizeEquationInk(right).firstOrNull()
-                if (leftText != null && rightText != null) {
+                val leftTexts = recognizeEquationInk(left).take(2)
+                val rightTexts = recognizeEquationInk(right).take(3)
+                for (leftText in leftTexts) for (rightText in rightTexts) {
                     MathSolver.solveHandwritten("$leftText/$rightText")?.let { return it }
+                }
+            }
+
+            val boxes = groups.map { glyph ->
+                RectF(glyph.first().bounds).apply { glyph.forEach { union(it.bounds) } }
+            }
+            for (index in 1 until boxes.lastIndex) {
+                val base = boxes[index - 1]
+                val raised = boxes[index]
+                val next = boxes[index + 1]
+                if (base.height() < 14f || raised.height() > base.height() * 0.8f ||
+                    raised.bottom > base.top + base.height() * 0.6f ||
+                    raised.left - base.right > base.height() * 0.8f ||
+                    next.bottom < base.centerY()) continue
+                val exponent = recognizeEquationInk(groups[index]).firstOrNull {
+                    it.trim().matches(Regex("[0-9]"))
+                } ?: continue
+                val prefixes = recognizeEquationInk(groups.take(index).flatten()).take(2)
+                val suffixes = recognizeEquationInk(groups.drop(index + 1).flatten()).take(2)
+                for (prefix in prefixes) for (suffix in suffixes) {
+                    MathSolver.solveHandwritten("$prefix^$exponent$suffix")?.let { return it }
                 }
             }
         }
@@ -1689,8 +1710,8 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
                         val edited = current.items.filterIsInstance<TextItem>().any {
                             it.equationInkIds.any(before::contains)
                         }
-                        val solved = recognizeEquation(line, spatialOrder = edited, freshIds = freshIds)
-                            ?: if (edited) recognizeEquation(line, spatialOrder = false, freshIds = freshIds) else null
+                        val solved = recognizeEquation(line, spatialOrder = edited)
+                            ?: if (edited) recognizeEquation(line, spatialOrder = false) else null
                         kotlinx.coroutines.currentCoroutineContext().ensureActive()
                         val idx = pages.indexOfFirst { it.id == id }
                         val latest = pages.getOrNull(idx) ?: continue

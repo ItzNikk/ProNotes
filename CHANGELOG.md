@@ -2,6 +2,13 @@
 
 All notable changes to Pro Notes are documented here.
 
+## v21.4.3 - 2026-12-05
+
+- Route held S Pen erasing ahead of selection transforms, ink links, and circle-to-lasso. Handle button presses during contact.
+- Use a compatible pen render path on Lenovo tablets and remove blue guides from write boxes, whiteboard origins, and drop previews.
+- Smooth the handwriting-to-text crossfade and recognize handwritten exponents and division more reliably.
+
+
 ## v21.4.2 - 2026-12-03
 
 - Handwriting conversion now fades in fully shaped text as the orange ink sweep completes. Leaving the editor clears the reveal.

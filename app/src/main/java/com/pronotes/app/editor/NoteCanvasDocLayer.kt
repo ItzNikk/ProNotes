@@ -553,7 +553,8 @@ internal class NoteCanvasDocLayer(
                 sweep = anim.animatedValue as Float
                 val revealAt = if (converted) 0.24f else 0.55f
                 val shown = if (hasInk) ((sweep - revealAt) / (1f - revealAt)).coerceIn(0f, 1f) else sweep
-                r.textRevealAlpha[itemId] = (255 * shown).roundToInt()
+                val eased = shown * shown * (3f - 2f * shown)
+                r.textRevealAlpha[itemId] = (255 * eased).roundToInt()
                 invalidate()
             }
             addListener(object : AnimatorListenerAdapter() {
@@ -733,7 +734,7 @@ internal class NoteCanvasDocLayer(
             if (p.id == revealPage && equationInk.isNotEmpty() && p.items.any { it.id == revealItemId }) {
                 val save = canvas.save()
                 if (fadingSourceInk) {
-                    val sourceAlpha = (255 * (1f - (sweep / 0.82f).coerceAtMost(1f))).roundToInt()
+                    val sourceAlpha = 255 - (revealItemId?.let(r.textRevealAlpha::get) ?: 255)
                     val sourceLayer = canvas.saveLayerAlpha(equationBounds, sourceAlpha)
                     r.drawItems(canvas, equationInk, m)
                     canvas.restoreToCount(sourceLayer)
@@ -791,11 +792,6 @@ internal class NoteCanvasDocLayer(
             writeBoxPreview?.takeIf { i == owner.activePage }?.let { wb ->
                 canvas.drawRoundRect(wb, 12f, 12f, linkBoxFill)
                 canvas.drawRoundRect(wb, 12f, 12f, selPaint)
-                var gy = wb.top + 56f
-                while (gy < wb.bottom - 18f) {
-                    canvas.drawLine(wb.left + 16f, gy, wb.right - 16f, gy, linkBoxLine)
-                    gy += 44f
-                }
             }
             canvas.restore()
             if (!p.isWhiteboard && owner.settings.pageNumbers && owner.pages.size > 1) {
@@ -876,12 +872,6 @@ internal class NoteCanvasDocLayer(
         strokeCap = Paint.Cap.ROUND
     }
     private val linkBoxFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x0D2563EB }
-    private val linkBoxLine = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 1.5f * owner.density
-        color = 0x993D6CF4.toInt()
-        pathEffect = DashPathEffect(floatArrayOf(6f * owner.density, 4f * owner.density), 0f)
-    }
     private val linkUnderlineGlow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 5.5f * owner.density

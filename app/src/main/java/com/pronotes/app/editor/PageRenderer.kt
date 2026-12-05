@@ -303,7 +303,6 @@ class PageRenderer(
     private val stickyStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2.4f }
     private val writeBoxFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val writeBoxBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2.4f }
-    private val writeBoxRule = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.2f }
     private val writeBoxText = TextPaint(Paint.ANTI_ALIAS_FLAG)
     private val linkCardFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val linkCardStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2.5f }
@@ -1106,13 +1105,10 @@ class PageRenderer(
                 y += step
             }
         }
-        // Subtle origin crosshair and soft starting sheet outline so spatial orientation is always clear.
+        // Keep the starting sheet outline.
         wbOriginPaint.color = if (isDark) 0x33FFFFFF else 0x26000000
         wbOriginRect.set(0f, 0f, page.width, page.height)
         canvas.drawRoundRect(wbOriginRect, 14f, 14f, wbOriginPaint)
-        linePaint.color = if (isDark) 0x44FFFFFF else 0x303D6CF4
-        canvas.drawLine(-40f, 0f, 40f, 0f, linePaint)
-        canvas.drawLine(0f, -40f, 0f, 40f, linePaint)
         canvas.restore()
     }
 
@@ -1706,6 +1702,7 @@ class PageRenderer(
                     when {
                         item.isCrayon -> drawCrayonStroke(canvas, item)
                         item.isPencil -> drawPencilStroke(canvas, item)
+                        useLenovoInkPaths && !item.isHighlighter -> drawLenovoInkPath(canvas, item)
                         item.isBrushPen -> drawBrushStroke(canvas, item, worldToScreen, activeTransform, moved)
                         else -> {
                             scratch.set(worldToScreen)
@@ -1759,6 +1756,40 @@ class PageRenderer(
             }
             if (moved) canvas.restore()
         }
+    }
+
+    private val useLenovoInkPaths = android.os.Build.MANUFACTURER.equals("Lenovo", ignoreCase = true) ||
+        android.os.Build.BRAND.equals("Lenovo", ignoreCase = true)
+    private val lenovoInkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+
+    private fun drawLenovoInkPath(canvas: Canvas, item: InkItem) {
+        val inputs = item.stroke.inputs
+        if (inputs.size == 0) return
+        val brush = item.stroke.brush
+        lenovoInkPaint.color = brush.colorIntArgb
+        lenovoInkPaint.strokeWidth = brush.size
+        if (inputs.size == 1) {
+            val point = inputs.get(0)
+            canvas.drawPoint(point.x, point.y, lenovoInkPaint)
+            return
+        }
+        val paths = texturedStrokeCache[item] ?: buildTexturedStrokeCache(item, isCrayon = false).also {
+            if (texturedStrokeCache.size > 512) texturedStrokeCache.clear()
+            texturedStrokeCache[item] = it
+        }
+        val layer = if (lenovoInkPaint.alpha < 255) canvas.saveLayerAlpha(null, lenovoInkPaint.alpha) else null
+        lenovoInkPaint.alpha = 255
+        paths.tiers.forEachIndexed { tier, path ->
+            if (path != null) {
+                lenovoInkPaint.strokeWidth = paths.tierWidths[tier]
+                canvas.drawPath(path, lenovoInkPaint)
+            }
+        }
+        if (layer != null) canvas.restoreToCount(layer)
     }
 
     private val crayonShaders = HashMap<Int, android.graphics.BitmapShader>()
@@ -2364,14 +2395,6 @@ class PageRenderer(
 
             writeBoxBorder.color = item.strokeColor
             canvas.drawRoundRect(r, 14f, 14f, writeBoxBorder)
-
-            // Ruled lines inside the box
-            writeBoxRule.color = (item.strokeColor and 0x00FFFFFF) or (0x44 shl 24)
-            var ly = r.top + item.lineSpacing
-            while (ly < r.bottom - 8f) {
-                canvas.drawLine(r.left + 14f, ly, r.right - 14f, ly, writeBoxRule)
-                ly += item.lineSpacing
-            }
 
             // Top-right indicator badge
             val badge = if (item.isConverted) "CONVERTED TEXT · Tap for Ink" else "WRITE BOX · Tap to Convert"

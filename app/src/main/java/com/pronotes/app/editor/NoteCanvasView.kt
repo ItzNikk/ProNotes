@@ -173,7 +173,9 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
     internal val density = resources.displayMetrics.density
     internal val layer = NoteCanvasDocLayer(context, this)
     private val wetInk = InProgressStrokesView(context)
-    private val predictor = MotionEventPredictor.newInstance(this)
+    // Lenovo digitizers can report irregular batches that produce visible predicted hooks.
+    private val predictor = if ((android.os.Build.MANUFACTURER.equals("Lenovo", ignoreCase = true) || android.os.Build.BRAND.equals("Lenovo", ignoreCase = true))) null
+        else MotionEventPredictor.newInstance(this)
     internal val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     internal val effectiveTouchSlop: Float
         get() = (touchSlop / settings.touchSensitivity.coerceIn(0.4f, 2.0f)).coerceIn(2f, touchSlop * 2.5f)
@@ -476,8 +478,6 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         if (dropPoint(x, y) == null) return
         val paint = dropPreviewPaint
         canvas.drawCircle(x, y, 17f * density, paint)
-        canvas.drawLine(x - 24f * density, y, x + 24f * density, y, paint)
-        canvas.drawLine(x, y - 24f * density, x, y + 24f * density, paint)
     }
 
     private val dropPreviewPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -1257,7 +1257,7 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         val hasExplicitStylusButton = (e.buttonState and StylusButtonTracker.STYLUS_ONLY_BUTTON_MASK) != 0 ||
             ((e.actionMasked == MotionEvent.ACTION_BUTTON_PRESS || e.actionMasked == MotionEvent.ACTION_BUTTON_RELEASE) &&
                 (e.actionButton and StylusButtonTracker.STYLUS_ONLY_BUTTON_MASK) != 0)
-        if (hasExplicitStylusButton) return true
+        if (hasExplicitStylusButton && tt != MotionEvent.TOOL_TYPE_FINGER && tt != MotionEvent.TOOL_TYPE_MOUSE) return true
         // Never misclassify a desktop mouse right-click (TOOL_TYPE_MOUSE + BUTTON_SECONDARY) as a stylus.
         if (tt == MotionEvent.TOOL_TYPE_MOUSE) return false
         val src = e.source
@@ -1431,8 +1431,10 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
      */
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         recordLastTouchEvent(event)
-        predictor.record(event)
         val action = normalizeStylusAction(event)
+        if (action == event.actionMasked && action in MotionEvent.ACTION_DOWN..MotionEvent.ACTION_POINTER_UP) {
+            predictor?.record(event)
+        }
         val now = SystemClock.uptimeMillis()
         when (action) {
             MotionEvent.ACTION_DOWN -> {
@@ -1444,7 +1446,8 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> touchActive = false
         }
         // Ink link badges answer any finger or pen, even in read-only mode.
-        if (event.actionMasked == MotionEvent.ACTION_DOWN && !capturing && !linkPicking) {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN && !capturing && !linkPicking &&
+            effectiveTool(event) != Tool.ERASER) {
             linkAt(event.x, event.y)?.let { hit ->
                 linkPress = hit; linkLongFired = false; linkPressX = event.x; linkPressY = event.y
                 postDelayed(linkLongRunnable, 600)
@@ -1650,7 +1653,7 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
             sideButtonHeld(e, safeIdx) || stylusButtons.strokeSideButtonLatched
         }
         val sideAction = resolvedSideButtonAction()
-        if (heldNow && sideAction != SideButton.NONE) {
+        if (isStylusPointer(e, safeIdx) && heldNow && sideAction != SideButton.NONE) {
             if (commitDown) stylusButtons.commitStylusDown(latchedForSideAction = true)
             return when (sideAction) {
                 SideButton.ERASER -> Tool.ERASER
@@ -1677,7 +1680,7 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         // Inside an active Lasso selection, holding the stylus side button enables instant resize & rotate;
         // releasing the side button immediately commits and stops transform mode.
         val penButtonForTransform = selection.isNotEmpty() && !capturing && !linkPicking &&
-            isStylusPointer(e, pIdx) &&
+            isStylusPointer(e, pIdx) && resolvedSideButtonAction() != SideButton.ERASER &&
             isSideButtonActiveOnDown(e, pIdx)
         if (penButtonForTransform) {
             penBtnTransformActive = true
@@ -1948,7 +1951,9 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                     removeCallbacks(penEmptyPressRunnable)
                 }
                 if (circleDetector.isHoldArmed()) {
-                    if (!circleDetector.shouldCancelHoldOnMove(e.getX(idx), e.getY(idx), holdSlopPx())) {
+                    val eraserHeld = isStylusPointer(e, idx) && resolvedSideButtonAction() == SideButton.ERASER &&
+                        (sideButtonHeld(e, idx) || stylusButtons.isCurrentlyHeld())
+                    if (!eraserHeld && !circleDetector.shouldCancelHoldOnMove(e.getX(idx), e.getY(idx), holdSlopPx())) {
                         return
                     }
                     // Movement past slop: replay the preserved ACTION_DOWN first so zero initial points are dropped.
@@ -2015,7 +2020,7 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                         points += cur
                         trackHold(cur)
                         if (holdFired) return
-                        val rawPredicted = predictor.predict()
+                        val rawPredicted = predictor?.predict()
                         val validPredicted = rawPredicted?.takeIf { pred ->
                             val pIdx = pred.findPointerIndex(activePointer)
                             if (pIdx < 0) false
@@ -2478,7 +2483,8 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         val effStab = if (isPressureTool) (0.14f + userStab * 0.86f).coerceIn(0.14f, 1f) else 0.18f
         val minCutoffHz = (14.5f - effStab * 11.2f).coerceIn(2.6f, 16f)
         val betaSlope = (0.018f - effStab * 0.011f).coerceIn(0.005f, 0.024f)
-        val actionMasked = e.actionMasked
+        val actionMasked = normalizeStylusAction(e)
+        val remappedAction = if (actionMasked == e.actionMasked) e.action else actionMasked
 
         var curPressure = inkLastPressure
         var curTilt = inkLastTilt
@@ -2540,6 +2546,7 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                 // Helper: Android MotionEvent pressure is usually already normalized to [0..1] even when
                 // InputDevice.getMotionRange(AXIS_PRESSURE) reports 4096 (common on Samsung S Pen kernels).
                 fun normalizeStylusPressure(rawVal: Float): Float {
+                    if (!rawVal.isFinite()) return 0.5f
                     val v = rawVal.coerceAtLeast(0f)
                     val norm = if (v > 1.15f && inkPressureRange > 1.5f) {
                         ((v - inkPressureMin) / inkPressureRange).coerceIn(0f, 1f)
@@ -2653,12 +2660,15 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
             return monoTime
         }
 
-        val histSize = e.historySize
+        val histSize = if (actionMasked == MotionEvent.ACTION_MOVE) e.historySize else 0
         var out: MotionEvent? = null
 
         // Replay all historical sub-frame samples first so 120–360Hz digitizer precision is preserved intact.
         for (h in 0 until histSize) {
             for (i in 0 until count) e.getHistoricalPointerCoords(i, h, coords[i])
+            val sampleTime = e.getHistoricalEventTime(h)
+            if (sampleTime <= curTimeMs || sampleTime >= e.eventTime ||
+                !coords[idx].x.isFinite() || !coords[idx].y.isFinite()) continue
             val hPress = e.getHistoricalPressure(idx, h)
             val hAxis = e.getHistoricalAxisValue(MotionEvent.AXIS_PRESSURE, idx, h)
             val rawP = if (hPress > 0.0005f) hPress else hAxis
@@ -2672,7 +2682,7 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
             )
             if (out == null) {
                 out = MotionEvent.obtain(
-                    e.downTime, hTime, e.action, count, props, coords,
+                    e.downTime, hTime, remappedAction, count, props, coords,
                     e.metaState, e.buttonState, e.xPrecision, e.yPrecision,
                     e.deviceId, e.edgeFlags, e.source, e.flags,
                 )
@@ -2697,7 +2707,7 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
 
         val result = if (out == null) {
             MotionEvent.obtain(
-                e.downTime, curT, e.action, count, props, coords,
+                e.downTime, curT, remappedAction, count, props, coords,
                 e.metaState, e.buttonState, e.xPrecision, e.yPrecision,
                 e.deviceId, e.edgeFlags, e.source, e.flags,
             )
@@ -3469,7 +3479,7 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
 
     private fun updateHoverVisuals(x: Float, y: Float, sideHeld: Boolean, toolTypeEraser: Boolean) {
         if (selection.isNotEmpty() && !capturing && !linkPicking) {
-            if (sideHeld && !penBtnTransformActive) {
+            if (sideHeld && resolvedSideButtonAction() != SideButton.ERASER && !penBtnTransformActive) {
                 penBtnTransformActive = true
                 selectionTransformEnabled = true
             } else if (!sideHeld && penBtnTransformActive && mode != Mode.MOVE) {
@@ -3506,7 +3516,7 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         val now = SystemClock.uptimeMillis()
         lastStylusTime = now
         sawStylus = true
-        event.device?.name?.takeIf { it.isNotBlank() }?.let { devName ->
+        event.device?.name?.takeIf { it.isNotBlank() && lastStylusDeviceName.isBlank() }?.let { devName ->
             lastStylusDeviceName = devName
             penSide = host.penProfile(devName).sideButton
         }
@@ -3523,11 +3533,21 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
             doubleClickWindowMs = settings.penClickDelay.ms,
             hasDoubleClickAction = prof.doubleClick != com.pronotes.app.data.PenAction.NONE,
         )
+        if (event.action == KeyEvent.ACTION_DOWN) applyHeldEraserAtContact()
         if (stylusHovering && stylusPointer == -1) {
             updateHoverVisuals(hx, hy, stylusButtons.isCurrentlyHeld(), toolTypeEraser = false)
         }
         dispatchPenButtonOutcome(outcome, hx, hy, lastStylusDeviceName)
         return true
+    }
+
+    private fun applyHeldEraserAtContact() {
+        if (stylusPointer == -1 || resolvedSideButtonAction() != SideButton.ERASER ||
+            !stylusButtons.isCurrentlyHeld()) return
+        if (mode != Mode.INK && !circleDetector.isHoldArmed()) return
+        val contact = lastTouchEvent ?: return
+        if (contact.findPointerIndex(stylusPointer) < 0) return
+        handleDraw(contact, MotionEvent.ACTION_MOVE, stylusPointer)
     }
 
     // Stylus hover & side button events: show the eraser ring when the side button is held over the page,
@@ -3571,6 +3591,7 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                         stylusHovering = true
                     }
                     trackPenButton(event)
+                    if (action == MotionEvent.ACTION_BUTTON_PRESS) applyHeldEraserAtContact()
                     val sideHeld = sideButtonHeld(event, 0) || stylusButtons.isCurrentlyHeld()
                     if (stylusPointer == -1) {
                         updateHoverVisuals(

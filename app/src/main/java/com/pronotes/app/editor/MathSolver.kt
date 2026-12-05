@@ -15,6 +15,13 @@ import kotlin.math.tan
  * Lightweight offline math evaluator for handwritten "Write to Math" recognition.
  */
 object MathSolver {
+    private const val superscripts = "\u2070\u00B9\u00B2\u00B3\u2074\u2075\u2076\u2077\u2078\u2079\u207A\u207B"
+    private val raisedRun = Regex("[$superscripts]+")
+
+    private fun normalizePowers(input: String): String = raisedRun.replace(input) { match ->
+        val exponent = match.value.map { "0123456789+-"[superscripts.indexOf(it)] }.joinToString("")
+        "^($exponent)"
+    }
     private val multiplicationX = Regex("(?<=[0-9)])\\s+[xX]\\s+(?=[0-9(])")
     private val variable = Regex("(?<![a-z])[a-z](?![a-z])", RegexOption.IGNORE_CASE)
 
@@ -26,10 +33,12 @@ object MathSolver {
     }
 
     fun solveExpression(raw: String): String? {
-        val trimmed = raw.trim()
+        val trimmed = normalizePowers(raw.trim())
             .replace('\u2215', '/').replace('\u2044', '/').replace('\uFF0F', '/')
             .replace('\uFF0B', '+').replace('\uFF0D', '-').replace('\uFF1D', '=')
             .replace('\u22C5', '*').replace('\u2217', '*')
+            .replace('\u00F7', '/').replace("**", "^").replace('\uFF3E', '^')
+            .replace(Regex("\\bdiv\\b", RegexOption.IGNORE_CASE), "/")
             .replace("\u221B", "cbrt").replace("\u2074", "^4")
             .replace("\u00BD", "(1/2)").replace("\u00BC", "(1/4)").replace("\u00BE", "(3/4)")
             .replace("\u2153", "(1/3)").replace("\u2154", "(2/3)")
