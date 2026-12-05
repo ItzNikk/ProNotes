@@ -61,6 +61,11 @@ val StickyColors = listOf(
     0xFFFFD6E0, 0xFFE9D5FF, 0xFFFFE4C4, 0xFFCCFBF1,
 ).map { it.toInt() }
 
+/** Exact Notein 5-color comment pin & accent palette (Yellow, Coral, Mint, Sky Blue, Lavender). */
+val NoteinCommentColors = listOf(
+    0xFFFACC15, 0xFFFB7185, 0xFF34D399, 0xFF60A5FA, 0xFFA78BFA,
+).map { it.toInt() }
+
 val WebLinkColors = listOf(
     0xFF24483F, 0xFF2E4A7A, 0xFF2F6B4F, 0xFF7A2E42,
     0xFFB98A2E, 0xFF3D6CF4, 0xFF7C3AED, 0xFF0F766E,
@@ -1985,8 +1990,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
     fun openSticky(page: Int, x: Float, y: Float, existing: StickyItem?) {
         val p = pages.getOrNull(page) ?: return
         if (existing == null) {
-            // Notein-style collapsible note: places a sleek compact anchor pin at the tap spot
-            // and immediately opens the floating pop-up card (user can also toggle "On page" anytime).
+            // Exact Notein comment pin: places compact speech-bubble pin at tap spot and springs open the comment card.
             val w = 440f
             val h = 360f
             val pinHalf = StickyItem.COLLAPSED_SIZE * 0.5f
@@ -1994,13 +1998,14 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
             val sy = (y - pinHalf).coerceIn(16f, (p.height - StickyItem.COLLAPSED_SIZE - 16f).coerceAtLeast(16f))
             val optSize = StickyPagination.optimalFontSize("", w, h, "SANS")
             val startExpandedForHandwriting = stickyInputMode != 0
+            val defaultColor = if (stickyColor in NoteinCommentColors) stickyColor else NoteinCommentColors[0]
             val placed = StickyItem(
                 id = ItemIds.next(),
                 x = if (startExpandedForHandwriting) (x - w * 0.5f).coerceIn(16f, (p.width - w - 16f).coerceAtLeast(16f)) else sx,
                 y = if (startExpandedForHandwriting) (y - h * 0.5f).coerceIn(16f, (p.height - h - 16f).coerceAtLeast(16f)) else sy,
                 w = w,
                 h = h,
-                color = stickyColor,
+                color = defaultColor,
                 text = "",
                 fontSize = optSize,
                 collapsed = !startExpandedForHandwriting,
@@ -2015,12 +2020,33 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
                 }
             }
         } else {
-            // 1-tap on either a collapsed Notein pin or an expanded card opens the floating pop-up note card directly!
+            // 1-tap on any comment pin or card pops open the Notein floating comment card directly.
             stickyEdit = StickyEdit(page, existing, isNew = false)
         }
     }
 
-    /** Persists live sticky changes without closing the active editor (used when toggling to Write mode). */
+    /** Returns ordered (pageIndex, StickyItem) list across the entire notebook for Notein prev/next navigation. */
+    fun allStickyRefs(): List<Pair<Int, StickyItem>> =
+        pages.flatMapIndexed { pageIdx, pg ->
+            pg.items.filterIsInstance<StickyItem>().map { pageIdx to it }
+        }
+
+    /** Steps to the previous (-1) or next (+1) comment across the notebook just like Notein's < > arrows. */
+    fun navigateSticky(delta: Int) {
+        val current = stickyEdit ?: return
+        val refs = allStickyRefs()
+        if (refs.size <= 1) return
+        val idx = refs.indexOfFirst { it.second.id == current.item.id }
+        if (idx < 0) return
+        val nextIdx = (idx + delta + refs.size) % refs.size
+        val (targetPage, targetItem) = refs[nextIdx]
+        if (targetPage != pageIndex) {
+            onScrollTo?.invoke(targetPage)
+        }
+        stickyEdit = StickyEdit(targetPage, targetItem, isNew = false)
+    }
+
+    /** Persists live sticky changes without closing the active editor (used for live color, replies, or Write mode). */
     fun saveStickyLive(
         text: String,
         color: Int,
@@ -2035,11 +2061,13 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
     ) {
         val edit = stickyEdit ?: return
         val p = pages.getOrNull(edit.page) ?: return
-        val optSize = StickyPagination.optimalFontSize(text, edit.item.w, edit.item.h, font)
+        val resolvedPages = pagesList?.takeIf { it.isNotEmpty() } ?: listOf(text)
+        val mainText = resolvedPages.firstOrNull() ?: text
+        val optSize = StickyPagination.optimalFontSize(mainText, edit.item.w, edit.item.h, font)
         val item = edit.item.copy(
-            text = text,
-            pages = listOf(text),
-            currentPage = 0,
+            text = mainText,
+            pages = resolvedPages,
+            currentPage = (currentPageIndex ?: 0).coerceIn(0, resolvedPages.lastIndex),
             color = color,
             fontSize = optSize,
             font = font,
@@ -2180,15 +2208,17 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         val edit = stickyEdit ?: return
         stickyEdit = null
         val p = pages.getOrNull(edit.page) ?: return
-        val optSize = StickyPagination.optimalFontSize(text, edit.item.w, edit.item.h, font)
+        val resolvedPages = pagesList?.takeIf { it.isNotEmpty() } ?: listOf(text)
+        val mainText = resolvedPages.firstOrNull() ?: text
+        val optSize = StickyPagination.optimalFontSize(mainText, edit.item.w, edit.item.h, font)
         val clampedX = if (!collapsed) edit.item.x.coerceIn(16f, (p.width - edit.item.w - 16f).coerceAtLeast(16f)) else edit.item.x
         val clampedY = if (!collapsed) edit.item.y.coerceIn(16f, (p.height - edit.item.h - 16f).coerceAtLeast(16f)) else edit.item.y
         val item = edit.item.copy(
             x = clampedX,
             y = clampedY,
-            text = text,
-            pages = listOf(text),
-            currentPage = 0,
+            text = mainText,
+            pages = resolvedPages,
+            currentPage = (currentPageIndex ?: 0).coerceIn(0, resolvedPages.lastIndex),
             color = color,
             fontSize = optSize,
             font = font,

@@ -200,8 +200,8 @@ data class StickyItem(
     fun allText(): String = resolvedPages().filter { it.isNotBlank() }.joinToString("\n\n")
 
     companion object {
-        /** Compact Notein-style anchor pin size in page-world units so collapsed notes never obscure text. */
-        const val COLLAPSED_SIZE = 48f
+        /** Compact Notein comment-bubble pin size in page-world units so pins sit cleanly beside text. */
+        const val COLLAPSED_SIZE = 42f
     }
 }
 

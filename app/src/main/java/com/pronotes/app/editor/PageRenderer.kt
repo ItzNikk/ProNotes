@@ -277,6 +277,8 @@ class PageRenderer(
     /** Text item currently being edited inline on-page (hidden on canvas to prevent double rendering). */
     var hiddenTextItemId: Long? = null
     var hiddenStickyItemId: Long? = null
+    /** Currently opened Notein comment pin id — renders a crisp active halo ring around its pin on canvas. */
+    var activeStickyItemId: Long? = null
 
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
 
@@ -1324,6 +1326,7 @@ class PageRenderer(
             cacheItems.size >= 16 &&
             hiddenTextItemId == null &&
             hiddenStickyItemId == null &&
+            activeStickyItemId == null &&
             zoom <= 2.25f &&
             page.width > 1f &&
             page.height > 1f
@@ -2052,81 +2055,96 @@ class PageRenderer(
         }
         val fgMuted = (fg and 0x00FFFFFF) or (0x99 shl 24)
 
-        // Sleek Notein-style compact anchor pin (48x48 world units): never blocks textbook/PDF lines.
+        // Exact Notein comment-bubble pin (42x42 world units): compact colored speech bubble with bottom-left pointer tail.
         if (item.collapsed) {
             rotated(canvas, r, item.rot) {
+                val isActivePin = item.id == activeStickyItemId
                 val pad = 3f
-                val cornerR = 12f
-                val fold = 11f
-                stickyTmpRect.set(r.left + pad, r.top + pad, r.right - pad, r.bottom - pad)
+                val left = r.left + pad
+                val top = r.top + pad
+                val right = r.right - pad
+                val bottom = r.bottom - pad
+                val bodyBottom = bottom - 5.5f
+                val cornerR = 11f
 
-                // Soft ambient drop shadow beneath the pin
-                stickyBubblePath.reset()
-                stickyBubblePath.moveTo(stickyTmpRect.left + cornerR, stickyTmpRect.top + 2.5f)
-                stickyBubblePath.lineTo(stickyTmpRect.right - cornerR, stickyTmpRect.top + 2.5f)
-                stickyBubblePath.quadTo(stickyTmpRect.right, stickyTmpRect.top + 2.5f, stickyTmpRect.right, stickyTmpRect.top + cornerR + 2.5f)
-                stickyBubblePath.lineTo(stickyTmpRect.right, stickyTmpRect.bottom - fold + 2.5f)
-                stickyBubblePath.lineTo(stickyTmpRect.right - fold, stickyTmpRect.bottom + 2.5f)
-                stickyBubblePath.lineTo(stickyTmpRect.left + cornerR, stickyTmpRect.bottom + 2.5f)
-                stickyBubblePath.quadTo(stickyTmpRect.left, stickyTmpRect.bottom + 2.5f, stickyTmpRect.left, stickyTmpRect.bottom - cornerR + 2.5f)
-                stickyBubblePath.lineTo(stickyTmpRect.left, stickyTmpRect.top + cornerR + 2.5f)
-                stickyBubblePath.quadTo(stickyTmpRect.left, stickyTmpRect.top + 2.5f, stickyTmpRect.left + cornerR, stickyTmpRect.top + 2.5f)
-                stickyBubblePath.close()
-                fillPaint.color = if (isDark) 0x44000000 else 0x22000000
-                canvas.drawPath(stickyBubblePath, fillPaint)
-
-                // Pin body path (rounded square with refined Notein micro-fold ear at bottom-right)
-                stickyBubblePath.reset()
-                stickyBubblePath.moveTo(stickyTmpRect.left + cornerR, stickyTmpRect.top)
-                stickyBubblePath.lineTo(stickyTmpRect.right - cornerR, stickyTmpRect.top)
-                stickyBubblePath.quadTo(stickyTmpRect.right, stickyTmpRect.top, stickyTmpRect.right, stickyTmpRect.top + cornerR)
-                stickyBubblePath.lineTo(stickyTmpRect.right, stickyTmpRect.bottom - fold)
-                stickyBubblePath.lineTo(stickyTmpRect.right - fold, stickyTmpRect.bottom)
-                stickyBubblePath.lineTo(stickyTmpRect.left + cornerR, stickyTmpRect.bottom)
-                stickyBubblePath.quadTo(stickyTmpRect.left, stickyTmpRect.bottom, stickyTmpRect.left, stickyTmpRect.bottom - cornerR)
-                stickyBubblePath.lineTo(stickyTmpRect.left, stickyTmpRect.top + cornerR)
-                stickyBubblePath.quadTo(stickyTmpRect.left, stickyTmpRect.top, stickyTmpRect.left + cornerR, stickyTmpRect.top)
-                stickyBubblePath.close()
-
-                stickyPaint.color = when (style) {
-                    "outline" -> if (isDark) 0xF21A1F2A.toInt() else 0xFCFFFFFF.toInt()
-                    "tinted", "glass" -> (item.color and 0x00FFFFFF) or (0xD8 shl 24)
+                // Normalize pastel colors to vivid Notein pin accent when solid, keeping custom colors vibrant
+                val pinFill = when (style) {
+                    "outline" -> if (isDark) 0xF51F242D.toInt() else 0xFFFFFFFF.toInt()
                     else -> item.color
                 }
+                val pinLum = Color.luminance(pinFill)
+                val glyphColor = if (style == "outline") item.color else if (pinLum < 0.44f) Color.WHITE else 0xFF1F2937.toInt()
+
+                // Active selection outer glow ring when this comment card is currently open
+                if (isActivePin) {
+                    val haloColor = if (style == "outline") item.color else item.color
+                    fillPaint.color = (haloColor and 0x00FFFFFF) or (0x45 shl 24)
+                    canvas.drawCircle(r.centerX(), r.centerY() - 1f, r.width() * 0.56f, fillPaint)
+                    stickyStroke.color = (haloColor and 0x00FFFFFF) or (0xCC shl 24)
+                    stickyStroke.strokeWidth = 2.0f
+                    canvas.drawCircle(r.centerX(), r.centerY() - 1f, r.width() * 0.56f, stickyStroke)
+                }
+
+                // Helper builder for Notein rounded speech-bubble pin with bottom-left tail
+                fun buildBubblePath(dy: Float) {
+                    stickyBubblePath.reset()
+                    stickyBubblePath.moveTo(left + cornerR, top + dy)
+                    stickyBubblePath.lineTo(right - cornerR, top + dy)
+                    stickyBubblePath.quadTo(right, top + dy, right, top + cornerR + dy)
+                    stickyBubblePath.lineTo(right, bodyBottom - cornerR + dy)
+                    stickyBubblePath.quadTo(right, bodyBottom + dy, right - cornerR, bodyBottom + dy)
+                    stickyBubblePath.lineTo(left + 13f, bodyBottom + dy)
+                    // Crisp Notein speech-bubble pointer tail on bottom-left
+                    stickyBubblePath.lineTo(left + 3.5f, bottom + dy)
+                    stickyBubblePath.lineTo(left + 6.5f, bodyBottom - 1.5f + dy)
+                    stickyBubblePath.quadTo(left, bodyBottom - 3f + dy, left, bodyBottom - cornerR + dy)
+                    stickyBubblePath.lineTo(left, top + cornerR + dy)
+                    stickyBubblePath.quadTo(left, top + dy, left + cornerR, top + dy)
+                    stickyBubblePath.close()
+                }
+
+                // Soft ambient drop shadow
+                buildBubblePath(2.4f)
+                fillPaint.color = if (isDark) 0x4D000000 else 0x26000000
+                canvas.drawPath(stickyBubblePath, fillPaint)
+
+                // Speech-bubble body
+                buildBubblePath(0f)
+                stickyPaint.color = pinFill
                 canvas.drawPath(stickyBubblePath, stickyPaint)
 
-                // Micro-folded ear triangle at bottom-right
-                stickyCornerPath.reset()
-                stickyCornerPath.moveTo(stickyTmpRect.right - fold, stickyTmpRect.bottom)
-                stickyCornerPath.lineTo(stickyTmpRect.right, stickyTmpRect.bottom - fold)
-                stickyCornerPath.lineTo(stickyTmpRect.right - fold, stickyTmpRect.bottom - fold)
-                stickyCornerPath.close()
-                fillPaint.color = if (style == "outline") ((item.color and 0x00FFFFFF) or (0x55 shl 24)) else 0x28000000
-                canvas.drawPath(stickyCornerPath, fillPaint)
-
-                // Crisp border outline
-                stickyStroke.color = if (style == "outline") item.color else ((fg and 0x00FFFFFF) or (0x2A shl 24))
-                stickyStroke.strokeWidth = if (style == "outline") 2.4f else 1.4f
+                // Crisp hairline border
+                stickyStroke.color = if (style == "outline") item.color else ((glyphColor and 0x00FFFFFF) or (0x26 shl 24))
+                stickyStroke.strokeWidth = if (style == "outline") 2.2f else 1.2f
                 canvas.drawPath(stickyBubblePath, stickyStroke)
 
-                // Minimalist Notein comment/note glyph inside (two clean rounded horizontal strokes)
-                stickyStroke.color = (fg and 0x00FFFFFF) or (0xC8 shl 24)
-                stickyStroke.strokeWidth = 2.4f
+                // Minimalist Notein comment lines inside bubble
+                stickyStroke.color = (glyphColor and 0x00FFFFFF) or (0xDE shl 24)
+                stickyStroke.strokeWidth = 2.2f
                 stickyStroke.strokeCap = Paint.Cap.ROUND
-                val lx = stickyTmpRect.left + 10.5f
-                val rx = stickyTmpRect.right - 10.5f
-                val cy = stickyTmpRect.centerY()
-                canvas.drawLine(lx, cy - 4.5f, rx, cy - 4.5f, stickyStroke)
-                canvas.drawLine(lx, cy + 3.5f, lx + (rx - lx) * 0.62f, cy + 3.5f, stickyStroke)
+                val lx = left + 9f
+                val rx = right - 9f
+                val cy = (top + bodyBottom) * 0.5f
+                canvas.drawLine(lx, cy - 3.2f, rx, cy - 3.2f, stickyStroke)
+                canvas.drawLine(lx, cy + 3.2f, lx + (rx - lx) * 0.62f, cy + 3.2f, stickyStroke)
 
-                // Subtle indicator dot only when locked/pinned or carrying hidden handwriting
-                val hasInkInside = allItems.any { it is InkItem && item.paperBounds.contains(it.bounds.centerX(), it.bounds.centerY()) }
-                if (item.pinned || hasInkInside) {
-                    fillPaint.color = if (item.pinned) 0xFFD97706.toInt() else 0xFF3B82F6.toInt()
-                    canvas.drawCircle(r.right - 6.5f, r.top + 6.5f, 4.8f, fillPaint)
+                // Compact thread count badge on top-right if note has replies (pages.size > 1)
+                val threadCount = item.resolvedPages().count { it.isNotBlank() }
+                if (threadCount > 1) {
+                    val bx = right - 2f
+                    val by = top + 2f
+                    fillPaint.color = 0xFF2563EB.toInt()
+                    canvas.drawCircle(bx, by, 7.2f, fillPaint)
                     stickyStroke.color = Color.WHITE
                     stickyStroke.strokeWidth = 1.4f
-                    canvas.drawCircle(r.right - 6.5f, r.top + 6.5f, 4.8f, stickyStroke)
+                    canvas.drawCircle(bx, by, 7.2f, stickyStroke)
+                    stickyText.typeface = android.graphics.Typeface.SANS_SERIF
+                    stickyText.textSize = 8.5f
+                    stickyText.isFakeBoldText = true
+                    stickyText.color = Color.WHITE
+                    val label = threadCount.coerceAtMost(9).toString()
+                    canvas.drawText(label, bx - stickyText.measureText(label) * 0.5f, by + 3f, stickyText)
+                    stickyText.isFakeBoldText = false
                 }
             }
             return

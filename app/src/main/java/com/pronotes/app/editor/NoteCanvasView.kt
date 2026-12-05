@@ -523,6 +523,15 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
             }
         }
 
+    var activeStickyItemId: Long?
+        get() = renderer?.activeStickyItemId
+        set(value) {
+            if (renderer?.activeStickyItemId != value) {
+                renderer?.activeStickyItemId = value
+                layer.invalidate()
+            }
+        }
+
     fun currentZoomScale(): Float = scale
 
     fun pageToScreen(page: Int, r: RectF): RectF? {

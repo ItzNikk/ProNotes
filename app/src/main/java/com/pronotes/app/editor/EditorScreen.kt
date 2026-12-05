@@ -514,9 +514,10 @@ fun EditorScreen(
 
     var predictiveBackProgress by remember { mutableFloatStateOf(0f) }
     var predictiveBackEdge by remember { mutableIntStateOf(0) }
-    val hasEditorOverlay = quickInsert != null || wheelAt != null || activePopoverTool != null || focus || showPages
+    val hasEditorOverlay = quickInsert != null || wheelAt != null || activePopoverTool != null || focus || showPages || stickyBoard
     BackHandler(enabled = hasEditorOverlay) {
         when {
+            stickyBoard -> stickyBoard = false
             quickInsert != null -> quickInsert = null
             wheelAt != null -> wheelAt = null
             activePopoverTool != null -> activePopoverTool = null
@@ -1947,6 +1948,7 @@ fun EditorScreen(
                     LaunchedEffect(vm.textEdit, vm.stickyEdit, canvas) {
                         canvas?.editingTextItemId = vm.textEdit?.existing?.id
                         canvas?.editingStickyItemId = vm.stickyEdit?.item?.takeIf { !it.collapsed }?.id
+                        canvas?.activeStickyItemId = vm.stickyEdit?.item?.id
                         if (vm.textEdit != null || vm.stickyEdit != null) {
                             activePopoverTool = null
                         }
@@ -2007,13 +2009,20 @@ fun EditorScreen(
             }
         }
     }
+
+        // Exact Notein right-sidebar Comments panel
+        StickyBoard(
+            visible = stickyBoard,
+            vm = vm,
+            darkUi = darkUi,
+            onDismiss = { stickyBoard = false },
+        )
     }
 
     // ------------------------------------------------------------------ dialogs & sheets
     vm.mindNodeEdit?.let { edit -> MindNodeDialog(vm, edit) }
     vm.cardDraft?.let { d -> CardEditorDialog(vm, d) }
     if (vm.linkSheet != null) LinkSheet(vm)
-    if (stickyBoard) StickyBoard(vm) { stickyBoard = false }
     if (showCards) FlashcardsDialog(vm, onClose = { showCards = false })
     if (showTemplates) TemplateSheet(vm, onClose = { showTemplates = false })
 

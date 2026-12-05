@@ -302,7 +302,33 @@ class MainActivity : ComponentActivity() {
                                             com.pronotes.app.support.SupportScreen(onBack = { nav.popBackStack() })
                                         }
                                     }
-                                    composable("library") {
+                                    composable(
+                                        route = "library",
+                                        exitTransition = {
+                                            val target = targetState.destination.route.orEmpty()
+                                            if (target.startsWith("editor/") || target.startsWith("reader/")) {
+                                                com.pronotes.app.ui.ProMotion.libraryToDocumentExit(
+                                                    reduceMotion,
+                                                    reduceEffects || perfMode == com.pronotes.app.data.PerformanceMode.MAXIMUM,
+                                                )
+                                            } else {
+                                                com.pronotes.app.ui.ProMotion.screenExit(reduceMotion, perfMode, motionStyle, expressive)
+                                            }
+                                        },
+                                        popEnterTransition = {
+                                            val initial = initialState.destination.route.orEmpty()
+                                            if (initial.startsWith("editor/") || initial.startsWith("reader/")) {
+                                                com.pronotes.app.ui.ProMotion.libraryFromDocumentPopEnter(
+                                                    reduceMotion,
+                                                    reduceEffects || perfMode == com.pronotes.app.data.PerformanceMode.MAXIMUM,
+                                                    perfMode,
+                                                    motionStyle,
+                                                )
+                                            } else {
+                                                com.pronotes.app.ui.ProMotion.screenPopEnter(reduceMotion, perfMode, motionStyle, expressive)
+                                            }
+                                        },
+                                    ) {
                                         androidx.compose.runtime.CompositionLocalProvider(
                                             com.pronotes.app.ui.LocalAnimatedVisibilityScope provides this,
                                         ) {
@@ -316,7 +342,31 @@ class MainActivity : ComponentActivity() {
                                             )
                                         }
                                     }
-                                    composable("books") {
+                                    composable(
+                                        route = "books",
+                                        exitTransition = {
+                                            if (targetState.destination.route.orEmpty().startsWith("reader/")) {
+                                                com.pronotes.app.ui.ProMotion.libraryToDocumentExit(
+                                                    reduceMotion,
+                                                    reduceEffects || perfMode == com.pronotes.app.data.PerformanceMode.MAXIMUM,
+                                                )
+                                            } else {
+                                                com.pronotes.app.ui.ProMotion.screenExit(reduceMotion, perfMode, motionStyle, expressive)
+                                            }
+                                        },
+                                        popEnterTransition = {
+                                            if (initialState.destination.route.orEmpty().startsWith("reader/")) {
+                                                com.pronotes.app.ui.ProMotion.libraryFromDocumentPopEnter(
+                                                    reduceMotion,
+                                                    reduceEffects || perfMode == com.pronotes.app.data.PerformanceMode.MAXIMUM,
+                                                    perfMode,
+                                                    motionStyle,
+                                                )
+                                            } else {
+                                                com.pronotes.app.ui.ProMotion.screenPopEnter(reduceMotion, perfMode, motionStyle, expressive)
+                                            }
+                                        },
+                                    ) {
                                         androidx.compose.runtime.CompositionLocalProvider(
                                             com.pronotes.app.ui.LocalAnimatedVisibilityScope provides this,
                                         ) {
@@ -327,9 +377,23 @@ class MainActivity : ComponentActivity() {
                                             )
                                         }
                                     }
-                                    composable("reader/{id}", enterTransition = {
-                                        com.pronotes.app.ui.ProMotion.documentEnter(reduceMotion, reduceEffects || perfMode == com.pronotes.app.data.PerformanceMode.MAXIMUM)
-                                    }) { entry ->
+                                    composable(
+                                        route = "reader/{id}",
+                                        enterTransition = {
+                                            com.pronotes.app.ui.ProMotion.documentEnter(
+                                                reduceMotion,
+                                                reduceEffects || perfMode == com.pronotes.app.data.PerformanceMode.MAXIMUM,
+                                                perfMode,
+                                                motionStyle,
+                                            )
+                                        },
+                                        popExitTransition = {
+                                            com.pronotes.app.ui.ProMotion.documentPopExit(
+                                                reduceMotion,
+                                                reduceEffects || perfMode == com.pronotes.app.data.PerformanceMode.MAXIMUM,
+                                            )
+                                        },
+                                    ) { entry ->
                                         val id = entry.arguments?.getString("id") ?: return@composable
                                         androidx.compose.runtime.CompositionLocalProvider(
                                             com.pronotes.app.ui.LocalAnimatedVisibilityScope provides this,
@@ -340,9 +404,23 @@ class MainActivity : ComponentActivity() {
                                             )
                                         }
                                     }
-                                    composable("editor/{id}", enterTransition = {
-                                        com.pronotes.app.ui.ProMotion.documentEnter(reduceMotion, reduceEffects || perfMode == com.pronotes.app.data.PerformanceMode.MAXIMUM)
-                                    }) { entry ->
+                                    composable(
+                                        route = "editor/{id}",
+                                        enterTransition = {
+                                            com.pronotes.app.ui.ProMotion.documentEnter(
+                                                reduceMotion,
+                                                reduceEffects || perfMode == com.pronotes.app.data.PerformanceMode.MAXIMUM,
+                                                perfMode,
+                                                motionStyle,
+                                            )
+                                        },
+                                        popExitTransition = {
+                                            com.pronotes.app.ui.ProMotion.documentPopExit(
+                                                reduceMotion,
+                                                reduceEffects || perfMode == com.pronotes.app.data.PerformanceMode.MAXIMUM,
+                                            )
+                                        },
+                                    ) { entry ->
                                         val id = entry.arguments?.getString("id") ?: return@composable
                                         androidx.compose.runtime.CompositionLocalProvider(
                                             com.pronotes.app.ui.LocalAnimatedVisibilityScope provides this,
