@@ -94,6 +94,13 @@ enum class ProIcon(internal val parts: List<Part>) {
         P("M9.4 13.2C12.2 13.8 13.5 17.8 15.9 18.3"),
     )),
     TAPE(listOf(C(9f, 10f, 5.5f, body = true), C(9f, 10f, 2f), P("M9 15.5h11l-1.5 2 1.5 2H9"))),
+    TABLE(listOf(Rr(3.5f, 4.5f, 17f, 15f, 2.2f, body = true), P("M3.5 9.5h17M3.5 14.5h17M9.5 9.5v10M15 9.5v10"))),
+    DIAGRAM(listOf(
+        P("M4 19.5h16"),
+        Rr(5.2f, 12.5f, 3.2f, 7f, 1f, body = true),
+        Rr(10.4f, 8.5f, 3.2f, 11f, 1f, body = true),
+        Rr(15.6f, 5f, 3.2f, 14.5f, 1f, body = true),
+    )),
     STICKER(listOf(C(12f, 12f, 8.5f, body = true), P("M8.5 14.5c1.8 2 5.2 2 7 0"), C(9.3f, 10f, 0.9f, true), C(14.7f, 10f, 0.9f, true))),
     PAGES(listOf(Rr(4f, 4f, 7f, 7f, 1.5f), Rr(13f, 4f, 7f, 7f, 1.5f), Rr(4f, 13f, 7f, 7f, 1.5f), Rr(13f, 13f, 7f, 7f, 1.5f))),
     HOME(listOf(P("M4 11l8-7 8 7"), P("M6 9.5V19a1 1 0 0 0 1 1h3.5v-5h3v5H17a1 1 0 0 0 1-1V9.5"))),
@@ -278,6 +285,8 @@ fun iconFor(tool: Tool): ProIcon = when (tool) {
     Tool.STICKY -> ProIcon.STICKY
     Tool.WEBLINK -> ProIcon.WEBLINK
     Tool.MINDMAP -> ProIcon.MINDMAP
+    Tool.TABLE -> ProIcon.TABLE
+    Tool.DIAGRAM -> ProIcon.DIAGRAM
     Tool.TAPE -> ProIcon.TAPE
     Tool.STICKER -> ProIcon.STICKER
     Tool.LASER -> ProIcon.LASER
@@ -291,7 +300,7 @@ fun ToolGlyph(tool: Tool, tint: Color, inkColor: Color, modifier: Modifier = Mod
         return
     }
     val ink = when (tool) {
-        Tool.PEN, Tool.CRAYON, Tool.AUTO_TEXT, Tool.TAPE, Tool.STICKY, Tool.WEBLINK, Tool.HIGHLIGHTER, Tool.TEXT, Tool.MINDMAP -> inkColor
+        Tool.PEN, Tool.CRAYON, Tool.AUTO_TEXT, Tool.TAPE, Tool.STICKY, Tool.WEBLINK, Tool.HIGHLIGHTER, Tool.TEXT, Tool.MINDMAP, Tool.TABLE, Tool.DIAGRAM -> inkColor
         Tool.LASER -> inkColor
         else -> null
     }

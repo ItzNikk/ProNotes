@@ -404,7 +404,7 @@ object ShapeRecognizer {
         val perim = pathLength(sample) + dist(sample.last(), sample.first())
         val circularity = if (perim > 1f) (4f * Math.PI.toFloat() * area) / (perim * perim) else 0f
 
-        // --- Candidate 1: Five-pointed star (check before smooth shapes only if strongly alternating) ---
+        // --- Candidate 1: Five-pointed star (check via corners OR radial peak/valley cadence) ---
         val rawCorners = closedCorners(sample, diag * 0.055f)
         val rawPolyErr = polygonError(sample, rawCorners, diag)
         if (rawCorners.size in 9..11 && rawPolyErr < if (forceNearest) 0.085f else 0.055f) {
@@ -413,6 +413,7 @@ object ShapeRecognizer {
             val alternates = d.indices.count { i -> (d[i] > d[(i + 1) % n]) != (d[(i + 1) % n] > d[(i + 2) % n]) } >= n - 2
             if (alternates) return ShapeBuilder.build(ShapeKind.STAR, bx.l, bx.t, bx.r, bx.b)
         }
+        detectRadialStar(sample, bx, diag, forceNearest)?.let { return it }
 
         // --- Candidate 2: Circle / Ellipse (centroid + axis-aligned semi-axes fit) ---
         var meanX = 0f
@@ -541,6 +542,60 @@ object ShapeRecognizer {
                     score = pErr + 0.008f,
                     rawErr = pErr,
                     build = { densify(polyPts + polyPts.first()) },
+                )
+            }
+        }
+
+        // --- Candidate 8: Heart (top cleft + twin lobes + pointed bottom apex) ---
+        if (hasHeartSignature(sample, bx)) {
+            val heartOutline = ShapeBuilder.build(ShapeKind.HEART, bx.l, bx.t, bx.r, bx.b).first()
+            val heartErr = meanCurveDist(sample, heartOutline, diag)
+            if (heartErr < ellipseErr * 0.96f && heartErr < if (forceNearest) 0.115f else 0.088f) {
+                candidates += Candidate(
+                    score = heartErr - 0.015f,
+                    rawErr = heartErr,
+                    build = { heartOutline },
+                )
+            }
+        }
+
+        // --- Candidate 9: Decorative Heading Cloud Border & Puffy Cloud (scalloped multi-lobe perimeter) ---
+        val scallopLobes = countScallopLobes(sample, bx)
+        if (scallopLobes >= 5 && circularity < 0.86f) {
+            val aspect = bx.w / bx.h.coerceAtLeast(1f)
+            val cloudBorderOutline = ShapeBuilder.build(ShapeKind.CLOUD_BORDER, bx.l, bx.t, bx.r, bx.b).first()
+            val cloudBorderErr = meanCurveDist(sample, cloudBorderOutline, diag)
+            val cloudOutline = ShapeBuilder.build(ShapeKind.CLOUD, bx.l, bx.t, bx.r, bx.b).first()
+            val cloudErr = meanCurveDist(sample, cloudOutline, diag)
+
+            if ((aspect >= 1.45f || scallopLobes >= 8) &&
+                cloudBorderErr < (if (forceNearest) 0.125f else 0.098f) &&
+                cloudBorderErr < rectErr * 0.98f
+            ) {
+                candidates += Candidate(
+                    score = cloudBorderErr - 0.018f,
+                    rawErr = cloudBorderErr,
+                    build = { cloudBorderOutline },
+                )
+            }
+            if (cloudErr < (if (forceNearest) 0.120f else 0.092f) && cloudErr < ellipseErr * 0.96f) {
+                candidates += Candidate(
+                    score = cloudErr - 0.014f,
+                    rawErr = cloudErr,
+                    build = { cloudOutline },
+                )
+            }
+        }
+
+        // --- Candidate 10: Speech Bubble (upper body + distinct bottom callout tail) ---
+        if (hasSpeechTailSignature(sample, bx)) {
+            val speechOutline = ShapeBuilder.build(ShapeKind.SPEECH, bx.l, bx.t, bx.r, bx.b).first()
+            val speechErr = meanCurveDist(sample, speechOutline, diag)
+            if (speechErr < rectErr * 0.90f && speechErr < ellipseErr * 0.90f && speechErr < if (forceNearest) 0.115f else 0.086f) {
+                candidates += Candidate(
+                    score = speechErr - 0.010f,
+                    rawErr = speechErr,
+                    build = { speechOutline },
                 )
             }
         }
@@ -800,6 +855,101 @@ object ShapeRecognizer {
         if (turn !in 115.0..172.0) return null
         val snappedTip = snapAxisEnd(tail, tip)
         return ShapeBuilder.build(ShapeKind.ARROW, tail.first, tail.second, snappedTip.first, snappedTip.second)
+    }
+
+    private fun detectRadialStar(sample: List<Pt>, bx: Box, diag: Float, forceNearest: Boolean): List<List<Pt>>? {
+        val n = sample.size
+        if (n < 24) return null
+        val radii = FloatArray(n) { i -> hypot(sample[i].first - bx.cx, sample[i].second - bx.cy) }
+        val smooth = FloatArray(n) { i ->
+            (radii[(i - 1 + n) % n] + radii[i] * 2f + radii[(i + 1) % n]) * 0.25f
+        }
+        val peaks = ArrayList<Float>()
+        val valleys = ArrayList<Float>()
+        for (i in 0 until n) {
+            val prev = smooth[(i - 2 + n) % n]
+            val cur = smooth[i]
+            val next = smooth[(i + 2) % n]
+            if (cur > prev && cur >= next && cur > smooth[(i - 1 + n) % n] && cur >= smooth[(i + 1) % n]) {
+                peaks += cur
+            } else if (cur < prev && cur <= next && cur < smooth[(i - 1 + n) % n] && cur <= smooth[(i + 1) % n]) {
+                valleys += cur
+            }
+        }
+        if (peaks.size !in 4..6 || valleys.size !in 4..6) return null
+        val avgPeak = peaks.average().toFloat().coerceAtLeast(1f)
+        val avgValley = valleys.average().toFloat()
+        if (avgValley / avgPeak > 0.70f) return null
+        val starOutline = ShapeBuilder.build(ShapeKind.STAR, bx.l, bx.t, bx.r, bx.b).first()
+        val starErr = meanCurveDist(sample, starOutline, diag)
+        return if (starErr < if (forceNearest) 0.125f else 0.095f) listOf(starOutline) else null
+    }
+
+    private fun hasHeartSignature(sample: List<Pt>, bx: Box): Boolean {
+        val aspect = bx.w / bx.h.coerceAtLeast(1f)
+        if (aspect !in 0.58f..1.70f) return false
+        val upperHalf = sample.filter { it.second < bx.cy }
+        if (upperHalf.size < 10) return false
+        val leftLobe = upperHalf.filter { it.first < bx.cx - bx.w * 0.08f }
+        val rightLobe = upperHalf.filter { it.first > bx.cx + bx.w * 0.08f }
+        val centerTop = upperHalf.filter { abs(it.first - bx.cx) <= bx.w * 0.16f }
+        if (leftLobe.isEmpty() || rightLobe.isEmpty() || centerTop.isEmpty()) return false
+        val leftTopY = leftLobe.minOf { it.second }
+        val rightTopY = rightLobe.minOf { it.second }
+        val lobeTopAvg = (leftTopY + rightTopY) * 0.5f
+        val cleftDipY = centerTop.maxOf { it.second }
+        // Must have a genuine inward top cleft between the two upper lobes
+        if (cleftDipY - lobeTopAvg < bx.h * 0.075f) return false
+        // Bottom apex must narrow toward the horizontal center
+        val bottomBand = sample.filter { it.second >= bx.b - bx.h * 0.16f }
+        if (bottomBand.isEmpty()) return false
+        val bottomSpan = bottomBand.maxOf { it.first } - bottomBand.minOf { it.first }
+        val bottomMidX = (bottomBand.maxOf { it.first } + bottomBand.minOf { it.first }) * 0.5f
+        return bottomSpan < bx.w * 0.54f && abs(bottomMidX - bx.cx) < bx.w * 0.24f
+    }
+
+    private fun countScallopLobes(sample: List<Pt>, bx: Box): Int {
+        val n = sample.size
+        if (n < 32) return 0
+        val rx = (bx.w * 0.5f).coerceAtLeast(1f)
+        val ry = (bx.h * 0.5f).coerceAtLeast(1f)
+        // Normalized elliptic radius so wide rectangular cloud frames and round clouds both show clear lobe ripples
+        val normR = FloatArray(n) { i ->
+            val dx = (sample[i].first - bx.cx) / rx
+            val dy = (sample[i].second - bx.cy) / ry
+            hypot(dx, dy)
+        }
+        val smooth = FloatArray(n) { i ->
+            (normR[(i - 1 + n) % n] + normR[i] * 2f + normR[(i + 1) % n]) * 0.25f
+        }
+        var lobes = 0
+        var lastPeakIdx = -10
+        for (i in 0 until n) {
+            val cur = smooth[i]
+            val p1 = smooth[(i - 1 + n) % n]
+            val n1 = smooth[(i + 1) % n]
+            val p2 = smooth[(i - 3 + n) % n]
+            val n2 = smooth[(i + 3) % n]
+            if (cur >= p1 && cur >= n1 && cur > p2 + 0.025f && cur > n2 + 0.025f) {
+                if (i - lastPeakIdx >= 4) {
+                    lobes++
+                    lastPeakIdx = i
+                }
+            }
+        }
+        return lobes
+    }
+
+    private fun hasSpeechTailSignature(sample: List<Pt>, bx: Box): Boolean {
+        val aspect = bx.w / bx.h.coerceAtLeast(1f)
+        if (aspect !in 0.75f..2.6f) return false
+        val tailBand = sample.filter { it.second >= bx.t + bx.h * 0.76f }
+        val bodyBand = sample.filter { it.second <= bx.t + bx.h * 0.72f }
+        if (tailBand.size < 3 || bodyBand.size < 16) return false
+        val tailSpan = tailBand.maxOf { it.first } - tailBand.minOf { it.first }
+        val bodySpan = bodyBand.maxOf { it.first } - bodyBand.minOf { it.first }
+        // Speech bubble has a broad upper body and a narrow pointer tail in the bottom quarter
+        return bodySpan > bx.w * 0.72f && tailSpan < bx.w * 0.42f && tailBand.minOf { it.first } < bx.cx
     }
 
     private fun ellipse(cx: Float, cy: Float, rx0: Float, ry0: Float, snapCircleRatio: Float = 0.22f): List<Pt> {
@@ -1172,7 +1322,7 @@ enum class ShapeKind(val label: String) {
     AUTO("Auto"), LINE("Line"), ARROW("Arrow"), DOUBLE_ARROW("Double arrow"), RECT("Rectangle"),
     ROUNDED("Rounded"), ELLIPSE("Ellipse"), TRIANGLE("Triangle"), RIGHT_TRIANGLE("Right triangle"),
     DIAMOND("Diamond"), PENTAGON("Pentagon"), HEXAGON("Hexagon"), STAR("Star"), HEART("Heart"),
-    CLOUD("Cloud"), SPEECH("Speech"),
+    CLOUD("Cloud"), CLOUD_BORDER("Heading cloud"), SPEECH("Speech"),
     // Shapes below come from androidx.graphics:graphics-shapes.
     OCTAGON("Octagon"), SOFT_TRIANGLE("Soft triangle"), SQUIRCLE("Squircle"), PILL("Pill"),
     SOFT_STAR("Soft star"), SUNNY("Sunny"), BURST("Burst"), COOKIE("Cookie"), CLOVER("Clover"),
@@ -1231,6 +1381,7 @@ object ShapeBuilder {
             ShapeKind.STAR -> listOf(star(cx, cy, rx, ry))
             ShapeKind.HEART -> listOf(heart(cx, cy, rx, ry))
             ShapeKind.CLOUD -> listOf(cloud(cx, cy, rx, ry))
+            ShapeKind.CLOUD_BORDER -> listOf(cloudBorder(l, t, r, b))
             ShapeKind.SPEECH -> listOf(speech(l, t, r, b))
             else -> listOf(LibShapes.outline(kind, l, t, r, b))
         }
@@ -1284,6 +1435,81 @@ object ShapeBuilder {
         val a = i / 180.0 * 2 * Math.PI
         val bump = 1 + 0.12 * abs(sin(a * 4))
         (cx + (rx * 0.9 * bump * cos(a)).toFloat()) to (cy + (ry * 0.9 * bump * sin(a)).toFloat())
+    }
+
+    /**
+     * Decorative scalloped cloud frame crafted for headings & section banners.
+     * Places smooth outward cloud puffs evenly along all four sides of an inner rounded frame
+     * so handwritten or typed titles sit cleanly inside the airy border.
+     */
+    private fun cloudBorder(l: Float, t: Float, r: Float, b: Float): List<Pt> {
+        val w = (r - l).coerceAtLeast(16f)
+        val h = (b - t).coerceAtLeast(16f)
+        val minDim = min(w, h)
+        val puffDepth = (minDim * 0.16f).coerceIn(5f, minDim * 0.24f)
+        val il = l + puffDepth
+        val ir = r - puffDepth
+        val it = t + puffDepth
+        val ib = b - puffDepth
+        val iw = (ir - il).coerceAtLeast(8f)
+        val ih = (ib - it).coerceAtLeast(8f)
+
+        val targetDiameter = (puffDepth * 2.25f).coerceAtLeast(10f)
+        val nx = (iw / targetDiameter).toInt().coerceIn(3, 12)
+        val ny = (ih / targetDiameter).toInt().coerceIn(1, 6)
+        val stepX = iw / nx
+        val stepY = ih / ny
+        val rxPuff = stepX * 0.52f
+        val ryPuffTop = min(puffDepth, stepX * 0.44f)
+        val ryPuffSide = stepY * 0.52f
+        val rxPuffSide = min(puffDepth, stepY * 0.44f)
+
+        val out = ArrayList<Pt>(256)
+        val segs = 10
+
+        fun addArc(cx: Float, cy: Float, radX: Float, radY: Float, startDeg: Double, sweepDeg: Double) {
+            for (k in 0..segs) {
+                val deg = startDeg + sweepDeg * (k.toDouble() / segs)
+                val rad = Math.toRadians(deg)
+                val px = cx + radX * cos(rad).toFloat()
+                val py = cy + radY * sin(rad).toFloat()
+                if (out.isEmpty() || hypot(px - out.last().first, py - out.last().second) > 0.5f) {
+                    out += px to py
+                }
+            }
+        }
+
+        // Top edge (left -> right, puffing upward)
+        for (i in 0 until nx) {
+            val cx = il + stepX * (i + 0.5f)
+            addArc(cx, it, rxPuff, ryPuffTop, 180.0, 180.0)
+        }
+        // Top-right corner puff
+        addArc(ir, it, rxPuffSide * 0.72f, ryPuffTop * 0.72f, -90.0, 90.0)
+        // Right edge (top -> bottom, puffing right)
+        for (i in 0 until ny) {
+            val cy = it + stepY * (i + 0.5f)
+            addArc(ir, cy, rxPuffSide, ryPuffSide, -90.0, 180.0)
+        }
+        // Bottom-right corner puff
+        addArc(ir, ib, rxPuffSide * 0.72f, ryPuffTop * 0.72f, 0.0, 90.0)
+        // Bottom edge (right -> left, puffing downward)
+        for (i in nx - 1 downTo 0) {
+            val cx = il + stepX * (i + 0.5f)
+            addArc(cx, ib, rxPuff, ryPuffTop, 0.0, 180.0)
+        }
+        // Bottom-left corner puff
+        addArc(il, ib, rxPuffSide * 0.72f, ryPuffTop * 0.72f, 90.0, 90.0)
+        // Left edge (bottom -> top, puffing left)
+        for (i in ny - 1 downTo 0) {
+            val cy = it + stepY * (i + 0.5f)
+            addArc(il, cy, rxPuffSide, ryPuffSide, 90.0, 180.0)
+        }
+        // Top-left corner puff
+        addArc(il, it, rxPuffSide * 0.72f, ryPuffTop * 0.72f, 180.0, 90.0)
+
+        if (out.isNotEmpty()) out += out.first()
+        return out
     }
 
     private fun roundedRect(l: Float, t: Float, r: Float, b: Float, rad: Float): List<Pt> {

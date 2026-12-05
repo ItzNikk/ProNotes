@@ -488,16 +488,15 @@ fun EditorViewModel.addSelectionComment() {
     val pinSize = StickyItem.COLLAPSED_SIZE
     val x = (bounds.right + 18f).coerceIn(16f, (p.width - pinSize - 16f).coerceAtLeast(16f))
     val y = bounds.top.coerceIn(16f, (p.height - pinSize - 16f).coerceAtLeast(16f))
-    val pinColor = if (stickyColor in NoteinCommentColors) stickyColor else NoteinCommentColors[0]
     val comment = StickyItem(
         id = ItemIds.next(),
         x = x,
         y = y,
         w = 400f,
         h = 320f,
-        color = pinColor,
+        color = stickyColor,
         text = "",
-        collapsed = true,
+        collapsed = false,
         title = "Comment",
     )
     beginEdit(page)

@@ -317,7 +317,7 @@ internal fun LibraryDock(
     val selectAction by androidx.compose.runtime.rememberUpdatedState<(LibraryDockAction) -> Unit>(::select)
 
     AppSurface(
-        modifier = modifier.craftElement("Navigation dock").sharedDockElement("shared-bottom-dock"),
+        modifier = modifier.craftElement("Navigation dock", isContainer = true).sharedDockElement("shared-bottom-dock"),
         role = SurfaceRole.Chrome,
         shape = RoundedCornerShape(30.dp),
         containerColor = if (minimalMono) scheme.surfaceContainerLow else scheme.surfaceContainerHigh,
@@ -406,9 +406,9 @@ private fun DockTab(
     }
     val pillBg = Color.Transparent
     val tabShape = if (expressive) CircleShape else RoundedCornerShape(26.dp)
-    Column(
+    Box(
         modifier = modifier
-            .tactilePressScale(interaction, pressedScale = 0.92f)
+            .tactilePressScale(interaction, pressedScale = 0.90f)
             .clip(tabShape)
             .background(pillBg)
             .selectable(
@@ -419,18 +419,14 @@ private fun DockTab(
                 onClick = onClick,
             )
             .heightIn(min = tabHeight)
-            .padding(horizontal = 2.dp, vertical = 3.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+            .padding(horizontal = 4.dp, vertical = 4.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(if (expressive) 21.dp else 19.dp))
-        Text(
-            label,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = if (selected || expressive) FontWeight.Bold else FontWeight.Medium,
-            color = tint,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+        Icon(
+            icon,
+            contentDescription = label,
+            tint = tint,
+            modifier = Modifier.size(if (expressive) 25.dp else 23.dp),
         )
     }
 }
@@ -637,19 +633,18 @@ fun LibraryScreen(
         )
     }
     var newNotebook by remember { mutableStateOf(false) }
-    var showGuide by rememberSaveable {
-        mutableStateOf(store.pref("library_guide_seen") != "yes" && lib.notebooks.isEmpty())
-    }
+    var showGuide by rememberSaveable { mutableStateOf(false) }
     val onboardingComplete by remember(store) { store.select { it.onboardingDone } }
         .collectAsStateWithLifecycle(initialValue = store.settings.value.onboardingDone)
     if (showGuide && onboardingComplete && pendingImport == null) {
         fun closeGuide() {
             store.setPref("library_guide_seen", "yes")
+            store.update { it.copy(featureGuideSeen = true) }
             showGuide = false
         }
-        LibraryGuide(
-            onDismiss = ::closeGuide,
-            onCreate = { closeGuide(); newNotebook = true },
+        com.pronotes.app.ui.FeatureGuideScreen(
+            isBeginnerFlow = false,
+            onFinish = ::closeGuide,
         )
     }
     var pasteImportOpen by remember { mutableStateOf(false) }
@@ -1336,7 +1331,7 @@ fun LibraryScreen(
                           try {
                               for (uri in uris) {
                                   try {
-                                      repo.importPdf(uri, destinationFolder) { title, page, total ->
+                                      repo.importFiles(listOf(uri), destinationFolder) { title, page, total ->
                                           pdfImportProgress = Triple(title, page, total)
                                       }
                                   } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -1346,7 +1341,7 @@ fun LibraryScreen(
                                   }
                               }
                               if (failures > 0) android.widget.Toast.makeText(
-                                  context, "Could not import $failures PDF file(s). Check that they are readable and unlocked.",
+                                  context, "Could not import $failures document(s). Check that they are readable and unlocked.",
                                   android.widget.Toast.LENGTH_LONG,
                               ).show()
                           } finally {
@@ -1488,7 +1483,7 @@ fun LibraryScreen(
                       Modifier
                           .align(Alignment.TopCenter)
                           .fillMaxWidth()
-                          .craftElement("Library header")
+                          .craftElement("Library header", isContainer = true)
                           .statusBarsPadding()
                           .padding(horizontal = 12.dp, vertical = 8.dp),
                       verticalAlignment = Alignment.CenterVertically,
@@ -1747,14 +1742,13 @@ fun LibraryScreen(
                 }
             }
 
-            pdfImportProgress?.let { (pdfTitle, page, total) ->
-                PdfImportLoaderOverlay(
-                    title = pdfTitle,
-                    page = page,
-                    total = total,
-                    modifier = Modifier.align(Alignment.Center),
-                )
-            }
+            val importLabel = pdfImportProgress?.let { (docTitle, page, total) ->
+                if (total > 0) "Importing $docTitle ($page/$total)…" else "Importing $docTitle…"
+            }.orEmpty()
+            com.pronotes.app.ui.BottomGeometricLoaderOverlay(
+                visible = pdfImportProgress != null,
+                label = importLabel.ifBlank { "Importing document…" },
+            )
 
             // In-window Notebook Creator overlay (instant 120Hz GPU opening, zero Dialog window stall)
             if (newNotebook) {

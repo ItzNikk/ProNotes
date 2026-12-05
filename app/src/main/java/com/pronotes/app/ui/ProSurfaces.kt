@@ -1043,6 +1043,7 @@ fun AppChip(
 ) {
     val scheme = MaterialTheme.colorScheme
     val expressive = LocalMaterial3Expressive.current
+    val reduceMotion = LocalReduceMotion.current
     val activeTint = tint ?: scheme.primary
     val interactionSource = remember { MutableInteractionSource() }
     val selectedContent = if (contrastRatio(activeTint, Color(0xFF0F172A)) > contrastRatio(activeTint, Color.White)) {
@@ -1050,6 +1051,12 @@ fun AppChip(
     } else {
         Color.White
     }
+    // Material 3 Expressive shape morph: squircle when unselected -> full capsule when selected
+    val morphCorner by androidx.compose.animation.core.animateDpAsState(
+        targetValue = if (selected) 28.dp else if (expressive) 12.dp else 16.dp,
+        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.56f, stiffness = 460f),
+        label = "chipMorph",
+    )
     FilterChip(
         selected = selected,
         onClick = onClick,
@@ -1077,9 +1084,9 @@ fun AppChip(
             }
             else -> null
         },
-        shape = appPillShape(),
+        shape = RoundedCornerShape(morphCorner),
         colors = FilterChipDefaults.filterChipColors(
-            containerColor = if (expressive) scheme.primaryContainer.copy(alpha = 0.38f) else scheme.surfaceContainerHigh,
+            containerColor = if (expressive) scheme.primaryContainer.copy(alpha = 0.42f) else scheme.surfaceContainerHigh,
             labelColor = scheme.onSurface,
             iconColor = scheme.onSurfaceVariant,
             selectedContainerColor = activeTint,
@@ -1304,29 +1311,49 @@ fun AppSegmentedControl(
     if (options.isEmpty()) return
     val clampedIndex = selectedIndex.coerceIn(0, options.lastIndex)
     val scheme = MaterialTheme.colorScheme
+    val expressive = LocalMaterial3Expressive.current
+    val reduceMotion = LocalReduceMotion.current
     SingleChoiceSegmentedButtonRow(
         modifier = modifier.fillMaxWidth(),
     ) {
         options.forEachIndexed { i, label ->
             val sel = i == clampedIndex
+            val segScale by animateFloatAsState(
+                targetValue = if (sel && expressive) 1.02f else 1f,
+                animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.62f, stiffness = 460f),
+                label = "segScale",
+            )
             SegmentedButton(
                 selected = sel,
                 onClick = { onSelect(i) },
-                shape = SegmentedButtonDefaults.itemShape(index = i, count = options.size),
+                modifier = Modifier.graphicsLayer { scaleX = segScale; scaleY = segScale },
+                shape = SegmentedButtonDefaults.itemShape(
+                    index = i,
+                    count = options.size,
+                    baseShape = if (expressive) RoundedCornerShape(24.dp) else SegmentedButtonDefaults.baseShape,
+                ),
                 colors = SegmentedButtonDefaults.colors(
-                    activeContainerColor = scheme.secondaryContainer,
-                    activeContentColor = scheme.onSecondaryContainer,
+                    activeContainerColor = if (expressive) scheme.primaryContainer else scheme.secondaryContainer,
+                    activeContentColor = if (expressive) scheme.onPrimaryContainer else scheme.onSecondaryContainer,
                     inactiveContainerColor = scheme.surfaceContainerLow,
                     inactiveContentColor = scheme.onSurfaceVariant,
-                    activeBorderColor = scheme.outlineVariant,
-                    inactiveBorderColor = scheme.outlineVariant.copy(alpha = 0.7f),
+                    activeBorderColor = if (expressive) scheme.primary.copy(alpha = 0.45f) else scheme.outlineVariant,
+                    inactiveBorderColor = scheme.outlineVariant.copy(alpha = 0.65f),
                 ),
-                icon = {},
+                icon = {
+                    if (sel && expressive) {
+                        Icon(
+                            Icons.Outlined.Check,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp),
+                        )
+                    }
+                },
                 label = {
                     Text(
                         label,
                         style = MaterialTheme.typography.labelMedium,
-                        fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium,
+                        fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -1394,8 +1421,16 @@ internal fun ApplySmoothBlurredPopupWindow(enableBlur: Boolean) {
                             lp.flags = lp.flags or android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND
                             changed = true
                         }
-                        if (lp.blurBehindRadius != 32) {
-                            lp.blurBehindRadius = 32
+                        if (lp.blurBehindRadius != 64) {
+                            lp.blurBehindRadius = 64
+                            changed = true
+                        }
+                        if ((lp.flags and android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND) == 0) {
+                            lp.flags = lp.flags or android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND
+                            changed = true
+                        }
+                        if (lp.dimAmount != 0.08f) {
+                            lp.dimAmount = 0.08f
                             changed = true
                         }
                     }
@@ -1502,37 +1537,40 @@ fun AppContextMenu(
     val bottomInsetPx = remember(density) { with(density) { 8.dp.toPx() } }
     val itemGapPx = remember(density) { with(density) { 3.dp.toPx() } }
     val peekStepPx = remember(density) { with(density) { 5.dp.toPx() } }
-    val menuShape = if (expressive) RoundedCornerShape(22.dp) else ContextMenuShape
-    val rowShape = if (expressive) RoundedCornerShape(14.dp) else ContextMenuRowShape
+    val liveBlurActive = LocalLiveBlur.current && !reduceEffects && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val menuShape = if (expressive) RoundedCornerShape(26.dp) else ContextMenuShape
+    val rowShape = if (expressive) RoundedCornerShape(16.dp) else ContextMenuRowShape
 
-    val glassBg = remember(isDark, reduceEffects, minimalMonoDark, scheme.surfaceContainerHigh) {
+    // High-opacity frosted live-blur surface (never transparent/washed out; rich frosted scrim over live blur)
+    val glassBg = remember(isDark, liveBlurActive, reduceEffects, minimalMonoDark, scheme.surfaceContainerHigh) {
+        val alpha = if (liveBlurActive) 0.92f else 1.0f
         when {
-            reduceEffects -> scheme.surfaceContainerHigh
-            minimalMonoDark -> Color(0xF20B0B0D)
-            isDark -> Color(0xEE0B0E16)
-            else -> Color(0xF5F8FAFF)
+            reduceEffects -> scheme.surfaceContainerHigh.copy(alpha = 1.0f)
+            minimalMonoDark -> Color(0xFF0E0E12).copy(alpha = alpha)
+            isDark -> Color(0xFF141720).copy(alpha = alpha)
+            else -> Color(0xFFF6F8FC).copy(alpha = alpha)
         }
     }
     val rowBg = remember(isDark, minimalMonoDark) {
         when {
-            minimalMonoDark -> Color(0xFF141418).copy(alpha = 0.85f)
-            isDark -> Color(0xFF141824).copy(alpha = 0.72f)
-            else -> Color.White.copy(alpha = 0.78f)
+            minimalMonoDark -> Color(0xFF16161C).copy(alpha = 0.96f)
+            isDark -> Color(0xFF1B202E).copy(alpha = 0.95f)
+            else -> Color.White.copy(alpha = 0.96f)
         }
     }
     val borderCol = remember(isDark, minimalMonoDark, expressive, scheme.outlineVariant) {
         when {
-            minimalMonoDark -> Color.White.copy(alpha = 0.12f)
-            expressive -> scheme.outlineVariant.copy(alpha = 0.45f)
+            minimalMonoDark -> Color.Black
+            expressive -> scheme.outlineVariant.copy(alpha = 0.55f)
             isDark -> Color.White.copy(alpha = 0.14f)
             else -> scheme.outlineVariant.copy(alpha = 0.55f)
         }
     }
     val topHighlight = remember(isDark, minimalMonoDark) {
         when {
-            minimalMonoDark -> Color.White.copy(alpha = 0.06f)
-            isDark -> Color.White.copy(alpha = 0.09f)
-            else -> Color.White.copy(alpha = 0.90f)
+            minimalMonoDark -> Color.White.copy(alpha = 0.05f)
+            isDark -> Color.White.copy(alpha = 0.08f)
+            else -> Color.White.copy(alpha = 0.94f)
         }
     }
     val selectedColor = if (minimalMonoDark) scheme.primary else ProButtonPalette.ElectricBlue
@@ -1545,7 +1583,7 @@ fun AppContextMenu(
         onDismissRequest = onDismissRequest,
         properties = PopupProperties(focusable = true),
     ) {
-        ApplySmoothBlurredPopupWindow(enableBlur = !reduceEffects)
+        ApplySmoothBlurredPopupWindow(enableBlur = liveBlurActive)
         val listState = rememberLazyListState()
         val canScrollDown by remember(listState) { derivedStateOf { listState.canScrollForward } }
         var actionFired by remember(expanded) { mutableStateOf(false) }
@@ -2066,13 +2104,14 @@ fun AppNavigationBar(
                         selected = idx == selectedIndex,
                         tint = accent,
                         onClick = { onSelect(idx) },
-                        contentPadding = PaddingValues(horizontal = if (expressive) 16.dp else 14.dp, vertical = if (expressive) 11.dp else 9.dp),
+                        contentPadding = PaddingValues(horizontal = if (expressive) 18.dp else 16.dp, vertical = if (expressive) 11.dp else 10.dp),
+                        modifier = Modifier,
                     ) {
                         if (tab.icon != null) {
                             tab.icon.invoke()
-                            Spacer(Modifier.width(6.dp))
+                        } else {
+                            Text(tab.label, style = MaterialTheme.typography.labelLarge, fontWeight = if (expressive) FontWeight.Bold else FontWeight.SemiBold, maxLines = 1)
                         }
-                        Text(tab.label, style = MaterialTheme.typography.labelLarge, fontWeight = if (expressive) FontWeight.Bold else FontWeight.SemiBold, maxLines = 1)
                     }
                 }
             }

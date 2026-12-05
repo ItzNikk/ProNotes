@@ -422,6 +422,11 @@ object InkCodec {
                     item.rows, item.cols, item.cells,
                     item.color, item.headerRow, item.fontSize, item.rot,
                 )
+                is DiagramItem -> ItemDoc.Diagram(
+                    item.x, item.y, item.w, item.h,
+                    item.kind.name, item.title, item.labels, item.values,
+                    item.color, item.rot,
+                )
             }
         },
     )
@@ -556,6 +561,19 @@ object InkCodec {
                                 rot = item.rot,
                             )
                         }
+                        is ItemDoc.Diagram -> DiagramItem(
+                            id = ItemIds.next(),
+                            x = item.x,
+                            y = item.y,
+                            w = item.w.coerceIn(240f, 1800f),
+                            h = item.h.coerceIn(180f, 1600f),
+                            kind = runCatching { DiagramKind.valueOf(item.kind) }.getOrDefault(DiagramKind.BAR),
+                            title = item.title,
+                            labels = item.labels,
+                            values = item.values,
+                            color = item.color,
+                            rot = item.rot,
+                        )
                     }
                 }.getOrNull()
             }.withValidMathAnswers(),

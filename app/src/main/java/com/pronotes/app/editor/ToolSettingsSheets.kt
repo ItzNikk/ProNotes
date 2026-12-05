@@ -419,6 +419,8 @@ fun ToolPopoverCard(
                             CustomSwatches(WebLinkColors, vm.webLinkColor, vm) { vm.webLinkColor = it }
                         }
                         Tool.MINDMAP -> MindMapCardContent(vm)
+                        Tool.TABLE -> TableCardContent(vm)
+                        Tool.DIAGRAM -> DiagramCardContent(vm)
                     }
                 }
             }
@@ -1051,13 +1053,38 @@ private fun EraserCardContent(vm: EditorViewModel) {
     SheetToggleLine("Switch back after erasing", s.eraserAutoSwitch, fgColor) { v -> store.update { it.copy(eraserAutoSwitch = v) } }
     SheetToggleLine(strings.scribbleToErase, s.scribbleToErase, fgColor) { v -> store.update { it.copy(scribbleToErase = v) } }
     HorizontalDivider(color = fgColor.copy(alpha = 0.08f))
+    var confirmClearMode by remember { mutableStateOf<String?>(null) } // "ink" | "all"
+    confirmClearMode?.let { mode ->
+        val clearAll = mode == "all"
+        com.pronotes.app.ui.AppDialog(
+            onDismissRequest = { confirmClearMode = null },
+            title = { Text(if (clearAll) "Clear entire page?" else "Clear all ink on this page?") },
+            text = {
+                Text(
+                    if (clearAll) "This removes all strokes, text, shapes, images, and sticky notes on the current page. You can undo right after."
+                    else "This removes all pen and highlighter strokes on the current page. You can undo right after.",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmClearMode = null
+                        if (clearAll) vm.clearPageAll() else vm.clearPageInk()
+                    },
+                ) { Text(if (clearAll) "Clear page" else "Clear ink", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClearMode = null }) { Text("Cancel") }
+            },
+        )
+    }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
         Row(
             Modifier
                 .weight(1f)
                 .defaultMinSize(minHeight = 48.dp)
                 .clip(RoundedCornerShape(12.dp))
-                .clickable(role = Role.Button, onClickLabel = "${strings.clear} ${strings.toolPen}") { vm.clearPageInk() }
+                .clickable(role = Role.Button, onClickLabel = "${strings.clear} ${strings.toolPen}") { confirmClearMode = "ink" }
                 .padding(horizontal = 8.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -1070,7 +1097,7 @@ private fun EraserCardContent(vm: EditorViewModel) {
                 .weight(1f)
                 .defaultMinSize(minHeight = 48.dp)
                 .clip(RoundedCornerShape(12.dp))
-                .clickable(role = Role.Button, onClickLabel = "${strings.clear} ${strings.all}") { vm.clearPageAll() }
+                .clickable(role = Role.Button, onClickLabel = "${strings.clear} ${strings.all}") { confirmClearMode = "all" }
                 .padding(horizontal = 8.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -1147,6 +1174,9 @@ private fun LaserCardContent(vm: EditorViewModel) {
     val laserColor by remember(store) {
         store.select { it.laserColor }
     }.collectAsStateWithLifecycle(initialValue = remember(store) { store.settings.value.laserColor })
+    val laserMode by remember(store) {
+        store.select { it.laserMode }
+    }.collectAsStateWithLifecycle(initialValue = remember(store) { store.settings.value.laserMode })
     var pickingCustom by remember { mutableStateOf(false) }
 
     val laserSwatches = remember {
@@ -1160,6 +1190,18 @@ private fun LaserCardContent(vm: EditorViewModel) {
             0xFFFF4081.toInt(), // Hot Pink
             0xFFFFFFFF.toInt(), // Pure White
         )
+    }
+
+    Text("POINTER MODE", style = MaterialTheme.typography.labelSmall, color = fgColor.copy(alpha = 0.68f))
+    SheetSegments(
+        options = listOf("Ink Trail", "Dot Pointer"),
+        selected = if (laserMode == com.pronotes.app.data.LaserMode.DOT) 1 else 0,
+    ) { idx ->
+        store.update {
+            it.copy(
+                laserMode = if (idx == 1) com.pronotes.app.data.LaserMode.DOT else com.pronotes.app.data.LaserMode.TRAIL,
+            )
+        }
     }
 
     Text("LASER COLOR", style = MaterialTheme.typography.labelSmall, color = fgColor.copy(alpha = 0.68f))
@@ -1214,14 +1256,92 @@ private fun LaserCardContent(vm: EditorViewModel) {
         )
     }
 
-    SheetSliderRow("STAYS FOR", "%.0f s".format(laserSeconds), laserSeconds, 1f..8f) { v ->
-        store.update { it.copy(laserSeconds = v) }
+    if (laserMode == com.pronotes.app.data.LaserMode.TRAIL) {
+        SheetSliderRow("STAYS FOR", "%.0f s".format(laserSeconds), laserSeconds, 1f..8f) { v ->
+            store.update { it.copy(laserSeconds = v) }
+        }
     }
     Text(
-        "Keep the pen or a finger on the screen to hold the laser pointer active; trails fade smoothly after release.",
+        if (laserMode == com.pronotes.app.data.LaserMode.DOT)
+            "Dot mode shines a crisp glowing pointer with zero ink trail — ideal for pointing during lectures and reviews."
+        else
+            "Keep the pen or a finger on the screen to hold the laser trail active; trails fade smoothly after release.",
         style = MaterialTheme.typography.labelSmall,
         color = fgColor.copy(alpha = 0.72f),
     )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TableCardContent(vm: EditorViewModel) {
+    val fgColor = LocalContentColor.current
+    Text("TABLE PRESETS", style = MaterialTheme.typography.labelSmall, color = fgColor.copy(alpha = 0.68f))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        BUILT_IN_TABLE_PRESETS.forEach { preset ->
+            com.pronotes.app.ui.AppChip(
+                selected = false,
+                onClick = {
+                    vm.insertTable(
+                        rows = preset.rows,
+                        cols = preset.cols,
+                        headerRow = preset.headerRow,
+                        color = preset.color,
+                        initialCells = preset.cells,
+                        openEditorAfter = false,
+                    )
+                },
+                label = preset.label,
+            )
+        }
+    }
+    Text(
+        "Tap anywhere on the page to place a custom table, or tap a preset above for instant insertion.",
+        style = MaterialTheme.typography.bodySmall,
+        color = fgColor.copy(alpha = 0.72f),
+    )
+    androidx.compose.material3.FilledTonalButton(
+        onClick = { vm.openAddTable() },
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+    ) {
+        Text("Custom Table Builder…", fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DiagramCardContent(vm: EditorViewModel) {
+    val fgColor = LocalContentColor.current
+    Text("CHARTS & DIAGRAMS", style = MaterialTheme.typography.labelSmall, color = fgColor.copy(alpha = 0.68f))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        BUILT_IN_DIAGRAM_PRESETS.forEach { preset ->
+            com.pronotes.app.ui.AppChip(
+                selected = false,
+                onClick = {
+                    vm.insertDiagram(
+                        kind = preset.kind,
+                        title = preset.title,
+                        labels = preset.labels,
+                        values = preset.values,
+                        color = preset.color,
+                    )
+                },
+                label = preset.kind.label,
+            )
+        }
+    }
+    Text(
+        "Insert Bar, Line, Pie/Donut charts, Flowcharts, Venn diagrams, or Timelines. Tap any diagram to edit values.",
+        style = MaterialTheme.typography.bodySmall,
+        color = fgColor.copy(alpha = 0.72f),
+    )
+    androidx.compose.material3.FilledTonalButton(
+        onClick = { vm.openAddDiagram() },
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+    ) {
+        Text("Open Diagram Studio…", fontWeight = FontWeight.SemiBold)
+    }
 }
 
 @Composable

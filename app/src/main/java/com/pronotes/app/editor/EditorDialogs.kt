@@ -1434,10 +1434,9 @@ private fun InlineFmtIcon(
 }
 
 /**
- * Notein-inspired direct-on-page inline sticky note editor.
- * Features automatic optimal typography (zero manual font-size clutter), single continuous scrollable note,
- * checklist auto-continuation (- [ ] ), Notein paper styles (plain, lined, grid, dots), color palette,
- * and persistent one-tap Text / Write mode switching.
+ * Classic direct-on-page inline sticky note editor.
+ * Renders directly on the colored sticky note with editable title, scrollable body,
+ * checklist insertion, color swatches, paper styles, Type/Write toggle, lock, fold, duplicate, and delete.
  */
 @Composable
 internal fun InlineStickyNoteEditor(
@@ -1449,29 +1448,17 @@ internal fun InlineStickyNoteEditor(
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
-    val scope = rememberCoroutineScope()
     val item = edit.item
 
-    val initialThread = remember(edit.item.id) { item.resolvedPages() }
     var handwritingMode by remember(edit.item.id) { mutableStateOf(false) }
-    var mainText by remember(edit.item.id) { mutableStateOf(initialThread.firstOrNull().orEmpty()) }
-    var replies by remember(edit.item.id) { mutableStateOf(initialThread.drop(1).filter { it.isNotBlank() }) }
-    var replyDraft by remember(edit.item.id) { mutableStateOf("") }
+    var text by remember(edit.item.id) { mutableStateOf(item.allText().ifBlank { item.text }) }
+    var title by remember(edit.item.id) { mutableStateOf(item.title) }
     var color by remember(edit.item.id) { mutableIntStateOf(item.color) }
-    var collapsed by remember(edit.item.id) { mutableStateOf(item.collapsed) }
-    var dragOffsetX by remember(edit.item.id) { mutableFloatStateOf(0f) }
-    var dragOffsetY by remember(edit.item.id) { mutableFloatStateOf(0f) }
+    var style by remember(edit.item.id) { mutableStateOf(item.style.ifBlank { "classic" }) }
+    var pinned by remember(edit.item.id) { mutableStateOf(item.pinned) }
+    var collapsed by remember(edit.item.id) { mutableStateOf(false) }
     var editTextRef by remember { mutableStateOf<EditText?>(null) }
     var suppressWatcher by remember { mutableStateOf(false) }
-    var isClosing by remember(edit.item.id) { mutableStateOf(false) }
-
-    val popProgress = remember(edit.item.id) { Animatable(0f) }
-    LaunchedEffect(edit.item.id) {
-        popProgress.animateTo(
-            targetValue = 1f,
-            animationSpec = spring(dampingRatio = 0.78f, stiffness = 540f),
-        )
-    }
 
     val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val hasExternalKeyboard = remember(context) {
@@ -1487,71 +1474,62 @@ internal fun InlineStickyNoteEditor(
         imm?.hideSoftInputFromWindow(et.windowToken, 0)
     }
 
-    fun currentThreadPages(): List<String> {
-        val liveMain = editTextRef?.text?.toString() ?: mainText
-        val pendingReply = replyDraft.trim()
-        return buildList {
-            add(liveMain)
-            addAll(replies)
-            if (pendingReply.isNotEmpty()) add(pendingReply)
-        }
-    }
-
-    fun persistLive(nextColor: Int = color, nextCollapsed: Boolean = collapsed, nextPages: List<String> = currentThreadPages()) {
-        val primary = nextPages.firstOrNull().orEmpty()
+    fun persistLive(
+        nextColor: Int = color,
+        nextStyle: String = style,
+        nextPinned: Boolean = pinned,
+        nextCollapsed: Boolean = collapsed,
+    ) {
+        val liveText = editTextRef?.text?.toString() ?: text
         vm.stickyColor = nextColor
         vm.saveStickyLive(
-            text = primary,
+            text = liveText,
             color = nextColor,
-            fontSize = StickyPagination.optimalFontSize(primary, item.w, item.h, item.font),
+            fontSize = StickyPagination.optimalFontSize(liveText, item.w, item.h, item.font),
             font = item.font,
             collapsed = nextCollapsed,
-            pinned = item.pinned,
-            title = item.title,
-            style = item.style.ifBlank { "classic" },
-            pagesList = nextPages,
+            pinned = nextPinned,
+            title = title,
+            style = nextStyle,
+            pagesList = listOf(liveText),
             currentPageIndex = 0,
         )
     }
 
-    fun commitAndClose(forceCollapsed: Boolean? = null, immediate: Boolean = false) {
-        if (isClosing) return
+    fun commitAndClose(forceCollapsed: Boolean? = null) {
         hideStickyKeyboard()
-        val pagesOut = currentThreadPages()
-        val primary = pagesOut.firstOrNull().orEmpty()
-        val finalCollapsed = forceCollapsed ?: collapsed
-        val finishCommit = {
-            vm.stickyColor = color
-            vm.commitSticky(
-                text = primary,
-                color = color,
-                fontSize = StickyPagination.optimalFontSize(primary, item.w, item.h, item.font),
-                font = item.font,
-                collapsed = finalCollapsed,
-                pinned = item.pinned,
-                title = item.title,
-                style = item.style.ifBlank { "classic" },
-                pagesList = pagesOut,
-                currentPageIndex = 0,
-            )
-        }
-        if (immediate || handwritingMode) {
-            finishCommit()
-        } else {
-            isClosing = true
-            scope.launch {
-                popProgress.animateTo(
-                    targetValue = 0f,
-                    animationSpec = tween(durationMillis = 135, easing = FastOutLinearInEasing),
-                )
-                finishCommit()
-            }
+        val liveText = editTextRef?.text?.toString() ?: text
+        vm.stickyColor = color
+        vm.commitSticky(
+            text = liveText,
+            color = color,
+            fontSize = StickyPagination.optimalFontSize(liveText, item.w, item.h, item.font),
+            font = item.font,
+            collapsed = forceCollapsed ?: collapsed,
+            pinned = pinned,
+            title = title,
+            style = style,
+            pagesList = listOf(liveText),
+            currentPageIndex = 0,
+        )
+    }
+
+    fun insertChecklistItem() {
+        val et = editTextRef
+        val cur = et?.text?.toString() ?: text
+        val sel = (et?.selectionStart ?: cur.length).coerceIn(0, cur.length)
+        val prefix = if (sel > 0 && cur[sel - 1] != '\n') "\n- [ ] " else "- [ ] "
+        val updated = cur.substring(0, sel) + prefix + cur.substring(sel)
+        text = updated
+        if (et != null) {
+            suppressWatcher = true
+            et.setText(updated)
+            et.setSelection((sel + prefix.length).coerceIn(0, updated.length))
+            suppressWatcher = false
         }
     }
 
-    BackHandler {
-        commitAndClose()
-    }
+    BackHandler { commitAndClose() }
 
     LaunchedEffect(handwritingMode) {
         if (handwritingMode && vm.tool == Tool.STICKY) {
@@ -1559,17 +1537,8 @@ internal fun InlineStickyNoteEditor(
         }
     }
     androidx.compose.runtime.SideEffect {
-        // Keep the compact Notein comment pin visible and ringed with an active halo while the floating card is open.
-        canvas?.editingStickyItemId = if (handwritingMode || collapsed) null else item.id
-        canvas?.activeStickyItemId = if (handwritingMode) null else item.id
+        canvas?.editingStickyItemId = if (handwritingMode) null else item.id
         canvas?.refresh()
-    }
-    DisposableEffect(edit.item.id, canvas) {
-        onDispose {
-            if (canvas?.activeStickyItemId == item.id) {
-                canvas.activeStickyItemId = null
-            }
-        }
     }
 
     if (handwritingMode) {
@@ -1620,18 +1589,18 @@ internal fun InlineStickyNoteEditor(
                     AppPill(
                         selected = false,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        onClick = { commitAndClose(forceCollapsed = true, immediate = true) },
+                        onClick = { commitAndClose(forceCollapsed = true) },
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                             Icon(Icons.Outlined.UnfoldLess, contentDescription = null, Modifier.size(14.dp))
-                            Text("Collapse", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                            Text("Fold", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                         }
                     }
                     AppPill(
                         selected = true,
                         tint = ProButtonPalette.Emerald,
-                        onClick = { commitAndClose(forceCollapsed = false, immediate = true) },
+                        onClick = { commitAndClose(forceCollapsed = false) },
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     ) {
                         Text("Done", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Color.White)
@@ -1642,71 +1611,51 @@ internal fun InlineStickyNoteEditor(
         return
     }
 
-    val allRefs = remember(vm.pages.toList()) { vm.allStickyRefs() }
-    val currentCommentIndex = remember(allRefs, item.id) { allRefs.indexOfFirst { it.second.id == item.id } }
-
-    val mappedRect = remember(canvas, edit.page, item.x, item.y, item.w, item.h, collapsed, areaSize) {
-        val targetRect = if (collapsed) {
-            RectF(item.x, item.y, item.x + StickyItem.COLLAPSED_SIZE, item.y + StickyItem.COLLAPSED_SIZE)
-        } else {
-            item.paperBounds
-        }
-        canvas?.pageToScreen(edit.page, targetRect)
+    val mappedRect = remember(canvas, edit.page, item.x, item.y, item.w, item.h, areaSize) {
+        canvas?.pageToScreen(edit.page, item.paperBounds)
     }
 
-    val edgePadPx = with(density) { 14.dp.toPx() }
-    val availW = areaSize.width.toFloat().coerceAtLeast(280f)
-    val availH = areaSize.height.toFloat().coerceAtLeast(220f)
-    val maxCardW = (availW - edgePadPx * 2f).coerceAtLeast(240f)
-    val maxCardH = (availH - edgePadPx * 2f).coerceAtLeast(200f)
+    val barReservePx = with(density) { 108.dp.toPx() }
+    val padPx = with(density) { 14.dp.toPx() }
+    val availW = areaSize.width.toFloat().coerceAtLeast(260f)
+    val availH = (areaSize.height.toFloat() - barReservePx).coerceAtLeast(200f)
+    val maxW = (availW - padPx * 2f).coerceAtLeast(220f)
+    val maxH = (availH - padPx * 2f).coerceAtLeast(180f)
 
-    // Exact Notein comment card proportions: compact, crisp, cleanly scannable without swallowing the page
-    val cardW = with(density) { (if (availW > 900f) 360.dp else 332.dp).toPx() }.coerceAtMost(maxCardW)
-    val baseCardH = with(density) { (if (replies.isEmpty()) 252.dp else 336.dp).toPx() }.coerceAtMost(maxCardH)
+    val cardW = (mappedRect?.width() ?: with(density) { 300.dp.toPx() })
+        .coerceIn(minOf(with(density) { 260.dp.toPx() }, maxW), minOf(with(density) { 420.dp.toPx() }, maxW))
+    val cardH = (mappedRect?.height() ?: with(density) { 260.dp.toPx() })
+        .coerceIn(minOf(with(density) { 210.dp.toPx() }, maxH), minOf(with(density) { 400.dp.toPx() }, maxH))
+    val leftPx = (mappedRect?.left ?: ((availW - cardW) * 0.5f))
+        .coerceIn(padPx, (availW - cardW - padPx).coerceAtLeast(padPx))
+    val topPx = (mappedRect?.top ?: ((availH - cardH) * 0.35f))
+        .coerceIn(padPx, (availH - cardH - padPx).coerceAtLeast(padPx))
 
-    val anchorGapPx = with(density) { 10.dp.toPx() }
-    val baseLeft = if (mappedRect != null) {
-        mappedRect.centerX() - cardW * 0.5f
+    val lum = android.graphics.Color.luminance(color)
+    val isTranslucent = style == "outline" || style == "glass"
+    val cardFill = when (style) {
+        "outline" -> if (darkUi) Color(0xF2181C24) else Color(0xFAFFFFFF)
+        "glass" -> Color(color).copy(alpha = 0.62f)
+        else -> Color(color)
+    }
+    val fgColor = if (isTranslucent) {
+        if (darkUi) Color(0xFFF1F5F9) else Color(0xFF1B1F2A)
     } else {
-        (availW - cardW) * 0.5f
+        if (lum < 0.38f) Color.White else Color(0xFF1B1F2A)
     }
-    val baseTop = if (mappedRect != null) {
-        val below = mappedRect.bottom + anchorGapPx
-        val above = mappedRect.top - baseCardH - anchorGapPx
-        when {
-            below + baseCardH <= availH - edgePadPx -> below
-            above >= edgePadPx -> above
-            else -> (availH - baseCardH) * 0.34f
-        }
+    val fgArgb = if (isTranslucent) {
+        if (darkUi) 0xFFF1F5F9.toInt() else 0xFF1B1F2A.toInt()
     } else {
-        (availH - baseCardH) * 0.32f
+        if (lum < 0.38f) android.graphics.Color.WHITE else 0xFF1B1F2A.toInt()
     }
-
-    val screenLeft = (baseLeft + dragOffsetX).coerceIn(edgePadPx, (availW - cardW - edgePadPx).coerceAtLeast(edgePadPx))
-    val screenTop = (baseTop + dragOffsetY).coerceIn(edgePadPx, (availH - baseCardH - edgePadPx).coerceAtLeast(edgePadPx))
-
-    // Exact pin-anchored TransformOrigin so the card unfolds directly OUT OF the comment pin and tucks back INTO it!
-    val pivotX = if (mappedRect != null) {
-        ((mappedRect.centerX() - screenLeft) / cardW.coerceAtLeast(1f)).coerceIn(0.05f, 0.95f)
-    } else 0.5f
-    val pivotY = if (mappedRect != null) {
-        ((mappedRect.centerY() - screenTop) / baseCardH.coerceAtLeast(1f)).coerceIn(0f, 1f)
-    } else 0.5f
-
-    val cardWDp = with(density) { cardW.toDp() }
-    val cardHDp = with(density) { baseCardH.toDp() }
-
-    // Exact Notein neutral card palette (crisp white in light mode, clean elevated charcoal in dark mode)
-    val cardBg = if (darkUi) Color(0xFF1F242D) else Color(0xFFFFFFFF)
-    val cardBorder = if (darkUi) Color(0xFF333B4A) else Color(0xFFE2E8F0)
-    val headerBg = if (darkUi) Color(0xFF252B36) else Color(0xFFF8FAFC)
-    val fgPrimary = if (darkUi) Color(0xFFF1F5F9) else Color(0xFF1E293B)
-    val fgSecondary = if (darkUi) Color(0xFF94A3B8) else Color(0xFF64748B)
-    val accentColor = Color(color)
+    val fgMuted = fgColor.copy(alpha = 0.62f)
     val cardShape = RoundedCornerShape(16.dp)
+    val barBg = if (darkUi) Color(0xF51D2029) else Color(0xFAFFFFFF)
+    val barFg = if (darkUi) Color(0xFFF3F5F8) else Color(0xFF1A1F28)
+    val barBorder = if (darkUi) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.10f)
 
     Box(Modifier.fillMaxSize()) {
-        // Tap outside smoothly collapses the comment card back into its pin
+        // Tap outside to save & close
         Box(
             Modifier
                 .fillMaxSize()
@@ -1715,391 +1664,315 @@ internal fun InlineStickyNoteEditor(
                 },
         )
 
-        // Exact Notein floating comment card
+        // Direct on-page colored sticky note card
         Column(
             modifier = Modifier
-                .offset { IntOffset(screenLeft.roundToInt(), screenTop.roundToInt()) }
-                .size(cardWDp, cardHDp)
-                .graphicsLayer {
-                    val p = popProgress.value
-                    transformOrigin = TransformOrigin(pivotX, pivotY)
-                    val s = 0.22f + 0.78f * p
-                    scaleX = s
-                    scaleY = s
-                    alpha = (p * 1.35f).coerceIn(0f, 1f)
-                }
-                .shadow(20.dp, cardShape, ambientColor = Color.Black.copy(alpha = 0.22f), spotColor = Color.Black.copy(alpha = 0.24f))
+                .offset { IntOffset(leftPx.roundToInt(), topPx.roundToInt()) }
+                .size(with(density) { cardW.toDp() }, with(density) { cardH.toDp() })
+                .shadow(14.dp, cardShape)
                 .clip(cardShape)
-                .background(cardBg)
-                .border(1.dp, cardBorder, cardShape)
+                .background(cardFill)
+                .border(
+                    width = if (style == "outline") 2.dp else 1.dp,
+                    color = if (style == "outline") Color(color) else Color.Black.copy(alpha = 0.14f),
+                    shape = cardShape,
+                )
                 .clickable(
                     interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                     indication = null,
                 ) {},
         ) {
-            // Signature Notein colored top accent strip
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(3.5.dp)
-                    .background(accentColor),
-            )
-
-            // Single clean Notein top toolbar: [5 Color Dots] --- [< 1/N >] [Write] [Delete] [Close]
+            // Sticky header: Title + Type/Write + Fold + Done
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(headerBg)
-                    .pointerInput(edit.item.id) {
-                        detectDragGestures { change, dragAmount ->
-                            change.consume()
-                            dragOffsetX += dragAmount.x
-                            dragOffsetY += dragAmount.y
-                        }
-                    }
-                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                    .background(Color.Black.copy(alpha = 0.06f))
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                // 5 Notein Comment Color Swatches directly in the toolbar (1-tap color switch!)
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                ) {
-                    NoteinCommentColors.forEach { c ->
-                        val selected = color == c
-                        Box(
-                            modifier = Modifier
-                                .size(18.dp)
-                                .clip(CircleShape)
-                                .background(Color(c))
-                                .border(
-                                    width = if (selected) 2.2.dp else 1.dp,
-                                    color = if (selected) fgPrimary else Color.Black.copy(alpha = 0.14f),
-                                    shape = CircleShape,
-                                )
-                                .clickable {
-                                    color = c
-                                    persistLive(nextColor = c)
-                                },
-                        )
-                    }
-                }
-
-                // Right actions: Prev/Next comment arrows + Handwrite + Delete + Close
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    if (allRefs.size > 1 && currentCommentIndex >= 0) {
-                        Box(
-                            modifier = Modifier
-                                .size(26.dp)
-                                .clip(RoundedCornerShape(7.dp))
-                                .clickable {
-                                    persistLive()
-                                    vm.navigateSticky(-1)
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(Icons.Filled.ChevronLeft, contentDescription = "Previous comment", tint = fgSecondary, modifier = Modifier.size(18.dp))
-                        }
+                Box(modifier = Modifier.weight(1f)) {
+                    if (title.isBlank()) {
                         Text(
-                            "${currentCommentIndex + 1}/${allRefs.size}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = fgSecondary,
+                            "Title…",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = fgMuted,
                             fontWeight = FontWeight.Medium,
-                        )
-                        Box(
-                            modifier = Modifier
-                                .size(26.dp)
-                                .clip(RoundedCornerShape(7.dp))
-                                .clickable {
-                                    persistLive()
-                                    vm.navigateSticky(1)
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(Icons.Filled.ChevronRight, contentDescription = "Next comment", tint = fgSecondary, modifier = Modifier.size(18.dp))
-                        }
-                    }
-
-                    // Handwrite toggle (expands card on page for pen writing if desired)
-                    Box(
-                        modifier = Modifier
-                            .size(26.dp)
-                            .clip(RoundedCornerShape(7.dp))
-                            .clickable {
-                                collapsed = false
-                                vm.updateStickyInputMode(1)
-                                persistLive(nextCollapsed = false)
-                                handwritingMode = true
-                                hideStickyKeyboard()
-                                vm.tool = Tool.PEN
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(Icons.Outlined.Edit, contentDescription = "Handwrite on note", tint = fgSecondary, modifier = Modifier.size(15.dp))
-                    }
-
-                    // Delete comment
-                    Box(
-                        modifier = Modifier
-                            .size(26.dp)
-                            .clip(RoundedCornerShape(7.dp))
-                            .clickable {
-                                hideStickyKeyboard()
-                                vm.deleteSticky()
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete comment", tint = Color(0xFFEF4444), modifier = Modifier.size(16.dp))
-                    }
-
-                    // Close / Collapse back to pin
-                    Box(
-                        modifier = Modifier
-                            .size(26.dp)
-                            .clip(RoundedCornerShape(7.dp))
-                            .clickable { commitAndClose() },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(Icons.Outlined.Close, contentDescription = "Close comment", tint = fgSecondary, modifier = Modifier.size(16.dp))
-                    }
-                }
-            }
-
-            // Hairline divider
-            Box(Modifier.fillMaxWidth().height(1.dp).background(cardBorder))
-
-            // Scrollable Notein comment body + threaded replies
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                // Clean meta line (Page number + On-page toggle link)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(accentColor),
-                        )
-                        Text(
-                            "Page ${edit.page + 1}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = fgSecondary,
-                            fontWeight = FontWeight.Medium,
-                        )
-                    }
-                    Text(
-                        if (collapsed) "Pin on page" else "Collapse to pin",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ProButtonPalette.ElectricBlue,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable {
-                                collapsed = !collapsed
-                                persistLive(nextCollapsed = collapsed)
-                            }
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                    )
-                }
-
-                // Main comment text input (crisp neutral typography, zero clutter)
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 96.dp, max = 165.dp),
-                ) {
-                    AndroidView(
-                        modifier = Modifier.fillMaxSize(),
-                        factory = { ctx ->
-                            EditText(ctx).apply {
-                                background = null
-                                setPadding(0, 0, 0, 0)
-                                gravity = Gravity.TOP or Gravity.START
-                                inputType = InputType.TYPE_CLASS_TEXT or
-                                    InputType.TYPE_TEXT_FLAG_MULTI_LINE or
-                                    InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-                                isSingleLine = false
-                                isFocusable = true
-                                isFocusableInTouchMode = true
-                                if (Build.VERSION.SDK_INT >= 34) Api34EditTextHelper.enableAutoHandwriting(this)
-                                isCursorVisible = true
-                                isVerticalScrollBarEnabled = true
-                                hint = "Add a comment…"
-                                setHintTextColor(if (darkUi) 0xFF64748B.toInt() else 0xFF94A3B8.toInt())
-                                if (Build.VERSION.SDK_INT >= 29) {
-                                    val cursorW = (2f * ctx.resources.displayMetrics.density).roundToInt().coerceAtLeast(3)
-                                    Api29EditTextHelper.setCursor(this, cursorW, 0xFF3D6CF4.toInt())
-                                }
-                                setText(mainText)
-                                setSelection(mainText.length)
-                                setOnKeyListener { _, keyCode, event ->
-                                    if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
-                                    if (keyCode == KeyEvent.KEYCODE_ESCAPE) {
-                                        commitAndClose()
-                                        return@setOnKeyListener true
-                                    }
-                                    false
-                                }
-                                addTextChangedListener(object : TextWatcher {
-                                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-                                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
-                                    override fun afterTextChanged(s: Editable?) {
-                                        if (suppressWatcher) return
-                                        mainText = s?.toString() ?: ""
-                                    }
-                                })
-                                editTextRef = this
-                                val openIme = {
-                                    requestFocus()
-                                    setSelection(length())
-                                    if (!hasExternalKeyboard && mainText.isBlank()) {
-                                        keyboardController?.show()
-                                        val imm = ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-                                        imm?.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)
-                                    }
-                                }
-                                post { openIme() }
-                                postDelayed({ openIme() }, 90L)
-                            }
-                        },
-                        update = { et ->
-                            et.typeface = android.graphics.Typeface.SANS_SERIF
-                            et.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
-                            et.setTextColor(if (darkUi) 0xFFF1F5F9.toInt() else 0xFF1E293B.toInt())
-                            et.setHintTextColor(if (darkUi) 0xFF64748B.toInt() else 0xFF94A3B8.toInt())
-                            et.setLineSpacing(0f, 1.26f)
-                            if (et.text?.toString() != mainText) {
-                                suppressWatcher = true
-                                et.setText(mainText)
-                                et.setSelection(mainText.length.coerceAtLeast(0))
-                                suppressWatcher = false
-                            }
-                        },
-                    )
-                }
-
-                // Threaded replies (exact Notein reply thread style)
-                if (replies.isNotEmpty()) {
-                    Box(Modifier.fillMaxWidth().height(1.dp).background(cardBorder))
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        replies.forEachIndexed { idx, reply ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(headerBg)
-                                    .padding(horizontal = 10.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.Top,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .padding(top = 3.dp)
-                                        .width(2.5.dp)
-                                        .height(16.dp)
-                                        .clip(CircleShape)
-                                        .background(accentColor),
-                                )
-                                Text(
-                                    reply,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = fgPrimary,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Icon(
-                                    Icons.Outlined.Close,
-                                    contentDescription = "Remove reply",
-                                    tint = fgSecondary,
-                                    modifier = Modifier
-                                        .size(14.dp)
-                                        .clickable {
-                                            val next = replies.toMutableList().also { it.removeAt(idx) }
-                                            replies = next
-                                            val liveMain = editTextRef?.text?.toString() ?: mainText
-                                            persistLive(nextPages = listOf(liveMain) + next)
-                                        },
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Bottom Notein Reply Bar
-            Box(Modifier.fillMaxWidth().height(1.dp).background(cardBorder))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(headerBg)
-                    .padding(horizontal = 10.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(cardBg)
-                        .border(1.dp, cardBorder, RoundedCornerShape(10.dp))
-                        .padding(horizontal = 10.dp, vertical = 7.dp),
-                ) {
-                    if (replyDraft.isBlank()) {
-                        Text(
-                            "Reply…",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = fgSecondary,
                         )
                     }
                     BasicTextField(
-                        value = replyDraft,
-                        onValueChange = { replyDraft = it },
+                        value = title,
+                        onValueChange = { title = it },
                         singleLine = true,
-                        textStyle = MaterialTheme.typography.bodySmall.copy(color = fgPrimary),
-                        cursorBrush = androidx.compose.ui.graphics.SolidColor(ProButtonPalette.ElectricBlue),
+                        textStyle = MaterialTheme.typography.titleSmall.copy(
+                            color = fgColor,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        cursorBrush = androidx.compose.ui.graphics.SolidColor(fgColor),
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                val canSend = replyDraft.isNotBlank()
-                Box(
+                Icon(
+                    if (pinned) Icons.Outlined.Lock else Icons.Outlined.LockOpen,
+                    contentDescription = if (pinned) "Unlock" else "Lock",
+                    tint = if (pinned) Color(0xFFC2410C) else fgMuted,
                     modifier = Modifier
-                        .size(30.dp)
-                        .clip(CircleShape)
-                        .background(if (canSend) ProButtonPalette.ElectricBlue else cardBorder)
-                        .clickable(enabled = canSend) {
-                            val trimmed = replyDraft.trim()
-                            if (trimmed.isNotEmpty()) {
-                                val nextReplies = replies + trimmed
-                                replies = nextReplies
-                                replyDraft = ""
-                                val liveMain = editTextRef?.text?.toString() ?: mainText
-                                persistLive(nextPages = listOf(liveMain) + nextReplies)
-                            }
+                        .size(18.dp)
+                        .clickable {
+                            pinned = !pinned
+                            persistLive(nextPinned = pinned)
                         },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        Icons.Outlined.ArrowUpward,
-                        contentDescription = "Add reply",
-                        tint = if (canSend) Color.White else fgSecondary,
-                        modifier = Modifier.size(16.dp),
+                )
+                Icon(
+                    Icons.Outlined.UnfoldLess,
+                    contentDescription = "Fold sticky",
+                    tint = fgColor,
+                    modifier = Modifier
+                        .size(19.dp)
+                        .clickable { commitAndClose(forceCollapsed = true) },
+                )
+                Icon(
+                    Icons.Outlined.Check,
+                    contentDescription = "Done",
+                    tint = fgColor,
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clickable { commitAndClose() },
+                )
+            }
+
+            // Editable sticky body directly on the colored paper
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            ) {
+                AndroidView(
+                    modifier = Modifier.fillMaxSize(),
+                    factory = { ctx ->
+                        EditText(ctx).apply {
+                            background = null
+                            setPadding(0, 0, 0, 0)
+                            gravity = Gravity.TOP or Gravity.START
+                            inputType = InputType.TYPE_CLASS_TEXT or
+                                InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                                InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+                            isSingleLine = false
+                            isFocusable = true
+                            isFocusableInTouchMode = true
+                            if (Build.VERSION.SDK_INT >= 34) Api34EditTextHelper.enableAutoHandwriting(this)
+                            isCursorVisible = true
+                            isVerticalScrollBarEnabled = true
+                            hint = "Write a note…"
+                            setText(text)
+                            setSelection(text.length)
+                            setOnKeyListener { _, keyCode, event ->
+                                if (event.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_ESCAPE) {
+                                    commitAndClose()
+                                    return@setOnKeyListener true
+                                }
+                                false
+                            }
+                            addTextChangedListener(object : TextWatcher {
+                                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+                                override fun afterTextChanged(s: Editable?) {
+                                    if (suppressWatcher) return
+                                    text = s?.toString() ?: ""
+                                }
+                            })
+                            editTextRef = this
+                            val openIme = {
+                                requestFocus()
+                                setSelection(length())
+                                if (!hasExternalKeyboard) {
+                                    keyboardController?.show()
+                                    val imm = ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                                    imm?.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)
+                                }
+                            }
+                            post { openIme() }
+                            postDelayed({ openIme() }, 90L)
+                        }
+                    },
+                    update = { et ->
+                        et.typeface = StickyPagination.resolveTypeface(item.font)
+                        et.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                        et.setTextColor(fgArgb)
+                        et.setHintTextColor((fgArgb and 0x00FFFFFF) or (0x80 shl 24))
+                        et.setLineSpacing(0f, 1.18f)
+                        if (et.text?.toString() != text) {
+                            suppressWatcher = true
+                            et.setText(text)
+                            et.setSelection(text.length.coerceAtLeast(0))
+                            suppressWatcher = false
+                        }
+                    },
+                )
+            }
+        }
+
+        // Bottom compact sticky formatting bar above keyboard
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 8.dp)
+                .shadow(10.dp, RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(16.dp))
+                .background(barBg)
+                .border(1.dp, barBorder, RoundedCornerShape(16.dp))
+                .padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            // Row 1: Colors + Style chips
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
+                StickyColors.forEach { c ->
+                    val sel = color == c
+                    Box(
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .background(Color(c))
+                            .border(
+                                width = if (sel) 2.2.dp else 1.dp,
+                                color = if (sel) barFg else Color.Black.copy(alpha = 0.2f),
+                                shape = CircleShape,
+                            )
+                            .clickable {
+                                color = c
+                                persistLive(nextColor = c)
+                            },
                     )
+                }
+                Box(Modifier.width(1.dp).height(18.dp).background(barBorder))
+                listOf("classic" to "Plain", "lined" to "Lined", "grid" to "Grid", "dotted" to "Dots", "glass" to "Glass", "outline" to "Outline").forEach { (key, label) ->
+                    val sel = style == key
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (sel) ProButtonPalette.ElectricBlue.copy(alpha = 0.16f) else Color.Transparent)
+                            .border(1.dp, if (sel) ProButtonPalette.ElectricBlue else barBorder, RoundedCornerShape(8.dp))
+                            .clickable {
+                                style = key
+                                persistLive(nextStyle = key)
+                            }
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                    ) {
+                        Text(
+                            label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (sel) ProButtonPalette.ElectricBlue else barFg,
+                            fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+                        )
+                    }
+                }
+            }
+
+            // Row 2: Actions (Write on sticky, Checklist, Duplicate, Delete, Done)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable {
+                                vm.updateStickyInputMode(1)
+                                persistLive()
+                                handwritingMode = true
+                                hideStickyKeyboard()
+                                vm.tool = Tool.PEN
+                            }
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(Icons.Outlined.Edit, null, Modifier.size(15.dp), tint = barFg)
+                        Text("Write", style = MaterialTheme.typography.labelSmall, color = barFg, fontWeight = FontWeight.Medium)
+                    }
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { insertChecklistItem() }
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(Icons.Outlined.CheckBox, null, Modifier.size(15.dp), tint = barFg)
+                        Text("Checklist", style = MaterialTheme.typography.labelSmall, color = barFg, fontWeight = FontWeight.Medium)
+                    }
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable {
+                                persistLive()
+                                vm.duplicateSticky()
+                            }
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(Icons.Outlined.ContentCopy, null, Modifier.size(14.dp), tint = barFg)
+                        Text("Duplicate", style = MaterialTheme.typography.labelSmall, color = barFg, fontWeight = FontWeight.Medium)
+                    }
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    var confirmDeleteSticky by remember(edit.item.id) { mutableStateOf(false) }
+                    if (confirmDeleteSticky) {
+                        AppDialog(
+                            onDismissRequest = { confirmDeleteSticky = false },
+                            title = { Text("Delete sticky note?") },
+                            text = { Text("Remove this sticky note from the page?") },
+                            confirmButton = {
+                                TextButton(
+                                    onClick = {
+                                        confirmDeleteSticky = false
+                                        hideStickyKeyboard()
+                                        vm.deleteSticky()
+                                    },
+                                ) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { confirmDeleteSticky = false }) { Text("Cancel") }
+                            },
+                        )
+                    }
+                    Icon(
+                        Icons.Outlined.DeleteOutline,
+                        contentDescription = "Delete sticky",
+                        tint = Color(0xFFEF4444),
+                        modifier = Modifier
+                            .size(20.dp)
+                            .clickable {
+                                hideStickyKeyboard()
+                                confirmDeleteSticky = true
+                            },
+                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(ProButtonPalette.ElectricBlue)
+                            .clickable { commitAndClose() }
+                            .padding(horizontal = 12.dp, vertical = 5.dp),
+                    ) {
+                        Text("Done", style = MaterialTheme.typography.labelSmall, color = Color.White, fontWeight = FontWeight.SemiBold)
+                    }
                 }
             }
         }
@@ -2801,12 +2674,14 @@ private val TableAccentPalette = listOf(
 internal fun AddTableDialog(
     defaultColor: Int,
     onDismiss: () -> Unit,
-    onCreate: (rows: Int, cols: Int, headerRow: Boolean, color: Int) -> Unit,
+    onCreate: (rows: Int, cols: Int, headerRow: Boolean, color: Int, cells: List<String>) -> Unit,
 ) {
+    var selectedPresetId by remember { mutableStateOf("blank") }
     var rows by remember { mutableIntStateOf(4) }
     var cols by remember { mutableIntStateOf(3) }
     var headerRow by remember { mutableStateOf(true) }
     var color by remember { mutableIntStateOf(defaultColor) }
+    var presetCells by remember { mutableStateOf<List<String>>(emptyList()) }
     val accent = Color(color)
 
     AppDialog(
@@ -2820,8 +2695,25 @@ internal fun AddTableDialog(
         },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("PRESETS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    BUILT_IN_TABLE_PRESETS.forEach { preset ->
+                        com.pronotes.app.ui.AppChip(
+                            selected = selectedPresetId == preset.id,
+                            onClick = {
+                                selectedPresetId = preset.id
+                                rows = preset.rows
+                                cols = preset.cols
+                                headerRow = preset.headerRow
+                                color = preset.color
+                                presetCells = preset.cells
+                            },
+                            label = preset.label,
+                        )
+                    }
+                }
                 Text(
-                    "Works on both notebooks and PDFs. Write directly on cells with your pen or tap any cell to type with the keyboard.",
+                    "Works on both notebooks and PDFs. Write directly on cells with your pen or tap any cell to type.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -2850,14 +2742,24 @@ internal fun AddTableDialog(
                                 ),
                         ) {
                             repeat(previewCols) { c ->
+                                val cellPreview = presetCells.getOrNull(r * cols + c).orEmpty()
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
                                         .fillMaxSize()
-                                        .border(0.5.dp, accent.copy(alpha = 0.28f)),
+                                        .border(0.5.dp, accent.copy(alpha = 0.28f))
+                                        .padding(horizontal = 3.dp),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    if (isHdr) {
+                                    if (cellPreview.isNotBlank()) {
+                                        Text(
+                                            cellPreview,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = if (isHdr) FontWeight.Bold else FontWeight.Normal,
+                                            maxLines = 1,
+                                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isHdr) 0.9f else 0.72f),
+                                        )
+                                    } else if (isHdr) {
                                         Box(
                                             Modifier
                                                 .fillMaxWidth(0.5f)
@@ -2877,8 +2779,14 @@ internal fun AddTableDialog(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TableStepper("Rows", rows, 2, 14, Modifier.weight(1f)) { rows = it }
-                    TableStepper("Columns", cols, 2, 8, Modifier.weight(1f)) { cols = it }
+                    TableStepper("Rows", rows, 2, 14, Modifier.weight(1f)) {
+                        rows = it
+                        selectedPresetId = "custom"
+                    }
+                    TableStepper("Columns", cols, 2, 8, Modifier.weight(1f)) {
+                        cols = it
+                        selectedPresetId = "custom"
+                    }
                 }
                 // Header row toggle
                 Row(
@@ -2898,7 +2806,7 @@ internal fun AddTableDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onCreate(rows, cols, headerRow, color) }) {
+            TextButton(onClick = { onCreate(rows, cols, headerRow, color, presetCells) }) {
                 Text("Insert Table")
             }
         },

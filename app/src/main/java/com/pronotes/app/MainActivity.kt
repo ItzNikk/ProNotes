@@ -440,8 +440,18 @@ class MainActivity : ComponentActivity() {
                                             SettingsScreen(
                                                 onBack = { nav.popBackStack() },
                                                 onSupport = { nav.navigate("support") },
+                                                onOpenGuide = { nav.navigate("guide") { launchSingleTop = true } },
                                             )
                                         }
+                                    }
+                                    composable("guide") {
+                                        com.pronotes.app.ui.FeatureGuideScreen(
+                                            isBeginnerFlow = false,
+                                            onFinish = {
+                                                settingsStore.update { it.copy(featureGuideSeen = true) }
+                                                nav.popBackStack()
+                                            },
+                                        )
                                     }
                                 }
                             }
@@ -465,7 +475,7 @@ class MainActivity : ComponentActivity() {
                                             }
                                         },
                                     ) {
-                                        androidx.compose.material3.Text("Get Started")
+                                        androidx.compose.material3.Text("Continue to Guide")
                                     }
                                 },
                                 text = {
@@ -526,6 +536,13 @@ class MainActivity : ComponentActivity() {
                                             )
                                         }
                                     }
+                                },
+                            )
+                        } else if (currentSettings.onboardingDone && !currentSettings.featureGuideSeen && !showPostUpdateWelcome) {
+                            com.pronotes.app.ui.FeatureGuideScreen(
+                                isBeginnerFlow = true,
+                                onFinish = {
+                                    settingsStore.update { it.copy(featureGuideSeen = true) }
                                 },
                             )
                         } else if (showPostUpdateWelcome) {

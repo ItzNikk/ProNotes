@@ -167,9 +167,11 @@ fun SelectionMenu(
     }
     val fg = MaterialTheme.colorScheme.onSurface
     val mutedFg = MaterialTheme.colorScheme.onSurfaceVariant
+    val darkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     val density = LocalDensity.current.density
     val reduceEffects = LocalReduceEffects.current
-    val maxMenuW = if (areaSize.width > 0) (areaSize.width / density - 24f).coerceAtLeast(220f).dp else 560.dp
+    val maxMenuW = if (areaSize.width > 0) (areaSize.width / density - 24f).coerceAtLeast(220f).dp else 580.dp
 
     val cutLabel = stringResource(R.string.selection_cut)
     val copyLabel = stringResource(R.string.selection_copy)
@@ -182,15 +184,26 @@ fun SelectionMenu(
         vm.pages.getOrNull(vm.selectionPage)?.items?.any { it.id in vm.selection && it is InkItem } == true
     }
     val hasClipboard = vm.hasAnyClipboardContent()
+    val quickRecolorDots = remember {
+        listOf(
+            0xFF18181B.toInt(),
+            0xFF2563EB.toInt(),
+            0xFFDC2626.toInt(),
+            0xFF16A34A.toInt(),
+            0xFF7C3AED.toInt(),
+        )
+    }
+
+    fun tick() = haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
 
     AppSurface(
         role = SurfaceRole.Chrome,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
+        containerColor = if (darkTheme) Color(0xF7141822) else Color(0xF8FFFFFF),
         contentColor = fg,
-        shape = appPillShape(),
-        borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-        shadowElevation = if (reduceEffects) 0.dp else 10.dp,
-        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+        shape = RoundedCornerShape(22.dp),
+        borderColor = if (darkTheme) Color.Black else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+        shadowElevation = if (reduceEffects) 0.dp else 14.dp,
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
         modifier = Modifier.widthIn(max = maxMenuW),
     ) {
         CompositionLocalProvider(LocalContentColor provides fg) {
@@ -202,38 +215,51 @@ fun SelectionMenu(
                 if (editableText != null) {
                     SelectionActionIcon(
                         label = "Edit text",
-                        onClick = { vm.openInlineTextBox(vm.selectionPage, editableText.x, editableText.y, editableText) },
+                        onClick = {
+                            tick()
+                            vm.openInlineTextBox(vm.selectionPage, editableText.x, editableText.y, editableText)
+                        },
                     ) {
                         Icon(Icons.Outlined.Keyboard, contentDescription = null, Modifier.size(20.dp), tint = ProButtonPalette.Emerald)
                     }
                 }
                 SelectionActionIcon(
                     label = if (transformEnabled) "Done resizing" else "Resize & rotate",
-                    onClick = onToggleTransform,
+                    onClick = {
+                        tick()
+                        onToggleTransform()
+                    },
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(if (transformEnabled) ProButtonPalette.ElectricBlue else Color.Transparent),
+                            .height(34.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (transformEnabled) ProButtonPalette.ElectricBlue else fg.copy(alpha = 0.06f))
+                            .padding(horizontal = if (transformEnabled) 10.dp else 7.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        com.pronotes.app.ui.TransformSelectionIcon(
-                            tint = if (transformEnabled) Color.White else fg,
-                            modifier = Modifier.size(20.dp),
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            com.pronotes.app.ui.TransformSelectionIcon(
+                                tint = if (transformEnabled) Color.White else fg,
+                                modifier = Modifier.size(19.dp),
+                            )
+                            if (transformEnabled) {
+                                Text("Done", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = Color.White)
+                            }
+                        }
                     }
                 }
-                SelectionActionIcon(label = cutLabel, onClick = vm::cutSelection) {
+                SelectionActionIcon(label = cutLabel, onClick = { tick(); vm.cutSelection() }) {
                     Icon(Icons.Outlined.ContentCut, contentDescription = null, Modifier.size(19.dp), tint = fg)
                 }
-                SelectionActionIcon(label = copyLabel, onClick = vm::copySelection) {
+                SelectionActionIcon(label = copyLabel, onClick = { tick(); vm.copySelection() }) {
                     Icon(Icons.Outlined.ContentCopy, contentDescription = null, Modifier.size(19.dp), tint = fg)
                 }
                 if (hasClipboard) {
                     SelectionActionIcon(
                         label = "Paste",
                         onClick = {
+                            tick()
                             val r = vm.selectionUnion()
                             val px = (r?.right ?: 160f) + 24f
                             val py = r?.top ?: 160f
@@ -243,18 +269,39 @@ fun SelectionMenu(
                         Icon(Icons.Outlined.ContentPaste, contentDescription = null, Modifier.size(19.dp), tint = fg)
                     }
                 }
-                SelectionActionIcon(label = dupLabel, onClick = onDuplicate) {
+                SelectionActionIcon(label = dupLabel, onClick = { tick(); onDuplicate() }) {
                     Icon(Icons.Outlined.ControlPointDuplicate, contentDescription = null, Modifier.size(19.dp), tint = fg)
                 }
-                Box(Modifier.padding(horizontal = 2.dp).width(1.dp).height(20.dp).background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)))
-                SelectionActionIcon(label = colourLabel, onClick = { colors = true }) {
+                Box(Modifier.padding(horizontal = 3.dp).width(1.dp).height(20.dp).background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                ) {
+                    quickRecolorDots.forEach { argb ->
+                        val dotInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                        Box(
+                            modifier = Modifier
+                                .size(20.dp)
+                                .tactilePressScale(dotInteraction, pressedScale = 0.84f)
+                                .clip(CircleShape)
+                                .background(Color(argb))
+                                .border(1.2.dp, fg.copy(alpha = 0.22f), CircleShape)
+                                .clickable(interactionSource = dotInteraction, indication = null) {
+                                    tick()
+                                    onColor(argb)
+                                },
+                        )
+                    }
+                }
+                SelectionActionIcon(label = colourLabel, onClick = { tick(); colors = true }) {
                     Icon(Icons.Outlined.Palette, contentDescription = null, Modifier.size(19.dp), tint = fg)
                 }
-                SelectionActionIcon(label = "Font", onClick = { fontPickerOpen = true }) {
+                SelectionActionIcon(label = "Font", onClick = { tick(); fontPickerOpen = true }) {
                     Icon(Icons.Outlined.FontDownload, contentDescription = null, Modifier.size(19.dp), tint = ProButtonPalette.ElectricBlue)
                 }
                 if (hasInkSelected) {
-                    SelectionActionIcon(label = "Convert to text", onClick = { vm.convertSelectionToText(onConvertToText) }) {
+                    SelectionActionIcon(label = "Convert to text", onClick = { tick(); vm.convertSelectionToText(onConvertToText) }) {
                         Icon(Icons.Outlined.TextFields, contentDescription = null, Modifier.size(19.dp), tint = ProButtonPalette.ElectricBlue)
                     }
                 }
@@ -534,6 +581,7 @@ fun QuickActionsOverlay(
     visible: Boolean = true,
     onOpenToolSettings: (Tool) -> Unit,
     onAddTable: () -> Unit = {},
+    onAddDiagram: () -> Unit = {},
     onAddWebPage: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
@@ -654,21 +702,21 @@ fun QuickActionsOverlay(
             List(quickNibs.size) { i -> start + i * step }
         }
         QuickArcMode.MORE_TOOLS -> {
-            // 4 extra tools + Table + Web Page + Keyboard = 7 crisp slots
-            val count = extraTools.size + 3
-            val start = 148f
-            val step = 16.5f
+            // 4 extra tools + Table + Diagram + Web Page + Keyboard = 8 crisp slots
+            val count = extraTools.size + 4
+            val start = 144f
+            val step = 15.2f
             List(count) { i -> start + i * step }
         }
     }
     val (outerDrawStart, outerDrawEnd) = arcRange(outerAngles.first(), outerAngles.last())
 
     val scheme = MaterialTheme.colorScheme
-    val arcSurface = scheme.surface
-    val arcBorder = scheme.outlineVariant.copy(alpha = 0.65f)
+    val arcSurface = if (darkTheme) Color(0xF6131722) else Color(0xFAFFFFFF)
+    val arcBorder = if (darkTheme) Color.Black else scheme.outlineVariant.copy(alpha = 0.72f)
     val arcFg = scheme.onSurface
     val arcMuted = arcFg.copy(alpha = 0.30f)
-    val activeHalo = scheme.primary.copy(alpha = if (darkTheme) 0.28f else 0.16f)
+    val activeHalo = scheme.primary.copy(alpha = if (darkTheme) 0.30f else 0.18f)
 
     val undoDesc = stringResource(R.string.toolbar_undo)
     val redoDesc = stringResource(R.string.toolbar_redo)
@@ -794,22 +842,25 @@ fun QuickActionsOverlay(
             }
 
             // -------- Center Hub Pill at stylus pivot --------
+            val hubInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
             Box(
                 modifier = Modifier
                     .offset {
-                        val wPx = (116f * density).roundToInt()
-                        val hPx = (32f * density).roundToInt()
+                        val wPx = (126f * density).roundToInt()
+                        val hPx = (34f * density).roundToInt()
                         IntOffset(
                             x = (pivotX - wPx / 2f).roundToInt().coerceIn(4, (canvasWPx - wPx - 4).coerceAtLeast(4)),
                             y = (pivotY - hPx / 2f).roundToInt().coerceIn(4, (canvasHPx - hPx - 4).coerceAtLeast(4)),
                         )
                     }
-                    .width(116.dp)
-                    .height(32.dp)
+                    .width(126.dp)
+                    .height(34.dp)
+                    .tactilePressScale(hubInteraction, pressedScale = 0.92f)
                     .clip(CircleShape)
-                    .background(arcSurface.copy(alpha = 0.96f))
-                    .border(1.dp, arcBorder, CircleShape)
-                    .clickable(role = Role.Button, onClickLabel = "Close quick actions") {
+                    .background(arcSurface)
+                    .border(1.2.dp, if (outerMode != QuickArcMode.ACTIONS) ProButtonPalette.ElectricBlue.copy(alpha = 0.65f) else arcBorder, CircleShape)
+                    .clickable(interactionSource = hubInteraction, indication = null, role = Role.Button, onClickLabel = "Close quick actions") {
+                        haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                         if (outerMode != QuickArcMode.ACTIONS) outerMode = QuickArcMode.ACTIONS else onDismiss()
                     },
                 contentAlignment = Alignment.Center,
@@ -821,14 +872,15 @@ fun QuickActionsOverlay(
                 ) {
                     Box(
                         Modifier
-                            .size(9.dp)
+                            .size(10.dp)
                             .clip(CircleShape)
-                            .background(activeColor),
+                            .background(activeColor)
+                            .border(1.dp, arcFg.copy(alpha = 0.25f), CircleShape),
                     )
                     Text(
                         text = hubText,
                         style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
                         color = arcFg,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -1182,6 +1234,7 @@ fun QuickActionsOverlay(
                         selected = false,
                         selectedBg = activeHalo,
                         onClick = {
+                            haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                             onDismiss()
                             onAddTable()
                         },
@@ -1193,14 +1246,34 @@ fun QuickActionsOverlay(
                             tint = ProButtonPalette.Emerald,
                         )
                     }
-                    // Live Web Page shortcut
+                    // Diagram & Chart shortcut
                     ArcSlotButton(
                         center = polarPos(outerRadiusPx, outerAngles[extraTools.size + 1]),
+                        label = "Insert diagram",
+                        enabled = true,
+                        selected = false,
+                        selectedBg = activeHalo,
+                        onClick = {
+                            haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                            onDismiss()
+                            onAddDiagram()
+                        },
+                    ) {
+                        ProIconView(
+                            icon = ProIcon.DIAGRAM,
+                            tint = Color(0xFF8B5CF6),
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    // Live Web Page shortcut
+                    ArcSlotButton(
+                        center = polarPos(outerRadiusPx, outerAngles[extraTools.size + 2]),
                         label = "Add web page",
                         enabled = true,
                         selected = false,
                         selectedBg = activeHalo,
                         onClick = {
+                            haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                             onDismiss()
                             onAddWebPage()
                         },
@@ -1214,12 +1287,13 @@ fun QuickActionsOverlay(
                     }
                     // Keyboard Mode shortcut
                     ArcSlotButton(
-                        center = polarPos(outerRadiusPx, outerAngles[extraTools.size + 2]),
+                        center = polarPos(outerRadiusPx, outerAngles[extraTools.size + 3]),
                         label = "Keyboard mode",
                         enabled = true,
                         selected = vm.keyboardMode,
                         selectedBg = activeHalo,
                         onClick = {
+                            haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                             vm.toggleKeyboardMode()
                             onDismiss()
                         },

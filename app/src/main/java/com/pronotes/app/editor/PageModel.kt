@@ -200,8 +200,7 @@ data class StickyItem(
     fun allText(): String = resolvedPages().filter { it.isNotBlank() }.joinToString("\n\n")
 
     companion object {
-        /** Compact Notein comment-bubble pin size in page-world units so pins sit cleanly beside text. */
-        const val COLLAPSED_SIZE = 42f
+        const val COLLAPSED_SIZE = 74f
     }
 }
 
@@ -327,6 +326,36 @@ data class TableItem(
         val row = (((py - y) / h.coerceAtLeast(1f)) * rows).toInt().coerceIn(0, rows - 1)
         return row to col
     }
+}
+
+enum class DiagramKind(val label: String) {
+    BAR("Bar Chart"),
+    LINE("Line Graph"),
+    PIE("Pie / Donut"),
+    FLOWCHART("Flowchart"),
+    VENN("Venn Diagram"),
+    TIMELINE("Timeline"),
+}
+
+/** Vector chart or diagram placed directly on a page; tap to edit values, labels, type, or accent colour. */
+@Immutable
+data class DiagramItem(
+    override val id: Long,
+    val x: Float,
+    val y: Float,
+    val w: Float = 640f,
+    val h: Float = 380f,
+    val kind: DiagramKind = DiagramKind.BAR,
+    val title: String = "",
+    val labels: List<String> = listOf("Q1", "Q2", "Q3", "Q4"),
+    val values: List<Float> = listOf(38f, 64f, 52f, 88f),
+    val color: Int = 0xFF2563EB.toInt(),
+    val rot: Float = 0f,
+) : PageItem {
+    val raw: RectF get() = RectF(x, y, x + w, y + h)
+    override val bounds: RectF get() = rotatedBounds(raw, rot)
+    override fun translated(dx: Float, dy: Float): PageItem = copy(x = x + dx, y = y + dy)
+    override fun withId(newId: Long): PageItem = copy(id = newId)
 }
 
 @Immutable
@@ -459,6 +488,7 @@ fun PageItem.transformed(m: android.graphics.Matrix, s: Float, deg: Float): Page
         is WebLinkItem -> { val (cx, cy) = movedCenter(raw); val nw = (w * s).coerceIn(220f, 1400f); val nh = (h * s).coerceIn(if (embedded) 180f else 96f, if (embedded) 1400f else 480f); copy(x = cx - nw / 2f, y = cy - nh / 2f, w = nw, h = nh, rot = (rot + deg) % 360f) }
         is WriteBoxItem -> { val (cx, cy) = movedCenter(raw); val nw = (w * s).coerceIn(220f, 1200f); val nh = (h * s).coerceIn(120f, 960f); copy(x = cx - nw / 2f, y = cy - nh / 2f, w = nw, h = nh, rot = (rot + deg) % 360f) }
         is TableItem -> { val (cx, cy) = movedCenter(raw); val nw = (w * s).coerceIn(200f, 1600f); val nh = (h * s).coerceIn(100f, 1600f); copy(x = cx - nw / 2f, y = cy - nh / 2f, w = nw, h = nh, rot = (rot + deg) % 360f) }
+        is DiagramItem -> { val (cx, cy) = movedCenter(raw); val nw = (w * s).coerceIn(240f, 1600f); val nh = (h * s).coerceIn(180f, 1400f); copy(x = cx - nw / 2f, y = cy - nh / 2f, w = nw, h = nh, rot = (rot + deg) % 360f) }
         is TapeItem -> if (pts != null) {
             val abs = FloatArray(pts.size) { i -> pts[i] + if (i % 2 == 0) x else y }
             m.mapPoints(abs)
@@ -558,6 +588,12 @@ fun PageItem.stretched(oldBox: RectF, newBox: RectF): PageItem {
             val (cx, cy) = mapPt(raw.centerX(), raw.centerY())
             val nw = (w * sx).coerceIn(200f, 1800f)
             val nh = (h * sy).coerceIn(100f, 1800f)
+            copy(x = cx - nw / 2f, y = cy - nh / 2f, w = nw, h = nh)
+        }
+        is DiagramItem -> {
+            val (cx, cy) = mapPt(raw.centerX(), raw.centerY())
+            val nw = (w * sx).coerceIn(240f, 1800f)
+            val nh = (h * sy).coerceIn(180f, 1600f)
             copy(x = cx - nw / 2f, y = cy - nh / 2f, w = nw, h = nh)
         }
         is TapeItem -> if (pts != null) {

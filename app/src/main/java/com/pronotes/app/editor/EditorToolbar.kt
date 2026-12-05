@@ -144,6 +144,8 @@ fun toolDisplayName(t: Tool): String {
         Tool.TAPE -> s.toolTape
         Tool.STICKER -> s.toolSticker
         Tool.LASER -> s.toolLaser
+        Tool.TABLE -> "Table"
+        Tool.DIAGRAM -> "Diagram"
     }
 }
 
@@ -195,7 +197,7 @@ fun AdaptiveFixedToolbar(
             horizontal = if (isVertical) 6.dp else 12.dp,
             vertical = if (isVertical) 8.dp else 5.dp,
         ),
-        modifier = modifier.craftElement("Drawing toolbar")
+        modifier = modifier.craftElement("Drawing toolbar", isContainer = true)
             .then(if (isVertical) Modifier.fillMaxHeight().width(68.dp) else Modifier.fillMaxWidth()),
     ) {
         BoxWithConstraints(
@@ -404,7 +406,7 @@ private fun StudioHairline(vertical: Boolean, color: Color) {
 
 private fun toolHasInlineOptions(t: Tool): Boolean = when (t) {
     Tool.PEN, Tool.CRAYON, Tool.AUTO_TEXT, Tool.HIGHLIGHTER, Tool.SHAPE, Tool.ERASER, Tool.LASSO, Tool.TEXT,
-    Tool.TAPE, Tool.STICKY, Tool.WEBLINK, Tool.MINDMAP,
+    Tool.TAPE, Tool.STICKY, Tool.WEBLINK, Tool.MINDMAP, Tool.TABLE, Tool.DIAGRAM,
     -> true
     else -> false
 }
@@ -504,7 +506,7 @@ fun FloatingToolbarPill(
             horizontal = if (isVertical) 5.dp else 8.dp,
             vertical = if (isVertical) 6.dp else 5.dp,
         ),
-        modifier = modifier.craftElement("Drawing toolbar")
+        modifier = modifier.craftElement("Drawing toolbar", isContainer = true)
             .then(if (isVertical) Modifier.width(66.dp) else Modifier.widthIn(max = maxDockW))
             .then(if (isVertical) Modifier.heightIn(max = maxDockH) else Modifier.heightIn(min = 56.dp, max = 68.dp))
             .graphicsLayer { alpha = overlayFade() },
@@ -1013,12 +1015,14 @@ fun ToolButton(
             Tool.TAPE -> vm.tapeColor
             Tool.STICKY -> vm.stickyColor
             Tool.WEBLINK -> vm.webLinkColor
+            Tool.TABLE -> vm.tableColor
+            Tool.DIAGRAM -> vm.diagramColor
             Tool.LASER -> settings.laserColor
             Tool.TEXT -> vm.textColor ?: vm.penStyle.color
             else -> vm.penStyle.color
         },
     )
-    val hasColorBar = t in setOf(Tool.PEN, Tool.CRAYON, Tool.AUTO_TEXT, Tool.HIGHLIGHTER, Tool.SHAPE, Tool.TEXT, Tool.TAPE, Tool.STICKY, Tool.WEBLINK, Tool.MINDMAP, Tool.LASER)
+    val hasColorBar = t in setOf(Tool.PEN, Tool.CRAYON, Tool.AUTO_TEXT, Tool.HIGHLIGHTER, Tool.SHAPE, Tool.TEXT, Tool.TAPE, Tool.STICKY, Tool.WEBLINK, Tool.MINDMAP, Tool.LASER, Tool.TABLE, Tool.DIAGRAM)
     val accent = if (hasColorBar) {
         // Ensure near-black ink reads brightly on the pure black toolbar in both themes
         if (ink.luminance() < 0.08f) Color(0xFF93C5FD) else ink
@@ -1410,6 +1414,9 @@ fun ToolOptions(
                                 ShapeKind.RECT,
                                 ShapeKind.ELLIPSE,
                                 ShapeKind.TRIANGLE,
+                                ShapeKind.HEART,
+                                ShapeKind.CLOUD,
+                                ShapeKind.CLOUD_BORDER,
                             )
                             val idx = quickKinds.indexOf(vm.shapeKind)
                             vm.shapeKind = quickKinds[(idx + 1) % quickKinds.size]
@@ -1555,6 +1562,55 @@ fun ToolOptions(
                         ) { vm.moveMindSubtree = !vm.moveMindSubtree }
                         StudioQuickChip("Cards", active = false, accent = ProButtonPalette.Violet, fg = dockFg, darkDock = darkDock) {
                             vm.flashcardsFromMindMap()
+                        }
+                    }
+                }
+                t == Tool.TABLE -> {
+                    if (!vertical) {
+                        BUILT_IN_TABLE_PRESETS.take(4).forEach { preset ->
+                            StudioQuickChip(
+                                label = preset.label,
+                                active = false,
+                                accent = Color(preset.color),
+                                fg = dockFg,
+                                darkDock = darkDock,
+                            ) {
+                                vm.insertTable(
+                                    rows = preset.rows,
+                                    cols = preset.cols,
+                                    headerRow = preset.headerRow,
+                                    color = preset.color,
+                                    initialCells = preset.cells,
+                                    openEditorAfter = false,
+                                )
+                            }
+                        }
+                        StudioQuickChip("Custom…", active = true, accent = Color(vm.tableColor), fg = dockFg, darkDock = darkDock) {
+                            vm.openAddTable()
+                        }
+                    }
+                }
+                t == Tool.DIAGRAM -> {
+                    if (!vertical) {
+                        BUILT_IN_DIAGRAM_PRESETS.take(4).forEach { preset ->
+                            StudioQuickChip(
+                                label = preset.kind.label,
+                                active = false,
+                                accent = Color(preset.color),
+                                fg = dockFg,
+                                darkDock = darkDock,
+                            ) {
+                                vm.insertDiagram(
+                                    kind = preset.kind,
+                                    title = preset.title,
+                                    labels = preset.labels,
+                                    values = preset.values,
+                                    color = preset.color,
+                                )
+                            }
+                        }
+                        StudioQuickChip("Builder…", active = true, accent = Color(vm.diagramColor), fg = dockFg, darkDock = darkDock) {
+                            vm.openAddDiagram()
                         }
                     }
                 }

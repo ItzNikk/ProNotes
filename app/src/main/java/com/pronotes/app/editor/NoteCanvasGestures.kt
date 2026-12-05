@@ -132,8 +132,8 @@ internal fun NoteCanvasView.handleFingers(e: MotionEvent, action: Int) {
                     host.onZoom((newScale / gestureFit * 100f).toInt())
                     val (fx, fy) = toDoc(cx, cy)
                     scale = newScale
-                    transX = cx - fx * scale
-                    transY = cy - fy * scale
+                    transX = cx - fx * effScaleX
+                    transY = cy - fy * effScaleY
                 }
             }
             var dx = cx - panLastX
@@ -293,9 +293,8 @@ internal fun NoteCanvasView.handleFingers(e: MotionEvent, action: Int) {
                     findStickyChecklistLine(taskSticky, lx, ly)
                 } else null
                 if (taskSticky != null && taskSticky.collapsed) {
-                    // 1-tap on a compact Notein pin opens the sleek floating pop-up note card immediately!
                     buzz(HapticFeedbackConstants.CLOCK_TICK)
-                    host.onStickyTap(pi, lx, ly, taskSticky)
+                    host.onStickyToggleCollapse(pi, taskSticky)
                     lastTapTime = 0L
                     null
                 } else if (taskSticky != null && hitCollapse) {
@@ -382,10 +381,23 @@ internal fun NoteCanvasView.handleFingers(e: MotionEvent, action: Int) {
                         if (hitTable != null) {
                             val (r, c) = hitTable.cellAt(lx, ly) ?: (0 to 0)
                             buzz(HapticFeedbackConstants.CLOCK_TICK)
+                            layer.pulseTouch(e.x, e.y, hitTable.color)
                             lastTapTime = 0L
                             host.onTableTap(pi, hitTable, r, c)
-                        } else if (host.isKeyboardMode()) {
-                            host.onPageTap(pi, lx, ly)
+                        } else {
+                            val hitDiagram = if (!readOnly) {
+                                pages.getOrNull(pi)?.items?.filterIsInstance<DiagramItem>()?.lastOrNull { d ->
+                                    d.bounds.contains(lx, ly)
+                                }
+                            } else null
+                            if (hitDiagram != null) {
+                                buzz(HapticFeedbackConstants.CLOCK_TICK)
+                                layer.pulseTouch(e.x, e.y, hitDiagram.color)
+                                lastTapTime = 0L
+                                host.onDiagramTap(pi, hitDiagram)
+                            } else if (host.isKeyboardMode()) {
+                                host.onPageTap(pi, lx, ly)
+                            }
                         }
                     }
                 }
@@ -470,10 +482,11 @@ internal fun NoteCanvasView.releaseFling(pulled: Boolean) {
             postInvalidateOnAnimation()
             return
         }
-        val ch = docH * scale
+        val pad = if (isFullPageMode) 0f else 24f * density
+        val ch = docH * effScaleY
         scroller.fling(
             transX.toInt(), transY.toInt(), (vx * 0.72f).toInt(), (vy * 0.85f).toInt(), lo.toInt(), hi.toInt(),
-            min(0f, height - ch - 24f * density).toInt(), (24f * density).toInt(),
+            min(0f, height - ch - pad).toInt(), pad.toInt(),
         )
         postInvalidateOnAnimation()
         return
@@ -496,12 +509,13 @@ internal fun NoteCanvasView.releaseFling(pulled: Boolean) {
         animateToPage(target, animate = true, velocityX = if (target == start) 0f else vx, fitTargetScale = true)
         return
     }
-    val cw = docW * scale
-    val ch = docH * scale
+    val pad = if (isFullPageMode) 0f else 24f * density
+    val cw = docW * effScaleX
+    val ch = docH * effScaleY
     scroller.fling(
         transX.toInt(), transY.toInt(), vx.toInt(), vy.toInt(),
-        min(0f, width - cw - 24f * density).toInt(), (24f * density).toInt(),
-        min(0f, height - ch - 24f * density).toInt(), (24f * density).toInt(),
+        min(0f, width - cw - pad).toInt(), pad.toInt(),
+        min(0f, height - ch - pad).toInt(), pad.toInt(),
     )
     clamp()
     updateMatrix()
@@ -528,8 +542,8 @@ internal fun NoteCanvasView.settleAfterPinch() {
         scale < gestureFit -> {
             val (fx, fy) = toDoc(width / 2f, height / 2f)
             scale = gestureFit
-            transX = width / 2f - fx * scale
-            transY = height / 2f - fy * scale
+            transX = width / 2f - fx * effScaleX
+            transY = height / 2f - fy * effScaleY
             clamp()
         }
         else -> {
@@ -572,8 +586,8 @@ internal fun NoteCanvasView.toggleZoom(x: Float, y: Float) {
     val (fx, fy) = toDoc(x, y)
     if (zoomIn) {
         scale = fit * 2f
-        transX = x - fx * scale
-        transY = y - fy * scale
+        transX = x - fx * effScaleX
+        transY = y - fy * effScaleY
         clamp()
     } else {
         scale = fit
@@ -582,8 +596,8 @@ internal fun NoteCanvasView.toggleZoom(x: Float, y: Float) {
             transX = (width - p.width * scale) / 2f - ox(page) * scale
             transY = (height - p.height * scale) / 2f - oy(page) * scale
         } else if (settings.scroll == ScrollDirection.VERTICAL) {
-            transY = y - fy * scale
-            transX = (width - docW * scale) / 2f
+            transY = y - fy * effScaleY
+            transX = (width - docW * effScaleX) / 2f
             clamp()
         } else {
             centerOn(page)

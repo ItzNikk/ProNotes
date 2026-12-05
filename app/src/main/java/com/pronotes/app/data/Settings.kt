@@ -85,6 +85,7 @@ enum class PenClickDelay(val label: String, val ms: Long) { QUICK("Quick", 450),
 enum class EraserMode(val label: String) { STROKE("Whole stroke"), PIXEL("Pixel") }
 enum class ScribbleSensitivity(val label: String) { GENTLE("Gentle"), BALANCED("Balanced"), INSTANT("Instant") }
 enum class HighlighterMode(val label: String) { FREEHAND("Freehand"), AUTO("Auto-straighten"), STRAIGHT("Always straight") }
+enum class LaserMode(val label: String) { TRAIL("Trail"), DOT("Dot pointer") }
 enum class LassoMode(val label: String) { FREEFORM("Freeform"), RECT("Rectangle") }
 enum class ThemeMode(val label: String) { SYSTEM("System"), LIGHT("Light"), DARK("Dark") }
 enum class AppFont(val label: String) { MODERN_SANS("Modern Sans"), EDITORIAL_SERIF("Editorial Serif"), STUDIO_MONO("Studio Mono"), ROUNDED("Soft Rounded") }
@@ -388,6 +389,7 @@ data class AppSettings(
     val doubleTapZoom: Boolean = true,
     // pages
     val scroll: ScrollDirection = ScrollDirection.HORIZONTAL,
+    val fullPageMode: Boolean = false,
     val pullToAddPage: Boolean = true,
     val paperTint: PaperTint = PaperTint.WHITE,
     val defaultPaper: PaperStyle = PaperStyle.RULED,
@@ -452,6 +454,8 @@ data class AppSettings(
     val highlighterIgnoreTilt: Boolean = false,
     val laserSeconds: Float = 3f,
     val laserColor: Int = 0xFFFF1744.toInt(),
+    val laserMode: LaserMode = LaserMode.TRAIL,
+    val featureGuideSeen: Boolean = false,
     /** Highlighter ink opacity, 0.3 to 0.9. Text stays on top thanks to blending. */
     val highlighterOpacity: Float = 0.65f,
     val lassoAfterShape: Boolean = false,
@@ -680,6 +684,7 @@ class SettingsStore private constructor(context: Context, file: String = "settin
             fingerTapUndo = b("fingerTapUndo", d.fingerTapUndo),
             doubleTapZoom = b("doubleTapZoom", d.doubleTapZoom),
             scroll = enumOf("scroll", d.scroll),
+            fullPageMode = b("fullPageMode", d.fullPageMode),
             pullToAddPage = b("pullToAdd", d.pullToAddPage),
             paperTint = enumOf("paperTint", d.paperTint),
             defaultPaper = enumOf("defaultPaper", d.defaultPaper),
@@ -768,6 +773,13 @@ class SettingsStore private constructor(context: Context, file: String = "settin
             highlighterMode = if (!prefs.contains("hlMode") && legacyStraight) HighlighterMode.STRAIGHT else enumOf("hlMode", d.highlighterMode),
             laserSeconds = prefs.getFloat("laserSeconds", d.laserSeconds),
             laserColor = prefs.getInt("laserColor", d.laserColor),
+            laserMode = enumOf("laserMode", d.laserMode),
+            featureGuideSeen = if (prefs.contains("featureGuideSeen")) {
+                b("featureGuideSeen", d.featureGuideSeen)
+            } else {
+                // Existing active users who completed onboarding don't get forced; beginners always see it.
+                b("onboardingDone", d.onboardingDone)
+            },
             highlighterOpacity = prefs.getFloat("hlOpacity2", d.highlighterOpacity),
             lassoAfterShape = b("lassoAfterShape", d.lassoAfterShape),
             lassoMode = enumOf("lassoMode", d.lassoMode),
@@ -852,6 +864,7 @@ class SettingsStore private constructor(context: Context, file: String = "settin
         putB("fingerTapUndo", prev.fingerTapUndo, s.fingerTapUndo)
         putB("doubleTapZoom", prev.doubleTapZoom, s.doubleTapZoom)
         putS("scroll", prev.scroll.name, s.scroll.name)
+        putB("fullPageMode", prev.fullPageMode, s.fullPageMode)
         putB("pullToAdd", prev.pullToAddPage, s.pullToAddPage)
         putS("paperTint", prev.paperTint.name, s.paperTint.name)
         putS("defaultPaper", prev.defaultPaper.name, s.defaultPaper.name)
@@ -941,6 +954,8 @@ class SettingsStore private constructor(context: Context, file: String = "settin
         putS("hlMode", prev.highlighterMode.name, s.highlighterMode.name)
         putF("laserSeconds", prev.laserSeconds, s.laserSeconds)
         putI("laserColor", prev.laserColor, s.laserColor)
+        putS("laserMode", prev.laserMode.name, s.laserMode.name)
+        putB("featureGuideSeen", prev.featureGuideSeen, s.featureGuideSeen)
         putF("hlOpacity2", prev.highlighterOpacity, s.highlighterOpacity)
         putB("lassoAfterShape", prev.lassoAfterShape, s.lassoAfterShape)
         putS("lassoMode", prev.lassoMode.name, s.lassoMode.name)

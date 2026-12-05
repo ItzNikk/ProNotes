@@ -96,9 +96,12 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AllInclusive
+import androidx.compose.material.icons.outlined.ChevronLeft
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.ContentCut
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Crop
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FormatAlignCenter
 import androidx.compose.material.icons.outlined.FormatBold
 import androidx.compose.material.icons.outlined.FormatItalic
@@ -434,19 +437,31 @@ fun EditorScreen(
         }
     }
 
+    var preparingReadAloud by remember { mutableStateOf(false) }
+
     fun startReadAloudAt(targetPage: Int) {
         scope.launch {
             val safePage = targetPage.coerceIn(0, (vm.pages.size - 1).coerceAtLeast(0))
-            val text = vm.extractPageSpeechText(safePage)
+            preparingReadAloud = true
+            val text = try {
+                vm.extractPageSpeechText(safePage)
+            } finally {
+                preparingReadAloud = false
+            }
             if (text.isBlank()) {
-                val nextNonEmpty = ((safePage + 1) until vm.pages.size).firstOrNull { idx ->
-                    vm.extractPageSpeechText(idx).isNotBlank()
+                preparingReadAloud = true
+                val nextNonEmpty = try {
+                    ((safePage + 1) until vm.pages.size).firstOrNull { idx ->
+                        vm.extractPageSpeechText(idx).isNotBlank()
+                    }
+                } finally {
+                    preparingReadAloud = false
                 }
                 if (nextNonEmpty != null) {
                     vm.goToPage(nextNonEmpty)
                     startReadAloudAt(nextNonEmpty)
                 } else {
-                    vm.showHint("No readable text or transcript found on this page")
+                    vm.showHint("No readable handwriting, text, or transcript found on this page")
                 }
                 return@launch
             }
@@ -514,10 +529,9 @@ fun EditorScreen(
 
     var predictiveBackProgress by remember { mutableFloatStateOf(0f) }
     var predictiveBackEdge by remember { mutableIntStateOf(0) }
-    val hasEditorOverlay = quickInsert != null || wheelAt != null || activePopoverTool != null || focus || showPages || stickyBoard
+    val hasEditorOverlay = quickInsert != null || wheelAt != null || activePopoverTool != null || focus || showPages
     BackHandler(enabled = hasEditorOverlay) {
         when {
-            stickyBoard -> stickyBoard = false
             quickInsert != null -> quickInsert = null
             wheelAt != null -> wheelAt = null
             activePopoverTool != null -> activePopoverTool = null
@@ -814,7 +828,7 @@ fun EditorScreen(
                         shape = RoundedCornerShape(0.dp),
                         containerColor = topBarBg,
                         contentColor = topBarFg,
-                        modifier = Modifier.craftElement("Editor header").fillMaxWidth(),
+                        modifier = Modifier.craftElement("Editor header", isContainer = true).fillMaxWidth(),
                     ) {
                         CompositionLocalProvider(LocalContentColor provides topBarFg) {
                             TopBar(
@@ -1001,6 +1015,12 @@ fun EditorScreen(
                                         vm.openWebLink(page, x, y, existing)
                                     override fun onTableTap(page: Int, item: TableItem, row: Int, col: Int) =
                                         vm.openTableEditor(page, item, row, col)
+                                    override fun onTableToolTap(page: Int, x: Float, y: Float) =
+                                        vm.openAddTable(page, x, y)
+                                    override fun onDiagramTap(page: Int, item: DiagramItem) =
+                                        vm.openDiagramEditor(page, item)
+                                    override fun onDiagramToolTap(page: Int, x: Float, y: Float) =
+                                        vm.openAddDiagram(page, x, y)
                                     override fun onMindMapTap(page: Int, x: Float, y: Float, existing: MindNodeItem?) =
                                         vm.onMindMapTap(page, x, y, existing)
                                     override fun onCurrentPage(index: Int) = vm.onCurrentPage(index)
@@ -1748,22 +1768,115 @@ fun EditorScreen(
                         }
                     }
 
-                    // Read-only badge (animated open & close)
+                    // Reading Mode (Read-Only): eye-comfort tint overlay + floating frosted reader controls
+                    var readingTintMode by remember { mutableIntStateOf(0) } // 0 = Normal, 1 = Warm Sepia, 2 = Night Dim
+                    if (vm.readOnly && readingTintMode != 0) {
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .background(
+                                    when (readingTintMode) {
+                                        1 -> Color(0x28D99B4E)
+                                        else -> Color(0x4505070D)
+                                    },
+                                ),
+                        )
+                    }
                     androidx.compose.animation.AnimatedVisibility(
                         visible = vm.readOnly && !focus,
                         enter = com.pronotes.app.ui.ProMotion.elementPopEnter(reduceMotion, fromTop = true),
                         exit = com.pronotes.app.ui.ProMotion.elementPopExit(reduceMotion, fromTop = true),
                         modifier = Modifier
                             .align(Alignment.TopCenter)
-                            .padding(12.dp),
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
                     ) {
-                        AppPill(
-                            onClick = { vm.toggleReadOnly() },
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                        val readerScheme = MaterialTheme.colorScheme
+                        val curPageNum = vm.pageIndex + 1
+                        val totalPageNum = vm.pages.size.coerceAtLeast(1)
+                        val tintLabel = when (readingTintMode) {
+                            1 -> "Warm"
+                            2 -> "Dim"
+                            else -> "Day"
+                        }
+                        AppSurface(
+                            role = SurfaceRole.Chrome,
+                            shape = RoundedCornerShape(28.dp),
+                            containerColor = readerScheme.surfaceContainerHigh.copy(alpha = 0.95f),
+                            borderColor = readerScheme.outlineVariant.copy(alpha = 0.55f),
+                            shadowElevation = 10.dp,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                         ) {
-                            Icon(Icons.Outlined.Lock, null, Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Read only · tap to edit", style = MaterialTheme.typography.labelMedium)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                IconButton(
+                                    enabled = vm.pageIndex > 0,
+                                    onClick = {
+                                        val prev = (vm.pageIndex - 1).coerceAtLeast(0)
+                                        canvas?.scrollToPage(prev, animate = true)
+                                    },
+                                    modifier = Modifier.size(36.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Outlined.ChevronLeft,
+                                        contentDescription = "Previous page",
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                                TextButton(
+                                    onClick = { goTo = true },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                ) {
+                                    Text(
+                                        "$curPageNum / $totalPageNum",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                                IconButton(
+                                    enabled = vm.pageIndex < vm.pages.lastIndex,
+                                    onClick = {
+                                        val next = (vm.pageIndex + 1).coerceAtMost(vm.pages.lastIndex)
+                                        canvas?.scrollToPage(next, animate = true)
+                                    },
+                                    modifier = Modifier.size(36.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Outlined.ChevronRight,
+                                        contentDescription = "Next page",
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                                Box(
+                                    Modifier
+                                        .width(1.dp)
+                                        .height(18.dp)
+                                        .background(readerScheme.outlineVariant.copy(alpha = 0.5f)),
+                                )
+                                TextButton(
+                                    onClick = { readingTintMode = (readingTintMode + 1) % 3 },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                ) {
+                                    Text(
+                                        tintLabel,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                                AppPill(
+                                    selected = true,
+                                    onClick = {
+                                        readingTintMode = 0
+                                        vm.toggleReadOnly()
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                ) {
+                                    Icon(Icons.Outlined.Edit, null, Modifier.size(14.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Edit", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                }
+                            }
                         }
                     }
 
@@ -1775,7 +1888,8 @@ fun EditorScreen(
                         modifier = Modifier
                             .align(Alignment.BottomStart)
                             .navigationBarsPadding()
-                            .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                            .padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
+                            .craftElement("Page indicator"),
                     ) {
                         EditorPageIndicatorPill(
                             vm = vm,
@@ -1790,7 +1904,8 @@ fun EditorScreen(
                         StudyTimer(vm, settings, areaSize)
                     }
 
-                    // Active Voice Recording While Writing pill & Read Aloud mini-player
+                    // Active Voice Recording While Writing pill, Audio-Synced Ink Replay player, & Read Aloud mini-player
+                    val readAloudState by com.pronotes.app.audio.ReadAloudEngine.state.collectAsStateWithLifecycle()
                     Column(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
@@ -1800,10 +1915,13 @@ fun EditorScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         VoiceRecordingFloatingPill(vm = vm)
+                        AudioReplayFloatingPlayer(vm = vm, canvas = canvas)
                         EditorReadAloudCanvasBridge(canvas = canvas, vm = vm)
-                        com.pronotes.app.audio.ReadAloudMiniPlayer(
-                            onOpenVoiceModels = { showVoiceModels = true },
-                        )
+                        Box(Modifier.craftElement("Read aloud bar", isActiveUse = readAloudState.isActive && readAloudState.isPlaying)) {
+                            com.pronotes.app.audio.ReadAloudMiniPlayer(
+                                onOpenVoiceModels = { showVoiceModels = true },
+                            )
+                        }
                     }
 
                     // Area-capture / Link-target banner (animated open & close)
@@ -1915,6 +2033,7 @@ fun EditorScreen(
                                 activePopoverTool = t
                             },
                             onAddTable = { vm.openAddTable() },
+                            onAddDiagram = { vm.openAddDiagram() },
                             onAddWebPage = {
                                 val p = vm.currentPage
                                 vm.openWebLink(vm.pageIndex, (p?.width ?: 1200f) / 2f, 220f, null)
@@ -1948,7 +2067,6 @@ fun EditorScreen(
                     LaunchedEffect(vm.textEdit, vm.stickyEdit, canvas) {
                         canvas?.editingTextItemId = vm.textEdit?.existing?.id
                         canvas?.editingStickyItemId = vm.stickyEdit?.item?.takeIf { !it.collapsed }?.id
-                        canvas?.activeStickyItemId = vm.stickyEdit?.item?.id
                         if (vm.textEdit != null || vm.stickyEdit != null) {
                             activePopoverTool = null
                         }
@@ -1977,6 +2095,18 @@ fun EditorScreen(
                             )
                         }
                     }
+                    val editorLoadingLabel = when {
+                        vm.pages.isEmpty() -> "Opening notebook…"
+                        preparingReadAloud -> "Reading handwriting…"
+                        vm.handwritingBusy -> "Converting handwriting…"
+                        vm.searching -> "Searching pages…"
+                        else -> ""
+                    }
+                    com.pronotes.app.ui.BottomGeometricLoaderOverlay(
+                        visible = editorLoadingLabel.isNotEmpty(),
+                        label = editorLoadingLabel,
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
                 }
 
                 if (!hideTools && isFixedBar && settings.toolbarDock == ToolbarDock.RIGHT) {
@@ -2009,20 +2139,13 @@ fun EditorScreen(
             }
         }
     }
-
-        // Exact Notein right-sidebar Comments panel
-        StickyBoard(
-            visible = stickyBoard,
-            vm = vm,
-            darkUi = darkUi,
-            onDismiss = { stickyBoard = false },
-        )
     }
 
     // ------------------------------------------------------------------ dialogs & sheets
     vm.mindNodeEdit?.let { edit -> MindNodeDialog(vm, edit) }
     vm.cardDraft?.let { d -> CardEditorDialog(vm, d) }
     if (vm.linkSheet != null) LinkSheet(vm)
+    if (stickyBoard) StickyBoard(vm) { stickyBoard = false }
     if (showCards) FlashcardsDialog(vm, onClose = { showCards = false })
     if (showTemplates) TemplateSheet(vm, onClose = { showTemplates = false })
 
@@ -2045,8 +2168,8 @@ fun EditorScreen(
                 vm.addingTable = false
                 vm.pendingTableOrigin = null
             },
-            onCreate = { rows, cols, headerRow, color ->
-                vm.insertTable(rows, cols, headerRow, color)
+            onCreate = { rows, cols, headerRow, color, cells ->
+                vm.insertTable(rows, cols, headerRow, color, initialCells = cells, openEditorAfter = cells.isEmpty())
             },
         )
     }
@@ -2057,6 +2180,32 @@ fun EditorScreen(
             onSave = { updated -> vm.commitTableEdit(updated) },
             onDelete = { vm.deleteTable(edit.page, edit.item.id) },
             onDismiss = { vm.tableEdit = null },
+        )
+    }
+
+    if (vm.addingDiagram) {
+        DiagramBuilderDialog(
+            initial = null,
+            defaultColor = vm.diagramColor,
+            onSave = { kind, title, labels, values, color ->
+                vm.insertDiagram(kind, title, labels, values, color)
+            },
+            onDismiss = {
+                vm.addingDiagram = false
+                vm.pendingDiagramOrigin = null
+            },
+        )
+    }
+
+    vm.diagramEdit?.let { edit ->
+        DiagramBuilderDialog(
+            initial = edit.item,
+            defaultColor = edit.item.color,
+            onSave = { kind, title, labels, values, color ->
+                vm.commitDiagramEdit(kind, title, labels, values, color)
+            },
+            onDelete = { vm.deleteDiagram(edit.page, edit.item.id) },
+            onDismiss = { vm.diagramEdit = null },
         )
     }
 

@@ -45,7 +45,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-enum class Tool { PEN, CRAYON, HIGHLIGHTER, ERASER, SHAPE, LASSO, MINDMAP, TEXT, AUTO_TEXT, IMAGE, STICKY, WEBLINK, TAPE, STICKER, LASER }
+enum class Tool { PEN, CRAYON, HIGHLIGHTER, ERASER, SHAPE, LASSO, MINDMAP, TEXT, AUTO_TEXT, IMAGE, STICKY, WEBLINK, TAPE, STICKER, LASER, TABLE, DIAGRAM }
 
 enum class TapeMode { STRAIGHT, RECTANGLE, FREEHAND }
 
@@ -59,6 +59,14 @@ data class ReadAloudCanvasState(
     val totalSentences: Int = 0,
     val wordStart: Int = 0,
     val wordEnd: Int = 0,
+)
+
+/** Snapshot of active Audio-Synced Ink Replay pushed to the canvas for highlighting written strokes. */
+data class ReplayCanvasState(
+    val active: Boolean = false,
+    val isPlaying: Boolean = false,
+    val activeIds: Set<Long> = emptySet(),
+    val futureIds: Set<Long> = emptySet(),
 )
 
 /** Callbacks from the canvas to the editor state. Page indices refer to the notebook's page list. */
@@ -89,6 +97,9 @@ interface CanvasHost {
     fun onStickyChecklistToggle(page: Int, sticky: StickyItem, lineIndex: Int) {}
     fun onWebLinkTap(page: Int, x: Float, y: Float, existing: WebLinkItem?) {}
     fun onTableTap(page: Int, item: TableItem, row: Int, col: Int) {}
+    fun onTableToolTap(page: Int, x: Float, y: Float) {}
+    fun onDiagramTap(page: Int, item: DiagramItem) {}
+    fun onDiagramToolTap(page: Int, x: Float, y: Float) {}
     fun onMindMapTap(page: Int, x: Float, y: Float, existing: MindNodeItem?) {}
     fun onWriteBoxDoubleTap(page: Int, item: WriteBoxItem) {}
     fun onCurrentPage(index: Int)
@@ -235,10 +246,17 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
     internal var linkFlashAt = 0L
 
     internal var readAloudState: ReadAloudCanvasState = ReadAloudCanvasState()
+    internal var replayState: ReplayCanvasState = ReplayCanvasState()
 
     fun setReadAloudState(state: ReadAloudCanvasState) {
         if (readAloudState == state) return
         readAloudState = state
+        layer.invalidate()
+    }
+
+    fun setReplayState(state: ReplayCanvasState) {
+        if (replayState == state) return
+        replayState = state
         layer.invalidate()
     }
 
@@ -319,6 +337,7 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         set(value) {
             val sideChanged = field.sideButton != value.sideButton
             val relayout = field.scroll != value.scroll ||
+                field.fullPageMode != value.fullPageMode ||
                 (value.scroll == ScrollDirection.HORIZONTAL && field.toolbarDock != value.toolbarDock)
             field = value
             if (sideChanged) penSide = value.sideButton
@@ -523,15 +542,6 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
             }
         }
 
-    var activeStickyItemId: Long?
-        get() = renderer?.activeStickyItemId
-        set(value) {
-            if (renderer?.activeStickyItemId != value) {
-                renderer?.activeStickyItemId = value
-                layer.invalidate()
-            }
-        }
-
     fun currentZoomScale(): Float = scale
 
     fun pageToScreen(page: Int, r: RectF): RectF? {
@@ -570,8 +580,8 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
             ) {
                 val newBaseDocX = ox(oldIdx) + newPage.extLeft
                 val newBaseDocY = oy(oldIdx) + newPage.extTop
-                transX -= (newBaseDocX - oldBaseDocX) * scale
-                transY -= (newBaseDocY - oldBaseDocY) * scale
+                transX -= (newBaseDocX - oldBaseDocX) * effScaleX
+                transY -= (newBaseDocY - oldBaseDocY) * effScaleY
             }
         }
         if (!fitted && width > 0 && newPages.isNotEmpty()) fit(startPage.coerceIn(0, (newPages.size - 1).coerceAtLeast(0)))
@@ -614,9 +624,10 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         var mono = true
         var prevStart = Float.NEGATIVE_INFINITY
         var prevEnd = Float.NEGATIVE_INFINITY
+        val pageGap = if (isFullPageMode) 12f else gap
         list.forEachIndexed { i, p ->
             if (vertical) {
-                origins[i * 2] = (maxW - p.width) / 2f; origins[i * 2 + 1] = cursor; cursor += p.height + gap
+                origins[i * 2] = (maxW - p.width) / 2f; origins[i * 2 + 1] = cursor; cursor += p.height + pageGap
                 val s = origins[i * 2 + 1]
                 val e = s + p.height
                 if (s < prevStart || e < prevEnd) mono = false
@@ -625,7 +636,9 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                 // Horizontal paging: each page sits in a slot one screen wide at fit size,
                 // so neighbouring pages stay off screen (one page at a time).
                 val fit = horizontalFit(p)
-                val slot = if (width > 0 && fit > 0f) max(p.width + gap, width / fit) else p.width + gap
+                val slot = if (isFullPageMode) p.width + pageGap
+                else if (width > 0 && fit > 0f) max(p.width + pageGap, width / fit)
+                else p.width + pageGap
                 origins[i * 2] = cursor + (slot - p.width) / 2f
                 origins[i * 2 + 1] = (maxH - p.height) / 2f
                 cursor += slot
@@ -636,8 +649,8 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
             }
         }
         originsMonotonic = mono
-        if (!vertical) cursor += gap   // layout below subtracts one gap
-        if (vertical) { docW = maxW; docH = max(0f, cursor - gap) } else { docW = max(0f, cursor - gap); docH = maxH }
+        if (!vertical) cursor += pageGap   // layout below subtracts one gap
+        if (vertical) { docW = maxW; docH = max(0f, cursor - pageGap) } else { docW = max(0f, cursor - pageGap); docH = maxH }
     }
 
     private val tmpRangePts = FloatArray(4)
@@ -711,15 +724,35 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         val keep = if (!fitted) startPage.coerceIn(0, (pages.size - 1).coerceAtLeast(0)) else currentIndex.coerceIn(0, (pages.size - 1).coerceAtLeast(0))
-        // Horizontal page slots depend on the screen size.
-        if (settings.scroll == ScrollDirection.HORIZONTAL && pages.isNotEmpty()) layout(pages)
-        // Height-only changes (bars hiding, keyboard) must not refit: refitting there could jump to an older page.
+        // Horizontal page slots (and Full Page stretched mode) depend on the screen dimensions.
+        if ((settings.scroll == ScrollDirection.HORIZONTAL || isFullPageMode) && pages.isNotEmpty()) layout(pages)
+        // Height-only changes (bars hiding, keyboard) must not refit in standard mode; in Full Page mode always refit to stay edge-to-edge.
         val page = (if (isPageTurning()) lastTarget else keep).coerceIn(0, (pages.size - 1).coerceAtLeast(0))
-        if (pages.isNotEmpty() && (!fitted || w != oldw)) fit(page) else if (settings.scroll == ScrollDirection.HORIZONTAL && pages.isNotEmpty()) { centerOn(page); updateMatrix() } else { clamp(); updateMatrix() }
+        if (pages.isNotEmpty() && (!fitted || w != oldw || (isFullPageMode && h != oldh))) fit(page)
+        else if (settings.scroll == ScrollDirection.HORIZONTAL && pages.isNotEmpty()) { centerOn(page); updateMatrix() }
+        else { clamp(); updateMatrix() }
     }
+
+    internal val isFullPageMode: Boolean
+        get() = settings.fullPageMode && !isWhiteboard && pages.isNotEmpty()
+
+    internal fun scaleRatioY(index: Int = currentIndex): Float {
+        if (!isFullPageMode || width <= 0 || height <= 0) return 1f
+        val p = pages.getOrNull(index) ?: pages.firstOrNull() ?: return 1f
+        if (p.width <= 0f || p.height <= 0f) return 1f
+        val fitX = width.toFloat() / p.width
+        val fitY = height.toFloat() / p.height
+        return (fitY / fitX).coerceIn(0.25f, 4.5f)
+    }
+
+    internal val effScaleX: Float get() = scale
+    internal val effScaleY: Float get() = scale * scaleRatioY()
 
     internal fun fitScale(i: Int = currentIndex): Float {
         val p = pages.getOrNull(i) ?: return 1f
+        if (isFullPageMode && width > 0 && p.width > 0f) {
+            return (width.toFloat() / p.width).coerceAtLeast(0.05f)
+        }
         val margin = 40f * density
         return if (settings.scroll == ScrollDirection.VERTICAL) min((width - margin) / p.width, 3f)
         else horizontalFit(p)
@@ -739,6 +772,7 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
     /** Whole page visible, clear of the floating toolbar. */
     private fun horizontalFit(p: Page): Float {
         if (width == 0 || height == 0) return 0f
+        if (isFullPageMode && p.width > 0f) return (width.toFloat() / p.width).coerceAtLeast(0.05f)
         val margin = 32f * density
         return min((width - margin) / p.width, (height - margin - toolbarInset()) / p.height).coerceAtLeast(0.05f)
     }
@@ -753,12 +787,14 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
 
     internal fun centerOn(index: Int) {
         val p = pages.getOrNull(index) ?: return
+        val sx = effScaleX
+        val sy = scale * scaleRatioY(index)
         if (settings.scroll == ScrollDirection.VERTICAL) {
-            transY = -oy(index) * scale + 20f * density
-            transX = (width - docW * scale) / 2f
+            transY = -oy(index) * sy + (if (isFullPageMode) 0f else 20f * density)
+            transX = if (isFullPageMode) (width - p.width * sx) / 2f - ox(index) * sx else (width - docW * sx) / 2f
         } else {
-            transX = (width - p.width * scale) / 2f - ox(index) * scale
-            transY = (height - docH * scale) / 2f + toolbarShift()
+            transX = (width - p.width * sx) / 2f - ox(index) * sx
+            transY = if (isFullPageMode) (height - p.height * sy) / 2f - oy(index) * sy else (height - docH * sy) / 2f + toolbarShift()
         }
         clamp()
     }
@@ -766,7 +802,7 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
     /** transX that centres page [i] horizontally at the current scale. */
     internal fun pageCenterX(i: Int): Float {
         val p = pages.getOrNull(i) ?: return transX
-        return (width - p.width * scale) / 2f - ox(i) * scale
+        return (width - p.width * effScaleX) / 2f - ox(i) * effScaleX
     }
 
     internal var lastTarget = 0
@@ -839,12 +875,13 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         val padPx = 48f * density
         val availW = (width - padPx * 2f).coerceAtLeast(120f)
         val availH = (height - padPx * 2f).coerceAtLeast(120f)
-        val targetScale = min(availW / rect.width(), availH / rect.height()).coerceIn(fitScale(pageIndex) * 0.6f, 3.2f)
+        val ry = scaleRatioY(pageIndex)
+        val targetScale = min(availW / rect.width(), availH / (rect.height() * ry)).coerceIn(fitScale(pageIndex) * 0.6f, 3.2f)
         val docCenterX = ox(pageIndex) + rect.centerX()
         val docCenterY = oy(pageIndex) + rect.centerY()
         scale = targetScale
-        transX = width / 2f - docCenterX * scale
-        transY = height / 2f - docCenterY * scale
+        transX = width / 2f - docCenterX * effScaleX
+        transY = height / 2f - docCenterY * (scale * ry)
         if (!p.isWhiteboard) clamp()
         val toS = scale; val toX = transX; val toY = transY
         if (!animate) { updateMatrix(); return }
@@ -870,8 +907,8 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
             pull = 0f
             return
         }
-        val pad = 24f * density
-        val cw = docW * scale; val ch = docH * scale
+        val pad = if (isFullPageMode) 0f else 24f * density
+        val cw = docW * effScaleX; val ch = docH * effScaleY
         val vertical = settings.scroll == ScrollDirection.VERTICAL
         val maxPull = if (allowPull && (settings.pullToAddPage || (mode == Mode.MOVE && grab == Grab.MOVE))) 180f * density else 0f
         // X axis
@@ -879,7 +916,8 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         val maxX = if (cw <= width) restX else pad
         transX = transX.coerceIn(restX - if (!vertical) maxPull else 0f, maxX)
         // Y axis
-        val restY = if (ch <= height && !vertical) (height - ch) / 2f + toolbarShift() else min(height - ch - pad, pad)
+        val shift = if (isFullPageMode) 0f else toolbarShift()
+        val restY = if (ch <= height && !vertical) (height - ch) / 2f + shift else min(height - ch - pad, pad)
         val maxY = if (ch <= height && !vertical) restY else pad
         transY = transY.coerceIn(restY - if (vertical) maxPull else 0f, maxY)
         pull = if (!allowPull) 0f else if (vertical) max(0f, restY - transY) else max(0f, restX - transX)
@@ -891,7 +929,7 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
 
     internal fun updateMatrix() {
         viewMatrix.reset()
-        viewMatrix.postScale(scale, scale)
+        viewMatrix.postScale(effScaleX, effScaleY)
         viewMatrix.postTranslate(transX, transY)
         viewMatrix.invert(inverse)
         val idx = computeCurrent()
@@ -1866,7 +1904,11 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
             }
             Tool.LASER -> {
                 mode = Mode.LASER
-                layer.laserBegin(toDoc(px, py), settings.laserColor)
+                layer.laserBegin(
+                    toDoc(px, py),
+                    settings.laserColor,
+                    isDot = settings.laserMode == com.pronotes.app.data.LaserMode.DOT,
+                )
             }
             Tool.TAPE -> { mode = Mode.TAPE; layer.tapePreview = null }
             Tool.MINDMAP -> {
@@ -1926,7 +1968,7 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                     }
                 }
             }
-            Tool.STICKY, Tool.WEBLINK -> mode = Mode.TAP
+            Tool.STICKY, Tool.WEBLINK, Tool.TABLE, Tool.DIAGRAM -> mode = Mode.TAP
             Tool.IMAGE, Tool.STICKER -> mode = Mode.IGNORE
         }
     }
@@ -2375,9 +2417,12 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                             val sticky = sp.items.filterIsInstance<StickyItem>().firstOrNull { it.id == dragStickyId }
                             if (sticky != null) {
                                 buzz(HapticFeedbackConstants.CLOCK_TICK)
-                                // Quick tap on either a compact Notein pin or an expanded header opens the floating pop-up note card!
-                                val (wx, wy) = toLocal(px, py, dragStickyPage)
-                                host.onStickyTap(dragStickyPage, wx, wy, sticky)
+                                if (sticky.collapsed) {
+                                    host.onStickyToggleCollapse(dragStickyPage, sticky)
+                                } else {
+                                    val (wx, wy) = toLocal(px, py, dragStickyPage)
+                                    host.onStickyTap(dragStickyPage, wx, wy, sticky)
+                                }
                             }
                         }
                         clearStickyDrag()
@@ -2401,12 +2446,35 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                             Tool.MINDMAP -> {
                                 val hidden = renderer?.hiddenMindNodeIds(items) ?: emptySet()
                                 val hit = items.lastOrNull { it is MindNodeItem && it.id !in hidden && it.bounds.contains(wx, wy) } as MindNodeItem?
+                                layer.pulseTouch(px, py)
                                 host.onMindMapTap(activePage, wx, wy, hit)
+                            }
+                            Tool.TABLE -> {
+                                val hit = items.filterIsInstance<TableItem>().lastOrNull { it.bounds.contains(wx, wy) }
+                                buzz(HapticFeedbackConstants.CLOCK_TICK)
+                                layer.pulseTouch(px, py, hit?.color ?: 0xFF2563EB.toInt())
+                                if (hit != null) {
+                                    val (r, c) = hit.cellAt(wx, wy) ?: (0 to 0)
+                                    host.onTableTap(activePage, hit, r, c)
+                                } else {
+                                    host.onTableToolTap(activePage, wx, wy)
+                                }
+                            }
+                            Tool.DIAGRAM -> {
+                                val hit = items.filterIsInstance<DiagramItem>().lastOrNull { it.bounds.contains(wx, wy) }
+                                buzz(HapticFeedbackConstants.CLOCK_TICK)
+                                layer.pulseTouch(px, py, hit?.color ?: 0xFF7C3AED.toInt())
+                                if (hit != null) {
+                                    host.onDiagramTap(activePage, hit)
+                                } else {
+                                    host.onDiagramToolTap(activePage, wx, wy)
+                                }
                             }
                             else -> {
                                 val hit = items.lastOrNull {
                                     it is StickyItem && (if (it.collapsed) StickyHitZones.collapsedHitRect(it.raw, scale).contains(wx, wy) else it.bounds.contains(wx, wy))
                                 } as StickyItem?
+                                layer.pulseTouch(px, py, hit?.color ?: 0xFFF59E0B.toInt())
                                 val lineHit = hit?.takeIf { !it.collapsed }?.let { findStickyChecklistLine(it, wx, wy) }
                                 if (hit != null && lineHit != null) host.onStickyChecklistToggle(activePage, hit, lineHit)
                                 else host.onStickyTap(activePage, wx, wy, hit)
@@ -2807,7 +2875,7 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
             else -> Brushes.nameOf(host.brush(t))
         }
         val remapped = remapInkEvent(e, pid)
-        if (useCompatibleInk) {
+        if (useCompatibleInk || (isFullPageMode && abs(scaleRatioY(activePage) - 1f) > 0.01f)) {
             val compatId = "compat-${++compatStrokeSeq}"
             val toolType = if (isStylusPointer(e, ptrIdx)) androidx.ink.brush.InputToolType.STYLUS else androidx.ink.brush.InputToolType.TOUCH
             val live = CompatibleLiveStroke(

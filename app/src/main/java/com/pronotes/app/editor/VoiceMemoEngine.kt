@@ -48,6 +48,13 @@ data class VoiceBookmark(
 )
 
 @Serializable
+data class ReplayStrokeEvent(
+    val itemId: Long,
+    val pageIndex: Int = 0,
+    val offsetMs: Long = 0L,
+)
+
+@Serializable
 data class VoiceMemoDoc(
     val id: String,
     val fileName: String,
@@ -58,6 +65,7 @@ data class VoiceMemoDoc(
     val transcript: String = "",
     val segments: List<VoiceTranscriptSegment> = emptyList(),
     val bookmarks: List<VoiceBookmark> = emptyList(),
+    val replayEvents: List<ReplayStrokeEvent> = emptyList(),
 )
 
 /**
@@ -123,6 +131,7 @@ data class RecordingState(
     val livePartial: String = "",
     val segments: List<VoiceTranscriptSegment> = emptyList(),
     val bookmarks: List<VoiceBookmark> = emptyList(),
+    val recordedStrokesCount: Int = 0,
     val speechStatus: String = "",
     val error: String = "",
 )
@@ -177,6 +186,7 @@ class VoiceNoteRecorder(private val context: Context) {
     private var pipeReadFd: ParcelFileDescriptor? = null
     private val segmentsList = ArrayList<VoiceTranscriptSegment>()
     private val bookmarksList = ArrayList<VoiceBookmark>()
+    private val replayEventsList = java.util.concurrent.CopyOnWriteArrayList<ReplayStrokeEvent>()
     private var speechRestartScheduled = false
 
     fun hasMicPermission(): Boolean =
@@ -203,6 +213,7 @@ class VoiceNoteRecorder(private val context: Context) {
         segmentStartMs = 0L
         segmentsList.clear()
         bookmarksList.clear()
+        replayEventsList.clear()
         paused = false
         capturing = true
 
@@ -214,6 +225,7 @@ class VoiceNoteRecorder(private val context: Context) {
             livePartial = "",
             segments = emptyList(),
             bookmarks = emptyList(),
+            recordedStrokesCount = 0,
             speechStatus = "Listening on-device…",
         )
 
@@ -304,6 +316,17 @@ class VoiceNoteRecorder(private val context: Context) {
         )
     }
 
+    fun recordCanvasItem(itemId: Long, pageIndex: Int) {
+        if (!capturing || paused) return
+        if (replayEventsList.any { it.itemId == itemId && it.pageIndex == pageIndex }) return
+        replayEventsList += ReplayStrokeEvent(
+            itemId = itemId,
+            pageIndex = pageIndex,
+            offsetMs = _state.value.elapsedMs.coerceAtLeast(0L),
+        )
+        _state.value = _state.value.copy(recordedStrokesCount = replayEventsList.size)
+    }
+
     fun addBookmark(pageIndex: Int, label: String = "") {
         if (!capturing) return
         val t = _state.value.elapsedMs
@@ -328,6 +351,7 @@ class VoiceNoteRecorder(private val context: Context) {
             )
         }
         val finalSegments = segmentsList.toList()
+        val finalReplay = replayEventsList.sortedBy { it.offsetMs }
         val fullTranscript = finalSegments.joinToString(" ") { it.text }.trim()
         val pageIdx = startPageIndex
         val created = startedAtMs
@@ -352,6 +376,7 @@ class VoiceNoteRecorder(private val context: Context) {
             transcript = fullTranscript,
             segments = finalSegments,
             bookmarks = bookmarksList.toList(),
+            replayEvents = finalReplay,
         )
     }
 

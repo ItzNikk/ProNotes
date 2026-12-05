@@ -78,22 +78,28 @@ internal fun PdfDropZone(
                 importing = true
                 val job = scope.launch {
                     try {
-                        val pdfs = withContext(Dispatchers.IO) {
+                        val supported = withContext(Dispatchers.IO) {
                             uris.filter { uri ->
                                 val resolver = context.contentResolver
-                                resolver.getType(uri).equals("application/pdf", ignoreCase = true) ||
-                                    resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-                                        cursor.moveToFirst() && cursor.getString(0).orEmpty().endsWith(".pdf", ignoreCase = true)
-                                    } == true
+                                val mime = resolver.getType(uri).orEmpty().lowercase()
+                                val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                                    if (cursor.moveToFirst()) cursor.getString(0).orEmpty() else ""
+                                }.orEmpty()
+                                val ext = name.substringAfterLast('.', "").lowercase()
+                                mime == "application/pdf" ||
+                                    mime.startsWith("image/") ||
+                                    mime.startsWith("text/") ||
+                                    ext in setOf("pdf", "txt", "md", "markdown", "html", "htm", "png", "jpg", "jpeg", "webp") ||
+                                    com.pronotes.app.data.OfficeDocumentImporter.isSupportedFile(name, mime)
                             }
                         }
-                        if (pdfs.isEmpty()) {
-                            Toast.makeText(context, "Drop a PDF file to import it.", Toast.LENGTH_LONG).show()
-                        } else importAtDrop(pdfs)
+                        if (supported.isEmpty()) {
+                            Toast.makeText(context, "Drop a PDF, PPT, Word, Excel, EPUB, text, or image file to import.", Toast.LENGTH_LONG).show()
+                        } else importAtDrop(supported)
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (_: Exception) {
-                        Toast.makeText(context, "Could not import this PDF. Check that it is readable and unlocked.", Toast.LENGTH_LONG).show()
+                        Toast.makeText(context, "Could not import this file. Check that it is readable and unlocked.", Toast.LENGTH_LONG).show()
                     } finally {
                         importing = false
                     }
@@ -107,9 +113,20 @@ internal fun PdfDropZone(
     Box(
         modifier.dragAndDropTarget(
             shouldStartDragAndDrop = { event ->
-                canDrop && !importing && event.mimeTypes().any {
-                    it == "application/pdf" || it == "application/octet-stream" ||
-                        it == "text/uri-list" || it == "*/*"
+                canDrop && !importing && event.mimeTypes().any { m ->
+                    val lm = m.lowercase()
+                    lm == "application/pdf" ||
+                        lm.contains("officedocument") ||
+                        lm.contains("ms-powerpoint") ||
+                        lm.contains("msword") ||
+                        lm.contains("ms-excel") ||
+                        lm.contains("opendocument") ||
+                        lm.contains("epub") ||
+                        lm.contains("rtf") ||
+                        lm.startsWith("image/") ||
+                        lm.startsWith("text/") ||
+                        lm == "application/octet-stream" ||
+                        lm == "*/*"
                 }
             },
             target = target,
@@ -125,8 +142,8 @@ internal fun PdfDropZone(
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Icon(Icons.Outlined.UploadFile, null, Modifier.size(44.dp), tint = Color(0xFF9CBFFF))
-                    Text("Drop PDFs to import", style = MaterialTheme.typography.titleLarge, color = Color.White)
-                    Text("Add them to this folder", style = MaterialTheme.typography.bodyMedium, color = Color(0xFFB9C8E1))
+                    Text("Drop documents to import", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                    Text("PDF, PPTX, DOCX, XLSX, EPUB, TXT & images", style = MaterialTheme.typography.bodyMedium, color = Color(0xFFB9C8E1))
                 }
             }
         }

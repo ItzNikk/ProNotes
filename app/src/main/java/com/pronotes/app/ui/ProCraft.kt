@@ -1,12 +1,17 @@
 package com.pronotes.app.ui
 
 import android.content.SharedPreferences
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,18 +20,50 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Redo
+import androidx.compose.material.icons.automirrored.outlined.Undo
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.ContentPaste
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.DragHandle
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowLeft
+import androidx.compose.material.icons.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.RestartAlt
+import androidx.compose.material.icons.outlined.Restore
+import androidx.compose.material.icons.outlined.UnfoldLess
+import androidx.compose.material.icons.outlined.UnfoldMore
+import androidx.compose.material.icons.outlined.VerticalAlignBottom
+import androidx.compose.material.icons.outlined.VerticalAlignCenter
+import androidx.compose.material.icons.outlined.VerticalAlignTop
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -35,6 +72,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -56,6 +95,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.layout
@@ -64,23 +104,46 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.zIndex
 import com.pronotes.app.data.LibraryDockAction
+import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 private data class ElementStyle(
     val x: Float = 0f,
     val y: Float = 0f,
     val scale: Float = 1f,
+    val scaleX: Float = scale,
+    val scaleY: Float = scale,
+    val lockAspect: Boolean = true,
     val tint: Long = 0L,
     val hidden: Boolean = false,
     val alpha: Float = 1f,
+    val rotation: Float = 0f,
+    val cornerDp: Float = -1f, // -1f = Auto / element default
+    val tintStrength: Float = 0.38f,
 )
+
+private enum class ResizeHandle {
+    TOP_LEFT, TOP_RIGHT, BOTTOM_LEFT, BOTTOM_RIGHT,
+    LEFT, RIGHT, TOP, BOTTOM,
+}
 
 private data class CraftSnapshot(
     val elements: Map<String, ElementStyle>,
@@ -88,10 +151,35 @@ private data class CraftSnapshot(
     val dockOrder: String,
 )
 
-private enum class CraftPreset(val label: String, val scale: Float) {
-    DEFAULT("Default", 1.0f),
-    COMPACT("Compact", 0.88f),
-    LARGE_TOUCH("Large Touch", 1.18f),
+private data class CraftSavedPreset(
+    val name: String,
+    val snapshot: CraftSnapshot,
+)
+
+private enum class CraftPreset(
+    val label: String,
+    val subtitle: String,
+    val scale: Float,
+    val alpha: Float = 1f,
+    val cornerDp: Float = -1f,
+) {
+    COMPACT("Compact", "88% size", 0.88f, 1.0f, 10f),
+    LARGE_TOUCH("Large Touch", "118% targets", 1.18f, 1.0f, 16f),
+    MINIMAL("Minimal", "Subtle 78% opacity", 0.92f, 0.78f, 14f),
+    SLEEK_PILL("Sleek Pill", "Rounded soft bars", 0.96f, 0.92f, 24f),
+    BOLD("Bold", "Crisp 108% focus", 1.08f, 1.0f, 8f),
+}
+
+private enum class CraftDockPosition(val label: String) {
+    TOP("Top"),
+    CENTER("Center"),
+    BOTTOM("Bottom"),
+}
+
+private enum class CraftSnapGrid(val label: String, val stepDp: Int) {
+    OFF("Snap: Off", 0),
+    GRID_4("Snap: 4dp", 4),
+    GRID_8("Snap: 8dp", 8),
 }
 
 private class CraftScreen(
@@ -100,55 +188,193 @@ private class CraftScreen(
     val legacy: com.pronotes.app.data.AppSettings,
 ) {
     val elements = mutableStateMapOf<String, ElementStyle>()
+    val containers = mutableSetOf<String>()
     private val instances = mutableMapOf<String, Int>()
     val visibleBounds = mutableMapOf<Any, Pair<String, Rect>>()
+    var workbenchEnabled by mutableStateOf(true)
     var editing by mutableStateOf(false)
     var selected by mutableStateOf("")
     var browsing by mutableStateOf(false)
-    var snapToGrid by mutableStateOf(prefs.getBoolean("$route/snap_grid", true))
+    var minimized by mutableStateOf(false)
+    var dockPosition by mutableStateOf(
+        runCatching {
+            CraftDockPosition.valueOf(prefs.getString("workbench_dock", CraftDockPosition.TOP.name) ?: CraftDockPosition.TOP.name)
+        }.getOrDefault(CraftDockPosition.TOP),
+    )
+    var snapGrid by mutableStateOf(
+        runCatching {
+            val saved = prefs.getString("$route/snap_step", null)
+            if (saved != null) CraftSnapGrid.valueOf(saved)
+            else if (prefs.getBoolean("$route/snap_grid", true)) CraftSnapGrid.GRID_4
+            else CraftSnapGrid.OFF
+        }.getOrDefault(CraftSnapGrid.GRID_4),
+    )
+    var copiedStyle by mutableStateOf<ElementStyle?>(null)
     var draggingName by mutableStateOf<String?>(null)
+    var resizingName by mutableStateOf<String?>(null)
     var guideXWindow by mutableStateOf<Float?>(null)
     var guideYWindow by mutableStateOf<Float?>(null)
+    var touchedName by mutableStateOf<String?>(null)
+    var touchedCenter by mutableStateOf<Offset?>(null)
+    var touchedStrength by mutableFloatStateOf(0f)
+    var passiveUseName by mutableStateOf<String?>(null)
+    var passiveUseCenter by mutableStateOf<Offset?>(null)
+
+    val effectiveActiveName: String?
+        get() = draggingName ?: resizingName ?: touchedName ?: passiveUseName
+
+    val effectiveActiveCenter: Offset?
+        get() = when {
+            draggingName != null || resizingName != null -> touchedCenter
+            touchedName != null -> touchedCenter
+            passiveUseName != null -> passiveUseCenter
+            else -> null
+        }
+
+    val effectiveActiveStrength: Float
+        get() = when {
+            draggingName != null || resizingName != null -> 1.55f
+            touchedName != null -> touchedStrength.coerceAtLeast(1.0f)
+            passiveUseName != null -> 0.72f
+            else -> 0f
+        }
+
+    fun beginTouchInteraction(name: String, center: Offset?, strength: Float = 1.0f) {
+        touchedName = name
+        if (center != null) touchedCenter = center
+        touchedStrength = strength
+    }
+
+    fun endTouchInteraction(name: String) {
+        if (touchedName == name) {
+            touchedName = null
+            touchedStrength = 0f
+            if (draggingName == null && resizingName == null) touchedCenter = null
+        }
+    }
+
+    fun setPassiveActiveUse(name: String, center: Offset?) {
+        passiveUseName = name
+        if (center != null) passiveUseCenter = center
+    }
+
+    fun clearPassiveActiveUse(name: String) {
+        if (passiveUseName == name) {
+            passiveUseName = null
+            passiveUseCenter = null
+        }
+    }
     val groups = mutableStateMapOf<String, List<String>>()
     private val savedOrders = mutableStateMapOf<String, List<String>>()
     private val undoStack = mutableStateListOf<CraftSnapshot>()
+    private val redoStack = mutableStateListOf<CraftSnapshot>()
+    private var sessionBaseline by mutableStateOf<CraftSnapshot?>(null)
+    val customPresets = mutableStateListOf<CraftSavedPreset>()
 
-    val canUndo: Boolean get() = undoStack.isNotEmpty()
-
-    private fun pushUndo() {
-        val snap = CraftSnapshot(
-            elements = elements.toMap(),
-            orders = savedOrders.mapValues { it.value.toList() },
-            dockOrder = dockOrder,
-        )
-        if (undoStack.lastOrNull() == snap) return
-        if (undoStack.size >= 24) undoStack.removeAt(0)
-        undoStack.add(snap)
+    init {
+        loadCustomPresets()
     }
 
-    fun undo() {
-        val snap = undoStack.removeLastOrNull() ?: return
-        val edit = prefs.edit()
-        snap.elements.forEach { (name, style) ->
-            if (name in elements) {
-                elements[name] = style
-                edit.putString(key(name), styleToJson(style).toString())
-            }
+    val canUndo: Boolean get() = undoStack.isNotEmpty()
+    val canRedo: Boolean get() = redoStack.isNotEmpty()
+    val hasUnsavedChanges: Boolean
+        get() = editing && sessionBaseline != null && sessionBaseline != currentSnapshot()
+
+    fun beginEditing() {
+        sessionBaseline = currentSnapshot()
+        undoStack.clear()
+        redoStack.clear()
+        browsing = false
+        minimized = false
+        editing = true
+    }
+
+    fun commitAndExit() {
+        persistCurrentToDisk()
+        sessionBaseline = null
+        undoStack.clear()
+        redoStack.clear()
+        browsing = false
+        minimized = false
+        editing = false
+    }
+
+    fun discardAndExit() {
+        sessionBaseline?.let { restoreSnapshotInMemory(it) }
+        sessionBaseline = null
+        undoStack.clear()
+        redoStack.clear()
+        browsing = false
+        minimized = false
+        editing = false
+    }
+
+    private fun currentSnapshot() = CraftSnapshot(
+        elements = elements.toMap(),
+        orders = savedOrders.mapValues { it.value.toList() },
+        dockOrder = dockOrder,
+    )
+
+    private fun pushUndo() {
+        val snap = currentSnapshot()
+        if (undoStack.lastOrNull() == snap) return
+        if (undoStack.size >= 30) undoStack.removeAt(0)
+        undoStack.add(snap)
+        redoStack.clear()
+    }
+
+    private fun restoreSnapshotInMemory(snap: CraftSnapshot) {
+        elements.keys.toList().forEach { name ->
+            elements[name] = snap.elements[name] ?: ElementStyle()
         }
-        snap.orders.forEach { (group, order) ->
-            savedOrders[group] = order
+        groups.keys.forEach { group ->
+            savedOrders[group] = snap.orders[group].orEmpty()
+        }
+        dockOrder = snap.dockOrder
+    }
+
+    private fun persistCurrentToDisk() {
+        val edit = prefs.edit()
+        elements.forEach { (name, style) ->
+            if (style == ElementStyle()) edit.remove(key(name))
+            else edit.putString(key(name), styleToJson(style).toString())
+        }
+        savedOrders.forEach { (group, order) ->
             if (order.isEmpty()) edit.remove("$route/order/$group")
             else edit.putString("$route/order/$group", order.joinToString("|"))
         }
-        dockOrder = snap.dockOrder
         if (dockOrder.isEmpty()) edit.remove("$route/dock-order")
         else edit.putString("$route/dock-order", dockOrder)
         edit.apply()
     }
 
-    fun toggleSnapToGrid() {
-        snapToGrid = !snapToGrid
-        prefs.edit().putBoolean("$route/snap_grid", snapToGrid).apply()
+    fun undo() {
+        val snap = undoStack.removeLastOrNull() ?: return
+        redoStack.add(currentSnapshot())
+        restoreSnapshotInMemory(snap)
+        if (!editing) persistCurrentToDisk()
+    }
+
+    fun redo() {
+        val snap = redoStack.removeLastOrNull() ?: return
+        undoStack.add(currentSnapshot())
+        restoreSnapshotInMemory(snap)
+        if (!editing) persistCurrentToDisk()
+    }
+
+    fun cycleDockPosition() {
+        val entries = CraftDockPosition.entries
+        dockPosition = entries[(dockPosition.ordinal + 1) % entries.size]
+        prefs.edit().putString("workbench_dock", dockPosition.name).apply()
+    }
+
+    fun cycleSnapGrid() {
+        val entries = CraftSnapGrid.entries
+        snapGrid = entries[(snapGrid.ordinal + 1) % entries.size]
+        prefs.edit()
+            .putString("$route/snap_step", snapGrid.name)
+            .putBoolean("$route/snap_grid", snapGrid != CraftSnapGrid.OFF)
+            .apply()
     }
 
     fun registerGroup(group: String, names: List<String>) {
@@ -176,13 +402,13 @@ private class CraftScreen(
         pushUndo()
         java.util.Collections.swap(order, from, to)
         savedOrders[group] = order
-        prefs.edit().putString("$route/order/$group", order.joinToString("|")).apply()
+        if (!editing) prefs.edit().putString("$route/order/$group", order.joinToString("|")).apply()
     }
 
     fun resetOrder(group: String) {
         pushUndo()
         savedOrders[group] = emptyList()
-        prefs.edit().remove("$route/order/$group").apply()
+        if (!editing) prefs.edit().remove("$route/order/$group").apply()
     }
 
     var dockOrder by mutableStateOf(
@@ -197,19 +423,45 @@ private class CraftScreen(
         pushUndo()
         java.util.Collections.swap(order, order.indexOf(action), order.indexOf(other))
         dockOrder = order.joinToString(",") { it.name }
-        prefs.edit().putString("$route/dock-order", dockOrder).apply()
+        if (!editing) prefs.edit().putString("$route/dock-order", dockOrder).apply()
     }
 
     private fun key(name: String) = "$route/$name"
+
+    private fun parseStyleJson(json: JSONObject): ElementStyle {
+        val baseScale = json.optDouble("scale", 1.0).toFloat().coerceIn(0.5f, 2.0f)
+        val sx = json.optDouble("scaleX", baseScale.toDouble()).toFloat().coerceIn(0.5f, 2.0f)
+        val sy = json.optDouble("scaleY", baseScale.toDouble()).toFloat().coerceIn(0.5f, 2.0f)
+        return ElementStyle(
+            x = json.optDouble("x", 0.0).toFloat(),
+            y = json.optDouble("y", 0.0).toFloat(),
+            scale = ((sx + sy) * 0.5f).coerceIn(0.5f, 2.0f),
+            scaleX = sx,
+            scaleY = sy,
+            lockAspect = json.optBoolean("lockAspect", abs(sx - sy) < 0.01f),
+            tint = json.optLong("tint"),
+            hidden = json.optBoolean("hidden"),
+            alpha = json.optDouble("alpha", 1.0).toFloat().coerceIn(0.35f, 1f),
+            rotation = json.optDouble("rotation", 0.0).toFloat().coerceIn(-45f, 45f),
+            cornerDp = json.optDouble("cornerDp", -1.0).toFloat().let { if (it < 0f) -1f else it.coerceIn(0f, 32f) },
+            tintStrength = json.optDouble("tintStrength", 0.38).toFloat().coerceIn(0.15f, 0.75f),
+        )
+    }
 
     private fun styleToJson(value: ElementStyle): JSONObject =
         JSONObject()
             .put("x", value.x.toDouble())
             .put("y", value.y.toDouble())
             .put("scale", value.scale.toDouble())
+            .put("scaleX", value.scaleX.toDouble())
+            .put("scaleY", value.scaleY.toDouble())
+            .put("lockAspect", value.lockAspect)
             .put("tint", value.tint)
             .put("hidden", value.hidden)
             .put("alpha", value.alpha.toDouble())
+            .put("rotation", value.rotation.toDouble())
+            .put("cornerDp", value.cornerDp.toDouble())
+            .put("tintStrength", value.tintStrength.toDouble())
 
     fun register(name: String) {
         instances[name] = (instances[name] ?: 0) + 1
@@ -223,19 +475,35 @@ private class CraftScreen(
             else -> null
         }
         val styled = name == "Extend page" || LibraryDockAction.entries.any { it.title == name }
-        elements[name] = if (json == null && legacy.proCraftEnabled) ElementStyle(
-            hidden = oldKey != null && oldKey in legacy.proCraftHiddenElements.split(','),
-            scale = if (styled) legacy.proCraftControlSize.scale else 1f,
-            tint = if (styled) legacy.proCraftAccent?.argb ?: 0L else 0L,
-            alpha = 1f,
-        ) else if (json == null) ElementStyle() else ElementStyle(
-            x = json.optDouble("x", 0.0).toFloat(),
-            y = json.optDouble("y", 0.0).toFloat(),
-            scale = json.optDouble("scale", 1.0).toFloat().coerceIn(0.65f, 1.5f),
-            tint = json.optLong("tint"),
-            hidden = json.optBoolean("hidden"),
-            alpha = json.optDouble("alpha", 1.0).toFloat().coerceIn(0.35f, 1f),
-        )
+        elements[name] = if (json == null && legacy.proCraftEnabled) {
+            val s = if (styled) legacy.proCraftControlSize.scale else 1f
+            ElementStyle(
+                hidden = oldKey != null && oldKey in legacy.proCraftHiddenElements.split(','),
+                scale = s,
+                scaleX = s,
+                scaleY = s,
+                tint = if (styled) legacy.proCraftAccent?.argb ?: 0L else 0L,
+                alpha = 1f,
+            )
+        } else if (json == null) ElementStyle() else {
+            val baseScale = json.optDouble("scale", 1.0).toFloat().coerceIn(0.5f, 2.0f)
+            val sx = json.optDouble("scaleX", baseScale.toDouble()).toFloat().coerceIn(0.5f, 2.0f)
+            val sy = json.optDouble("scaleY", baseScale.toDouble()).toFloat().coerceIn(0.5f, 2.0f)
+            ElementStyle(
+                x = json.optDouble("x", 0.0).toFloat(),
+                y = json.optDouble("y", 0.0).toFloat(),
+                scale = ((sx + sy) * 0.5f).coerceIn(0.5f, 2.0f),
+                scaleX = sx,
+                scaleY = sy,
+                lockAspect = json.optBoolean("lockAspect", abs(sx - sy) < 0.01f),
+                tint = json.optLong("tint"),
+                hidden = json.optBoolean("hidden"),
+                alpha = json.optDouble("alpha", 1.0).toFloat().coerceIn(0.35f, 1f),
+                rotation = json.optDouble("rotation", 0.0).toFloat().coerceIn(-45f, 45f),
+                cornerDp = json.optDouble("cornerDp", -1.0).toFloat().let { if (it < 0f) -1f else it.coerceIn(0f, 32f) },
+                tintStrength = json.optDouble("tintStrength", 0.38).toFloat().coerceIn(0.15f, 0.75f),
+            )
+        }
     }
 
     fun unregister(name: String) {
@@ -251,33 +519,144 @@ private class CraftScreen(
     fun save(name: String, value: ElementStyle, recordUndo: Boolean = true) {
         if (recordUndo && elements[name] != value) pushUndo()
         elements[name] = value
-        prefs.edit().putString(key(name), styleToJson(value).toString()).apply()
+        if (!editing) {
+            prefs.edit().putString(key(name), styleToJson(value).toString()).apply()
+        }
     }
 
-    fun applyPreset(preset: CraftPreset) {
+    /** Resets every element on this screen to built-in default strictly in memory without saving. */
+    fun previewDefaultWithoutSaving() {
         pushUndo()
+        elements.keys.toList().forEach { name ->
+            elements[name] = ElementStyle()
+        }
+        groups.keys.forEach { group ->
+            savedOrders[group] = emptyList()
+        }
+        dockOrder = ""
+    }
+
+    /** Permanently restores the original inbuilt app design for this screen (or all screens). */
+    fun restoreInbuiltDesign(allScreens: Boolean) {
         val edit = prefs.edit()
-        if (preset == CraftPreset.DEFAULT) {
-            elements.keys.toList().forEach { name ->
-                val reset = ElementStyle()
-                elements[name] = reset
-                edit.putString(key(name), styleToJson(reset).toString())
+        if (allScreens) {
+            prefs.all.keys.forEach { k ->
+                if (!k.endsWith("/custom_presets") && k != "workbench_dock") {
+                    edit.remove(k)
+                }
             }
-            groups.keys.forEach { group ->
-                savedOrders[group] = emptyList()
-                edit.remove("$route/order/$group")
-            }
-            dockOrder = ""
-            edit.remove("$route/dock-order")
         } else {
-            elements.keys.toList().forEach { name ->
-                val cur = elements[name] ?: ElementStyle()
-                val next = cur.copy(scale = preset.scale.coerceIn(0.65f, 1.5f))
-                elements[name] = next
-                edit.putString(key(name), styleToJson(next).toString())
+            prefs.all.keys.forEach { k ->
+                if (k.startsWith("$route/") && k != "$route/custom_presets") {
+                    edit.remove(k)
+                }
             }
         }
         edit.apply()
+        elements.keys.toList().forEach { name ->
+            elements[name] = ElementStyle()
+        }
+        groups.keys.forEach { group ->
+            savedOrders[group] = emptyList()
+        }
+        dockOrder = ""
+        sessionBaseline = currentSnapshot()
+        undoStack.clear()
+        redoStack.clear()
+    }
+
+    fun applyPreset(preset: CraftPreset, targetName: String? = null) {
+        pushUndo()
+        val targets = if (targetName != null && targetName in elements) listOf(targetName) else elements.keys.toList()
+        targets.forEach { name ->
+            val cur = elements[name] ?: ElementStyle()
+            val s = preset.scale.coerceIn(0.5f, 2.0f)
+            val next = cur.copy(
+                scale = s,
+                scaleX = s,
+                scaleY = s,
+                lockAspect = true,
+                alpha = preset.alpha.coerceIn(0.35f, 1f),
+                cornerDp = preset.cornerDp,
+            )
+            elements[name] = next
+        }
+        if (!editing) persistCurrentToDisk()
+    }
+
+    fun applyCustomPreset(preset: CraftSavedPreset) {
+        pushUndo()
+        restoreSnapshotInMemory(preset.snapshot)
+        if (!editing) persistCurrentToDisk()
+    }
+
+    fun saveCurrentAsCustomPreset(rawName: String) {
+        val clean = rawName.trim().take(28)
+        if (clean.isEmpty()) return
+        val entry = CraftSavedPreset(name = clean, snapshot = currentSnapshot())
+        customPresets.removeAll { it.name.equals(clean, ignoreCase = true) }
+        customPresets.add(0, entry)
+        persistCustomPresets()
+    }
+
+    fun deleteCustomPreset(name: String) {
+        customPresets.removeAll { it.name == name }
+        persistCustomPresets()
+    }
+
+    private fun loadCustomPresets() {
+        customPresets.clear()
+        val raw = prefs.getString("$route/custom_presets", null) ?: return
+        runCatching {
+            val arr = JSONArray(raw)
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val name = obj.optString("name").trim()
+                if (name.isEmpty()) continue
+                val elemsObj = obj.optJSONObject("elements")
+                val elemsMap = HashMap<String, ElementStyle>()
+                if (elemsObj != null) {
+                    val keys = elemsObj.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        elemsObj.optJSONObject(k)?.let { elemsMap[k] = parseStyleJson(it) }
+                    }
+                }
+                val ordersObj = obj.optJSONObject("orders")
+                val ordersMap = HashMap<String, List<String>>()
+                if (ordersObj != null) {
+                    val keys = ordersObj.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        ordersMap[k] = ordersObj.optString(k).split('|').filter(String::isNotEmpty)
+                    }
+                }
+                val dock = obj.optString("dockOrder", "")
+                customPresets.add(CraftSavedPreset(name, CraftSnapshot(elemsMap, ordersMap, dock)))
+            }
+        }
+    }
+
+    private fun persistCustomPresets() {
+        val arr = JSONArray()
+        customPresets.forEach { preset ->
+            val elemsObj = JSONObject()
+            preset.snapshot.elements.forEach { (k, st) ->
+                if (st != ElementStyle()) elemsObj.put(k, styleToJson(st))
+            }
+            val ordersObj = JSONObject()
+            preset.snapshot.orders.forEach { (k, list) ->
+                if (list.isNotEmpty()) ordersObj.put(k, list.joinToString("|"))
+            }
+            arr.put(
+                JSONObject()
+                    .put("name", preset.name)
+                    .put("elements", elemsObj)
+                    .put("orders", ordersObj)
+                    .put("dockOrder", preset.snapshot.dockOrder),
+            )
+        }
+        prefs.edit().putString("$route/custom_presets", arr.toString()).apply()
     }
 }
 
@@ -308,13 +687,26 @@ internal fun <T : Any> craftOrder(group: String, items: List<T>, name: (T) -> St
         .mapNotNull { byName[it] }
 }
 
-internal fun Modifier.craftElement(name: String): Modifier = composed {
+private class CraftBoundsHolder {
+    var restCenter: Offset? = null
+    var lastBounds: Rect? = null
+}
+
+internal fun Modifier.craftElement(
+    name: String,
+    isContainer: Boolean = false,
+    isActiveUse: Boolean = false,
+): Modifier = composed {
     val screen = LocalCraft.current ?: return@composed this
     val instance = remember { Any() }
-    DisposableEffect(screen, name) {
+    val holder = remember { CraftBoundsHolder() }
+    DisposableEffect(screen, name, isContainer) {
+        if (isContainer) screen.containers.add(name) else screen.containers.remove(name)
         screen.register(name)
         onDispose {
             screen.visibleBounds.remove(instance)
+            screen.endTouchInteraction(name)
+            screen.clearPassiveActiveUse(name)
             screen.unregister(name)
         }
     }
@@ -323,36 +715,155 @@ internal fun Modifier.craftElement(name: String): Modifier = composed {
         layout(constraints.minWidth, constraints.minHeight) {}
     }
     val bounds = LocalConfiguration.current
-    val editMode = screen.editing
-    val position = Modifier.graphicsLayer {
-        translationX = style.x.coerceIn(-bounds.screenWidthDp * 0.8f, bounds.screenWidthDp * 0.8f).dp.toPx()
-        translationY = style.y.coerceIn(-bounds.screenHeightDp * 0.8f, bounds.screenHeightDp * 0.8f).dp.toPx()
-        if (style.tint != 0L) compositingStrategy = CompositingStrategy.Offscreen
-        scaleX = style.scale
-        scaleY = style.scale
-        alpha = style.alpha.coerceIn(0.35f, 1f)
+    val density = LocalDensity.current
+    val reduceMotion = LocalReduceMotion.current
+    val editMode = screen.workbenchEnabled && screen.editing
+
+    LaunchedEffect(screen, name, isContainer, isActiveUse) {
+        if (!isContainer && isActiveUse) {
+            screen.setPassiveActiveUse(name, holder.restCenter ?: holder.lastBounds?.center)
+        } else {
+            screen.clearPassiveActiveUse(name)
+        }
     }
-    val outline = if (editMode) Modifier.border(
-        width = if (screen.selected == name) 1.5.dp else 1.dp,
-        color = if (screen.selected == name) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-        shape = RoundedCornerShape(8.dp),
+
+    val activeName = screen.effectiveActiveName
+    val activeCenter = screen.effectiveActiveCenter
+    val activeStrength = screen.effectiveActiveStrength
+    val myCenter = holder.restCenter ?: holder.lastBounds?.center
+
+    var targetDx = 0f
+    var targetDy = 0f
+    var targetReactScale = 1f
+    var targetReactAlpha = 1f
+    var isSelfActive = false
+
+    if (!reduceMotion && !isContainer && activeName != null) {
+        if (activeName == name) {
+            isSelfActive = true
+            if (!editMode) {
+                val directTouch = screen.touchedName == name
+                targetReactScale = if (directTouch) 1.045f else 1.018f
+                targetDy = if (directTouch) with(density) { -1.5.dp.toPx() } else 0f
+            }
+        } else if (activeCenter != null && myCenter != null) {
+            val dx = myCenter.x - activeCenter.x
+            val dy = myCenter.y - activeCenter.y
+            val dist = hypot(dx.toDouble(), dy.toDouble()).toFloat()
+            val maxRangePx = with(density) { (if (editMode) 360.dp else 300.dp).toPx() }
+            if (dist > 1f && dist < maxRangePx) {
+                val falloff = (1f - dist / maxRangePx).coerceIn(0f, 1f).pow(1.55f)
+                val ux = dx / dist
+                val uy = dy / dist
+                val pushPx = with(density) { (if (editMode) 15.dp else 6.5.dp).toPx() } * falloff * activeStrength
+                targetDx = ux * pushPx
+                targetDy = uy * pushPx
+                targetReactScale = (1f - (if (editMode) 0.055f else 0.035f) * falloff * activeStrength.coerceAtMost(1.35f)).coerceAtLeast(0.88f)
+                targetReactAlpha = (1f - (if (editMode) 0.14f else 0.09f) * falloff).coerceAtLeast(0.76f)
+            }
+        }
+    }
+
+    val reactSpring = remember { spring<Float>(dampingRatio = 0.62f, stiffness = 380f) }
+    val animDx = animateFloatAsState(targetDx, reactSpring, label = "craftReactDx")
+    val animDy = animateFloatAsState(targetDy, reactSpring, label = "craftReactDy")
+    val animReactScale = animateFloatAsState(targetReactScale, reactSpring, label = "craftReactScale")
+    val animReactAlpha = animateFloatAsState(targetReactAlpha, reactSpring, label = "craftReactAlpha")
+
+    val position = Modifier.graphicsLayer {
+        translationX = style.x.coerceIn(-bounds.screenWidthDp * 0.8f, bounds.screenWidthDp * 0.8f).dp.toPx() + animDx.value
+        translationY = style.y.coerceIn(-bounds.screenHeightDp * 0.8f, bounds.screenHeightDp * 0.8f).dp.toPx() + animDy.value
+        if (style.tint != 0L) compositingStrategy = CompositingStrategy.Offscreen
+        scaleX = (style.scaleX.coerceIn(0.5f, 2.0f) * animReactScale.value).coerceIn(0.45f, 2.15f)
+        scaleY = (style.scaleY.coerceIn(0.5f, 2.0f) * animReactScale.value).coerceIn(0.45f, 2.15f)
+        rotationZ = style.rotation.coerceIn(-45f, 45f)
+        alpha = (style.alpha.coerceIn(0.35f, 1f) * animReactAlpha.value).coerceIn(0.25f, 1f)
+    }
+    val clipMod = if (style.cornerDp >= 0f) {
+        Modifier.clip(RoundedCornerShape(style.cornerDp.coerceIn(0f, 32f).dp))
+    } else Modifier
+    val outlineShape = if (style.cornerDp >= 0f) RoundedCornerShape(style.cornerDp.coerceIn(0f, 32f).dp) else RoundedCornerShape(10.dp)
+    val showOutline = editMode && (!isContainer || screen.selected == name)
+    val outline = if (showOutline) Modifier.border(
+        width = if (screen.selected == name) 2.dp else 1.dp,
+        color = if (screen.selected == name) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f),
+        shape = outlineShape,
     ) else Modifier
-    val track = if (editMode) Modifier.onGloballyPositioned {
-        screen.visibleBounds[instance] = name to it.boundsInWindow()
+    val track = Modifier.onGloballyPositioned { coords ->
+        val rect = coords.boundsInWindow()
+        holder.lastBounds = rect
+        if (screen.effectiveActiveName == null || holder.restCenter == null) {
+            holder.restCenter = rect.center
+        }
+        if (editMode) {
+            screen.visibleBounds[instance] = name to rect
+        }
+    }
+    val touchObserver = if (!isContainer && !editMode) {
+        Modifier.pointerInput(screen, name) {
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                screen.beginTouchInteraction(name, holder.restCenter ?: holder.lastBounds?.center, 1.0f)
+                try {
+                    do {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                    } while (event.changes.any { it.pressed })
+                } finally {
+                    screen.endTouchInteraction(name)
+                }
+            }
+        }
     } else Modifier
     val tint = if (style.tint == 0L) Modifier else Modifier.drawWithContent {
         drawContent()
-        drawRect(Color(style.tint).copy(alpha = 0.38f), blendMode = BlendMode.SrcAtop)
+        drawRect(Color(style.tint).copy(alpha = style.tintStrength.coerceIn(0.15f, 0.75f)), blendMode = BlendMode.SrcAtop)
     }
-    this.then(position).then(track).then(outline).then(tint)
+    val elevationLayer = if (isSelfActive) Modifier.zIndex(2f) else Modifier
+    this.then(elevationLayer).then(position).then(track).then(touchObserver).then(clipMod).then(outline).then(tint)
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun WorkbenchButton() {
     val screen = LocalCraft.current ?: return
-    IconButton(onClick = { screen.browsing = false; screen.editing = !screen.editing }) {
-        val tint = if (screen.editing) MaterialTheme.colorScheme.primary else LocalContentColor.current
-        Canvas(Modifier.size(22.dp).semantics { contentDescription = "Workbench" }) {
+    if (!screen.workbenchEnabled) return
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val tint = if (screen.editing) MaterialTheme.colorScheme.primary else LocalContentColor.current
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .clip(CircleShape)
+            .background(if (screen.editing) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else Color.Transparent)
+            .combinedClickable(
+                role = Role.Button,
+                onClickLabel = if (screen.editing) "Exit Workbench" else "Long press for Workbench",
+                onClick = {
+                    if (screen.editing) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        if (screen.hasUnsavedChanges) {
+                            screen.discardAndExit()
+                            Toast.makeText(context, "Unsaved Workbench changes discarded", Toast.LENGTH_SHORT).show()
+                        } else {
+                            screen.commitAndExit()
+                        }
+                    } else {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        Toast.makeText(context, "Long press icon to open Workbench", Toast.LENGTH_SHORT).show()
+                    }
+                },
+                onLongClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    if (screen.editing) {
+                        screen.commitAndExit()
+                    } else {
+                        screen.beginEditing()
+                    }
+                },
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(22.dp).semantics { contentDescription = "Workbench (long press to open)" }) {
             val w = size.width
             val h = size.height
             drawLine(
@@ -377,33 +888,146 @@ internal fun WorkbenchButton() {
 
 @Composable
 internal fun ProCraftWorkspace(route: String, enabled: Boolean, content: @Composable () -> Unit) {
-    if (!enabled) {
-        content()
-        return
-    }
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("procraft_elements", 0) }
     val screen = remember(route, prefs) {
         CraftScreen(prefs, route, com.pronotes.app.data.SettingsStore.get(context).settings.value)
     }
-    BackHandler(enabled = screen.editing) { screen.editing = false; screen.browsing = false }
+    androidx.compose.runtime.LaunchedEffect(screen, enabled) {
+        screen.workbenchEnabled = enabled
+        if (!enabled && screen.editing) {
+            screen.discardAndExit()
+        }
+    }
+    var panelOffsetX by remember(route, screen.dockPosition) { mutableFloatStateOf(0f) }
+    var panelOffsetY by remember(route, screen.dockPosition) { mutableFloatStateOf(0f) }
+    val density = LocalDensity.current
+    val config = LocalConfiguration.current
+    val maxDragX = with(density) { (config.screenWidthDp * 0.35f).dp.toPx() }
+    val maxDragY = with(density) { (config.screenHeightDp * 0.40f).dp.toPx() }
+
+    BackHandler(enabled = screen.workbenchEnabled && screen.editing) {
+        if (screen.hasUnsavedChanges) {
+            screen.discardAndExit()
+            Toast.makeText(context, "Changes discarded", Toast.LENGTH_SHORT).show()
+        } else {
+            screen.commitAndExit()
+        }
+    }
     CompositionLocalProvider(LocalCraft provides screen) {
         Box(Modifier.fillMaxSize()) {
             content()
-            if (screen.elements.any { (name, style) -> name.endsWith("header") && style.hidden }) {
+            if (screen.workbenchEnabled && screen.elements.any { (name, style) -> name.endsWith("header") && style.hidden }) {
                 Box(Modifier.align(Alignment.TopEnd).statusBarsPadding()) { WorkbenchButton() }
             }
-            if (screen.editing) {
+            if (screen.workbenchEnabled && screen.editing) {
                 if (!screen.browsing) WorkbenchCanvas(screen, Modifier.matchParentSize())
-                Surface(
-                    modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
-                        .padding(8.dp).widthIn(max = 560.dp).fillMaxWidth(),
-                    shape = MaterialTheme.shapes.large,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    tonalElevation = 6.dp,
-                    shadowElevation = 6.dp,
-                ) {
-                    WorkbenchControls(screen)
+
+                val alignment = when (screen.dockPosition) {
+                    CraftDockPosition.TOP -> Alignment.TopCenter
+                    CraftDockPosition.CENTER -> Alignment.Center
+                    CraftDockPosition.BOTTOM -> Alignment.BottomCenter
+                }
+                val edgePad = when (screen.dockPosition) {
+                    CraftDockPosition.TOP -> Modifier.statusBarsPadding().padding(top = 8.dp, start = 10.dp, end = 10.dp)
+                    CraftDockPosition.CENTER -> Modifier.padding(horizontal = 10.dp)
+                    CraftDockPosition.BOTTOM -> Modifier.navigationBarsPadding().padding(bottom = 8.dp, start = 10.dp, end = 10.dp)
+                }
+
+                if (screen.minimized) {
+                    Surface(
+                        modifier = Modifier
+                            .align(alignment)
+                            .then(edgePad)
+                            .offset { IntOffset(panelOffsetX.roundToInt(), panelOffsetY.roundToInt()) }
+                            .pointerInput(screen.dockPosition) {
+                                detectDragGestures { change, dragAmount ->
+                                    change.consume()
+                                    panelOffsetX = (panelOffsetX + dragAmount.x).coerceIn(-maxDragX, maxDragX)
+                                    panelOffsetY = (panelOffsetY + dragAmount.y).coerceIn(-maxDragY, maxDragY)
+                                }
+                            },
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+                        tonalElevation = 8.dp,
+                        shadowElevation = 10.dp,
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                Icons.Outlined.DragHandle,
+                                contentDescription = "Move Workbench",
+                                modifier = Modifier.size(16.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                screen.selected.ifBlank { "Workbench" },
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (screen.hasUnsavedChanges) {
+                                Box(
+                                    Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFFF59E0B)),
+                                )
+                            }
+                            IconButton(
+                                onClick = { screen.minimized = false },
+                                modifier = Modifier.size(32.dp),
+                            ) {
+                                Icon(Icons.Outlined.UnfoldMore, "Expand Workbench", Modifier.size(18.dp))
+                            }
+                            if (screen.hasUnsavedChanges) {
+                                TextButton(
+                                    onClick = {
+                                        screen.discardAndExit()
+                                        Toast.makeText(context, "Changes discarded", Toast.LENGTH_SHORT).show()
+                                    },
+                                ) { Text("Discard") }
+                            }
+                            TextButton(
+                                onClick = {
+                                    val changed = screen.hasUnsavedChanges
+                                    screen.commitAndExit()
+                                    if (changed) Toast.makeText(context, "Layout saved", Toast.LENGTH_SHORT).show()
+                                },
+                            ) { Text(if (screen.hasUnsavedChanges) "Save" else "Done", fontWeight = FontWeight.Bold) }
+                        }
+                    }
+                } else {
+                    Surface(
+                        modifier = Modifier
+                            .align(alignment)
+                            .then(edgePad)
+                            .offset { IntOffset(panelOffsetX.roundToInt(), panelOffsetY.roundToInt()) }
+                            .widthIn(max = 560.dp)
+                            .fillMaxWidth(),
+                        shape = RoundedCornerShape(26.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.97f),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+                        tonalElevation = 10.dp,
+                        shadowElevation = 14.dp,
+                    ) {
+                        WorkbenchControls(
+                            screen = screen,
+                            onPanelDrag = { dx, dy ->
+                                panelOffsetX = (panelOffsetX + dx).coerceIn(-maxDragX, maxDragX)
+                                panelOffsetY = (panelOffsetY + dy).coerceIn(-maxDragY, maxDragY)
+                            },
+                            onResetPanelDrag = {
+                                panelOffsetX = 0f
+                                panelOffsetY = 0f
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -415,19 +1039,117 @@ private fun WorkbenchCanvas(screen: CraftScreen, modifier: Modifier) {
     val density = LocalDensity.current
     val bounds = LocalConfiguration.current
     val guideColor = MaterialTheme.colorScheme.primary
+    val handleFillColor = MaterialTheme.colorScheme.surface
+    val gridDotColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
     var origin by remember { mutableStateOf(Offset.Zero) }
     val dashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f) }
+
+    fun handlePositionsFor(rect: Rect): List<Pair<ResizeHandle, Offset>> = listOf(
+        ResizeHandle.TOP_LEFT to Offset(rect.left, rect.top),
+        ResizeHandle.TOP_RIGHT to Offset(rect.right, rect.top),
+        ResizeHandle.BOTTOM_LEFT to Offset(rect.left, rect.bottom),
+        ResizeHandle.BOTTOM_RIGHT to Offset(rect.right, rect.bottom),
+        ResizeHandle.LEFT to Offset(rect.left, rect.center.y),
+        ResizeHandle.RIGHT to Offset(rect.right, rect.center.y),
+        ResizeHandle.TOP to Offset(rect.center.x, rect.top),
+        ResizeHandle.BOTTOM to Offset(rect.center.x, rect.bottom),
+    )
 
     Box(
         modifier
             .onGloballyPositioned { origin = it.positionInWindow() }
             .pointerInput(screen, density, bounds.screenWidthDp, bounds.screenHeightDp) {
+                val handleHitRadiusPx = with(density) { 24.dp.toPx() }
                 awaitEachGesture {
                     val down = awaitFirstDown()
                     val anchor = origin + down.position
-                    val hit = screen.visibleBounds.values.asSequence()
+
+                    // 1) Check interactive resize handles of the currently selected element first!
+                    val selName = screen.selected
+                    val selStyle = screen.elements[selName]
+                    val selRect = if (selName.isNotBlank() && selStyle?.hidden == false) {
+                        screen.visibleBounds.values.firstOrNull { it.first == selName }?.second
+                    } else null
+                    val hitHandle = if (selRect != null) {
+                        handlePositionsFor(selRect)
+                            .map { (h, pt) -> Triple(h, pt, (pt - anchor).getDistance()) }
+                            .filter { it.third <= handleHitRadiusPx }
+                            .minByOrNull { it.third }
+                            ?.first
+                    } else null
+
+                    if (hitHandle != null && selRect != null && selStyle != null) {
+                        down.consume()
+                        val baseWidthPx = (selRect.width / selStyle.scaleX.coerceAtLeast(0.5f)).coerceAtLeast(with(density) { 36.dp.toPx() })
+                        val baseHeightPx = (selRect.height / selStyle.scaleY.coerceAtLeast(0.5f)).coerceAtLeast(with(density) { 36.dp.toPx() })
+                        var resized = false
+                        var undoRecorded = false
+                        try {
+                            do {
+                                val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                                val delta = change.position - down.position
+                                change.consume()
+                                if (delta.getDistance() >= viewConfiguration.touchSlop * 0.5f || resized) {
+                                    if (!undoRecorded) {
+                                        screen.recordUndoPoint()
+                                        undoRecorded = true
+                                    }
+                                    resized = true
+                                    screen.resizingName = selName
+                                    screen.touchedCenter = selRect.center
+                                    val signX = when (hitHandle) {
+                                        ResizeHandle.LEFT, ResizeHandle.TOP_LEFT, ResizeHandle.BOTTOM_LEFT -> -1f
+                                        ResizeHandle.RIGHT, ResizeHandle.TOP_RIGHT, ResizeHandle.BOTTOM_RIGHT -> 1f
+                                        else -> 0f
+                                    }
+                                    val signY = when (hitHandle) {
+                                        ResizeHandle.TOP, ResizeHandle.TOP_LEFT, ResizeHandle.TOP_RIGHT -> -1f
+                                        ResizeHandle.BOTTOM, ResizeHandle.BOTTOM_LEFT, ResizeHandle.BOTTOM_RIGHT -> 1f
+                                        else -> 0f
+                                    }
+                                    val rawSx = (selStyle.scaleX + (delta.x * signX * 2f) / baseWidthPx).coerceIn(0.5f, 2.0f)
+                                    val rawSy = (selStyle.scaleY + (delta.y * signY * 2f) / baseHeightPx).coerceIn(0.5f, 2.0f)
+                                    val isCorner = signX != 0f && signY != 0f
+                                    val (nx, ny) = when {
+                                        isCorner && selStyle.lockAspect -> {
+                                            val dxFrac = (delta.x * signX * 2f) / baseWidthPx
+                                            val dyFrac = (delta.y * signY * 2f) / baseHeightPx
+                                            val avgDelta = (dxFrac + dyFrac) * 0.5f
+                                            val baseRatio = (selStyle.scaleY / selStyle.scaleX.coerceAtLeast(0.5f)).coerceIn(0.5f, 2.0f)
+                                            val sx = (selStyle.scaleX + avgDelta).coerceIn(0.5f, 2.0f)
+                                            val sy = (sx * baseRatio).coerceIn(0.5f, 2.0f)
+                                            sx to sy
+                                        }
+                                        signX != 0f && signY == 0f -> rawSx to selStyle.scaleY
+                                        signY != 0f && signX == 0f -> selStyle.scaleX to rawSy
+                                        else -> rawSx to rawSy
+                                    }
+                                    val snappedX = if (abs(nx - 1f) < 0.03f) 1f else nx
+                                    val snappedY = if (abs(ny - 1f) < 0.03f) 1f else ny
+                                    screen.elements[selName] = selStyle.copy(
+                                        scale = ((snappedX + snappedY) * 0.5f).coerceIn(0.5f, 2.0f),
+                                        scaleX = snappedX,
+                                        scaleY = snappedY,
+                                        lockAspect = if (isCorner) selStyle.lockAspect else false,
+                                    )
+                                }
+                            } while (change.pressed)
+                            if (resized) screen.elements[selName]?.let { screen.save(selName, it, recordUndo = false) }
+                        } finally {
+                            screen.resizingName = null
+                            screen.touchedCenter = null
+                        }
+                        return@awaitEachGesture
+                    }
+
+                    // 2) Hit-test elements to select & drag-to-move — prioritize individual controls over outer bar containers
+                    val matchingHits = screen.visibleBounds.values.asSequence()
                         .filter { (name, rect) -> screen.elements[name]?.hidden == false && rect.contains(anchor) }
+                        .toList()
+                    val hit = matchingHits
+                        .filter { (name, _) -> name !in screen.containers }
                         .minByOrNull { (_, rect) -> rect.width * rect.height }
+                        ?: matchingHits.minByOrNull { (_, rect) -> rect.width * rect.height }
                         ?: return@awaitEachGesture
                     val name = hit.first
                     val initialRect = hit.second
@@ -454,9 +1176,10 @@ private fun WorkbenchCanvas(screen: CraftScreen, modifier: Modifier) {
                                     .coerceIn(-bounds.screenWidthDp * 0.8f, bounds.screenWidthDp * 0.8f)
                                 var ny = (initial.y + with(density) { delta.y.toDp().value })
                                     .coerceIn(-bounds.screenHeightDp * 0.8f, bounds.screenHeightDp * 0.8f)
-                                if (screen.snapToGrid) {
-                                    nx = (nx / 4f).roundToInt() * 4f
-                                    ny = (ny / 4f).roundToInt() * 4f
+                                val step = screen.snapGrid.stepDp
+                                if (step > 0) {
+                                    nx = (nx / step.toFloat()).roundToInt() * step.toFloat()
+                                    ny = (ny / step.toFloat()).roundToInt() * step.toFloat()
                                 }
                                 // Magnetic snap back to original axis when close
                                 var gx: Float? = null
@@ -471,27 +1194,53 @@ private fun WorkbenchCanvas(screen: CraftScreen, modifier: Modifier) {
                                 }
                                 screen.guideXWindow = gx
                                 screen.guideYWindow = gy
+                                screen.touchedCenter = Offset(
+                                    origCenterX + with(density) { nx.dp.toPx() },
+                                    origCenterY + with(density) { ny.dp.toPx() },
+                                )
                                 screen.elements[name] = initial.copy(x = nx, y = ny)
                             }
                         } while (change.pressed)
                         if (moved) screen.elements[name]?.let { screen.save(name, it, recordUndo = false) }
                     } finally {
                         screen.draggingName = null
+                        screen.touchedCenter = null
                         screen.guideXWindow = null
                         screen.guideYWindow = null
                     }
                 }
             },
     ) {
-        // Alignment guides drawn only during active drag
+        val activeDrag = screen.draggingName
+        val activeResize = screen.resizingName
         val gx = screen.guideXWindow
         val gy = screen.guideYWindow
-        if (gx != null || gy != null) {
+        val selectedName = screen.selected
+        val selectedStyle = screen.elements[selectedName]
+        val selectedRect = if (selectedName.isNotBlank() && selectedStyle?.hidden == false) {
+            screen.visibleBounds.values.firstOrNull { it.first == selectedName }?.second
+        } else null
+
+        // Draw snap dot grid, alignment guides, and tactile corner/edge resize handles on the selected control
+        if (selectedRect != null || (activeDrag != null && (screen.snapGrid != CraftSnapGrid.OFF || gx != null || gy != null))) {
             Canvas(Modifier.matchParentSize()) {
+                if (activeDrag != null && screen.snapGrid != CraftSnapGrid.OFF) {
+                    val spacingPx = (screen.snapGrid.stepDp * 4).dp.toPx().coerceAtLeast(24f)
+                    val dotR = 1.2.dp.toPx()
+                    var x = spacingPx
+                    while (x < size.width) {
+                        var y = spacingPx
+                        while (y < size.height) {
+                            drawCircle(gridDotColor, radius = dotR, center = Offset(x, y))
+                            y += spacingPx
+                        }
+                        x += spacingPx
+                    }
+                }
                 if (gx != null) {
                     val lx = gx - origin.x
                     drawLine(
-                        color = guideColor.copy(alpha = 0.72f),
+                        color = guideColor.copy(alpha = 0.78f),
                         start = Offset(lx, 0f),
                         end = Offset(lx, size.height),
                         strokeWidth = 1.5.dp.toPx(),
@@ -501,30 +1250,93 @@ private fun WorkbenchCanvas(screen: CraftScreen, modifier: Modifier) {
                 if (gy != null) {
                     val ly = gy - origin.y
                     drawLine(
-                        color = guideColor.copy(alpha = 0.72f),
+                        color = guideColor.copy(alpha = 0.78f),
                         start = Offset(0f, ly),
                         end = Offset(size.width, ly),
                         strokeWidth = 1.5.dp.toPx(),
                         pathEffect = dashEffect,
                     )
                 }
+                if (selectedRect != null && activeDrag == null) {
+                    val localRect = Rect(
+                        left = selectedRect.left - origin.x,
+                        top = selectedRect.top - origin.y,
+                        right = selectedRect.right - origin.x,
+                        bottom = selectedRect.bottom - origin.y,
+                    )
+                    // Dashed resize bounding box
+                    drawRoundRect(
+                        color = guideColor.copy(alpha = 0.78f),
+                        topLeft = localRect.topLeft,
+                        size = localRect.size,
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(10.dp.toPx()),
+                        style = Stroke(width = 1.6.dp.toPx(), pathEffect = dashEffect),
+                    )
+                    // 4 Corner circular resize knobs (uniform/corner resize)
+                    val cornerR = 6.5.dp.toPx()
+                    val strokeW = 2.dp.toPx()
+                    listOf(
+                        Offset(localRect.left, localRect.top),
+                        Offset(localRect.right, localRect.top),
+                        Offset(localRect.left, localRect.bottom),
+                        Offset(localRect.right, localRect.bottom),
+                    ).forEach { pt ->
+                        drawCircle(color = handleFillColor, radius = cornerR, center = pt)
+                        drawCircle(color = guideColor, radius = cornerR, center = pt, style = Stroke(width = strokeW))
+                    }
+                    // 4 Edge pill handles (independent width / height stretch)
+                    val pillLong = 14.dp.toPx()
+                    val pillShort = 4.5.dp.toPx()
+                    if (localRect.width >= 36.dp.toPx()) {
+                        listOf(
+                            Offset(localRect.center.x, localRect.top),
+                            Offset(localRect.center.x, localRect.bottom),
+                        ).forEach { pt ->
+                            val tl = Offset(pt.x - pillLong * 0.5f, pt.y - pillShort * 0.5f)
+                            val sz = androidx.compose.ui.geometry.Size(pillLong, pillShort)
+                            drawRoundRect(handleFillColor, tl, sz, androidx.compose.ui.geometry.CornerRadius(pillShort))
+                            drawRoundRect(guideColor, tl, sz, androidx.compose.ui.geometry.CornerRadius(pillShort), style = Stroke(1.5.dp.toPx()))
+                        }
+                    }
+                    if (localRect.height >= 36.dp.toPx()) {
+                        listOf(
+                            Offset(localRect.left, localRect.center.y),
+                            Offset(localRect.right, localRect.center.y),
+                        ).forEach { pt ->
+                            val tl = Offset(pt.x - pillShort * 0.5f, pt.y - pillLong * 0.5f)
+                            val sz = androidx.compose.ui.geometry.Size(pillShort, pillLong)
+                            drawRoundRect(handleFillColor, tl, sz, androidx.compose.ui.geometry.CornerRadius(pillShort))
+                            drawRoundRect(guideColor, tl, sz, androidx.compose.ui.geometry.CornerRadius(pillShort), style = Stroke(1.5.dp.toPx()))
+                        }
+                    }
+                }
             }
         }
-        // Compact live offset badge while dragging
-        val activeDrag = screen.draggingName
-        val dragStyle = activeDrag?.let { screen.elements[it] }
-        if (activeDrag != null && dragStyle != null) {
+        // Compact live offset or resize badge (placed away from Workbench dock)
+        val badgeName = activeResize ?: activeDrag
+        val badgeStyle = badgeName?.let { screen.elements[it] }
+        if (badgeName != null && badgeStyle != null) {
+            val badgeAlign = if (screen.dockPosition == CraftDockPosition.TOP) Alignment.BottomCenter else Alignment.TopCenter
+            val badgePad = if (screen.dockPosition == CraftDockPosition.TOP) {
+                Modifier.navigationBarsPadding().padding(bottom = 12.dp)
+            } else {
+                Modifier.statusBarsPadding().padding(top = 8.dp)
+            }
+            val badgeText = if (activeResize != null) {
+                "$badgeName  ·  ${(badgeStyle.scaleX * 100).roundToInt()}% × ${(badgeStyle.scaleY * 100).roundToInt()}%"
+            } else {
+                "$badgeName  ·  x ${badgeStyle.x.roundToInt()}dp, y ${badgeStyle.y.roundToInt()}dp"
+            }
             Box(
                 modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .statusBarsPadding()
-                    .padding(top = 8.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.9f))
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                    .align(badgeAlign)
+                    .then(badgePad)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.92f))
+                    .padding(horizontal = 12.dp, vertical = 5.dp),
             ) {
                 Text(
-                    "$activeDrag  ·  x ${dragStyle.x.roundToInt()}dp, y ${dragStyle.y.roundToInt()}dp",
+                    badgeText,
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.inverseOnSurface,
@@ -543,135 +1355,834 @@ private val CraftTintSwatches = listOf(
     0xFFFF5C8AL to "Rose",
     0xFF2DD4BFL to "Teal",
     0xFFFACC15L to "Gold",
+    0xFFEF4444L to "Crimson",
+    0xFF06B6D4L to "Cyan",
+    0xFFF472B6L to "Blush",
+    0xFFFFFFFFL to "Frost",
 )
 
 @Composable
-private fun WorkbenchControls(screen: CraftScreen) {
+private fun WorkbenchControls(
+    screen: CraftScreen,
+    onPanelDrag: (Float, Float) -> Unit,
+    onResetPanelDrag: () -> Unit,
+) {
+    val context = LocalContext.current
     val style = screen.elements[screen.selected]
     val selected = screen.selected
     var sliderUndoPushed by remember(selected) { mutableStateOf(false) }
+    var confirmInbuiltRestore by remember { mutableStateOf(false) }
+    var showSavePresetDialog by remember { mutableStateOf(false) }
+    var presetNameDraft by remember { mutableStateOf("") }
+    var presetToDelete by remember { mutableStateOf<String?>(null) }
+    // 0 = Transform, 1 = Style, 2 = Presets, 3 = Actions
+    var activeTab by remember { mutableIntStateOf(if (style == null) 2 else 0) }
 
-    Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                if (style == null) "Tap or drag a control to edit" else selected,
-                Modifier.weight(1f),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-            )
-            if (screen.canUndo) {
-                TextButton(onClick = { screen.undo() }) { Text("Undo") }
-            }
-            TextButton(onClick = { screen.browsing = !screen.browsing }) {
-                Text(if (screen.browsing) "Edit" else "Browse")
-            }
-            TextButton(onClick = { screen.editing = false; screen.browsing = false }) { Text("Done") }
-        }
-        if (!screen.browsing) {
-            // Quick presets & snap toggle bar
-            Row(
-                Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                FilterChip(
-                    selected = screen.snapToGrid,
-                    onClick = { screen.toggleSnapToGrid() },
-                    label = { Text("Snap 4dp", style = MaterialTheme.typography.labelSmall) },
-                )
-                CraftPreset.entries.forEach { preset ->
-                    TextButton(onClick = { screen.applyPreset(preset) }) {
-                        Text(preset.label, style = MaterialTheme.typography.labelMedium)
-                    }
+    if (confirmInbuiltRestore) {
+        AppDialog(
+            onDismissRequest = { confirmInbuiltRestore = false },
+            title = { Text("Restore inbuilt design?") },
+            text = {
+                Text("Return to ProNotes' original factory layout, sizes, positions, colors, and bar order. Your saved custom presets will stay safe.")
+            },
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TextButton(
+                        onClick = {
+                            confirmInbuiltRestore = false
+                            screen.restoreInbuiltDesign(allScreens = false)
+                            Toast.makeText(context, "Restored inbuilt design for this screen", Toast.LENGTH_SHORT).show()
+                        },
+                    ) { Text("This screen") }
+                    TextButton(
+                        onClick = {
+                            confirmInbuiltRestore = false
+                            screen.restoreInbuiltDesign(allScreens = true)
+                            Toast.makeText(context, "Restored inbuilt design across all screens", Toast.LENGTH_SHORT).show()
+                        },
+                    ) { Text("All screens", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold) }
                 }
-            }
-        }
-        if (style != null && !screen.browsing) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Size", Modifier.width(52.dp), style = MaterialTheme.typography.labelMedium)
-                Slider(
-                    value = style.scale,
-                    valueRange = 0.65f..1.5f,
-                    onValueChange = {
-                        if (!sliderUndoPushed) {
-                            screen.recordUndoPoint()
-                            sliderUndoPushed = true
-                        }
-                        screen.elements[selected] = style.copy(scale = it)
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmInbuiltRestore = false }) { Text("Cancel") }
+            },
+        )
+    }
+
+    if (showSavePresetDialog) {
+        AppDialog(
+            onDismissRequest = { showSavePresetDialog = false },
+            title = { Text("Save Workbench preset") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Save the current element positions, sizes, styles, and order so you can switch back anytime.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = presetNameDraft,
+                        onValueChange = { presetNameDraft = it.take(28) },
+                        singleLine = true,
+                        label = { Text("Preset name") },
+                        placeholder = { Text("e.g. Study Setup") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = presetNameDraft.trim().isNotEmpty(),
+                    onClick = {
+                        val name = presetNameDraft.trim()
+                        screen.saveCurrentAsCustomPreset(name)
+                        presetNameDraft = ""
+                        showSavePresetDialog = false
+                        Toast.makeText(context, "Preset \"$name\" saved", Toast.LENGTH_SHORT).show()
                     },
-                    onValueChangeFinished = {
-                        sliderUndoPushed = false
-                        screen.elements[selected]?.let { screen.save(selected, it, recordUndo = false) }
+                ) { Text("Save preset", fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSavePresetDialog = false }) { Text("Cancel") }
+            },
+        )
+    }
+
+    presetToDelete?.let { delName ->
+        AppDialog(
+            onDismissRequest = { presetToDelete = null },
+            title = { Text("Delete preset?") },
+            text = { Text("Delete custom preset \"$delName\"?") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        screen.deleteCustomPreset(delName)
+                        presetToDelete = null
                     },
-                    modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
-                        .semantics { contentDescription = "Control size" },
+                ) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { presetToDelete = null }) { Text("Cancel") }
+            },
+        )
+    }
+
+    Column(
+        Modifier
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        // Subtle pill drag grip + Draggable Workbench Header Bar
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .pointerInput(Unit) {
+                    detectDragGestures { change, dragAmount ->
+                        change.consume()
+                        onPanelDrag(dragAmount.x, dragAmount.y)
+                    }
+                },
+        ) {
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(
+                    Modifier
+                        .width(34.dp)
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.28f)),
                 )
-                Text("${(style.scale * 100).roundToInt()}%", style = MaterialTheme.typography.labelMedium)
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Opacity", Modifier.width(52.dp), style = MaterialTheme.typography.labelMedium)
-                Slider(
-                    value = style.alpha,
-                    valueRange = 0.35f..1f,
-                    onValueChange = {
-                        if (!sliderUndoPushed) {
-                            screen.recordUndoPoint()
-                            sliderUndoPushed = true
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                if (style == null) "ProCraft Workbench" else selected,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (screen.hasUnsavedChanges) {
+                                Box(
+                                    Modifier
+                                        .clip(CircleShape)
+                                        .background(Color(0xFFF59E0B).copy(alpha = 0.18f))
+                                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                                ) {
+                                    Text(
+                                        "Unsaved",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFFD97706),
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                            }
                         }
-                        screen.elements[selected] = style.copy(alpha = it)
-                    },
-                    onValueChangeFinished = {
-                        sliderUndoPushed = false
-                        screen.elements[selected]?.let { screen.save(selected, it, recordUndo = false) }
-                    },
-                    modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
-                        .semantics { contentDescription = "Control opacity" },
-                )
-                Text("${(style.alpha * 100).roundToInt()}%", style = MaterialTheme.typography.labelMedium)
-            }
-            Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                CraftTintSwatches.forEach { (rgb, label) ->
+                        Text(
+                            if (style == null) "Tap any control to move or drag handles to resize"
+                            else "${(style.scaleX * 100).roundToInt()}% × ${(style.scaleY * 100).roundToInt()}% · x ${style.x.roundToInt()}, y ${style.y.roundToInt()}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     IconButton(
-                        onClick = { screen.save(selected, style.copy(tint = rgb)) },
-                        modifier = Modifier.size(38.dp).semantics { contentDescription = label },
+                        onClick = {
+                            screen.cycleDockPosition()
+                            onResetPanelDrag()
+                        },
+                        modifier = Modifier.size(32.dp),
                     ) {
-                        val outline = MaterialTheme.colorScheme.onSurface
-                        Canvas(Modifier.size(20.dp)) {
-                            drawCircle(if (rgb == 0L) Color.Gray else Color(rgb))
-                            if (style.tint == rgb) drawCircle(outline, style = Stroke(width = 2.dp.toPx()))
+                        val dockIcon = when (screen.dockPosition) {
+                            CraftDockPosition.TOP -> Icons.Outlined.VerticalAlignTop
+                            CraftDockPosition.CENTER -> Icons.Outlined.VerticalAlignCenter
+                            CraftDockPosition.BOTTOM -> Icons.Outlined.VerticalAlignBottom
+                        }
+                        Icon(dockIcon, "Move Workbench (${screen.dockPosition.label})", Modifier.size(18.dp))
+                    }
+                    IconButton(
+                        onClick = { screen.minimized = true },
+                        modifier = Modifier.size(32.dp),
+                    ) {
+                        Icon(Icons.Outlined.UnfoldLess, "Minimize Workbench", Modifier.size(18.dp))
+                    }
+                    if (screen.canUndo) {
+                        IconButton(onClick = { screen.undo() }, modifier = Modifier.size(32.dp)) {
+                            Icon(Icons.AutoMirrored.Outlined.Undo, "Undo", Modifier.size(18.dp))
                         }
                     }
-                }
-                Spacer(Modifier.width(4.dp))
-                TextButton(onClick = { screen.save(selected, style.copy(hidden = !style.hidden)) }) {
-                    Text(if (style.hidden) "Show" else "Hide")
-                }
-                TextButton(onClick = {
-                    screen.save(selected, style.copy(x = 0f, y = 0f))
-                }) { Text("Center on original position") }
-                TextButton(onClick = { screen.save(selected, ElementStyle()) }) { Text("Reset") }
-                val group = screen.groups.entries.firstOrNull { selected in it.value }
-                if (group != null) {
-                    val order = screen.ordered(group.key, group.value)
-                    val index = order.indexOf(selected)
-                    TextButton(enabled = index > 0, onClick = { screen.moveInGroup(group.key, selected, -1) }) { Text("Earlier") }
-                    TextButton(enabled = index < order.lastIndex, onClick = { screen.moveInGroup(group.key, selected, 1) }) { Text("Later") }
-                    TextButton(onClick = { screen.resetOrder(group.key) }) { Text("Reset order") }
-                }
-                val dock = LibraryDockAction.ordered(screen.dockOrder).filter { it.title in screen.elements }
-                val index = dock.indexOfFirst { it.title == selected }
-                if (group == null && index >= 0) {
-                    TextButton(enabled = index > 0, onClick = { screen.moveDockAction(selected, -1) }) { Text("Earlier") }
-                    TextButton(enabled = index < dock.lastIndex, onClick = { screen.moveDockAction(selected, 1) }) { Text("Later") }
+                    if (screen.canRedo) {
+                        IconButton(onClick = { screen.redo() }, modifier = Modifier.size(32.dp)) {
+                            Icon(Icons.AutoMirrored.Outlined.Redo, "Redo", Modifier.size(18.dp))
+                        }
+                    }
+                    TextButton(
+                        onClick = { screen.browsing = !screen.browsing },
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    ) {
+                        Text(if (screen.browsing) "Edit" else "Browse", style = MaterialTheme.typography.labelMedium)
+                    }
                 }
             }
         }
-        val hidden = screen.elements.filterValues { it.hidden }.keys.sorted()
-        if (hidden.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState())) {
-            hidden.forEach { name ->
-                TextButton(onClick = { screen.elements[name]?.let { screen.save(name, it.copy(hidden = false)) } }) {
-                    Text("Show $name")
+
+        if (!screen.browsing) {
+            // Element picker chips — individual elements listed first, outer bar groups after
+            val individualNames = screen.elements.keys.filter { it !in screen.containers }.sorted()
+            val containerNames = screen.elements.keys.filter { it in screen.containers }.sorted()
+            val allNames = individualNames + containerNames
+            if (allNames.isNotEmpty()) {
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    allNames.forEach { name ->
+                        val isHidden = screen.elements[name]?.hidden == true
+                        val isGroup = name in screen.containers
+                        FilterChip(
+                            selected = screen.selected == name,
+                            onClick = {
+                                screen.selected = name
+                                if (activeTab == 2 && style == null) activeTab = 0
+                            },
+                            label = {
+                                Text(
+                                    when {
+                                        isHidden -> "$name (hidden)"
+                                        isGroup -> "$name (bar)"
+                                        else -> name
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                )
+                            },
+                        )
+                    }
                 }
+            }
+
+            // Segmented section tabs: Transform | Style | Presets | Actions
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                listOf("Transform", "Style", "Presets", "Actions").forEachIndexed { idx, label ->
+                    FilterChip(
+                        selected = activeTab == idx,
+                        onClick = { activeTab = idx },
+                        label = { Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Medium) },
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                if (style != null) {
+                    IconButton(
+                        onClick = {
+                            screen.copiedStyle = style.copy(x = 0f, y = 0f, hidden = false)
+                            Toast.makeText(context, "Style copied", Toast.LENGTH_SHORT).show()
+                        },
+                        modifier = Modifier.size(30.dp),
+                    ) {
+                        Icon(Icons.Outlined.ContentCopy, "Copy style", Modifier.size(15.dp))
+                    }
+                    val clipStyle = screen.copiedStyle
+                    IconButton(
+                        enabled = clipStyle != null,
+                        onClick = {
+                            if (clipStyle != null) {
+                                screen.save(
+                                    selected,
+                                    style.copy(
+                                        scale = clipStyle.scale,
+                                        scaleX = clipStyle.scaleX,
+                                        scaleY = clipStyle.scaleY,
+                                        lockAspect = clipStyle.lockAspect,
+                                        alpha = clipStyle.alpha,
+                                        tint = clipStyle.tint,
+                                        tintStrength = clipStyle.tintStrength,
+                                        rotation = clipStyle.rotation,
+                                        cornerDp = clipStyle.cornerDp,
+                                    ),
+                                )
+                            }
+                        },
+                        modifier = Modifier.size(30.dp),
+                    ) {
+                        Icon(Icons.Outlined.ContentPaste, "Paste style", Modifier.size(15.dp))
+                    }
+                }
+            }
+
+            // Presets & Reset tab works globally OR on the single selected element!
+            if (activeTab == 2) {
+                var applyPresetToSelectedOnly by remember(selected) { mutableStateOf(style != null) }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "Built-in Presets",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (style != null) {
+                                FilterChip(
+                                    selected = applyPresetToSelectedOnly,
+                                    onClick = { applyPresetToSelectedOnly = !applyPresetToSelectedOnly },
+                                    label = {
+                                        Text(
+                                            if (applyPresetToSelectedOnly) "Target: Item" else "Target: All",
+                                            style = MaterialTheme.typography.labelSmall,
+                                        )
+                                    },
+                                )
+                            }
+                            FilterChip(
+                                selected = screen.snapGrid != CraftSnapGrid.OFF,
+                                onClick = { screen.cycleSnapGrid() },
+                                label = { Text(screen.snapGrid.label, style = MaterialTheme.typography.labelSmall) },
+                            )
+                        }
+                    }
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        CraftPreset.entries.forEach { preset ->
+                            Surface(
+                                onClick = {
+                                    val target = if (applyPresetToSelectedOnly && style != null) selected else null
+                                    screen.applyPreset(preset, targetName = target)
+                                    val scopeLabel = target ?: "all items"
+                                    Toast.makeText(context, "Previewing ${preset.label} on $scopeLabel (unsaved)", Toast.LENGTH_SHORT).show()
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.7f),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                            ) {
+                                Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                                    Text(preset.label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                                    Text(preset.subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+
+                    // Custom user-saved presets
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "Your Presets (${screen.customPresets.size})",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        TextButton(
+                            onClick = {
+                                presetNameDraft = ""
+                                showSavePresetDialog = true
+                            },
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        ) {
+                            Icon(Icons.Outlined.Add, null, Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Save preset", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                    if (screen.customPresets.isEmpty()) {
+                        Text(
+                            "Save your custom layout as a preset to switch between setups anytime.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        Row(
+                            Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            screen.customPresets.forEach { cp ->
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                                ) {
+                                    Row(
+                                        Modifier
+                                            .clickable {
+                                                screen.applyCustomPreset(cp)
+                                                Toast.makeText(context, "Loaded preset \"${cp.name}\" (unsaved)", Toast.LENGTH_SHORT).show()
+                                            }
+                                            .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Icon(Icons.Outlined.BookmarkBorder, null, Modifier.size(15.dp), tint = MaterialTheme.colorScheme.primary)
+                                        Text(cp.name, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium)
+                                        IconButton(
+                                            onClick = { presetToDelete = cp.name },
+                                            modifier = Modifier.size(24.dp),
+                                        ) {
+                                            Icon(Icons.Outlined.DeleteOutline, "Delete preset", Modifier.size(14.dp))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+
+                    // Reset without saving + Restore Inbuilt Design
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                screen.previewDefaultWithoutSaving()
+                                Toast.makeText(context, "Previewing default layout (not saved yet)", Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier.weight(1f),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        ) {
+                            Icon(Icons.Outlined.RestartAlt, null, Modifier.size(16.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("Preview default", style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        OutlinedButton(
+                            onClick = { confirmInbuiltRestore = true },
+                            modifier = Modifier.weight(1f),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        ) {
+                            Icon(Icons.Outlined.Restore, null, Modifier.size(16.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("Inbuilt design", style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            } else if (style == null) {
+                Text(
+                    "Select a control chip above or tap any element on screen to move, resize, or restyle it.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 6.dp),
+                )
+            } else {
+                when (activeTab) {
+                0 -> {
+                    // Quick size chips + Aspect Ratio Lock toggle
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(bottom = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        FilterChip(
+                            selected = style.lockAspect,
+                            onClick = {
+                                val nextLock = !style.lockAspect
+                                val avg = ((style.scaleX + style.scaleY) * 0.5f).coerceIn(0.5f, 2.0f)
+                                screen.save(
+                                    selected,
+                                    if (nextLock) style.copy(lockAspect = true, scale = avg, scaleX = avg, scaleY = avg)
+                                    else style.copy(lockAspect = false),
+                                )
+                            },
+                            label = {
+                                Text(
+                                    if (style.lockAspect) "Ratio: Locked" else "Ratio: Free",
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
+                            },
+                        )
+                        listOf(0.75f to "75%", 1.0f to "100%", 1.25f to "125%", 1.5f to "150%").forEach { (s, lbl) ->
+                            val active = abs(style.scaleX - s) < 0.03f && abs(style.scaleY - s) < 0.03f
+                            FilterChip(
+                                selected = active,
+                                onClick = {
+                                    screen.save(selected, style.copy(scale = s, scaleX = s, scaleY = s))
+                                },
+                                label = { Text(lbl, style = MaterialTheme.typography.labelSmall) },
+                            )
+                        }
+                    }
+                    if (style.lockAspect) {
+                        // Uniform Size slider (50%..200%)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Size", Modifier.width(56.dp), style = MaterialTheme.typography.labelMedium)
+                            Slider(
+                                value = style.scale.coerceIn(0.5f, 2.0f),
+                                valueRange = 0.5f..2.0f,
+                                onValueChange = {
+                                    if (!sliderUndoPushed) {
+                                        screen.recordUndoPoint()
+                                        sliderUndoPushed = true
+                                    }
+                                    val snapped = if (abs(it - 1f) < 0.03f) 1f else it
+                                    screen.elements[selected] = style.copy(scale = snapped, scaleX = snapped, scaleY = snapped)
+                                },
+                                onValueChangeFinished = {
+                                    sliderUndoPushed = false
+                                    screen.elements[selected]?.let { screen.save(selected, it, recordUndo = false) }
+                                },
+                                modifier = Modifier.weight(1f).padding(horizontal = 6.dp)
+                                    .semantics { contentDescription = "Control size" },
+                            )
+                            Text("${(style.scale * 100).roundToInt()}%", Modifier.width(44.dp), style = MaterialTheme.typography.labelMedium)
+                        }
+                    } else {
+                        // Independent Width & Height sliders (50%..200%)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Width", Modifier.width(56.dp), style = MaterialTheme.typography.labelMedium)
+                            Slider(
+                                value = style.scaleX.coerceIn(0.5f, 2.0f),
+                                valueRange = 0.5f..2.0f,
+                                onValueChange = {
+                                    if (!sliderUndoPushed) {
+                                        screen.recordUndoPoint()
+                                        sliderUndoPushed = true
+                                    }
+                                    val snapped = if (abs(it - 1f) < 0.03f) 1f else it
+                                    screen.elements[selected] = style.copy(
+                                        scaleX = snapped,
+                                        scale = ((snapped + style.scaleY) * 0.5f).coerceIn(0.5f, 2.0f),
+                                    )
+                                },
+                                onValueChangeFinished = {
+                                    sliderUndoPushed = false
+                                    screen.elements[selected]?.let { screen.save(selected, it, recordUndo = false) }
+                                },
+                                modifier = Modifier.weight(1f).padding(horizontal = 6.dp)
+                                    .semantics { contentDescription = "Control width" },
+                            )
+                            Text("${(style.scaleX * 100).roundToInt()}%", Modifier.width(44.dp), style = MaterialTheme.typography.labelMedium)
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Height", Modifier.width(56.dp), style = MaterialTheme.typography.labelMedium)
+                            Slider(
+                                value = style.scaleY.coerceIn(0.5f, 2.0f),
+                                valueRange = 0.5f..2.0f,
+                                onValueChange = {
+                                    if (!sliderUndoPushed) {
+                                        screen.recordUndoPoint()
+                                        sliderUndoPushed = true
+                                    }
+                                    val snapped = if (abs(it - 1f) < 0.03f) 1f else it
+                                    screen.elements[selected] = style.copy(
+                                        scaleY = snapped,
+                                        scale = ((style.scaleX + snapped) * 0.5f).coerceIn(0.5f, 2.0f),
+                                    )
+                                },
+                                onValueChangeFinished = {
+                                    sliderUndoPushed = false
+                                    screen.elements[selected]?.let { screen.save(selected, it, recordUndo = false) }
+                                },
+                                modifier = Modifier.weight(1f).padding(horizontal = 6.dp)
+                                    .semantics { contentDescription = "Control height" },
+                            )
+                            Text("${(style.scaleY * 100).roundToInt()}%", Modifier.width(44.dp), style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                    // Rotation slider
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Rotate", Modifier.width(56.dp), style = MaterialTheme.typography.labelMedium)
+                        Slider(
+                            value = style.rotation,
+                            valueRange = -45f..45f,
+                            onValueChange = {
+                                if (!sliderUndoPushed) {
+                                    screen.recordUndoPoint()
+                                    sliderUndoPushed = true
+                                }
+                                val snapped = if (abs(it) < 2.2f) 0f else it
+                                screen.elements[selected] = style.copy(rotation = snapped)
+                            },
+                            onValueChangeFinished = {
+                                sliderUndoPushed = false
+                                screen.elements[selected]?.let { screen.save(selected, it, recordUndo = false) }
+                            },
+                            modifier = Modifier.weight(1f).padding(horizontal = 6.dp)
+                                .semantics { contentDescription = "Control rotation" },
+                        )
+                        Text(
+                            "${style.rotation.roundToInt()}°",
+                            Modifier
+                                .width(44.dp)
+                                .clickable { screen.save(selected, style.copy(rotation = 0f)) },
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
+                    // Precision X/Y nudge controls
+                    val nudgeStep = screen.snapGrid.stepDp.takeIf { it > 0 }?.toFloat() ?: 2f
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            "Nudge (${nudgeStep.toInt()}dp)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.weight(1f))
+                        IconButton(
+                            onClick = { screen.save(selected, style.copy(x = style.x - nudgeStep)) },
+                            modifier = Modifier.size(34.dp),
+                        ) { Icon(Icons.Outlined.KeyboardArrowLeft, "Nudge left", Modifier.size(20.dp)) }
+                        IconButton(
+                            onClick = { screen.save(selected, style.copy(y = style.y - nudgeStep)) },
+                            modifier = Modifier.size(34.dp),
+                        ) { Icon(Icons.Outlined.KeyboardArrowUp, "Nudge up", Modifier.size(20.dp)) }
+                        IconButton(
+                            onClick = { screen.save(selected, style.copy(y = style.y + nudgeStep)) },
+                            modifier = Modifier.size(34.dp),
+                        ) { Icon(Icons.Outlined.KeyboardArrowDown, "Nudge down", Modifier.size(20.dp)) }
+                        IconButton(
+                            onClick = { screen.save(selected, style.copy(x = style.x + nudgeStep)) },
+                            modifier = Modifier.size(34.dp),
+                        ) { Icon(Icons.Outlined.KeyboardArrowRight, "Nudge right", Modifier.size(20.dp)) }
+                        TextButton(onClick = { screen.save(selected, style.copy(x = 0f, y = 0f)) }) {
+                            Text("Center")
+                        }
+                    }
+                }
+                1 -> {
+                    // Opacity slider
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Opacity", Modifier.width(56.dp), style = MaterialTheme.typography.labelMedium)
+                        Slider(
+                            value = style.alpha,
+                            valueRange = 0.35f..1f,
+                            onValueChange = {
+                                if (!sliderUndoPushed) {
+                                    screen.recordUndoPoint()
+                                    sliderUndoPushed = true
+                                }
+                                screen.elements[selected] = style.copy(alpha = it)
+                            },
+                            onValueChangeFinished = {
+                                sliderUndoPushed = false
+                                screen.elements[selected]?.let { screen.save(selected, it, recordUndo = false) }
+                            },
+                            modifier = Modifier.weight(1f).padding(horizontal = 6.dp)
+                                .semantics { contentDescription = "Control opacity" },
+                        )
+                        Text("${(style.alpha * 100).roundToInt()}%", Modifier.width(42.dp), style = MaterialTheme.typography.labelMedium)
+                    }
+                    // Corner radius override slider
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Corners", Modifier.width(56.dp), style = MaterialTheme.typography.labelMedium)
+                        Slider(
+                            value = if (style.cornerDp < 0f) -2f else style.cornerDp,
+                            valueRange = -2f..32f,
+                            onValueChange = {
+                                if (!sliderUndoPushed) {
+                                    screen.recordUndoPoint()
+                                    sliderUndoPushed = true
+                                }
+                                val next = if (it < 0f) -1f else it.roundToInt().toFloat()
+                                screen.elements[selected] = style.copy(cornerDp = next)
+                            },
+                            onValueChangeFinished = {
+                                sliderUndoPushed = false
+                                screen.elements[selected]?.let { screen.save(selected, it, recordUndo = false) }
+                            },
+                            modifier = Modifier.weight(1f).padding(horizontal = 6.dp)
+                                .semantics { contentDescription = "Control corner roundness" },
+                        )
+                        Text(
+                            if (style.cornerDp < 0f) "Auto" else "${style.cornerDp.roundToInt()}dp",
+                            Modifier.width(42.dp),
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
+                    // Tint swatches
+                    Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                        CraftTintSwatches.forEach { (rgb, label) ->
+                            IconButton(
+                                onClick = { screen.save(selected, style.copy(tint = rgb)) },
+                                modifier = Modifier.size(36.dp).semantics { contentDescription = label },
+                            ) {
+                                val outline = MaterialTheme.colorScheme.onSurface
+                                Canvas(Modifier.size(20.dp)) {
+                                    drawCircle(if (rgb == 0L) Color.Gray else Color(rgb))
+                                    if (style.tint == rgb) drawCircle(outline, style = Stroke(width = 2.dp.toPx()))
+                                }
+                            }
+                        }
+                    }
+                    // Tint strength slider (only when a tint is chosen)
+                    if (style.tint != 0L) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Tint", Modifier.width(56.dp), style = MaterialTheme.typography.labelMedium)
+                            Slider(
+                                value = style.tintStrength,
+                                valueRange = 0.15f..0.75f,
+                                onValueChange = {
+                                    if (!sliderUndoPushed) {
+                                        screen.recordUndoPoint()
+                                        sliderUndoPushed = true
+                                    }
+                                    screen.elements[selected] = style.copy(tintStrength = it)
+                                },
+                                onValueChangeFinished = {
+                                    sliderUndoPushed = false
+                                    screen.elements[selected]?.let { screen.save(selected, it, recordUndo = false) }
+                                },
+                                modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
+                            )
+                            Text("${(style.tintStrength * 100).roundToInt()}%", Modifier.width(42.dp), style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+                else -> {
+                    Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = { screen.save(selected, style.copy(hidden = !style.hidden)) }) {
+                            Text(if (style.hidden) "Show" else "Hide")
+                        }
+                        TextButton(onClick = { screen.save(selected, style.copy(x = 0f, y = 0f, rotation = 0f)) }) {
+                            Text("Reset position")
+                        }
+                        TextButton(onClick = { screen.save(selected, ElementStyle()) }) { Text("Reset item") }
+                        val group = screen.groups.entries.firstOrNull { selected in it.value }
+                        if (group != null) {
+                            val order = screen.ordered(group.key, group.value)
+                            val index = order.indexOf(selected)
+                            TextButton(enabled = index > 0, onClick = { screen.moveInGroup(group.key, selected, -1) }) { Text("Earlier") }
+                            TextButton(enabled = index < order.lastIndex, onClick = { screen.moveInGroup(group.key, selected, 1) }) { Text("Later") }
+                            TextButton(onClick = { screen.resetOrder(group.key) }) { Text("Reset order") }
+                        }
+                        val dock = LibraryDockAction.ordered(screen.dockOrder).filter { it.title in screen.elements }
+                        val index = dock.indexOfFirst { it.title == selected }
+                        if (group == null && index >= 0) {
+                            TextButton(enabled = index > 0, onClick = { screen.moveDockAction(selected, -1) }) { Text("Earlier") }
+                            TextButton(enabled = index < dock.lastIndex, onClick = { screen.moveDockAction(selected, 1) }) { Text("Later") }
+                        }
+                    }
+                }
+            }
+        }
+        }
+
+        val hidden = screen.elements.filterValues { it.hidden }.keys.sorted()
+        if (hidden.isNotEmpty()) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                hidden.forEach { name ->
+                    TextButton(onClick = { screen.elements[name]?.let { screen.save(name, it.copy(hidden = false)) } }) {
+                        Text("Show $name", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+        }
+
+        // Clear bottom footer bar: Discard / Preview Default / Save (or Done)
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (screen.hasUnsavedChanges) {
+                OutlinedButton(
+                    onClick = {
+                        screen.discardAndExit()
+                        Toast.makeText(context, "Unsaved changes discarded", Toast.LENGTH_SHORT).show()
+                    },
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                ) {
+                    Icon(Icons.Outlined.Close, null, Modifier.size(15.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Discard", style = MaterialTheme.typography.labelMedium)
+                }
+            } else {
+                TextButton(
+                    onClick = { confirmInbuiltRestore = true },
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                ) {
+                    Icon(Icons.Outlined.Restore, null, Modifier.size(15.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Inbuilt design", style = MaterialTheme.typography.labelMedium)
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            Button(
+                onClick = {
+                    val changed = screen.hasUnsavedChanges
+                    screen.commitAndExit()
+                    if (changed) Toast.makeText(context, "Workbench layout saved", Toast.LENGTH_SHORT).show()
+                },
+                colors = if (screen.hasUnsavedChanges) {
+                    ButtonDefaults.buttonColors()
+                } else {
+                    ButtonDefaults.filledTonalButtonColors()
+                },
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+            ) {
+                Icon(Icons.Outlined.Check, null, Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    if (screen.hasUnsavedChanges) "Save" else "Done",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                )
             }
         }
     }

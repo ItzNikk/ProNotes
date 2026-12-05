@@ -27,7 +27,12 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-internal class LaserStroke(val pts: ArrayList<Pt>, val color: Int = 0xFFFF1744.toInt(), var end: Long = Long.MAX_VALUE)
+internal class LaserStroke(
+    val pts: ArrayList<Pt>,
+    val color: Int = 0xFFFF1744.toInt(),
+    val isDot: Boolean = false,
+    var end: Long = Long.MAX_VALUE,
+)
 
 @SuppressLint("ViewConstructor")
 internal class NoteCanvasDocLayer(
@@ -200,12 +205,31 @@ internal class NoteCanvasDocLayer(
         textAlign = Paint.Align.CENTER
     }
     private val lasers = ArrayList<LaserStroke>()
+    private val laserDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val touchPulsePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2.0f * owner.density
+    }
+    private val touchPulseFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private var touchPulseX = 0f
+    private var touchPulseY = 0f
+    private var touchPulseColor = 0xFF3D6CF4.toInt()
+    private var touchPulseStart = 0L
     private var antsPhase = 0f
     private var antsAnim: ValueAnimator? = null
     private var selScale = 1f
     private var flashAlpha = 0f
     private val tmpPath = Path()
     private val m = Matrix()
+
+    fun pulseTouch(sx: Float, sy: Float, color: Int = 0xFF3D6CF4.toInt()) {
+        if (owner.settings.reduceEffects) return
+        touchPulseX = sx
+        touchPulseY = sy
+        touchPulseColor = color
+        touchPulseStart = SystemClock.uptimeMillis()
+        postInvalidateOnAnimation()
+    }
 
     fun startAnts() {
         // Never restart from phase 0 if already smoothly flowing.
@@ -652,13 +676,19 @@ internal class NoteCanvasDocLayer(
         lassoFill.alpha = 0x0E
     }
 
-    fun laserBegin(p: Pt, color: Int = 0xFFFF1744.toInt()) {
-        lasers += LaserStroke(arrayListOf(p), color = color)
+    fun laserBegin(p: Pt, color: Int = 0xFFFF1744.toInt(), isDot: Boolean = false) {
+        if (isDot) lasers.removeAll { it.isDot }
+        lasers += LaserStroke(arrayListOf(p), color = color, isDot = isDot)
         invalidate()
     }
 
     fun laserAdd(p: Pt) {
-        lasers.lastOrNull()?.pts?.add(p)
+        val last = lasers.lastOrNull() ?: return
+        if (last.isDot) {
+            if (last.pts.isEmpty()) last.pts.add(p) else last.pts[0] = p
+        } else {
+            last.pts.add(p)
+        }
         invalidate()
     }
 
@@ -723,7 +753,7 @@ internal class NoteCanvasDocLayer(
             val pdf = if (p.pdfPage >= 0) owner.host.pdfBitmap(p, (p.width * owner.scale).toInt()) { postInvalidate() } else null
             if (p.pdfPage >= 0 && pdf == null) anyPdfLoading = true
             if (!p.isWhiteboard) {
-                r.drawPaper(canvas, p, pdf, shadow = true, loaderPhase = loaderPhase)
+                r.drawPaper(canvas, p, pdf, shadow = !owner.isFullPageMode, loaderPhase = loaderPhase)
                 owner.host.pdfDetail(i)?.let { d -> r.drawPdfDetail(canvas, d.bmp, d.region) }
             }
             val hl = owner.host.highlights(i)
@@ -740,6 +770,7 @@ internal class NoteCanvasDocLayer(
                 }
             }
             when {
+                owner.replayState.active -> r.drawItems(canvas, p.items, m, dimmedIds = owner.replayState.futureIds)
                 p.id == revealPage && owner.liveMatrix == null -> r.drawItems(canvas, p.items, m)
                 i != owner.selectionPage || owner.liveMatrix == null -> r.drawPageItemsCached(canvas, p, p.items, m)
                 sourceItems != null -> r.drawPageItemsCached(canvas, p, remainingItems, m)
@@ -748,6 +779,9 @@ internal class NoteCanvasDocLayer(
             owner.compatLiveStroke?.takeIf { it.pageIndex == i }?.draw(canvas, compatLivePaint)
             if (p.id == revealPage && convertingInk.isNotEmpty() && p.items.any { it.id == revealItemId }) {
                 drawTextRevealEffect(canvas, r, m)
+            }
+            if (owner.replayState.active && owner.replayState.activeIds.isNotEmpty()) {
+                drawReplayHighlights(canvas, p, SystemClock.uptimeMillis())
             }
             if (owner.readAloudState.active && owner.readAloudState.pageIndex == i) {
                 drawReadAloudHighlight(canvas, i, p, SystemClock.uptimeMillis())
@@ -834,6 +868,27 @@ internal class NoteCanvasDocLayer(
                 canvas.drawCircle(x, y, rad + 1.5f * density, hoverRing)
             }
         }
+        if (touchPulseStart > 0L) {
+            val age = SystemClock.uptimeMillis() - touchPulseStart
+            val dur = 210L
+            if (age in 0L..dur) {
+                val t = age / dur.toFloat()
+                val ease = 1f - (1f - t) * (1f - t)
+                val alpha = (1f - ease).coerceIn(0f, 1f)
+                val r = (7f + 20f * ease) * density
+                val cr = Color.red(touchPulseColor)
+                val cg = Color.green(touchPulseColor)
+                val cb = Color.blue(touchPulseColor)
+                touchPulseFill.color = Color.argb((alpha * 34).toInt(), cr, cg, cb)
+                canvas.drawCircle(touchPulseX, touchPulseY, r, touchPulseFill)
+                touchPulsePaint.color = Color.argb((alpha * 115).toInt(), cr, cg, cb)
+                touchPulsePaint.strokeWidth = (2.1f - 1.1f * ease) * density
+                canvas.drawCircle(touchPulseX, touchPulseY, r, touchPulsePaint)
+                postInvalidateOnAnimation()
+            } else {
+                touchPulseStart = 0L
+            }
+        }
         if (flashAlpha > 0f) canvas.drawColor(Color.argb((flashAlpha * 40).toInt(), 61, 108, 244))
         if (anyPdfLoading) postInvalidateDelayed(33L)
     }
@@ -889,6 +944,36 @@ internal class NoteCanvasDocLayer(
         style = Paint.Style.STROKE
         color = 0xFF3D6CF4.toInt()
         strokeWidth = 3f * owner.density
+    }
+
+    private val replayGlowFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x3DF59E0B }
+    private val replayGlowStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+        color = 0xDDF59E0B.toInt()
+    }
+    private val replayRectScratch = RectF()
+
+    private fun drawReplayHighlights(canvas: Canvas, page: Page, nowMs: Long) {
+        val st = owner.replayState
+        if (!st.active || st.activeIds.isEmpty()) return
+        val pulse = if (st.isPlaying) (0.72f + 0.28f * kotlin.math.sin(nowMs / 190.0).toFloat()) else 0.85f
+        val pad = 8f
+        replayGlowFillPaint.alpha = (54 * pulse).toInt().coerceIn(28, 78)
+        replayGlowStrokePaint.alpha = (210 * pulse).toInt().coerceIn(130, 235)
+        replayGlowStrokePaint.strokeWidth = (2.6f / owner.scale.coerceAtLeast(0.4f)).coerceIn(1.5f, 4.5f)
+        var drewAny = false
+        for (item in page.items) {
+            if (item.id !in st.activeIds) continue
+            replayRectScratch.set(item.bounds)
+            replayRectScratch.inset(-pad, -pad)
+            val corner = (minOf(replayRectScratch.width(), replayRectScratch.height()) * 0.24f).coerceIn(6f, 16f)
+            canvas.drawRoundRect(replayRectScratch, corner, corner, replayGlowFillPaint)
+            canvas.drawRoundRect(replayRectScratch, corner, corner, replayGlowStrokePaint)
+            drewAny = true
+        }
+        if (drewAny && st.isPlaying) postInvalidateOnAnimation()
     }
 
     // Animated on-screen Read Aloud line & active-word highlight state
@@ -1431,11 +1516,47 @@ internal class NoteCanvasDocLayer(
         lasers.removeAll { it.end != Long.MAX_VALUE && now - it.end > hold + fade }
         for (s in lasers) {
             val age = if (s.end == Long.MAX_VALUE) 0L else now - s.end
-            val linearLife = (if (age <= hold) 1f else 1f - (age - hold) / fade.toFloat()).coerceIn(0f, 1f)
+            val dotHold = if (s.isDot) 180L else hold
+            val dotFade = if (s.isDot) 280L else fade
+            val linearLife = (if (age <= dotHold) 1f else 1f - (age - dotHold) / dotFade.toFloat()).coerceIn(0f, 1f)
             // Cubic smoothstep ease-out fade for silky disappearance
             val life = linearLife * linearLife * (3f - 2f * linearLife)
             val count = s.pts.size
-            if (count < 2 || life <= 0.005f) continue
+            if (life <= 0.005f) continue
+            val baseR = Color.red(s.color)
+            val baseG = Color.green(s.color)
+            val baseB = Color.blue(s.color)
+            val midR = (baseR + (255 - baseR) * 0.25f).toInt().coerceIn(0, 255)
+            val midG = (baseG + (255 - baseG) * 0.25f).toInt().coerceIn(0, 255)
+            val midB = (baseB + (255 - baseB) * 0.25f).toInt().coerceIn(0, 255)
+            val coreR = (baseR + (255 - baseR) * 0.88f).toInt().coerceIn(0, 255)
+            val coreG = (baseG + (255 - baseG) * 0.88f).toInt().coerceIn(0, 255)
+            val coreB = (baseB + (255 - baseB) * 0.88f).toInt().coerceIn(0, 255)
+
+            if (s.isDot) {
+                val p = s.pts.lastOrNull() ?: continue
+                tmpPt2[0] = p.first
+                tmpPt2[1] = p.second
+                owner.viewMatrix.mapPoints(tmpPt2)
+                val sx = tmpPt2[0]
+                val sy = tmpPt2[1]
+                val pulse = 1f + 0.12f * kotlin.math.sin(now / 110.0).toFloat()
+                // Soft outer pointer bloom
+                laserDotPaint.color = Color.argb((life * 44).toInt(), baseR, baseG, baseB)
+                canvas.drawCircle(sx, sy, 22f * density * pulse, laserDotPaint)
+                // Luminous mid halo
+                laserDotPaint.color = Color.argb((life * 112).toInt(), midR, midG, midB)
+                canvas.drawCircle(sx, sy, 12.5f * density * pulse, laserDotPaint)
+                // Saturated pointer bead
+                laserDotPaint.color = Color.argb((life * 248).toInt(), baseR, baseG, baseB)
+                canvas.drawCircle(sx, sy, 6.2f * density, laserDotPaint)
+                // Crisp incandescent white core
+                laserDotPaint.color = Color.argb((life * 245).toInt(), coreR, coreG, coreB)
+                canvas.drawCircle(sx, sy, 2.7f * density, laserDotPaint)
+                continue
+            }
+
+            if (count < 2) continue
             tmpPath.reset()
             var prevX = 0f
             var prevY = 0f
@@ -1455,16 +1576,6 @@ internal class NoteCanvasDocLayer(
                 prevY = sy
             }
             tmpPath.lineTo(prevX, prevY)
-            // Custom luminous laser beam derived cleanly from user-selected laser color
-            val baseR = Color.red(s.color)
-            val baseG = Color.green(s.color)
-            val baseB = Color.blue(s.color)
-            val midR = (baseR + (255 - baseR) * 0.22f).toInt().coerceIn(0, 255)
-            val midG = (baseG + (255 - baseG) * 0.22f).toInt().coerceIn(0, 255)
-            val midB = (baseB + (255 - baseB) * 0.22f).toInt().coerceIn(0, 255)
-            val coreR = (baseR + (255 - baseR) * 0.86f).toInt().coerceIn(0, 255)
-            val coreG = (baseG + (255 - baseG) * 0.86f).toInt().coerceIn(0, 255)
-            val coreB = (baseB + (255 - baseB) * 0.86f).toInt().coerceIn(0, 255)
             // 1. Wide soft outer bloom
             laserCore.color = Color.argb((life * 44).toInt(), baseR, baseG, baseB)
             laserCore.strokeWidth = 17.0f * density

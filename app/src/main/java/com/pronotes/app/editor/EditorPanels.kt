@@ -4,8 +4,10 @@ import com.pronotes.app.ui.craftElement
 
 import android.graphics.Bitmap
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -13,6 +15,9 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -63,6 +68,7 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.AutoFixHigh
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Image
@@ -72,6 +78,7 @@ import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.RecordVoiceOver
+import androidx.compose.material.icons.outlined.Replay
 import androidx.compose.material.icons.outlined.Subtitles
 import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material.icons.outlined.UploadFile
@@ -370,6 +377,7 @@ internal fun TopBar(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
                 .weight(1f)
+                .craftElement("Notebook title")
                 .defaultMinSize(minHeight = 48.dp)
                 .clip(RoundedCornerShape(10.dp))
                 .focusable()
@@ -382,6 +390,7 @@ internal fun TopBar(
         val voiceInteraction = remember { MutableInteractionSource() }
         Box(
             modifier = Modifier
+                .craftElement("Voice record")
                 .size(34.dp)
                 .tactilePressScale(voiceInteraction, pressedScale = 0.88f)
                 .clip(RoundedCornerShape(10.dp))
@@ -408,6 +417,7 @@ internal fun TopBar(
             val readInteraction = remember { MutableInteractionSource() }
             Box(
                 modifier = Modifier
+                    .craftElement("Read aloud")
                     .size(34.dp)
                     .tactilePressScale(readInteraction, pressedScale = 0.88f)
                     .clip(RoundedCornerShape(10.dp))
@@ -472,6 +482,7 @@ internal fun TopBar(
         )
         Box(
             modifier = Modifier
+                .craftElement("Bookmark")
                 .size(34.dp)
                 .tactilePressScale(bmInteraction, pressedScale = 0.88f)
                 .graphicsLayer { scaleX = bmScale; scaleY = bmScale }
@@ -512,6 +523,7 @@ internal fun TopBar(
                     add(AppMenuItem(strings.resetExtensions) { vm.resetPageExtensions() })
                 }
                 add(AppMenuItem(strings.addTable, dividerBefore = true, sectionLabel = "Objects & Templates") { vm.openAddTable() })
+                add(AppMenuItem("Insert diagram & chart") { vm.openAddDiagram() })
                 add(AppMenuItem(strings.addWebPage) { onAddWebLink() })
                 add(AppMenuItem(strings.addWriteBox) { vm.addWriteBox() })
                 add(AppMenuItem(strings.importFile) { onImportFiles() })
@@ -520,15 +532,17 @@ internal fun TopBar(
                 add(AppMenuItem(strings.chooseTemplate) { onTemplates() })
             }
         }
-        AppMenuButton(
-            contentDescription = strings.insertMenu,
-            containerColor = ProButtonPalette.Emerald.copy(alpha = 0.24f),
-            contentPadding = PaddingValues(7.dp),
-            buttonContent = {
-                ProIconView(ProIcon.ADD, Color(0xFF6EE7B7), Modifier.size(20.dp))
-            },
-            items = insertItems,
-        )
+        Box(Modifier.craftElement("Insert menu")) {
+            AppMenuButton(
+                contentDescription = strings.insertMenu,
+                containerColor = ProButtonPalette.Emerald.copy(alpha = 0.24f),
+                contentPadding = PaddingValues(7.dp),
+                buttonContent = {
+                    ProIconView(ProIcon.ADD, Color(0xFF6EE7B7), Modifier.size(20.dp))
+                },
+                items = insertItems,
+            )
+        }
         Spacer(Modifier.width(3.dp))
         val shareItems = remember(onExport, onShare, onSharePage, strings) {
             listOf(
@@ -537,15 +551,17 @@ internal fun TopBar(
                 AppMenuItem("${strings.share} ${strings.toolImage}", iconVector = Icons.Outlined.Image) { onSharePage() },
             )
         }
-        if (!compact) AppMenuButton(
-            contentDescription = strings.share,
-            containerColor = ProButtonPalette.SkyCyan.copy(alpha = 0.24f),
-            contentPadding = PaddingValues(7.dp),
-            buttonContent = {
-                ProIconView(ProIcon.SHARE, Color(0xFF7DD3FC), Modifier.size(20.dp))
-            },
-            items = shareItems,
-        )
+        if (!compact) Box(Modifier.craftElement("Share menu")) {
+            AppMenuButton(
+                contentDescription = strings.share,
+                containerColor = ProButtonPalette.SkyCyan.copy(alpha = 0.24f),
+                contentPadding = PaddingValues(7.dp),
+                buttonContent = {
+                    ProIconView(ProIcon.SHARE, Color(0xFF7DD3FC), Modifier.size(20.dp))
+                },
+                items = shareItems,
+            )
+        }
         Spacer(Modifier.width(3.dp))
         val moreEntries = buildList {
             if (!vm.readOnly) {
@@ -586,6 +602,17 @@ internal fun TopBar(
                     iconVector = Icons.Outlined.SwapVert,
                 ) { onScrollToggle() },
             )
+            if (vm.currentPage?.isWhiteboard != true) {
+                add(
+                    AppMenuItem(
+                        label = if (vm.settingsFlow.value.fullPageMode) "Full page mode: On" else "Full page mode",
+                        selected = vm.settingsFlow.value.fullPageMode,
+                        iconVector = Icons.Outlined.Fullscreen,
+                    ) {
+                        store.update { it.copy(fullPageMode = !it.fullPageMode) }
+                    },
+                )
+            }
             add(
                 AppMenuItem(
                     label = if (vm.currentPage?.isWhiteboard == true) "Standard page" else "Infinite whiteboard",
@@ -1337,7 +1364,8 @@ internal fun WriteBoxStudioBar(
 
 /**
  * Floating live voice recording pill displayed while writing/drawing on canvas.
- * Shows live on-device speech transcript, audio amplitude bars, page bookmarking, and Save/Discard.
+ * Animates organically ONLY when speech/voice is detected and stays completely still during silence.
+ * Shows live on-device speech transcript, synced stroke count, page bookmarking, and Save/Discard.
  */
 @Composable
 internal fun VoiceRecordingFloatingPill(
@@ -1353,22 +1381,42 @@ internal fun VoiceRecordingFloatingPill(
         exit = com.pronotes.app.ui.ProMotion.elementPopExit(reduceMotion, fromBottom = true),
         modifier = modifier,
     ) {
-        val pulse = rememberInfiniteTransition(label = "voiceRecPulse").animateFloat(
-            initialValue = 0.45f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(650), RepeatMode.Reverse),
-            label = "recDot",
-        ).value
+        val isSpeaking = !rec.isPaused && rec.amplitude > 0.08f
+        val dotScale by animateFloatAsState(
+            targetValue = if (isSpeaking && !reduceMotion) (1.06f + 0.36f * rec.amplitude).coerceIn(1f, 1.44f) else 1f,
+            animationSpec = spring(dampingRatio = 0.62f, stiffness = 460f),
+            label = "voiceDotScale",
+        )
+        val dotColor by animateColorAsState(
+            targetValue = when {
+                rec.isPaused -> Color(0xFFF59E0B)
+                isSpeaking -> Color(0xFFEF4444)
+                else -> Color(0xFFDC2626).copy(alpha = 0.62f)
+            },
+            animationSpec = tween(160),
+            label = "voiceDotColor",
+        )
+        val borderColor by animateColorAsState(
+            targetValue = when {
+                rec.isPaused -> Color(0xFFF59E0B).copy(alpha = 0.48f)
+                isSpeaking -> Color(0xFFEF4444).copy(alpha = 0.85f)
+                else -> Color(0xFF64748B).copy(alpha = 0.38f)
+            },
+            animationSpec = tween(180),
+            label = "voiceBorderColor",
+        )
 
         AppSurface(
             role = SurfaceRole.Popover,
             containerColor = Color(0xFF141720).copy(alpha = 0.94f),
             contentColor = Color.White,
             shape = RoundedCornerShape(20.dp),
-            borderColor = Color(0xFFEF4444).copy(alpha = 0.55f),
-            shadowElevation = 12.dp,
+            borderColor = borderColor,
+            shadowElevation = if (isSpeaking) 14.dp else 10.dp,
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-            modifier = Modifier.widthIn(max = 520.dp),
+            modifier = Modifier
+                .craftElement("Voice recording bar", isActiveUse = isSpeaking)
+                .widthIn(max = 540.dp),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Row(
@@ -1378,29 +1426,54 @@ internal fun VoiceRecordingFloatingPill(
                     Box(
                         Modifier
                             .size(10.dp)
+                            .graphicsLayer {
+                                scaleX = dotScale
+                                scaleY = dotScale
+                            }
                             .clip(CircleShape)
-                            .background(if (rec.isPaused) Color(0xFFF59E0B) else Color(0xFFEF4444).copy(alpha = pulse)),
+                            .background(dotColor),
                     )
                     Text(
-                        if (rec.isPaused) "Paused · ${formatDurationMs(rec.elapsedMs)}" else formatDurationMs(rec.elapsedMs),
+                        buildString {
+                            if (rec.isPaused) append("Paused · ")
+                            append(formatDurationMs(rec.elapsedMs))
+                            if (rec.recordedStrokesCount > 0) {
+                                append(" · ${rec.recordedStrokesCount} ink")
+                            }
+                        },
                         style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                         fontWeight = FontWeight.Bold,
                         color = Color.White,
                     )
-                    // Lightweight live RMS level bars
+                    // Voice-reactive level bars: stay completely still (4.dp flat dots) during silence, animate only with speech
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.5.dp),
                         verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.height(18.dp),
                     ) {
-                        val lvl = rec.amplitude
-                        listOf(0.35f, 0.7f, 1.0f, 0.8f, 0.45f).forEach { factor ->
-                            val h = (4f + 12f * (lvl * factor).coerceIn(0.05f, 1f)).dp
+                        val lvl = if (isSpeaking) rec.amplitude.coerceIn(0f, 1f) else 0f
+                        listOf(0.45f, 0.82f, 1.0f, 0.78f, 0.50f).forEachIndexed { idx, factor ->
+                            val targetH = if (isSpeaking) {
+                                (4f + 14f * (lvl * factor).coerceIn(0.14f, 1f)).dp
+                            } else {
+                                4.dp
+                            }
+                            val barH by animateDpAsState(
+                                targetValue = targetH,
+                                animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.68f, stiffness = 520f),
+                                label = "voiceBar$idx",
+                            )
+                            val barColor by animateColorAsState(
+                                targetValue = if (isSpeaking) Color(0xFFF87171) else Color(0xFF94A3B8).copy(alpha = 0.55f),
+                                animationSpec = tween(150),
+                                label = "voiceBarColor$idx",
+                            )
                             Box(
                                 Modifier
                                     .width(3.dp)
-                                    .height(h)
+                                    .height(barH)
                                     .clip(CircleShape)
-                                    .background(Color(0xFFF87171)),
+                                    .background(barColor),
                             )
                         }
                     }
@@ -1454,6 +1527,186 @@ internal fun VoiceRecordingFloatingPill(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Floating Audio-Synced Ink Replay player.
+ * Plays back a recorded voice memo while dimming future strokes on the canvas and glowing
+ * the strokes written at the current audio timestamp, auto-following page switches.
+ */
+@Composable
+internal fun AudioReplayFloatingPlayer(
+    vm: EditorViewModel,
+    canvas: NoteCanvasView?,
+    modifier: Modifier = Modifier,
+) {
+    val memo = vm.activeReplayMemo
+    val playback by vm.voicePlayer.state.collectAsStateWithLifecycle()
+    val reduceMotion = LocalReduceMotion.current
+
+    DisposableEffect(canvas) {
+        onDispose { canvas?.setReplayState(ReplayCanvasState()) }
+    }
+
+    LaunchedEffect(
+        canvas,
+        memo?.id,
+        playback.playingMemoId,
+        playback.isPlaying,
+        playback.positionMs,
+    ) {
+        val m = memo
+        if (m == null) {
+            canvas?.setReplayState(ReplayCanvasState())
+            return@LaunchedEffect
+        }
+        val isThis = playback.playingMemoId == m.id
+        val posMs = if (isThis) playback.positionMs else 0L
+        val isPlaying = isThis && playback.isPlaying
+        val futureIds = HashSet<Long>()
+        val activeIds = HashSet<Long>()
+        var latestEvent: ReplayStrokeEvent? = null
+        for (ev in m.replayEvents) {
+            if (ev.offsetMs > posMs) {
+                futureIds.add(ev.itemId)
+            } else {
+                if (latestEvent == null || ev.offsetMs >= latestEvent.offsetMs) {
+                    latestEvent = ev
+                }
+                if (posMs - ev.offsetMs <= 1800L) {
+                    activeIds.add(ev.itemId)
+                }
+            }
+        }
+        if (activeIds.isEmpty() && latestEvent != null && posMs - latestEvent.offsetMs <= 3400L) {
+            activeIds.add(latestEvent.itemId)
+        }
+        if (latestEvent != null && latestEvent.pageIndex in vm.pages.indices && latestEvent.pageIndex != vm.pageIndex) {
+            vm.goToPage(latestEvent.pageIndex)
+        }
+        canvas?.setReplayState(
+            ReplayCanvasState(
+                active = true,
+                isPlaying = isPlaying,
+                activeIds = activeIds,
+                futureIds = futureIds,
+            ),
+        )
+    }
+
+    androidx.compose.animation.AnimatedVisibility(
+        visible = memo != null,
+        enter = com.pronotes.app.ui.ProMotion.elementPopEnter(reduceMotion, fromBottom = true),
+        exit = com.pronotes.app.ui.ProMotion.elementPopExit(reduceMotion, fromBottom = true),
+        modifier = modifier,
+    ) {
+        val m = memo ?: return@AnimatedVisibility
+        val isThis = playback.playingMemoId == m.id
+        val isPlaying = isThis && playback.isPlaying
+        val posMs = if (isThis) playback.positionMs else 0L
+        val totalMs = (if (isThis && playback.durationMs > 0L) playback.durationMs else m.durationMs).coerceAtLeast(1L)
+        val doneStrokes = m.replayEvents.count { it.offsetMs <= posMs }
+
+        AppSurface(
+            role = SurfaceRole.Popover,
+            containerColor = Color(0xFF141824).copy(alpha = 0.95f),
+            contentColor = Color.White,
+            shape = RoundedCornerShape(22.dp),
+            borderColor = Color(0xFFF59E0B).copy(alpha = if (isPlaying) 0.75f else 0.42f),
+            shadowElevation = 12.dp,
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+            modifier = Modifier
+                .craftElement("Replay player", isActiveUse = isPlaying)
+                .widthIn(max = 520.dp),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    IconButton(
+                        onClick = { vm.toggleVoicePlayback(m) },
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFFF59E0B)),
+                    ) {
+                        Icon(
+                            if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                            contentDescription = if (isPlaying) "Pause replay" else "Play replay",
+                            tint = Color(0xFF141824),
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
+                    IconButton(
+                        onClick = { vm.restartAudioReplay() },
+                        modifier = Modifier.size(30.dp),
+                    ) {
+                        Icon(
+                            Icons.Outlined.Replay,
+                            contentDescription = "Restart replay",
+                            tint = Color(0xFFFDE68A),
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            m.title,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            buildString {
+                                append("${formatDurationMs(posMs)} / ${formatDurationMs(totalMs)}")
+                                if (m.replayEvents.isNotEmpty()) {
+                                    append(" · $doneStrokes/${m.replayEvents.size} strokes")
+                                }
+                            },
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = Color(0xFFFDE68A),
+                        )
+                    }
+                    val nextSpd = when {
+                        playback.speed < 1.15f -> 1.25f
+                        playback.speed < 1.45f -> 1.5f
+                        playback.speed < 1.85f -> 2.0f
+                        else -> 1.0f
+                    }
+                    TextButton(
+                        onClick = { vm.setVoicePlaybackSpeed(nextSpd) },
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                    ) {
+                        Text(
+                            "${playback.speed}x",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                        )
+                    }
+                    IconButton(
+                        onClick = { vm.stopAudioReplay() },
+                        modifier = Modifier.size(28.dp),
+                    ) {
+                        Icon(
+                            Icons.Filled.Close,
+                            contentDescription = "Close replay",
+                            tint = Color.White.copy(alpha = 0.72f),
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+                Slider(
+                    value = posMs.toFloat().coerceIn(0f, totalMs.toFloat()),
+                    onValueChange = { vm.seekVoicePlayback(it.toLong()) },
+                    valueRange = 0f..totalMs.toFloat(),
+                    modifier = Modifier.fillMaxWidth().height(26.dp),
+                )
             }
         }
     }
@@ -1555,13 +1808,36 @@ internal fun VoiceMemosDialog(
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                         Text(
-                                            "${formatDurationMs(memo.durationMs)} · p.${memo.pageIndex + 1} · ${dateFmt.format(Date(memo.createdAt))}",
+                                            buildString {
+                                                append("${formatDurationMs(memo.durationMs)} · p.${memo.pageIndex + 1}")
+                                                if (memo.replayEvents.isNotEmpty()) append(" · ${memo.replayEvents.size} strokes")
+                                                append(" · ${dateFmt.format(Date(memo.createdAt))}")
+                                            },
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
+                                    var confirmDeleteMemo by remember(memo.id) { mutableStateOf(false) }
+                                    if (confirmDeleteMemo) {
+                                        com.pronotes.app.ui.AppDialog(
+                                            onDismissRequest = { confirmDeleteMemo = false },
+                                            title = { Text("Delete voice memo?") },
+                                            text = { Text("Delete \"${memo.title}\"? This recording cannot be recovered.") },
+                                            confirmButton = {
+                                                TextButton(
+                                                    onClick = {
+                                                        confirmDeleteMemo = false
+                                                        vm.deleteVoiceMemo(memo.id)
+                                                    },
+                                                ) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                                            },
+                                            dismissButton = {
+                                                TextButton(onClick = { confirmDeleteMemo = false }) { Text("Cancel") }
+                                            },
+                                        )
+                                    }
                                     IconButton(
-                                        onClick = { vm.deleteVoiceMemo(memo.id) },
+                                        onClick = { confirmDeleteMemo = true },
                                         modifier = Modifier.size(28.dp),
                                     ) {
                                         Icon(
@@ -1706,6 +1982,25 @@ internal fun VoiceMemosDialog(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
+                                    AppPill(
+                                        selected = memo.replayEvents.isNotEmpty(),
+                                        tint = Color(0xFFD97706),
+                                        onClick = {
+                                            vm.startAudioReplay(memo)
+                                            onDismiss()
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp),
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Icon(Icons.Outlined.Replay, null, Modifier.size(13.dp))
+                                            Text(
+                                                "Replay",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                        }
+                                    }
+
                                     AppPill(
                                         selected = memo.transcript.isBlank(),
                                         tint = ProButtonPalette.ElectricBlue,

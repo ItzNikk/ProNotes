@@ -256,30 +256,30 @@ private val SettingsSearchIndex = listOf(
     SettingSearchEntry("Two & three finger tap undo/redo", "Quick undo and redo taps", Category.GESTURES, "undo redo"),
     SettingSearchEntry("Dynamic bold handwriting", "Auto-bold headings when converting handwriting", Category.GESTURES, "convert text auto bold"),
     SettingSearchEntry("Scroll direction", "Vertical or horizontal page swiping", Category.PAGES, "swipe flip page"),
+    SettingSearchEntry("Full page mode", "Stretch notebook pages edge-to-edge in portrait and landscape", Category.PAGES, "full page stretch screen fit landscape portrait"),
     SettingSearchEntry("Default paper template & color", "Blank, ruled, dotted, Cornell, planner", Category.PAGES, "paper tint dark grid"),
     SettingSearchEntry("Page size & orientation", "A4, Letter, portrait, landscape", Category.PAGES, "preset portrait"),
     SettingSearchEntry("Toolbar style & position", "Fixed bar, floating pill, compact, dock edge", Category.TOOLBAR, "dock top bottom left right"),
-    SettingSearchEntry("Tools in the toolbar", "Reorder and show/hide drawing tools", Category.TOOLBAR, "pen highlighter eraser laser"),
-    SettingSearchEntry("Floating video player", "In-screen video overlay button in toolbar", Category.TOOLBAR, "video watch"),
+    SettingSearchEntry("Tools in the toolbar", "Reorder and show/hide drawing tools", Category.TOOLBAR, "pen highlighter eraser laser table diagram"),
     SettingSearchEntry("Notebook tabs & study timer", "Multi-tab editing and Pomodoro timer", Category.TOOLBAR, "tabs pomodoro"),
     SettingSearchEntry("Theme & color schemes", "Light, dark, Minimal Dark, accent themes", Category.LOOK, "dark mode minimal monochrome red black palette"),
     SettingSearchEntry("Custom app icon & dark icon", "Switch launcher icon and dark mode adaptive icon", Category.LOOK, "launcher icon dark mode custom"),
     SettingSearchEntry("Screen background wallpaper", "Set a custom background photo for Documents and Settings", Category.LOOK, "wallpaper photo background image documents"),
-    SettingSearchEntry("Workbench (Experimental)", "Edit UI elements directly from the top bar", Category.LOOK, "procraft pickaxe layout"),
-    SettingSearchEntry("Material 3 Expressive (Experimental)", "Playful spring physics, extra-rounded pill containers, expressive typography", Category.LOOK, "material3 expressive experimental rounded spring"),
-    SettingSearchEntry("Live blur & corner roundness", "Glass blur effects, scroll blur, corner radius", Category.LOOK, "glass slider gradient"),
-    SettingSearchEntry("Scroll card stacking", "Stack cards smoothly at top and bottom as you scroll", Category.LOOK, "ios stack cards scroll deck"),
-    SettingSearchEntry("Typography & motion", "App font, spring animations, reduced motion", Category.LOOK, "font animation speed"),
+    SettingSearchEntry("Workbench (Experimental)", "Long-press pickaxe in top bar to customize UI elements", Category.LOOK, "procraft pickaxe layout"),
+    SettingSearchEntry("Material 3 Expressive", "Playful spring physics, extra-rounded pill containers, expressive typography", Category.LOOK, "material3 expressive experimental rounded spring"),
+    SettingSearchEntry("Live blur & corner roundness", "Glass blur effects and corner radius", Category.LOOK, "glass slider gradient"),
+    SettingSearchEntry("Typography & performance", "App font, performance mode, reduced effects", Category.LOOK, "font animation speed"),
     SettingSearchEntry("App display language", "Switch interface language and RTL", Category.LANGUAGE, "locale translation"),
     SettingSearchEntry("Handwriting recognition packs", "Download offline language models", Category.LANGUAGE, "ocr convert text"),
     SettingSearchEntry("Voice models & read aloud", "Optional speech voices and read-aloud speed", Category.LANGUAGE, "tts read aloud speak voice model"),
     SettingSearchEntry("Local encryption & .pnbak", "Android Keystore AES-256-GCM encryption and encrypted backups", Category.LIBRARY, "security keystore encrypt password"),
     SettingSearchEntry("Library covers & backups", "Page 1 thumbnails, export/import backup zip", Category.LIBRARY, "cover restore"),
+    SettingSearchEntry("Interactive Feature Guide", "Animated walkthrough of ProNotes tools and gestures", Category.ABOUT, "guide tutorial walkthrough help beginner"),
     SettingSearchEntry("App version & updates", "Check for updates, changelog, official website, feedback", Category.ABOUT, "update version support website crash github"),
 )
 
 @Composable
-fun SettingsScreen(onBack: () -> Unit, onSupport: () -> Unit = {}) {
+fun SettingsScreen(onBack: () -> Unit, onSupport: () -> Unit = {}, onOpenGuide: () -> Unit = {}) {
     val context = LocalContext.current
     val store = remember { SettingsStore.get(context) }
     val s by store.settings.collectAsStateWithLifecycle()
@@ -354,7 +354,7 @@ fun SettingsScreen(onBack: () -> Unit, onSupport: () -> Unit = {}) {
                                 label = "Settings category",
                             ) { target ->
                                 scrollState.SaveableStateProvider(target.name) {
-                                    Detail(target, s, store, onSupport, topContentPadding = topHeaderInset, scrollToTopTick = scrollToTopTick)
+                                    Detail(target, s, store, onSupport, onOpenGuide, topContentPadding = topHeaderInset, scrollToTopTick = scrollToTopTick)
                                 }
                             }
                         }
@@ -389,7 +389,7 @@ fun SettingsScreen(onBack: () -> Unit, onSupport: () -> Unit = {}) {
                                 scaleY = scale
                             }) {
                                 scrollState.SaveableStateProvider(targetCat.name) {
-                                    Detail(targetCat, s, store, onSupport, topContentPadding = topHeaderInset, scrollToTopTick = scrollToTopTick)
+                                    Detail(targetCat, s, store, onSupport, onOpenGuide, topContentPadding = topHeaderInset, scrollToTopTick = scrollToTopTick)
                                 }
                             }
                         }
@@ -410,7 +410,7 @@ fun SettingsScreen(onBack: () -> Unit, onSupport: () -> Unit = {}) {
                 Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
-                    .craftElement("Settings header")
+                    .craftElement("Settings header", isContainer = true)
                     .statusBarsPadding()
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -495,10 +495,11 @@ fun SettingsScreen(onBack: () -> Unit, onSupport: () -> Unit = {}) {
                     enter = fadeIn(tween(170)) + expandVertically(expandFrom = Alignment.Bottom, animationSpec = tween(200)),
                     exit = fadeOut(tween(130)) + shrinkVertically(shrinkTowards = Alignment.Bottom, animationSpec = tween(150)),
                 ) {
+                    val searchIsDark = scheme.surface.luminance() < 0.45f
                     Surface(
                         shape = RoundedCornerShape(24.dp),
-                        color = scheme.surfaceContainerHigh.copy(alpha = 0.94f),
-                        border = BorderStroke(1.2.dp, searchGradientBorder),
+                        color = scheme.surfaceContainerHigh.copy(alpha = 0.96f),
+                        border = if (searchIsDark) BorderStroke(1.25.dp, Color.Black) else BorderStroke(1.2.dp, searchGradientBorder),
                         shadowElevation = 10.dp,
                         modifier = Modifier.widthIn(min = 300.dp, max = 420.dp),
                     ) {
@@ -531,7 +532,6 @@ fun SettingsScreen(onBack: () -> Unit, onSupport: () -> Unit = {}) {
                                 items(cappedMatches.size, key = { idx -> "${cappedMatches[idx].category.name}-${cappedMatches[idx].title}" }) { idx ->
                                     val hit = cappedMatches[idx]
                                     val hitKey = "${hit.category.name}-${hit.title}"
-                                    val accent = Color(hit.category.tint)
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -553,13 +553,8 @@ fun SettingsScreen(onBack: () -> Unit, onSupport: () -> Unit = {}) {
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     ) {
-                                        Box(
-                                            Modifier
-                                                .size(34.dp)
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .background(accent.copy(alpha = 0.14f)),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
+                                        if (!searchIsDark) {
+                                            val accent = Color(hit.category.tint)
                                             if (hit.category == Category.LANGUAGE) {
                                                 Icon(Icons.Outlined.Language, null, Modifier.size(18.dp), tint = accent)
                                             } else {
@@ -584,7 +579,7 @@ fun SettingsScreen(onBack: () -> Unit, onSupport: () -> Unit = {}) {
                                             Icons.AutoMirrored.Filled.KeyboardArrowRight,
                                             null,
                                             Modifier.size(18.dp),
-                                            tint = accent,
+                                            tint = scheme.onSurfaceVariant.copy(alpha = 0.65f),
                                         )
                                     }
                                 }
@@ -593,16 +588,20 @@ fun SettingsScreen(onBack: () -> Unit, onSupport: () -> Unit = {}) {
                     }
                 }
 
-                // Bigger, smooth gradient-colored floating pill search bar on bottom-left (no RenderEffect during width resize)
+                // Bigger, clean floating pill search bar on bottom-left (crisp black border in dark mode)
+                val pillDark = scheme.surface.luminance() < 0.45f
                 Box(
                     modifier = Modifier
                         .widthIn(min = 264.dp, max = 396.dp)
                         .width(pillWidth)
                         .defaultMinSize(minHeight = 56.dp)
                         .clip(CircleShape)
-                        .background(scheme.surfaceContainerHigh.copy(alpha = 0.88f))
-                        .background(searchGradientFill)
-                        .border(width = if (searchExpanded) 1.6.dp else 1.2.dp, brush = searchGradientBorder, shape = CircleShape),
+                        .background(scheme.surfaceContainerHigh.copy(alpha = 0.94f))
+                        .then(if (pillDark) Modifier else Modifier.background(searchGradientFill))
+                        .then(
+                            if (pillDark) Modifier.border(width = 1.25.dp, color = Color.Black, shape = CircleShape)
+                            else Modifier.border(width = if (searchExpanded) 1.6.dp else 1.2.dp, brush = searchGradientBorder, shape = CircleShape),
+                        ),
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     Row(
@@ -869,37 +868,25 @@ private fun IosNotificationCategoryCard(
 ) {
     val scheme = MaterialTheme.colorScheme
     val accent = Color(category.tint)
-    // High-opacity frosted deck surface so overlapping stacked cards stay crisp without text bleed-through
+    // High-opacity surface; in dark mode crisp pitch-black borders & minimal monochrome aesthetics
     val cardBg = if (active) {
-        androidx.compose.ui.graphics.lerp(scheme.surfaceContainerHigh, accent, if (dark) 0.22f else 0.14f)
+        androidx.compose.ui.graphics.lerp(scheme.surfaceContainerHigh, if (dark) scheme.primary else accent, if (dark) 0.18f else 0.14f)
             .copy(alpha = 0.98f)
     } else if (dark) {
-        androidx.compose.ui.graphics.lerp(scheme.surfaceContainerHigh, accent, 0.05f).copy(alpha = 0.96f)
+        scheme.surfaceContainerLow.copy(alpha = 0.98f)
     } else {
         androidx.compose.ui.graphics.lerp(scheme.surfaceContainerLowest, scheme.surfaceContainerHigh, 0.42f)
             .copy(alpha = 0.98f)
     }
-    // Specular top-edge hairline makes each peeking stacked card ridge immediately legible like iOS Lock Screen stacks
-    val borderBrush = if (active) {
-        Brush.verticalGradient(
-            listOf(
-                accent.copy(alpha = 0.78f),
-                accent.copy(alpha = 0.38f),
-            ),
+    val borderStroke = when {
+        dark -> BorderStroke(1.25.dp, Color.Black)
+        active -> BorderStroke(
+            1.25.dp,
+            Brush.verticalGradient(listOf(accent.copy(alpha = 0.78f), accent.copy(alpha = 0.38f))),
         )
-    } else if (dark) {
-        Brush.verticalGradient(
-            listOf(
-                Color.White.copy(alpha = 0.22f),
-                Color.White.copy(alpha = 0.06f),
-            ),
-        )
-    } else {
-        Brush.verticalGradient(
-            listOf(
-                Color.White.copy(alpha = 0.95f),
-                Color.Black.copy(alpha = 0.09f),
-            ),
+        else -> BorderStroke(
+            1.dp,
+            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.95f), Color.Black.copy(alpha = 0.09f))),
         )
     }
 
@@ -913,41 +900,26 @@ private fun IosNotificationCategoryCard(
             .semantics { this.selected = active },
         shape = RoundedCornerShape(26.dp),
         color = cardBg,
-        border = BorderStroke(if (active) 1.25.dp else 1.dp, borderBrush),
-        shadowElevation = if (active) 10.dp else if (dark) 8.dp else 6.dp,
+        border = borderStroke,
+        shadowElevation = if (active) 8.dp else if (dark) 2.dp else 5.dp,
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = if (wide) 15.dp else 17.dp),
+                .padding(horizontal = 18.dp, vertical = if (wide) 15.dp else 17.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            // Luminous iOS rounded-square app icon badge
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(15.dp))
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                accent.copy(alpha = if (active) 1f else 0.95f),
-                                accent.copy(alpha = if (active) 0.84f else 0.72f),
-                            ),
-                        ),
-                    )
-                    .border(
-                        width = 0.8.dp,
-                        color = Color.White.copy(alpha = 0.28f),
-                        shape = RoundedCornerShape(15.dp),
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (category == Category.LANGUAGE) {
-                    Icon(Icons.Outlined.Language, null, Modifier.size(24.dp), tint = Color.White)
-                } else {
-                    com.pronotes.app.ui.WorkspaceIcon(category.icon, Color.White, Modifier.size(24.dp))
-                }
+            // Minimal monochrome glyph (no bulky colored icon box in dark mode; ultra-clean minimal icon)
+            val glyphTint = when {
+                active -> if (dark) scheme.primary else accent
+                dark -> scheme.onSurfaceVariant.copy(alpha = 0.62f)
+                else -> accent.copy(alpha = 0.85f)
+            }
+            if (category == Category.LANGUAGE) {
+                Icon(Icons.Outlined.Language, null, Modifier.size(20.dp), tint = glyphTint)
+            } else {
+                com.pronotes.app.ui.WorkspaceIcon(category.icon, glyphTint, Modifier.size(20.dp))
             }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Row(
@@ -1005,6 +977,7 @@ private fun Detail(
     s: AppSettings,
     store: SettingsStore,
     onSupport: () -> Unit,
+    onOpenGuide: () -> Unit,
     topContentPadding: androidx.compose.ui.unit.Dp = 0.dp,
     scrollToTopTick: Int = 0,
 ) {
@@ -1017,22 +990,25 @@ private fun Detail(
     Box(Modifier.fillMaxSize()) {
     LazyColumn(
         state = detailListState,
-        modifier = Modifier.craftElement("Settings list").fillMaxSize(),
+        modifier = Modifier.craftElement("Settings list", isContainer = true).fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally,
         contentPadding = PaddingValues(top = topContentPadding, bottom = 108.dp),
     ) {
         item(key = "category-heading") {
             val strings = com.pronotes.app.data.LocalAppStrings.current
+            val isDarkHead = MaterialTheme.colorScheme.surface.luminance() < 0.5f
             Row(
-                Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 24.dp, vertical = 20.dp),
+                Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 24.dp, vertical = 18.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Box(Modifier.size(52.dp).background(Color(c.tint).copy(alpha = 0.16f), RoundedCornerShape(18.dp)), contentAlignment = Alignment.Center) {
-                    if (c == Category.LANGUAGE) Icon(Icons.Outlined.Language, null, Modifier.size(28.dp), tint = Color(c.tint))
-                    else com.pronotes.app.ui.WorkspaceIcon(c.icon, Color(c.tint), Modifier.size(28.dp))
+                if (!isDarkHead) {
+                    Box(Modifier.size(44.dp).background(Color(c.tint).copy(alpha = 0.14f), RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
+                        if (c == Category.LANGUAGE) Icon(Icons.Outlined.Language, null, Modifier.size(22.dp), tint = Color(c.tint))
+                        else com.pronotes.app.ui.WorkspaceIcon(c.icon, Color(c.tint), Modifier.size(22.dp))
+                    }
                 }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(c.localizedLabel(strings), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
                     Text(c.localizedSub(strings), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -1273,6 +1249,7 @@ private fun Detail(
                         Segmented(ScrollDirection.entries.map { it.label }, s.scroll.ordinal) { i ->
                             up { it.copy(scroll = ScrollDirection.entries[i]) }
                         }
+                        Toggle("Full page mode", "Stretch notebook pages edge-to-edge horizontally and vertically in both portrait and landscape", s.fullPageMode) { v -> up { it.copy(fullPageMode = v) } }
                         Toggle("Swipe to add a page", "Swipe past the last page to add a new page", s.pullToAddPage) { v -> up { it.copy(pullToAddPage = v) } }
                         Toggle("Page numbers", "Show a number under each page", s.pageNumbers) { v -> up { it.copy(pageNumbers = v) } }
                         Toggle("Dark PDF pages", "Invert PDF pages for reading at night", s.darkPdf) { v -> up { it.copy(darkPdf = v) } }
@@ -1342,7 +1319,6 @@ private fun Detail(
                         }
                         Segmented(ToolbarSize.entries.map { it.label }, s.toolbarSize.ordinal) { i -> up { it.copy(toolbarSize = ToolbarSize.entries[i]) } }
                         Toggle("Hover tool name labels", "Show a floating tool badge when hovering with a pen or pointer", s.showHoverTooltips) { v -> up { it.copy(showHoverTooltips = v) } }
-                        Toggle("In-screen video player", "Show the floating video player button inside the editor toolbar", s.videoInToolbar) { value -> up { it.copy(videoInToolbar = value) } }
                     }
                     Section("Tools in the toolbar") {
                         ToolbarEditor(s.toolbarTools) { spec -> up { it.copy(toolbarTools = spec) } }
@@ -1392,54 +1368,25 @@ private fun Detail(
                 }
                 Category.LOOK -> {
                     Section("Appearance") {
-                        Toggle("Live blur", "Soften the page behind editor panels and dialogs on Android 12 or later", s.liveBlur) { enabled ->
-                            up { it.copy(liveBlur = enabled) }
-                        }
-                        Toggle("Top progressive scroll blur", "Apply a soft progressive top blur when scrolling down lists and pages", s.topScrollBlur) { enabled ->
-                            up { it.copy(topScrollBlur = enabled) }
-                        }
-                        Toggle("Scroll card stacking", "Stack Settings and Document cards smoothly at the top and bottom as you scroll", s.scrollStacking) { enabled ->
-                            up { it.copy(scrollStacking = enabled) }
-                        }
                         Segmented(ThemeMode.entries.map { it.label }, s.themeMode.ordinal) { i -> up { it.copy(themeMode = ThemeMode.entries[i]) } }
-                        Toggle(
-                            stringResource(R.string.setting_classic_appearance),
-                            stringResource(R.string.setting_classic_appearance_sub),
-                            s.classicAppearance,
-                        ) { v -> up { it.copy(classicAppearance = v) } }
+                        Toggle("Live blur", "Soften menus, reading chrome, and panels on Android 12 or later", s.liveBlur) { enabled ->
+                            up { it.copy(liveBlur = enabled, topScrollBlur = enabled) }
+                        }
                         Toggle(
                             stringResource(R.string.setting_reduce_effects),
                             stringResource(R.string.setting_reduce_effects_sub),
                             s.reduceEffects,
                         ) { v -> up { it.copy(reduceEffects = v) } }
                         Toggle(
-                            "Library bottom navigation",
-                            "Show Documents, Recent, Favorites and Settings below the library",
-                            s.iosBottomNavBarExperimental,
-                        ) { enabled -> up { it.copy(iosBottomNavBarExperimental = enabled) } }
-                        Toggle(
-                            "Material 3 Expressive (Experimental)",
+                            "Material 3 Expressive",
                             "Playful spring physics, extra-rounded pill containers, and emphasized typography",
                             s.material3ExpressiveExperimental,
                         ) { enabled -> up { it.copy(material3ExpressiveExperimental = enabled) } }
                         Toggle(
                             "Workbench (Experimental)",
-                            "Show the pickaxe in screen top bars to rearrange, resize, recolor, or hide controls",
+                            "Show the pickaxe in screen top bars — long-press it to rearrange, resize, tint, or hide controls",
                             s.proCraftEnabled,
                         ) { enabled -> up { it.copy(proCraftEnabled = enabled) } }
-                        Toggle(
-                            "Animate elements on scroll (Experimental)",
-                            "Cards and settings rows glide smoothly into view while scrolling",
-                            s.scrollRevealExperimental,
-                        ) { enabled -> up { it.copy(scrollRevealExperimental = enabled) } }
-                        Toggle(
-                            "PDF Power Pack (Add-on)",
-                            "Enable modular native PDF Merge, Split & Compress tools",
-                            s.pdfPackInstalled,
-                        ) { enabled -> up { it.copy(pdfPackInstalled = enabled) } }
-                        Toggle("Colorful gradient text", "Vibrant multi-color gradients on titles, headers, and sections", s.colorfulUiText) { v ->
-                            up { it.copy(colorfulUiText = v, gradientTitles = v) }
-                        }
                         Box(Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
                             AppSliderRow(
                                 title = "Corner roundness",
@@ -1539,19 +1486,6 @@ private fun Detail(
                         Info("Applies across titles, studio panels, and interface controls.")
                     }
                     Section("Performance") {
-                        Toggle(
-                            title = "Performance Mode",
-                            sub = "Boosts spring responsiveness, increases adjacent PDF/book page prefetching, and keeps crisp high-res thumbnails.",
-                            value = s.performanceMode == PerformanceMode.MAXIMUM,
-                            onChange = { enabled ->
-                                up {
-                                    it.copy(
-                                        performanceMode = if (enabled) PerformanceMode.MAXIMUM else PerformanceMode.BALANCED,
-                                    )
-                                }
-                            },
-                        )
-                        HorizontalDivider(Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
                         Segmented(PerformanceMode.entries.map { it.label }, s.performanceMode.ordinal) { i ->
                             up { it.copy(performanceMode = PerformanceMode.entries[i]) }
                         }
@@ -2059,7 +1993,21 @@ private fun Detail(
                                 Text("Precision Note-Taking & PDF Studio · Apache License 2.0", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
-                        HorizontalDivider(Modifier.padding(start = 56.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                        HorizontalDivider(Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable { onOpenGuide() }
+                                .padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Interactive Feature Guide", fontWeight = FontWeight.SemiBold)
+                                Text("Animated walkthrough of ink, Full Page, tables, charts, and Workbench", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        HorizontalDivider(Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
                         Row(
                             Modifier
                                 .fillMaxWidth()
@@ -2239,6 +2187,7 @@ private fun Section(title: String, content: @Composable () -> Unit) {
     val expressive = com.pronotes.app.ui.LocalMaterial3Expressive.current
     val minimalMono = com.pronotes.app.ui.LocalUiColorScheme.current == com.pronotes.app.data.UiColorScheme.MINIMAL_DARK
     val scheme = MaterialTheme.colorScheme
+    val isDark = scheme.surface.luminance() < 0.45f
     Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().craftElement("Settings section: $title")
         .padding(horizontal = 20.dp, vertical = 10.dp)) {
         Text(
@@ -2259,8 +2208,12 @@ private fun Section(title: String, content: @Composable () -> Unit) {
                 },
             ),
             border = BorderStroke(
-                if (expressive) 1.4.dp else 1.dp,
-                if (expressive && !minimalMono) scheme.primary.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.09f),
+                if (isDark) 1.25.dp else if (expressive) 1.4.dp else 1.dp,
+                when {
+                    isDark -> Color.Black
+                    expressive && !minimalMono -> scheme.primary.copy(alpha = 0.22f)
+                    else -> scheme.outlineVariant.copy(alpha = 0.55f)
+                },
             ),
         ) {
             Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) { content() }
@@ -3058,8 +3011,27 @@ private fun PensSection(store: SettingsStore) {
                             maxLines = 1,
                         )
                     }
+                    var confirmForgetPen by remember(p.name) { mutableStateOf(false) }
+                    if (confirmForgetPen) {
+                        AppDialog(
+                            onDismissRequest = { confirmForgetPen = false },
+                            title = { Text("Forget \"${p.displayName()}\"?") },
+                            text = { Text("This removes this pen's custom button mappings. You can re-register it anytime.") },
+                            confirmButton = {
+                                TextButton(
+                                    onClick = {
+                                        confirmForgetPen = false
+                                        store.forgetPen(p.name)
+                                    },
+                                ) { Text("Forget", color = MaterialTheme.colorScheme.error) }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { confirmForgetPen = false }) { Text("Cancel") }
+                            },
+                        )
+                    }
                     IconButton(onClick = { renameTarget = p }) { Icon(Icons.Outlined.Edit, "Rename pen") }
-                    TextButton(onClick = { store.forgetPen(p.name) }) { Text("Forget") }
+                    TextButton(onClick = { confirmForgetPen = true }) { Text("Forget") }
                 }
                 Choice(
                     title = "Hold side button",

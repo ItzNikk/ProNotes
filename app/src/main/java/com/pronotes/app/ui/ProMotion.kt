@@ -448,6 +448,7 @@ private class TactilePressScaleNode(
 ) : Modifier.Node(), LayoutModifierNode, CompositionLocalConsumerModifierNode {
 
     private val scaleAnim = Animatable(1f)
+    private val depthAnim = Animatable(0f)
     private var collectJob: Job? = null
     private var animJob: Job? = null
     private var isPressed = false
@@ -495,23 +496,30 @@ private class TactilePressScaleNode(
         val reduceMotion = currentValueOf(LocalReduceMotion)
         if (reduceMotion) {
             animJob?.cancel()
-            animJob = coroutineScope.launch { scaleAnim.snapTo(1f) }
+            animJob = coroutineScope.launch {
+                scaleAnim.snapTo(1f)
+                depthAnim.snapTo(0f)
+            }
             return
         }
         val mode = currentValueOf(LocalPerformanceMode)
         val style = currentValueOf(LocalMotionStyle)
         val expressive = currentValueOf(LocalMaterial3Expressive)
         val target = if (pressed) {
-            if (expressive) (pressedScale - 0.035f).coerceAtLeast(0.86f) else pressedScale
+            if (expressive) (pressedScale - 0.03f).coerceAtLeast(0.87f) else pressedScale
         } else 1f
-        val spec = if (expressive) {
-            spring<Float>(dampingRatio = 0.50f, stiffness = 400f)
+        // Natural asymmetric feel: crisp decisive press-in, warm organic spring rebound on release
+        val scaleSpec = if (pressed) {
+            spring<Float>(dampingRatio = 0.86f, stiffness = 780f)
+        } else if (expressive) {
+            spring<Float>(dampingRatio = 0.54f, stiffness = 420f)
         } else {
             ProMotion.snappySpring(false, mode, style)
         }
         animJob?.cancel()
         animJob = coroutineScope.launch {
-            scaleAnim.animateTo(targetValue = target, animationSpec = spec)
+            launch { scaleAnim.animateTo(targetValue = target, animationSpec = scaleSpec) }
+            launch { depthAnim.animateTo(targetValue = if (pressed) 1f else 0f, animationSpec = tween(if (pressed) 75 else 160)) }
         }
     }
 
@@ -525,6 +533,7 @@ private class TactilePressScaleNode(
                 val s = scaleAnim.value
                 scaleX = s
                 scaleY = s
+                alpha = 1f - 0.05f * depthAnim.value
             }
         }
     }

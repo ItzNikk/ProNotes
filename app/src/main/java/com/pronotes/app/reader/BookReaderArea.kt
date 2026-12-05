@@ -906,6 +906,8 @@ fun BookReaderScreen(
     var cachedTextIndex by remember(bookId) { mutableStateOf<PdfTextIndex?>(null) }
     var zoom by remember(bookId) { mutableFloatStateOf(1f) }
     var pan by remember(bookId) { mutableStateOf(Offset.Zero) }
+    var warmth by remember(bookId) { mutableFloatStateOf(0f) }
+    val readerHazeState = remember { HazeState() }
 
     val pdfPages = remember(bookId) {
         PdfPages(repo.pdfFile(bookId))
@@ -1144,17 +1146,21 @@ fun BookReaderScreen(
         }
     }
 
-    val colorFilter = remember(theme, brightness, contrast) {
+    val colorFilter = remember(theme, brightness, contrast, warmth) {
         val b = brightness.coerceIn(0.45f, 1.0f)
         val c = contrast.coerceIn(0.85f, 1.35f)
+        val w = warmth.coerceIn(0f, 0.45f)
+        val wR = 1f
+        val wG = 1f - w * 0.16f
+        val wB = 1f - w * 0.44f
         val t = (1f - c) * 128f
         when (theme) {
-            BookTheme.PAPER -> if (b >= 0.99f && kotlin.math.abs(c - 1f) < 0.02f) null else ColorFilter.colorMatrix(
+            BookTheme.PAPER -> if (b >= 0.99f && kotlin.math.abs(c - 1f) < 0.02f && w < 0.01f) null else ColorFilter.colorMatrix(
                 ColorMatrix(
                     floatArrayOf(
-                        b * c, 0f, 0f, 0f, t * b,
-                        0f, b * c, 0f, 0f, t * b,
-                        0f, 0f, b * c, 0f, t * b,
+                        b * c * wR, 0f, 0f, 0f, t * b,
+                        0f, b * c * wG, 0f, 0f, t * b,
+                        0f, 0f, b * c * wB, 0f, t * b,
                         0f, 0f, 0f, 1f, 0f,
                     ),
                 ),
@@ -1162,9 +1168,9 @@ fun BookReaderScreen(
             BookTheme.WARM_IVORY -> ColorFilter.colorMatrix(
                 ColorMatrix(
                     floatArrayOf(
-                        0.98f * b * c, 0f, 0f, 0f, t * b,
-                        0f, 0.95f * b * c, 0f, 0f, t * b,
-                        0f, 0f, 0.88f * b * c, 0f, t * b,
+                        0.98f * b * c * wR, 0f, 0f, 0f, t * b,
+                        0f, 0.95f * b * c * wG, 0f, 0f, t * b,
+                        0f, 0f, 0.88f * b * c * wB, 0f, t * b,
                         0f, 0f, 0f, 1f, 0f,
                     ),
                 ),
@@ -1172,9 +1178,9 @@ fun BookReaderScreen(
             BookTheme.SEPIA -> ColorFilter.colorMatrix(
                 ColorMatrix(
                     floatArrayOf(
-                        0.95f * b * c, 0f, 0f, 0f, t * b,
-                        0f, 0.89f * b * c, 0f, 0f, t * b,
-                        0f, 0f, 0.78f * b * c, 0f, t * b,
+                        0.95f * b * c * wR, 0f, 0f, 0f, t * b,
+                        0f, 0.89f * b * c * wG, 0f, 0f, t * b,
+                        0f, 0f, 0.78f * b * c * wB, 0f, t * b,
                         0f, 0f, 0f, 1f, 0f,
                     ),
                 ),
@@ -1182,9 +1188,9 @@ fun BookReaderScreen(
             BookTheme.FOREST_SAGE -> ColorFilter.colorMatrix(
                 ColorMatrix(
                     floatArrayOf(
-                        0.91f * b * c, 0f, 0f, 0f, t * b,
-                        0f, 0.95f * b * c, 0f, 0f, t * b,
-                        0f, 0f, 0.92f * b * c, 0f, t * b,
+                        0.91f * b * c * wR, 0f, 0f, 0f, t * b,
+                        0f, 0.95f * b * c * wG, 0f, 0f, t * b,
+                        0f, 0f, 0.92f * b * c * wB, 0f, t * b,
                         0f, 0f, 0f, 1f, 0f,
                     ),
                 ),
@@ -1192,9 +1198,9 @@ fun BookReaderScreen(
             BookTheme.NIGHT -> ColorFilter.colorMatrix(
                 ColorMatrix(
                     floatArrayOf(
-                        -0.88f * b * c, 0f, 0f, 0f, 236f * b,
-                        0f, -0.88f * b * c, 0f, 0f, 236f * b,
-                        0f, 0f, -0.88f * b * c, 0f, 236f * b,
+                        -0.88f * b * c * wR, 0f, 0f, 0f, 236f * b * wR,
+                        0f, -0.88f * b * c * wG, 0f, 0f, 236f * b * wG,
+                        0f, 0f, -0.88f * b * c * wB, 0f, 236f * b * wB,
                         0f, 0f, 0f, 1f, 0f,
                     ),
                 ),
@@ -1202,9 +1208,9 @@ fun BookReaderScreen(
             BookTheme.AMOLED_BLACK -> ColorFilter.colorMatrix(
                 ColorMatrix(
                     floatArrayOf(
-                        -0.95f * b * c, 0f, 0f, 0f, 244f * b,
-                        0f, -0.95f * b * c, 0f, 0f, 244f * b,
-                        0f, 0f, -0.95f * b * c, 0f, 244f * b,
+                        -0.95f * b * c * wR, 0f, 0f, 0f, 244f * b * wR,
+                        0f, -0.95f * b * c * wG, 0f, 0f, 244f * b * wG,
+                        0f, 0f, -0.95f * b * c * wB, 0f, 244f * b * wB,
                         0f, 0f, 0f, 1f, 0f,
                     ),
                 ),
@@ -1277,10 +1283,11 @@ fun BookReaderScreen(
 
         val shimmer = 0f
 
-        // Main Interactive Book Stage
+        // Main Interactive Book Stage (Haze source for live-blur reader chrome)
         Box(
             Modifier
                 .fillMaxSize()
+                .hazeSource(readerHazeState)
                 .padding(
                     horizontal = if (isWideTablet) (bookMargin.padDp + 12).dp else bookMargin.padDp.dp,
                     vertical = 6.dp,
@@ -1460,7 +1467,32 @@ fun BookReaderScreen(
             }
         }
 
-        // Top Reader Bar
+        val readerLiveBlur = com.pronotes.app.ui.LocalLiveBlur.current && !LocalReduceEffects.current && android.os.Build.VERSION.SDK_INT >= 31
+        val readerBarShape = RoundedCornerShape(28.dp)
+
+        // Subtle calm reading progress bar pinned to bottom edge when chrome is hidden
+        if (!showChrome && totalPages > 1) {
+            val progressFrac = ((currentPage + 1).toFloat() / totalPages.toFloat()).coerceIn(0f, 1f)
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 6.dp)
+                    .height(3.dp)
+                    .clip(CircleShape)
+                    .background(theme.mutedText.copy(alpha = 0.16f)),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth(progressFrac)
+                        .clip(CircleShape)
+                        .background(theme.accent.copy(alpha = 0.72f)),
+                )
+            }
+        }
+
+        // Top Reader Bar (Opaque frosted live-blur capsule)
         AnimatedVisibility(
             visible = showChrome,
             enter = com.pronotes.app.ui.ProMotion.barEnter(fromTop = true, reduceMotion = reduceMotion, mode = appSettings.performanceMode),
@@ -1472,13 +1504,21 @@ fun BookReaderScreen(
         ) {
             AppSurface(
                 role = SurfaceRole.Chrome,
-                containerColor = theme.chromeBg.copy(alpha = 0.90f),
+                containerColor = theme.chromeBg.copy(alpha = if (readerLiveBlur) 0.92f else 0.98f),
                 contentColor = theme.inkText,
-                borderColor = theme.mutedText.copy(alpha = 0.20f),
-                shape = RoundedCornerShape(18.dp),
-                shadowElevation = 6.dp,
+                borderColor = if (theme.isDark) Color.Black else theme.mutedText.copy(alpha = 0.22f),
+                shape = readerBarShape,
+                shadowElevation = 8.dp,
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                modifier = Modifier.craftElement("Reader header").fillMaxWidth(),
+                modifier = Modifier
+                    .craftElement("Reader header", isContainer = true)
+                    .fillMaxWidth()
+                    .clip(readerBarShape)
+                    .then(
+                        if (readerLiveBlur) {
+                            Modifier.hazeEffect(state = readerHazeState, style = HazeMaterials.regular(theme.chromeBg))
+                        } else Modifier,
+                    ),
             ) {
                 Row(
                     Modifier.fillMaxWidth(),
@@ -1488,11 +1528,11 @@ fun BookReaderScreen(
                     com.pronotes.app.ui.WorkbenchButton()
                     IconButton(
                         onClick = onBack,
-                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                        modifier = Modifier.craftElement("Reader back").defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                     ) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to shelf", tint = theme.inkText)
                     }
-                    Column(Modifier.weight(1f)) {
+                    Column(Modifier.weight(1f).craftElement("Book title")) {
                         Text(
                             bookTitle,
                             style = MaterialTheme.typography.titleSmall.copy(
@@ -1504,34 +1544,47 @@ fun BookReaderScreen(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
+                    if (zoom > 1.05f) {
+                        TextButton(
+                            onClick = { zoom = 1f; pan = Offset.Zero },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        ) {
+                            Text(
+                                "${(zoom * 100).roundToInt()}% ✕",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = theme.accent,
+                            )
+                        }
+                    }
                     IconButton(
                         onClick = { startBookReadAloud(currentPage) },
-                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                        modifier = Modifier.craftElement("Reader read aloud").defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                     ) {
                         Icon(Icons.Outlined.RecordVoiceOver, contentDescription = "Read book aloud", tint = theme.inkText)
                     }
                     IconButton(
                         onClick = { showSearchSheet = true },
-                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                        modifier = Modifier.craftElement("Reader search").defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                     ) {
                         Icon(Icons.Outlined.Search, contentDescription = stringResource(R.string.reader_search), tint = theme.inkText)
                     }
                     IconButton(
                         onClick = { showContentsSheet = true },
-                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                        modifier = Modifier.craftElement("Reader contents").defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                     ) {
                         Icon(Icons.Outlined.GridView, contentDescription = stringResource(R.string.reader_contents), tint = theme.inkText)
                     }
                     IconButton(
                         onClick = { showDisplaySheet = true },
-                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                        modifier = Modifier.craftElement("Reader display").defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                     ) {
                         Icon(Icons.Outlined.TextFields, contentDescription = stringResource(R.string.reader_display_settings), tint = theme.inkText)
                     }
                     val isBookmarked = pages.getOrNull(currentPage)?.bookmarked == true
                     IconButton(
                         onClick = { toggleBookmarkAt(currentPage) },
-                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                        modifier = Modifier.craftElement("Reader bookmark").defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                     ) {
                         Icon(
                             if (isBookmarked) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder,
@@ -1545,7 +1598,7 @@ fun BookReaderScreen(
             }
         }
 
-        // Bottom Page Scrubber Bar
+        // Bottom Page Scrubber Bar (Opaque frosted live-blur capsule)
         AnimatedVisibility(
             visible = showChrome,
             enter = com.pronotes.app.ui.ProMotion.barEnter(fromTop = false, reduceMotion = reduceMotion, mode = appSettings.performanceMode),
@@ -1557,13 +1610,21 @@ fun BookReaderScreen(
         ) {
             AppSurface(
                 role = SurfaceRole.Chrome,
-                containerColor = theme.chromeBg.copy(alpha = 0.90f),
+                containerColor = theme.chromeBg.copy(alpha = if (readerLiveBlur) 0.92f else 0.98f),
                 contentColor = theme.inkText,
-                borderColor = theme.mutedText.copy(alpha = 0.20f),
-                shape = RoundedCornerShape(18.dp),
-                shadowElevation = 6.dp,
+                borderColor = if (theme.isDark) Color.Black else theme.mutedText.copy(alpha = 0.22f),
+                shape = readerBarShape,
+                shadowElevation = 8.dp,
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                modifier = Modifier.craftElement("Page controls").fillMaxWidth(),
+                modifier = Modifier
+                    .craftElement("Page controls", isContainer = true)
+                    .fillMaxWidth()
+                    .clip(readerBarShape)
+                    .then(
+                        if (readerLiveBlur) {
+                            Modifier.hazeEffect(state = readerHazeState, style = HazeMaterials.regular(theme.chromeBg))
+                        } else Modifier,
+                    ),
             ) {
                 Row(
                     Modifier.fillMaxWidth(),
@@ -1573,7 +1634,7 @@ fun BookReaderScreen(
                     IconButton(
                         enabled = canGoPrev(),
                         onClick = { animatePageTurn(-1) },
-                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                        modifier = Modifier.craftElement("Previous page").defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                     ) {
                         Icon(
                             Icons.Outlined.ChevronLeft,
@@ -1581,7 +1642,7 @@ fun BookReaderScreen(
                             tint = if (canGoPrev()) theme.inkText else theme.mutedText.copy(alpha = 0.35f),
                         )
                     }
-                    Column(Modifier.weight(1f)) {
+                    Column(Modifier.weight(1f).craftElement("Page slider")) {
                         val pct = (((currentPage + 1).toFloat() / totalPages) * 100f).roundToInt().coerceIn(1, 100)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(
@@ -1617,7 +1678,7 @@ fun BookReaderScreen(
                     IconButton(
                         enabled = canGoNext(),
                         onClick = { animatePageTurn(+1) },
-                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                        modifier = Modifier.craftElement("Next page").defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                     ) {
                         Icon(
                             Icons.Outlined.ChevronRight,
@@ -1720,6 +1781,13 @@ fun BookReaderScreen(
                     value = contrast,
                     valueRange = 0.85f..1.35f,
                     onValueChange = { contrast = it },
+                )
+                AppSliderRow(
+                    title = "EYE-COMFORT WARMTH",
+                    valueText = "${(warmth / 0.45f * 100).roundToInt()}%",
+                    value = warmth,
+                    valueRange = 0f..0.45f,
+                    onValueChange = { warmth = it },
                 )
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("Realistic page-flip paper sound", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
@@ -1929,7 +1997,10 @@ fun BookReaderScreen(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (indexing) {
-                    LinearProgressIndicator(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape))
+                    com.pronotes.app.ui.BottomGeometricInlineStrip(
+                        label = "Indexing pages…",
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    )
                 }
                 val searchListState = rememberLazyListState()
                 val searchStackOn = LocalScrollStacking.current && !LocalReduceEffects.current

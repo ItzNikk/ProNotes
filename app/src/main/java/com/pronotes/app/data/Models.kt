@@ -231,6 +231,22 @@ sealed class ItemDoc {
         val fontSize: Float = 22f,
         val rot: Float = 0f,
     ) : ItemDoc()
+
+    @Immutable
+    @Serializable
+    @SerialName("diagram")
+    data class Diagram(
+        val x: Float,
+        val y: Float,
+        val w: Float = 640f,
+        val h: Float = 380f,
+        val kind: String = "BAR",
+        val title: String = "",
+        val labels: List<String> = emptyList(),
+        val values: List<Float> = emptyList(),
+        val color: Int = 0xFF2563EB.toInt(),
+        val rot: Float = 0f,
+    ) : ItemDoc()
 }
 
 @Immutable
