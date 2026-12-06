@@ -69,10 +69,19 @@ class StickyNavAndMotionUnitTest {
         pinned = pinned,
     )
 
+    private suspend fun createLoadedVm(title: String): EditorViewModel {
+        val noteId = repo.createNotebook(title, null, 0xFF24483F.toInt(), PaperStyle.BLANK)
+        val vm = EditorViewModel(app, noteId)
+        val deadline = System.currentTimeMillis() + 3000L
+        while (!vm.loaded && System.currentTimeMillis() < deadline) {
+            kotlinx.coroutines.delay(5L)
+        }
+        return vm
+    }
+
     @Test
     fun stickyNav_jumpsBackAndForthAcrossCollapsibleStickiesAndPages() = runBlocking {
-        val noteId = repo.createNotebook("Sticky Nav Test", null, 0xFF24483F.toInt(), PaperStyle.BLANK)
-        val vm = EditorViewModel(app, noteId)
+        val vm = createLoadedVm("Sticky Nav Test")
         val s1 = makeSticky(id = 101L, x = 80f, y = 100f, collapsed = false, pinned = false)
         val s2 = makeSticky(id = 102L, x = 420f, y = 260f, collapsed = true, pinned = false)
         val s3 = makeSticky(id = 103L, x = 140f, y = 120f, collapsed = true, pinned = true)
@@ -128,8 +137,7 @@ class StickyNavAndMotionUnitTest {
 
     @Test
     fun flipStickyPage_navigatesMultiPageInternallyAndJumpsAcrossStickiesAtBoundary() = runBlocking {
-        val noteId = repo.createNotebook("Sticky Boundary Test", null, 0xFF24483F.toInt(), PaperStyle.BLANK)
-        val vm = EditorViewModel(app, noteId)
+        val vm = createLoadedVm("Sticky Boundary Test")
         val multi = makeSticky(
             id = 201L,
             x = 90f,
@@ -211,8 +219,7 @@ class StickyNavAndMotionUnitTest {
 
     @Test
     fun readAloudLetterTrack_resolvesPerCharacterRectsWithoutWholeWordBoxes() = runBlocking {
-        val noteId = repo.createNotebook("Read Aloud Track Test", null, 0xFF24483F.toInt(), PaperStyle.BLANK)
-        val vm = EditorViewModel(app, noteId)
+        val vm = createLoadedVm("Read Aloud Track Test")
         val sentence = "Hello world"
         val typed = TextItem(
             id = 501L,
@@ -236,5 +243,61 @@ class StickyNavAndMotionUnitTest {
         val secondChar = track.charRects[1]!!
         assertTrue(secondChar.left >= firstChar.left)
         assertTrue(firstChar.width() < track.lineRects.first().width() * 0.25f)
+    }
+
+    @Test
+    fun bookmarkTitle_roundTripsThroughInkCodecAndRenameBookmarkUpdatesPage() = runBlocking {
+        val vm = createLoadedVm("Bookmark Rename Test")
+        vm.pages.clear()
+        vm.pages += Page(id = "p0", width = 1200f, height = 1600f, paper = PaperStyle.BLANK, bookmarked = false, bookmarkTitle = "")
+        vm.pages += Page(id = "p1", width = 1200f, height = 1600f, paper = PaperStyle.BLANK, bookmarked = true, bookmarkTitle = "Old Mark")
+
+        vm.renameBookmark(0, "  Key Formula  ")
+        assertTrue(vm.pages[0].bookmarked)
+        assertEquals("Key Formula", vm.pages[0].bookmarkTitle)
+
+        // Blank title preserves bookmark status and clears custom name cleanly.
+        vm.renameBookmark(1, "   ")
+        assertTrue(vm.pages[1].bookmarked)
+        assertEquals("", vm.pages[1].bookmarkTitle)
+
+        // Round-trip via PageDoc / InkCodec preserves bookmarkTitle.
+        val doc = InkCodec.toDoc(vm.pages[0])
+        assertEquals("Key Formula", doc.bookmarkTitle)
+        val restored = InkCodec.fromDoc(doc)
+        assertTrue(restored.bookmarked)
+        assertEquals("Key Formula", restored.bookmarkTitle)
+    }
+
+    @Test
+    fun screenRefreshRateAndCompactReadAloudPlayer_persistCleanly() {
+        val defaults = com.pronotes.app.data.AppSettings()
+        assertEquals(com.pronotes.app.data.ScreenRefreshRate.AUTO_MAX, defaults.screenRefreshRate)
+        assertTrue(defaults.showReadAloudPlayer)
+        assertEquals(120f, com.pronotes.app.data.ScreenRefreshRate.HZ_120.targetHz)
+        assertEquals(144f, com.pronotes.app.data.ScreenRefreshRate.HZ_144.targetHz)
+
+        val store = com.pronotes.app.data.SettingsStore.get(app)
+        store.update {
+            it.copy(
+                screenRefreshRate = com.pronotes.app.data.ScreenRefreshRate.HZ_120,
+                showReadAloudPlayer = false,
+            )
+        }
+        assertEquals(com.pronotes.app.data.ScreenRefreshRate.HZ_120, store.settings.value.screenRefreshRate)
+        assertFalse(store.settings.value.showReadAloudPlayer)
+
+        // Dismiss/restore ReadAloud floating pill state works independently of playback.
+        com.pronotes.app.audio.ReadAloudEngine.dismissPlayer()
+        assertTrue(com.pronotes.app.audio.ReadAloudEngine.state.value.playerDismissed)
+        com.pronotes.app.audio.ReadAloudEngine.restorePlayer()
+        assertFalse(com.pronotes.app.audio.ReadAloudEngine.state.value.playerDismissed)
+
+        store.update {
+            it.copy(
+                screenRefreshRate = com.pronotes.app.data.ScreenRefreshRate.AUTO_MAX,
+                showReadAloudPlayer = true,
+            )
+        }
     }
 }

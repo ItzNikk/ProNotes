@@ -10,10 +10,13 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.DashPathEffect
+import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RadialGradient
 import android.graphics.RectF
+import android.graphics.Shader
 import java.io.File
 import android.os.SystemClock
 import android.text.TextPaint
@@ -22,7 +25,9 @@ import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
 import com.pronotes.app.R
 import com.pronotes.app.data.ScrollDirection
+import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -1040,26 +1045,84 @@ internal class NoteCanvasDocLayer(
         if (drewAny && st.isPlaying && !noAnim) postInvalidateOnAnimation()
     }
 
-    // Animated on-screen Read Aloud letter-by-letter highlight state
-    private val readLineBarPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF3B82F6.toInt() }
+    // Animated on-screen Read Aloud fluid ribbon & radial letter spotlight state
+    private val readRibbonColors = intArrayOf(
+        0xFF06B6D4.toInt(),
+        0xFF3B82F6.toInt(),
+        0xFF6366F1.toInt(),
+        0xFF8B5CF6.toInt(),
+    )
+    private val readUnitLinearGradient = LinearGradient(
+        0f, 0f, 1f, 0f,
+        readRibbonColors,
+        floatArrayOf(0f, 0.34f, 0.70f, 1f),
+        Shader.TileMode.CLAMP,
+    )
+    private val readUnitHaloGradient = RadialGradient(
+        0f, 0f, 1f,
+        intArrayOf(0x5238BDF8.toInt(), 0x2A6366F1.toInt(), 0x006366F1),
+        floatArrayOf(0f, 0.45f, 1f),
+        Shader.TileMode.CLAMP,
+    )
+    private val readCometGlowGradient = RadialGradient(
+        0f, 0f, 1f,
+        intArrayOf(0xCC60A5FA.toInt(), 0x448B5CF6.toInt(), 0x008B5CF6),
+        floatArrayOf(0f, 0.45f, 1f),
+        Shader.TileMode.CLAMP,
+    )
+    private val readShaderMatrix = Matrix()
     private val readGuidePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
-        color = 0x263B82F6
+        color = 0x1C3B82F6
     }
-    private val readCharSpokenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x183B82F6 }
-    private val readCharActivePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x523B82F6 }
-    private val readUnderlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val readWordWashPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0x183B82F6
+    }
+    private val readHaloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = readUnitHaloGradient
+    }
+    private val readRibbonGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
-        color = 0xDE2563EB.toInt()
+        shader = readUnitLinearGradient
     }
-    private val readFocalDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF2563EB.toInt() }
-    private val readLetterScratch = RectF()
+    private val readRibbonCorePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        shader = readUnitLinearGradient
+    }
+    private val readBeaconGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0x383B82F6
+    }
+    private val readBeaconCorePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = LinearGradient(
+            0f, 0f, 0f, 1f,
+            intArrayOf(0xFF06B6D4.toInt(), 0xFF6366F1.toInt()),
+            null,
+            Shader.TileMode.CLAMP,
+        )
+    }
+    private val readBeaconMatrix = Matrix()
+    private val readCometGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = readCometGlowGradient
+    }
+    private val readCometCorePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFFF8FAFC.toInt()
+    }
+    private val readWordScratch = RectF()
     private var readCachedKey: String = ""
     private var readCachedTrack: ReadAloudLetterTrack? = null
     private var lastReadWordKey: String = ""
     private var readWordChangeAtMs: Long = 0L
+    private var readSmoothSentenceKey: String = ""
+    private var readLastFrameMs: Long = 0L
+    private var readSmoothX: Float = Float.NaN
+    private var readSmoothMidY: Float = Float.NaN
+    private var readSmoothBaseY: Float = Float.NaN
+    private var readSmoothCharH: Float = 24f
+    private var readSmoothBeaconTop: Float = Float.NaN
+    private var readSmoothBeaconBottom: Float = Float.NaN
 
     private fun resolveReadAloudTrack(pageIndex: Int, page: Page, st: ReadAloudCanvasState): ReadAloudLetterTrack? {
         val key = "$pageIndex:${st.sentenceIndex}:${st.sentence.hashCode()}"
@@ -1107,6 +1170,7 @@ internal class NoteCanvasDocLayer(
         if (!st.active || st.pageIndex != pageIndex) return
         val track = resolveReadAloudTrack(pageIndex, page, st) ?: return
         val lineRects = track.lineRects
+        val charRects = track.charRects
         if (lineRects.isEmpty()) return
 
         val noAnim = owner.settings.animationsRemoved()
@@ -1124,72 +1188,216 @@ internal class NoteCanvasDocLayer(
         val spanLen = (e - s).coerceAtLeast(1)
         val estWordMs = ((spanLen * 56f + 65f) / st.speed.coerceIn(0.75f, 2.0f)).coerceIn(130f, 880f)
         val wordElapsed = (nowMs - readWordChangeAtMs).coerceAtLeast(0L).toFloat()
+        val rawProg = (wordElapsed / estWordMs).coerceIn(0f, 1f)
+        val easedProg = rawProg * 0.84f + (rawProg * rawProg * (3f - 2f * rawProg)) * 0.16f
         val activeCharFloat = when {
-            !st.isPlaying || e <= s -> e.toFloat()
-            noAnim -> e.toFloat()
-            else -> s + (wordElapsed / estWordMs).coerceIn(0f, 1f) * spanLen
+            !st.isPlaying || e <= s || noAnim -> e.toFloat()
+            else -> s + easedProg * spanLen
         }
         val activeCharIdx = activeCharFloat.toInt().coerceIn(0, (sentenceLen - 1).coerceAtLeast(0))
-        val focalInRange = st.isPlaying && e > s && activeCharIdx in s until e
+        val subFrac = (activeCharFloat - activeCharIdx).coerceIn(0f, 1f)
 
-        // Subtle slim baseline guide & narrow left reading rail (no chunky word box)
+        // Resolve target cursor position smoothly across characters and inter-word gaps
+        var targetRect = charRects.getOrNull(activeCharIdx)
+        var targetX = if (targetRect != null) targetRect.left + targetRect.width() * subFrac else Float.NaN
+        if (targetRect == null) {
+            var prevR: RectF? = null
+            for (i in activeCharIdx downTo 0) {
+                val r = charRects.getOrNull(i)
+                if (r != null) { prevR = r; break }
+            }
+            var nextR: RectF? = null
+            for (i in (activeCharIdx + 1) until charRects.size) {
+                val r = charRects.getOrNull(i)
+                if (r != null) { nextR = r; break }
+            }
+            when {
+                prevR != null && nextR != null && abs(prevR.centerY() - nextR.centerY()) < max(prevR.height(), nextR.height()) * 0.9f -> {
+                    targetRect = prevR
+                    targetX = prevR.right + (nextR.left - prevR.right) * subFrac
+                }
+                prevR != null -> {
+                    targetRect = prevR
+                    targetX = prevR.right
+                }
+                nextR != null -> {
+                    targetRect = nextR
+                    targetX = nextR.left
+                }
+                else -> {
+                    targetRect = lineRects.first()
+                    targetX = targetRect.left
+                }
+            }
+        }
+        val resolvedRect = targetRect
+        val targetMidY = resolvedRect.centerY()
+        val targetBaseY = resolvedRect.bottom + 2.2f
+        val targetCharH = resolvedRect.height().coerceIn(10f, 72f)
+
+        // Match active line for margin beacon
+        var activeLine = lineRects.first()
+        var bestDist = Float.MAX_VALUE
+        for (lr in lineRects) {
+            val d = abs(lr.centerY() - targetMidY)
+            if (d < bestDist) {
+                bestDist = d
+                activeLine = lr
+            }
+        }
+
+        val sentKey = "$pageIndex:${st.sentenceIndex}:${st.sentence.hashCode()}"
+        val dtSec = if (readLastFrameMs > 0L) ((nowMs - readLastFrameMs).coerceIn(1L, 50L) / 1000f) else 0.016f
+        readLastFrameMs = nowMs
+
+        if (noAnim || sentKey != readSmoothSentenceKey || readSmoothX.isNaN()) {
+            readSmoothSentenceKey = sentKey
+            readSmoothX = targetX
+            readSmoothMidY = targetMidY
+            readSmoothBaseY = targetBaseY
+            readSmoothCharH = targetCharH
+            readSmoothBeaconTop = activeLine.top
+            readSmoothBeaconBottom = activeLine.bottom
+        } else {
+            val followAlpha = 1f - exp(-26f * dtSec)
+            val lineAlpha = 1f - exp(-18f * dtSec)
+            // Snap Y if wrapping across lines instead of dragging diagonally through paragraph text
+            if (abs(targetMidY - readSmoothMidY) > targetCharH * 0.9f) {
+                readSmoothX = targetX
+                readSmoothMidY = targetMidY
+                readSmoothBaseY = targetBaseY
+            } else {
+                readSmoothX += (targetX - readSmoothX) * followAlpha
+                readSmoothMidY += (targetMidY - readSmoothMidY) * followAlpha
+                readSmoothBaseY += (targetBaseY - readSmoothBaseY) * followAlpha
+            }
+            readSmoothCharH += (targetCharH - readSmoothCharH) * lineAlpha
+            readSmoothBeaconTop += (activeLine.top - readSmoothBeaconTop) * lineAlpha
+            readSmoothBeaconBottom += (activeLine.bottom - readSmoothBeaconBottom) * lineAlpha
+        }
+
         val invScale = 1f / owner.scale.coerceAtLeast(0.4f)
-        val barW = (3.4f * invScale).coerceIn(2.4f, 6f)
-        val guideStroke = (1.6f * invScale).coerceIn(1.2f, 3.2f)
-        val underlineStroke = (2.6f * invScale).coerceIn(1.8f, 4.8f)
+        val barW = (3.4f * invScale).coerceIn(2.4f, 5.5f)
+        val guideStroke = (1.15f * invScale).coerceIn(0.9f, 2.6f)
+        val underlineStroke = (2.4f * invScale).coerceIn(1.7f, 4.4f)
+        val phase = if (st.isPlaying && !noAnim) (0.78f + 0.22f * sin(nowMs / 170.0).toFloat()) else 0.92f
 
-        val primaryLine = lineRects.first()
-        readLineBarPaint.alpha = 215
+        // 1. Left margin gliding gradient beacon
+        val bLeft = activeLine.left - barW - 6f * invScale
+        val bTop = readSmoothBeaconTop + 1.5f
+        val bBottom = (readSmoothBeaconBottom - 1.5f).coerceAtLeast(bTop + 8f)
+        readBeaconGlowPaint.alpha = (46 * phase).toInt().coerceIn(22, 72)
         canvas.drawRoundRect(
-            primaryLine.left - barW - 4f,
-            primaryLine.top + 2f,
-            primaryLine.left - 4f,
-            primaryLine.bottom - 2f,
-            barW * 0.5f,
-            barW * 0.5f,
-            readLineBarPaint,
+            bLeft - barW * 0.85f,
+            bTop - 2.5f * invScale,
+            bLeft + barW * 1.85f,
+            bBottom + 2.5f * invScale,
+            barW * 1.4f,
+            barW * 1.4f,
+            readBeaconGlowPaint,
         )
+        readBeaconMatrix.reset()
+        readBeaconMatrix.setScale(1f, (bBottom - bTop).coerceAtLeast(1f))
+        readBeaconMatrix.postTranslate(bLeft, bTop)
+        (readBeaconCorePaint.shader as LinearGradient).setLocalMatrix(readBeaconMatrix)
+        readBeaconCorePaint.alpha = 235
+        canvas.drawRoundRect(bLeft, bTop, bLeft + barW, bBottom, barW * 0.5f, barW * 0.5f, readBeaconCorePaint)
 
+        // 2. Whisper-thin baseline track across sentence lines
         readGuidePaint.strokeWidth = guideStroke
         for (lr in lineRects) {
-            val y = lr.bottom + 1.5f
+            val y = lr.bottom + 2.2f
             canvas.drawLine(lr.left, y, lr.right, y, readGuidePaint)
         }
 
-        val limit = (if (focalInRange) activeCharIdx + 1 else e).coerceIn(0, sentenceLen)
-        val charRects = track.charRects
-        readUnderlinePaint.strokeWidth = underlineStroke
-
-        for (ci in 0 until limit) {
-            val cr = charRects.getOrNull(ci) ?: continue
-            if (cr.width() <= 0.5f || cr.height() <= 0.5f) continue
-            val isActiveLetter = focalInRange && ci == activeCharIdx
-            val inCurrentWord = ci in s until e
-
-            if (isActiveLetter) {
-                readLetterScratch.set(cr)
-                readLetterScratch.inset(-1.6f, -2.0f)
-                val crRad = (minOf(readLetterScratch.width(), readLetterScratch.height()) * 0.25f).coerceIn(2f, 6f)
-                readCharActivePaint.alpha = 84
-                canvas.drawRoundRect(readLetterScratch, crRad, crRad, readCharActivePaint)
-
-                readUnderlinePaint.alpha = 245
-                val uy = cr.bottom + 1.5f
-                canvas.drawLine(cr.left, uy, cr.right, uy, readUnderlinePaint)
-
-                readFocalDotPaint.alpha = 245
-                canvas.drawCircle(cr.centerX(), uy + underlineStroke * 1.45f, (2.2f * invScale).coerceIn(1.6f, 4.0f), readFocalDotPaint)
-            } else {
-                readLetterScratch.set(cr)
-                readLetterScratch.inset(-0.6f, -0.5f)
-                readCharSpokenPaint.alpha = if (inCurrentWord) 40 else 22
-                val crRad = (minOf(readLetterScratch.width(), readLetterScratch.height()) * 0.2f).coerceIn(1.5f, 4f)
-                canvas.drawRoundRect(readLetterScratch, crRad, crRad, readCharSpokenPaint)
-
-                readUnderlinePaint.alpha = if (inCurrentWord) 185 else 95
-                val uy = cr.bottom + 1.5f
-                canvas.drawLine(cr.left, uy, cr.right, uy, readUnderlinePaint)
+        // 3. Soft rounded ambient capsule wash over ONLY the active word (never discrete boxes per letter)
+        if (e > s) {
+            var wLeft = Float.MAX_VALUE
+            var wTop = Float.MAX_VALUE
+            var wRight = -Float.MAX_VALUE
+            var wBottom = -Float.MAX_VALUE
+            var hasSameLineWord = false
+            for (ci in s until e) {
+                val cr = charRects.getOrNull(ci) ?: continue
+                if (abs(cr.centerY() - readSmoothMidY) <= readSmoothCharH * 0.95f) {
+                    wLeft = minOf(wLeft, cr.left)
+                    wTop = minOf(wTop, cr.top)
+                    wRight = maxOf(wRight, cr.right)
+                    wBottom = maxOf(wBottom, cr.bottom)
+                    hasSameLineWord = true
+                }
             }
+            if (hasSameLineWord && wRight > wLeft) {
+                readWordScratch.set(wLeft - 3.5f, wTop - 1.5f, wRight + 3.5f, wBottom + 1.5f)
+                val pillR = (readWordScratch.height() * 0.48f).coerceAtLeast(4f)
+                readWordWashPaint.alpha = if (st.isPlaying) 28 else 22
+                canvas.drawRoundRect(readWordScratch, pillR, pillR, readWordWashPaint)
+            }
+        }
+
+        // 4. Feathered radial spotlight halo behind the exact spoken letter (zero sharp edges)
+        if (st.isPlaying || e > s) {
+            val haloRx = (readSmoothCharH * 1.15f).coerceIn(14f, 54f)
+            val haloRy = (readSmoothCharH * 0.88f).coerceIn(12f, 44f)
+            readShaderMatrix.reset()
+            readShaderMatrix.setScale(haloRx, haloRy)
+            readShaderMatrix.postTranslate(readSmoothX, readSmoothMidY)
+            readUnitHaloGradient.setLocalMatrix(readShaderMatrix)
+            readHaloPaint.alpha = if (noAnim) 165 else (195 * phase).toInt().coerceIn(130, 235)
+            canvas.drawOval(
+                readSmoothX - haloRx,
+                readSmoothMidY - haloRy,
+                readSmoothX + haloRx,
+                readSmoothMidY + haloRy,
+                readHaloPaint,
+            )
+        }
+
+        // 5. Continuous luminous multi-stop gradient ribbon underline up to smooth cursor
+        val limitIdx = activeCharIdx.coerceIn(0, sentenceLen - 1)
+        readRibbonGlowPaint.strokeWidth = underlineStroke * 2.55f
+        readRibbonCorePaint.strokeWidth = underlineStroke * 1.15f
+        for (li in lineRects.indices) {
+            val lr = lineRects[li]
+            val lineMidY = lr.centerY()
+            val uy = lr.bottom + 2.2f
+            val isAboveActive = lineMidY < readSmoothMidY - readSmoothCharH * 0.85f
+            val isActiveLine = abs(lineMidY - readSmoothMidY) <= readSmoothCharH * 0.85f
+            if (!isAboveActive && !isActiveLine) continue
+
+            val spanEndX = if (isActiveLine) {
+                readSmoothX.coerceIn(lr.left, lr.right)
+            } else {
+                lr.right
+            }
+            if (spanEndX <= lr.left + 1f) continue
+
+            val spanW = (lr.width()).coerceAtLeast(12f)
+            readShaderMatrix.reset()
+            readShaderMatrix.setScale(spanW, 1f)
+            readShaderMatrix.postTranslate(lr.left, 0f)
+            readUnitLinearGradient.setLocalMatrix(readShaderMatrix)
+
+            readRibbonGlowPaint.alpha = if (isActiveLine) (56 * phase).toInt().coerceIn(32, 82) else 28
+            canvas.drawLine(lr.left, uy, spanEndX, uy, readRibbonGlowPaint)
+
+            readRibbonCorePaint.alpha = if (isActiveLine) 240 else 135
+            canvas.drawLine(lr.left, uy, spanEndX, uy, readRibbonCorePaint)
+        }
+
+        // 6. Breathing leading comet orb riding smoothly on the ribbon tip
+        if (st.isPlaying || limitIdx > 0) {
+            val cometBaseR = (2.7f * invScale).coerceIn(2.0f, 4.8f)
+            val cometGlowR = cometBaseR * (if (noAnim) 2.2f else (2.4f + 0.65f * sin(nowMs / 150.0).toFloat()))
+            readShaderMatrix.reset()
+            readShaderMatrix.setScale(cometGlowR, cometGlowR)
+            readShaderMatrix.postTranslate(readSmoothX, readSmoothBaseY)
+            readCometGlowGradient.setLocalMatrix(readShaderMatrix)
+            readCometGlowPaint.alpha = 215
+            canvas.drawCircle(readSmoothX, readSmoothBaseY, cometGlowR, readCometGlowPaint)
+
+            readCometCorePaint.alpha = 248
+            canvas.drawCircle(readSmoothX, readSmoothBaseY, cometBaseR * 0.78f, readCometCorePaint)
         }
 
         if (st.isPlaying && !noAnim) {

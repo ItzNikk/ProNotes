@@ -12,18 +12,6 @@ import android.widget.MediaController
 import android.widget.VideoView
 import androidx.activity.ComponentActivity
 
-@androidx.annotation.RequiresApi(30)
-private object Api30VideoDisplayHelper {
-    fun getDisplay(activity: android.app.Activity): android.view.Display? = activity.display
-}
-
-@androidx.annotation.RequiresApi(35)
-private object Api35VideoRefreshHelper {
-    fun enableTouchBoost(window: android.view.Window) {
-        window.frameRateBoostOnTouchEnabled = true
-    }
-}
-
 /** Picture-in-Picture capable local video player for study lectures alongside notes. */
 class VideoActivity : ComponentActivity() {
     private var videoView: VideoView? = null
@@ -31,23 +19,9 @@ class VideoActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         runCatching {
-            val disp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                Api30VideoDisplayHelper.getDisplay(this)
-            } else {
-                @Suppress("DEPRECATION")
-                windowManager.defaultDisplay
-            }
-            val cur = disp?.mode
-            val best = disp?.supportedModes
-                ?.filter { cur == null || (it.physicalWidth == cur.physicalWidth && it.physicalHeight == cur.physicalHeight) }
-                ?.maxByOrNull { it.refreshRate }
-            if (best != null) {
-                window.attributes = window.attributes.apply {
-                    preferredDisplayModeId = best.modeId
-                    preferredRefreshRate = best.refreshRate
-                }
-            }
-            if (Build.VERSION.SDK_INT >= 35) Api35VideoRefreshHelper.enableTouchBoost(window)
+            val disp = com.pronotes.app.ui.DisplayRefreshController.displayOf(this)
+            val pref = com.pronotes.app.data.SettingsStore.get(this).settings.value.screenRefreshRate
+            com.pronotes.app.ui.DisplayRefreshController.applyToWindow(window, disp, pref)
         }
         val uri = intent?.data
         if (uri == null) {

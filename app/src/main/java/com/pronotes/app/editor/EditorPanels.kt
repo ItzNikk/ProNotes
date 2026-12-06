@@ -23,6 +23,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -479,11 +480,14 @@ internal fun TopBar(
         val isBookmarked = vm.currentPage?.bookmarked == true
         val bmHaptics = androidx.compose.ui.platform.LocalHapticFeedback.current
         val bmInteraction = remember { MutableInteractionSource() }
+        val bmReduceMotion = LocalReduceMotion.current
         val bmScale by animateFloatAsState(
             targetValue = if (isBookmarked) 1.08f else 1f,
-            animationSpec = spring(dampingRatio = 0.65f, stiffness = 520f),
+            animationSpec = if (bmReduceMotion) snap() else spring(dampingRatio = 0.65f, stiffness = 520f),
             label = "bookmarkBounce",
         )
+        var renameCurrentBookmarkOpen by remember { mutableStateOf(false) }
+        var renameCurrentBookmarkText by remember { mutableStateOf("") }
         Box(
             modifier = Modifier
                 .craftElement("Bookmark")
@@ -492,15 +496,23 @@ internal fun TopBar(
                 .graphicsLayer { scaleX = bmScale; scaleY = bmScale }
                 .clip(RoundedCornerShape(10.dp))
                 .background(if (isBookmarked) Color(0xFFE34948).copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f))
-                .clickable(
+                .combinedClickable(
                     interactionSource = bmInteraction,
                     indication = androidx.compose.foundation.LocalIndication.current,
                     role = Role.Button,
                     onClickLabel = if (isBookmarked) "Remove page bookmark" else "Bookmark this page",
-                ) {
-                    bmHaptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
-                    vm.toggleBookmark()
-                },
+                    onClick = {
+                        bmHaptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                        vm.toggleBookmark()
+                    },
+                    onLongClick = {
+                        if (!vm.readOnly) {
+                            bmHaptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                            renameCurrentBookmarkText = vm.currentPage?.bookmarkTitle.orEmpty()
+                            renameCurrentBookmarkOpen = true
+                        }
+                    },
+                ),
             contentAlignment = Alignment.Center,
         ) {
             ProIconView(
@@ -508,6 +520,37 @@ internal fun TopBar(
                 if (isBookmarked) Color(0xFFFF6B6B) else fgColor,
                 Modifier.size(19.dp),
                 ink = if (isBookmarked) Color(0xFFE34948) else null,
+            )
+        }
+        if (renameCurrentBookmarkOpen) {
+            AppDialog(
+                onDismissRequest = { renameCurrentBookmarkOpen = false },
+                title = { Text("Rename bookmark") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "Page ${vm.pageIndex + 1}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        OutlinedTextField(
+                            value = renameCurrentBookmarkText,
+                            onValueChange = { if (it.length <= 80) renameCurrentBookmarkText = it },
+                            singleLine = true,
+                            placeholder = { Text("Page ${vm.pageIndex + 1}") },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        vm.renameBookmark(vm.pageIndex, renameCurrentBookmarkText)
+                        renameCurrentBookmarkOpen = false
+                    }) { Text("Save") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { renameCurrentBookmarkOpen = false }) { Text("Cancel") }
+                },
             )
         }
         Spacer(Modifier.width(3.dp))
@@ -1141,6 +1184,8 @@ internal fun PagesPanel(vm: EditorViewModel, onJump: (Int) -> Unit, onClose: () 
                 }
             } else {
                 val marks = vm.pages.indices.filter { vm.pages[it].bookmarked }
+                var renamingPage by remember(vm) { mutableStateOf<Int?>(null) }
+                var renameText by remember(vm) { mutableStateOf("") }
                 if (marks.isEmpty()) {
                     Text(
                         "Tap the bookmark icon in the top bar to bookmark pages here.",
@@ -1149,10 +1194,99 @@ internal fun PagesPanel(vm: EditorViewModel, onJump: (Int) -> Unit, onClose: () 
                         modifier = Modifier.padding(16.dp),
                     )
                 }
-                LazyColumn(contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(marks.size, key = { vm.pages[marks[it]].id }) { k ->
-                        PageThumb(vm, marks[k], vm.pages[marks[k]], Modifier, onJump)
+                        val pageIdx = marks[k]
+                        val bmPage = vm.pages[pageIdx]
+                        val displayTitle = bmPage.bookmarkTitle.ifBlank { "Page ${pageIdx + 1}" }
+                        AppCard(
+                            onClick = { onJump(pageIdx) },
+                            contentPadding = PaddingValues(8.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                PageThumb(vm, pageIdx, bmPage, Modifier, onJump, showLabel = false)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            displayTitle,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        if (bmPage.bookmarkTitle.isNotBlank()) {
+                                            Text(
+                                                "Page ${pageIdx + 1}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                    if (!vm.readOnly) {
+                                        IconButton(
+                                            onClick = {
+                                                renameText = bmPage.bookmarkTitle
+                                                renamingPage = pageIdx
+                                            },
+                                            modifier = Modifier.size(30.dp),
+                                        ) {
+                                            Icon(
+                                                Icons.Outlined.Edit,
+                                                contentDescription = "Rename bookmark",
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = { vm.bookmarkPages(setOf(bmPage.id), marked = false) },
+                                            modifier = Modifier.size(30.dp),
+                                        ) {
+                                            Icon(
+                                                Icons.Filled.Close,
+                                                contentDescription = "Remove bookmark",
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
+                }
+                val activeRenameIdx = renamingPage
+                if (activeRenameIdx != null && activeRenameIdx in vm.pages.indices) {
+                    AppDialog(
+                        onDismissRequest = { renamingPage = null },
+                        title = { Text("Rename bookmark") },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    "Page ${activeRenameIdx + 1}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                OutlinedTextField(
+                                    value = renameText,
+                                    onValueChange = { if (it.length <= 80) renameText = it },
+                                    singleLine = true,
+                                    placeholder = { Text("Page ${activeRenameIdx + 1}") },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                vm.renameBookmark(activeRenameIdx, renameText)
+                                renamingPage = null
+                            }) { Text("Save") }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { renamingPage = null }) { Text("Cancel") }
+                        },
+                    )
                 }
             }
         }
@@ -1160,7 +1294,14 @@ internal fun PagesPanel(vm: EditorViewModel, onJump: (Int) -> Unit, onClose: () 
 }
 
 @Composable
-private fun PageThumb(vm: EditorViewModel, i: Int, page: Page, modifier: Modifier, onJump: (Int) -> Unit) {
+private fun PageThumb(
+    vm: EditorViewModel,
+    i: Int,
+    page: Page,
+    modifier: Modifier,
+    onJump: (Int) -> Unit,
+    showLabel: Boolean = true,
+) {
     val thumb by produceState<Bitmap?>(null, page) { value = vm.thumbnail(i, 220) }
     val reduceMotion = LocalReduceMotion.current
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = modifier.fillMaxWidth()) {
@@ -1197,7 +1338,15 @@ private fun PageThumb(vm: EditorViewModel, i: Int, page: Page, modifier: Modifie
                 )
             }
         }
-        Text("${i + 1}", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 4.dp))
+        if (showLabel) {
+            Text(
+                if (page.bookmarked && page.bookmarkTitle.isNotBlank()) "${i + 1} · ${page.bookmarkTitle}" else "${i + 1}",
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
     }
 }
 

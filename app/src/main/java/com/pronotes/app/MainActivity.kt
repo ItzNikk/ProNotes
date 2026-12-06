@@ -53,18 +53,6 @@ data class PendingImport(
     val title: String? = null,
 )
 
-@androidx.annotation.RequiresApi(30)
-private object Api30DisplayHelper {
-    fun getDisplay(activity: android.app.Activity): android.view.Display? = activity.display
-}
-
-@androidx.annotation.RequiresApi(35)
-private object Api35RefreshHelper {
-    fun enableTouchBoost(window: android.view.Window) {
-        window.frameRateBoostOnTouchEnabled = true
-    }
-}
-
 class MainActivity : ComponentActivity() {
     private var widgetAction by mutableStateOf("")
     private var pendingImport by mutableStateOf<PendingImport?>(null)
@@ -85,33 +73,13 @@ class MainActivity : ComponentActivity() {
         if (hasFocus) enableHighRefreshRate()
     }
 
-    private fun enableHighRefreshRate() {
+    private fun enableHighRefreshRate(
+        preference: com.pronotes.app.data.ScreenRefreshRate = SettingsStore.get(this).settings.value.screenRefreshRate,
+    ) {
         if (isFinishing || isDestroyed) return
         runCatching {
-            val disp = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
-                Api30DisplayHelper.getDisplay(this)
-            } else {
-                @Suppress("DEPRECATION")
-                windowManager.defaultDisplay
-            } ?: return
-            val cur = disp.mode
-            val modes = disp.supportedModes
-            val best = modes
-                .filter { it.physicalWidth == cur.physicalWidth && it.physicalHeight == cur.physicalHeight }
-                .maxByOrNull { it.refreshRate }
-                ?: modes.maxByOrNull { it.refreshRate }
-            if (best != null) {
-                val lp = window.attributes
-                if (lp.preferredDisplayModeId != best.modeId || lp.preferredRefreshRate != best.refreshRate) {
-                    lp.preferredDisplayModeId = best.modeId
-                    lp.preferredRefreshRate = best.refreshRate
-                    window.attributes = lp
-                }
-            }
-            // Android 15+: keep Adaptive Refresh Rate boosted to max Hz on touch & stylus input
-            if (android.os.Build.VERSION.SDK_INT >= 35) {
-                Api35RefreshHelper.enableTouchBoost(window)
-            }
+            val disp = com.pronotes.app.ui.DisplayRefreshController.displayOf(this)
+            com.pronotes.app.ui.DisplayRefreshController.applyToWindow(window, disp, preference)
         }
     }
 
@@ -258,6 +226,9 @@ class MainActivity : ComponentActivity() {
                         val currentSettings by androidx.compose.runtime.remember {
                             settingsStore.settings
                         }.collectAsStateWithLifecycle(initialValue = settingsStore.settings.value)
+                        androidx.compose.runtime.LaunchedEffect(currentSettings.screenRefreshRate) {
+                            enableHighRefreshRate(currentSettings.screenRefreshRate)
+                        }
                         var dismissingWelcome by androidx.compose.runtime.remember { mutableStateOf(false) }
                         val showPostUpdateWelcome = currentSettings.lastSeenVersionCode < BuildConfig.VERSION_CODE || dismissingWelcome
                         val welcomeBlur by androidx.compose.animation.core.animateDpAsState(

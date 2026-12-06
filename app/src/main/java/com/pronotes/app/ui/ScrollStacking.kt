@@ -72,10 +72,12 @@ fun Modifier.verticalLazyStackCard(
             val itemInfo = findListItem(info.visibleItemsInfo, itemKey) ?: return@graphicsLayer
             val itemY = itemInfo.offset.toFloat()
             val itemH = itemInfo.size.toFloat().coerceAtLeast(1f)
-            val step = (itemH + itemGapPx).coerceAtLeast(1f)
-            val beforePadPx = info.beforeContentPadding.toFloat().coerceAtLeast(0f)
             val bottomAnchorOffset = (info.viewportEndOffset.toFloat() - bottomInsetPx - itemH)
                 .coerceAtLeast(topAnchorPx + itemH + itemGapPx)
+            if (itemY >= topAnchorPx && itemY <= bottomAnchorOffset) return@graphicsLayer
+
+            val step = (itemH + itemGapPx).coerceAtLeast(1f)
+            val beforePadPx = info.beforeContentPadding.toFloat().coerceAtLeast(0f)
 
             if (itemY < topAnchorPx) {
                 val passed = topAnchorPx - itemY
@@ -89,7 +91,7 @@ fun Modifier.verticalLazyStackCard(
                 transformOrigin = TransformOrigin(0.5f, 0f)
                 val maxPassed = (topAnchorPx + beforePadPx + itemH).coerceAtLeast(step * 0.9f)
                 alpha = stackEdgeAlpha(passed, maxPassed)
-            } else if (itemY > bottomAnchorOffset) {
+            } else {
                 val passed = itemY - bottomAnchorOffset
                 val depth = passed / step
                 val clampedDepth = depth.coerceIn(0f, 2.5f)
@@ -151,10 +153,12 @@ fun Modifier.horizontalLazyStackCard(
             val itemInfo = findListItem(info.visibleItemsInfo, itemKey) ?: return@graphicsLayer
             val itemX = itemInfo.offset.toFloat()
             val itemW = itemInfo.size.toFloat().coerceAtLeast(1f)
-            val step = (itemW + itemGapPx).coerceAtLeast(1f)
-            val beforePadPx = info.beforeContentPadding.toFloat().coerceAtLeast(0f)
             val endAnchorOffset = (info.viewportEndOffset.toFloat() - endInsetPx - itemW)
                 .coerceAtLeast(startAnchorPx + itemW + itemGapPx)
+            if (itemX >= startAnchorPx && itemX <= endAnchorOffset) return@graphicsLayer
+
+            val step = (itemW + itemGapPx).coerceAtLeast(1f)
+            val beforePadPx = info.beforeContentPadding.toFloat().coerceAtLeast(0f)
 
             if (itemX < startAnchorPx) {
                 val passed = startAnchorPx - itemX
@@ -168,7 +172,7 @@ fun Modifier.horizontalLazyStackCard(
                 transformOrigin = TransformOrigin(0f, 0.5f)
                 val maxPassed = (startAnchorPx + beforePadPx + itemW).coerceAtLeast(step * 0.85f)
                 alpha = stackEdgeAlpha(passed, maxPassed)
-            } else if (itemX > endAnchorOffset) {
+            } else {
                 val passed = itemX - endAnchorOffset
                 val depth = passed / step
                 val clampedDepth = depth.coerceIn(0f, 2.4f)

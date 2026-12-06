@@ -401,16 +401,9 @@ fun ForceHighRefreshDialogWindow() {
     val view = androidx.compose.ui.platform.LocalView.current
     androidx.compose.runtime.SideEffect {
         val window = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window ?: return@SideEffect
-        val display = view.display ?: return@SideEffect
-        val bestMode = display.supportedModes.maxByOrNull { it.refreshRate }
-        if (bestMode != null && bestMode.refreshRate > 61f) {
-            val lp = window.attributes
-            if (lp.preferredDisplayModeId != bestMode.modeId || lp.preferredRefreshRate != bestMode.refreshRate) {
-                lp.preferredDisplayModeId = bestMode.modeId
-                lp.preferredRefreshRate = bestMode.refreshRate
-                window.attributes = lp
-            }
-        }
+        val disp = DisplayRefreshController.displayOf(view)
+        val pref = com.pronotes.app.data.SettingsStore.get(view.context).settings.value.screenRefreshRate
+        DisplayRefreshController.applyToWindow(window, disp, pref)
     }
 }
 
@@ -1019,18 +1012,16 @@ fun TopScrollCloudyBackdrop(
             .fillMaxWidth()
             .height(height)
             .then(
-                if (active) {
+                if (active && Build.VERSION.SDK_INT >= 31) {
                     Modifier.hazeEffect(
                         state = hazeState,
                         style = softHazeStyle,
                     ) {
-                        if (Build.VERSION.SDK_INT >= 35) {
-                            progressive = HazeProgressive.verticalGradient(
-                                startIntensity = 0.52f,
-                                endIntensity = 0f,
-                                preferPerformance = true,
-                            )
-                        }
+                        progressive = HazeProgressive.verticalGradient(
+                            startIntensity = 0.52f,
+                            endIntensity = 0f,
+                            preferPerformance = true,
+                        )
                     }
                 } else Modifier,
             )
@@ -1426,35 +1417,35 @@ private val ContextMenuExpressiveRowShape = RoundedCornerShape(16.dp)
 internal fun ApplySmoothBlurredPopupWindow(enableBlur: Boolean) {
     val view = LocalView.current
     DisposableEffect(view, enableBlur) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            runCatching {
-                val root = view.rootView
-                val lp = root.layoutParams as? android.view.WindowManager.LayoutParams
-                if (lp != null) {
-                    val wm = view.context.getSystemService(android.content.Context.WINDOW_SERVICE) as? android.view.WindowManager
-                    var changed = false
-                    if (enableBlur) {
-                        if ((lp.flags and android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND) == 0) {
-                            lp.flags = lp.flags or android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND
-                            changed = true
-                        }
-                        if (lp.blurBehindRadius != 64) {
-                            lp.blurBehindRadius = 64
-                            changed = true
-                        }
-                        if ((lp.flags and android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND) == 0) {
-                            lp.flags = lp.flags or android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND
-                            changed = true
-                        }
-                        if (lp.dimAmount != 0.08f) {
-                            lp.dimAmount = 0.08f
-                            changed = true
-                        }
+        runCatching {
+            val root = view.rootView
+            val lp = root.layoutParams as? android.view.WindowManager.LayoutParams
+            if (lp != null) {
+                val wm = view.context.getSystemService(android.content.Context.WINDOW_SERVICE) as? android.view.WindowManager
+                val pref = com.pronotes.app.data.SettingsStore.get(view.context).settings.value.screenRefreshRate
+                var changed = DisplayRefreshController.applyToLayoutParams(DisplayRefreshController.displayOf(view), lp, pref)
+                if (enableBlur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    if ((lp.flags and android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND) == 0) {
+                        lp.flags = lp.flags or android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+                        changed = true
                     }
-                    if (changed && root.isAttachedToWindow) {
-                        wm?.updateViewLayout(root, lp)
+                    if (lp.blurBehindRadius != 64) {
+                        lp.blurBehindRadius = 64
+                        changed = true
+                    }
+                    if ((lp.flags and android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND) == 0) {
+                        lp.flags = lp.flags or android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND
+                        changed = true
+                    }
+                    if (lp.dimAmount != 0.08f) {
+                        lp.dimAmount = 0.08f
+                        changed = true
                     }
                 }
+                if (changed && root.isAttachedToWindow) {
+                    wm?.updateViewLayout(root, lp)
+                }
+                DisplayRefreshController.boostView(root, pref)
             }
         }
         onDispose { }
@@ -2098,16 +2089,8 @@ fun Modifier.sharedDockElement(key: String): Modifier {
 @OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
 @Composable
 fun Modifier.sharedCardElement(key: String): Modifier {
-    if (LocalReduceMotion.current) return this
-    val sharedScope = LocalSharedTransitionScope.current ?: return this
-    val visScope = LocalAnimatedVisibilityScope.current ?: return this
-    return with(sharedScope) {
-        this@sharedCardElement.sharedBounds(
-            sharedContentState = rememberSharedContentState(key = key),
-            animatedVisibilityScope = visScope,
-            boundsTransform = { _, _ -> spring(dampingRatio = 0.84f, stiffness = 560f) },
-        )
-    }
+    // ProMotion.documentEnter uses cover-tap WindowAnchorTracker origin without SharedTransition lookahead overhead per scrolled item
+    return this
 }
 
 @Composable

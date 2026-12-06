@@ -92,6 +92,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import java.io.File
 import java.io.FileOutputStream
+import kotlin.math.roundToInt
 import com.pronotes.app.support.FeedbackDialog
 import com.pronotes.app.editor.Tool
 import com.pronotes.app.editor.toolDisplayName
@@ -162,6 +163,7 @@ import com.pronotes.app.data.PenClickDelay
 import com.pronotes.app.data.PenProfile
 import com.pronotes.app.data.PerformanceMode
 import com.pronotes.app.data.Repository
+import com.pronotes.app.data.ScreenRefreshRate
 import com.pronotes.app.data.ScribbleSensitivity
 import com.pronotes.app.data.ScrollDirection
 import com.pronotes.app.data.SettingsStore
@@ -269,10 +271,10 @@ private val SettingsSearchIndex = listOf(
     SettingSearchEntry("Material 3 Expressive", "Playful spring physics, extra-rounded pill containers, expressive typography", Category.LOOK, "material3 expressive experimental rounded spring"),
     SettingSearchEntry("Live blur & corner roundness", "Glass blur effects and corner radius", Category.LOOK, "glass slider gradient"),
     SettingSearchEntry("Remove animations", "Disable UI transitions, page-turn motion, and spring effects", Category.LOOK, "remove animations motion reduce instant disable transition"),
-    SettingSearchEntry("Typography & performance", "App font, performance mode, reduced effects", Category.LOOK, "font animation speed"),
+    SettingSearchEntry("Typography & performance", "App font, performance mode, screen refresh rate (90/120/144Hz)", Category.LOOK, "font animation speed refresh rate 90hz 120hz 144hz fps smooth"),
     SettingSearchEntry("App display language", "Switch interface language and RTL", Category.LANGUAGE, "locale translation"),
     SettingSearchEntry("Handwriting recognition packs", "Download offline language models", Category.LANGUAGE, "ocr convert text"),
-    SettingSearchEntry("Voice models & read aloud", "Speech voices, read-aloud speed, and optional bottom captions", Category.LANGUAGE, "tts read aloud speak voice model captions subtitles"),
+    SettingSearchEntry("Voice models & read aloud", "Speech voices, read-aloud speed, mini bar, and captions", Category.LANGUAGE, "tts read aloud speak voice model captions subtitles mini bar hide"),
     SettingSearchEntry("Local encryption & .pnbak", "Android Keystore AES-256-GCM encryption and encrypted backups", Category.LIBRARY, "security keystore encrypt password"),
     SettingSearchEntry("Library covers & backups", "Page 1 thumbnails, export/import backup zip", Category.LIBRARY, "cover restore"),
     SettingSearchEntry("Interactive Feature Guide", "Animated walkthrough of ProNotes tools and gestures", Category.ABOUT, "guide tutorial walkthrough help beginner"),
@@ -1528,6 +1530,50 @@ private fun Detail(
                             PerformanceMode.MAXIMUM -> "Maximum: snappiest spring physics, 5-page PDF & book prefetch, full-res GPU-uploaded covers, and instant responsiveness."
                         }
                         Info(perfDesc)
+                        HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                        val refreshInfo = remember(s.screenRefreshRate) {
+                            com.pronotes.app.ui.DisplayRefreshController.inspectContext(context)
+                        }
+                        Text(
+                            "SCREEN REFRESH RATE",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 16.dp, top = 10.dp),
+                        )
+                        FlowRow(
+                            Modifier.padding(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            val maxDetected = refreshInfo.maxSupportedHz.roundToInt()
+                            val options = ScreenRefreshRate.entries.filter { opt ->
+                                opt == ScreenRefreshRate.AUTO_MAX ||
+                                    opt.targetHz <= refreshInfo.maxSupportedHz + 2f ||
+                                    maxDetected <= 60
+                            }
+                            options.forEach { rateOpt ->
+                                val chipLabel = if (rateOpt == ScreenRefreshRate.AUTO_MAX && maxDetected > 60) {
+                                    "Max (${maxDetected} Hz)"
+                                } else {
+                                    rateOpt.label
+                                }
+                                AppChip(
+                                    selected = s.screenRefreshRate == rateOpt,
+                                    onClick = { up { it.copy(screenRefreshRate = rateOpt) } },
+                                    label = chipLabel,
+                                    tint = ProButtonPalette.ElectricBlue,
+                                )
+                            }
+                        }
+                        val activeHz = refreshInfo.activeHz.roundToInt()
+                        val maxHz = refreshInfo.maxSupportedHz.roundToInt()
+                        Info(
+                            if (maxHz > 60) {
+                                "Panel supports ${refreshInfo.distinctRatesHz.joinToString(" / ") { "${it} Hz" }} (active ${activeHz} Hz, max ${maxHz} Hz). Auto Max unlocks 120 Hz / 144 Hz+ across canvas, menus, and scrolling."
+                            } else {
+                                "Automatically unlocks the highest display refresh rate supported by your device (90 Hz, 120 Hz, 144 Hz+)."
+                            },
+                        )
                     }
                     Section("Accent & Desk") {
                         FlowRow(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1913,8 +1959,16 @@ private fun Detail(
                         }
                         HorizontalDivider(Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
                         Toggle(
+                            "Compact Read Aloud control pill",
+                            "Show the small floating play/pause pill during Read Aloud (turn off for highlight-only reading)",
+                            s.showReadAloudPlayer,
+                        ) { v ->
+                            up { it.copy(showReadAloudPlayer = v) }
+                        }
+                        HorizontalDivider(Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                        Toggle(
                             "Bottom captions",
-                            "Show live follow-along captions at the bottom during Read Aloud",
+                            "Show live follow-along captions inside the control pill during Read Aloud",
                             s.showReadAloudCaptions,
                         ) { v ->
                             up { it.copy(showReadAloudCaptions = v) }

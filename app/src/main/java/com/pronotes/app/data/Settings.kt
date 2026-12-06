@@ -102,6 +102,14 @@ enum class PerformanceMode(
     MAXIMUM("Maximum", autosaveMs = 600L, animationScale = 1.1f, thumbWidthPx = 480, pdfPrefetchPages = 5),
 }
 
+enum class ScreenRefreshRate(val label: String, val targetHz: Float) {
+    AUTO_MAX("Auto Max", 0f),
+    HZ_60("60 Hz", 60f),
+    HZ_90("90 Hz", 90f),
+    HZ_120("120 Hz", 120f),
+    HZ_144("144 Hz", 144f),
+}
+
 enum class AccentColor(val label: String, val argb: Long, val argb2: Long) {
     GREEN("Leaf", 0xFF24483F, 0xFF35655A),
     BLUE("Cobalt", 0xFF1A84FF, 0xFF00A3F5),
@@ -435,6 +443,8 @@ data class AppSettings(
     val bookFlipSound: Boolean = true,
     /** Device-specific performance profile; never synced to the cloud. */
     val performanceMode: PerformanceMode = PerformanceMode.BALANCED,
+    /** Target screen refresh rate; AUTO_MAX unlocks 120Hz / 144Hz / 165Hz+ display modes. */
+    val screenRefreshRate: ScreenRefreshRate = ScreenRefreshRate.AUTO_MAX,
     /** Corner roundness in dp (8 = soft rectangle, 28 = rounded studio). */
     val cornerRoundnessDp: Float = 20f,
     // pens
@@ -512,6 +522,7 @@ data class AppSettings(
     val selectedVoiceModelId: String = "system",
     val readAloudSpeed: Float = 1.0f,
     val showReadAloudCaptions: Boolean = false,
+    val showReadAloudPlayer: Boolean = true,
     val stickyAutoPaginate: Boolean = false,
     val openWhereYouLeft: Boolean = false,
     val lastScreenRoute: String = "library",
@@ -755,6 +766,7 @@ class SettingsStore private constructor(context: Context, file: String = "settin
             paperVolume = prefs.getFloat("paperVol", d.paperVolume),
             bookFlipSound = b("bookFlipSound", d.bookFlipSound),
             performanceMode = enumOf("performanceMode", d.performanceMode),
+            screenRefreshRate = enumOf("screenRefreshRate", d.screenRefreshRate),
             cornerRoundnessDp = prefs.getFloat("cornerRoundnessDp", d.cornerRoundnessDp).coerceIn(8f, 32f),
             penName = prefs.getString("penName", d.penName) ?: d.penName,
             hoverCursor = b("hoverCursor", d.hoverCursor),
@@ -839,6 +851,7 @@ class SettingsStore private constructor(context: Context, file: String = "settin
             selectedVoiceModelId = prefs.getString("selectedVoiceModelId", d.selectedVoiceModelId) ?: d.selectedVoiceModelId,
             readAloudSpeed = prefs.getFloat("readAloudSpeed", d.readAloudSpeed).coerceIn(0.75f, 2.0f),
             showReadAloudCaptions = b("showReadAloudCaptions", d.showReadAloudCaptions),
+            showReadAloudPlayer = b("showReadAloudPlayer", d.showReadAloudPlayer),
             stickyAutoPaginate = b("stickyAutoPaginate", d.stickyAutoPaginate),
             openWhereYouLeft = b("openWhereYouLeft", d.openWhereYouLeft),
             lastScreenRoute = prefs.getString("lastScreenRoute", d.lastScreenRoute) ?: d.lastScreenRoute,
@@ -939,6 +952,7 @@ class SettingsStore private constructor(context: Context, file: String = "settin
         putF("paperVol", prev.paperVolume, s.paperVolume)
         putB("bookFlipSound", prev.bookFlipSound, s.bookFlipSound)
         putS("performanceMode", prev.performanceMode.name, s.performanceMode.name)
+        putS("screenRefreshRate", prev.screenRefreshRate.name, s.screenRefreshRate.name)
         putF("cornerRoundnessDp", prev.cornerRoundnessDp.coerceIn(8f, 32f), s.cornerRoundnessDp.coerceIn(8f, 32f))
         putS("penName", prev.penName, s.penName)
         putB("hoverCursor", prev.hoverCursor, s.hoverCursor)
@@ -1019,6 +1033,7 @@ class SettingsStore private constructor(context: Context, file: String = "settin
         putS("selectedVoiceModelId", prev.selectedVoiceModelId, s.selectedVoiceModelId)
         putF("readAloudSpeed", prev.readAloudSpeed.coerceIn(0.75f, 2.0f), s.readAloudSpeed.coerceIn(0.75f, 2.0f))
         putB("showReadAloudCaptions", prev.showReadAloudCaptions, s.showReadAloudCaptions)
+        putB("showReadAloudPlayer", prev.showReadAloudPlayer, s.showReadAloudPlayer)
         putB("stickyAutoPaginate", prev.stickyAutoPaginate, s.stickyAutoPaginate)
         putB("openWhereYouLeft", prev.openWhereYouLeft, s.openWhereYouLeft)
         putS("lastScreenRoute", prev.lastScreenRoute, s.lastScreenRoute)

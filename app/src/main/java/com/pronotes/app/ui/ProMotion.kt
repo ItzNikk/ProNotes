@@ -149,7 +149,7 @@ object ProMotion {
         return origin
     }
 
-    /** Cover-anchored physical spring unfold when opening a notebook or book. */
+    /** Cover-anchored crisp unfold when opening a notebook or book without heavy AndroidView raster churn. */
     fun documentEnter(
         reduceMotion: Boolean,
         reduceEffects: Boolean,
@@ -158,41 +158,30 @@ object ProMotion {
     ): EnterTransition {
         if (reduceMotion) return EnterTransition.None
         val origin = captureDocumentOrigin()
-        val fade = fadeIn(tween(165, easing = FastOutSlowInEasing))
+        val fade = fadeIn(tween(125, easing = FastOutSlowInEasing))
         return if (reduceEffects) {
-            fade + scaleIn(
-                initialScale = 0.94f,
-                transformOrigin = origin,
-                animationSpec = tween(210, easing = FastOutSlowInEasing),
-            )
+            fade
         } else {
             fade + scaleIn(
-                initialScale = 0.86f,
+                initialScale = 0.96f,
                 transformOrigin = origin,
-                animationSpec = spring(
-                    dampingRatio = 0.84f,
-                    stiffness = 420f * stiffnessMultiplier(mode, style),
-                ),
+                animationSpec = tween(155, easing = FastOutSlowInEasing),
             )
         }
     }
 
-    /** Smoothly tucks an open notebook or book back into the cover card it opened from. */
+    /** Smoothly tucks an open notebook or book back toward the cover card it opened from. */
     fun documentPopExit(reduceMotion: Boolean, reduceEffects: Boolean): ExitTransition {
         if (reduceMotion) return ExitTransition.None
         val origin = lastDocumentOrigin
-        val fade = fadeOut(tween(155, easing = FastOutLinearInEasing))
+        val fade = fadeOut(tween(115, easing = FastOutLinearInEasing))
         return if (reduceEffects) {
-            fade + scaleOut(
-                targetScale = 0.95f,
-                transformOrigin = origin,
-                animationSpec = tween(165, easing = FastOutLinearInEasing),
-            )
+            fade
         } else {
             fade + scaleOut(
-                targetScale = 0.88f,
+                targetScale = 0.96f,
                 transformOrigin = origin,
-                animationSpec = tween(185, easing = FastOutLinearInEasing),
+                animationSpec = tween(135, easing = FastOutLinearInEasing),
             )
         }
     }
@@ -200,11 +189,11 @@ object ProMotion {
     /** Subtle depth recession on Library / Books shelf while a document opens forward. */
     fun libraryToDocumentExit(reduceMotion: Boolean, reduceEffects: Boolean): ExitTransition {
         if (reduceMotion) return ExitTransition.None
-        val fade = fadeOut(tween(180, easing = FastOutSlowInEasing))
+        val fade = fadeOut(tween(130, easing = FastOutSlowInEasing))
         return if (reduceEffects) fade else fade + scaleOut(
-            targetScale = 0.955f,
+            targetScale = 0.975f,
             transformOrigin = lastDocumentOrigin,
-            animationSpec = tween(220, easing = FastOutSlowInEasing),
+            animationSpec = tween(155, easing = FastOutSlowInEasing),
         )
     }
 
@@ -216,14 +205,11 @@ object ProMotion {
         style: MotionStyle = MotionStyle.SPRING,
     ): EnterTransition {
         if (reduceMotion) return EnterTransition.None
-        val fade = fadeIn(tween(185, easing = FastOutSlowInEasing))
+        val fade = fadeIn(tween(135, easing = FastOutSlowInEasing))
         return if (reduceEffects) fade else fade + scaleIn(
-            initialScale = 0.955f,
+            initialScale = 0.975f,
             transformOrigin = lastDocumentOrigin,
-            animationSpec = spring(
-                dampingRatio = 0.88f,
-                stiffness = 440f * stiffnessMultiplier(mode, style),
-            ),
+            animationSpec = tween(165, easing = FastOutSlowInEasing),
         )
     }
 
@@ -279,11 +265,10 @@ object ProMotion {
         horizontalShiftFraction: Float = 0.03f,
     ): ContentTransform {
         if (reduceMotion) return fadeIn(tween(95, easing = FastOutSlowInEasing)) togetherWith fadeOut(tween(75, easing = FastOutLinearInEasing))
-        val spec = spring<IntOffset>(dampingRatio = 0.90f, stiffness = 760f * stiffnessMultiplier(mode, style))
-        val enter = fadeIn(tween(140, easing = FastOutSlowInEasing)) +
-            slideInHorizontally(animationSpec = spec) { (it * horizontalShiftFraction).toInt() } +
-            scaleIn(initialScale = 0.99f, animationSpec = spring(dampingRatio = 0.88f, stiffness = 700f))
-        val exit = fadeOut(tween(105, easing = FastOutLinearInEasing))
+        val spec = spring<IntOffset>(dampingRatio = 0.92f, stiffness = 840f * stiffnessMultiplier(mode, style))
+        val enter = fadeIn(tween(125, easing = FastOutSlowInEasing)) +
+            slideInHorizontally(animationSpec = spec) { (it * horizontalShiftFraction).toInt() }
+        val exit = fadeOut(tween(90, easing = FastOutLinearInEasing))
         return enter togetherWith exit
     }
 

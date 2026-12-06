@@ -394,6 +394,7 @@ data class Page(
     val pdfPage: Int = -1,
     val items: List<PageItem> = emptyList(),
     val bookmarked: Boolean = false,
+    val bookmarkTitle: String = "",
     val paperColor: Int? = null,
     val cover: String? = null,
     val bgImage: String? = null,

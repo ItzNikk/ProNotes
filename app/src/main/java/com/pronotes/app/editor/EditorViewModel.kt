@@ -1148,6 +1148,17 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         scheduleSave(); onPagesChanged?.invoke()
     }
 
+    fun renameBookmark(targetPageIndex: Int = pageIndex, newTitle: String) {
+        if (readOnly || targetPageIndex !in pages.indices) return
+        val p = pages[targetPageIndex]
+        val cleaned = newTitle.trim().take(80)
+        pages[targetPageIndex] = p.copy(bookmarked = true, bookmarkTitle = cleaned)
+        dirtyPageIds += p.id
+        scheduleSave()
+        onPagesChanged?.invoke()
+        say(if (cleaned.isNotEmpty()) "Bookmark renamed to $cleaned" else "Bookmark name reset to Page ${targetPageIndex + 1}")
+    }
+
     fun rename(newTitle: String) {
         if (newTitle.isBlank()) return
         title = newTitle

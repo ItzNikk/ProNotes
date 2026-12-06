@@ -2,6 +2,13 @@
 
 All notable changes to Pro Notes are documented here.
 
+## v21.4.8 - 2026-12-06
+
+- **>90Hz High Refresh Rate Support (120Hz / 144Hz+):** Replaced the 90Hz-capped mode lookup with `DisplayRefreshController` inspecting `Display.Mode.alternativeRefreshRates` (Android 12+) and sibling refresh modes across Activities, Compose Dialogs, Popups, and `NoteCanvasView` (with Android 15+ touch boost & frame-rate voting), plus a new **Screen refresh rate** selector under **Settings -> Performance**.
+- **Renameable Bookmarks:** Added custom bookmark naming across notebooks, PDFs, and Book Reader (`bookmarkTitle`), accessible via long-pressing the bookmark icon, tapping **Edit** in the Bookmarks panel or Reader `Pages & Bookmarks` sheet, and shown inline in the Editor page pill and page thumbnails.
+- **Redesigned Read Aloud Animation & Removable Floating Pill:** Gave Read Aloud highlights a fluid multi-stop luminous gradient ribbon underline, feathered radial letter spotlight (zero boxy rectangles), vsync-locked leading comet cursor, and gliding margin beacon; replaced the bulky bottom box with a compact floating capsule pill that can be swiped down/hidden or toggled off via **Settings -> Voice models & read aloud -> Compact Read Aloud control pill**.
+- **Smoother Screens & Scrolling:** Removed per-tile `SharedTransition` lookahead overhead in Library, eliminated heavy `AndroidView` entry zoom churn, enabled performance-mode progressive Haze blur on Android 12–14 scroll backdrops, dropped redundant full-grid scale layers, and added fast-path early exits in `ScrollStacking`.
+
 ## v21.4.7 - 2026-12-06
 
 - **Letter-by-Letter Read Aloud & Optional Captions:** Replaced chunky whole-word/line highlight boxes across notebooks, PDFs, handwritten lines, sticky notes, and Book Reader with smooth letter-by-letter glyph tinting, underline progression, and a gliding focal dot; bottom Read Aloud captions are now hidden by default with a 1-tap `CC` toggle in the mini player and a setting under **Settings -> Voice models & read aloud**.

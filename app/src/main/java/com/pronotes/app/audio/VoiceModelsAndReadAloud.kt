@@ -26,9 +26,11 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -36,6 +38,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -49,6 +53,7 @@ import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.RecordVoiceOver
@@ -77,6 +82,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -368,6 +374,7 @@ data class ReadAloudUiState(
     val wordEnd: Int = 0,
     val wordStartedAtMs: Long = 0L,
     val showCaptions: Boolean = false,
+    val playerDismissed: Boolean = false,
     val speed: Float = 1.0f,
     val activeModelId: String = "system",
     val autoAdvance: Boolean = true,
@@ -401,6 +408,7 @@ object ReadAloudEngine {
         _state.value = _state.value.copy(
             speed = saved.readAloudSpeed.coerceIn(0.75f, 2.0f),
             showCaptions = saved.showReadAloudCaptions,
+            playerDismissed = !saved.showReadAloudPlayer,
             activeModelId = currentPack.id,
         )
         if (tts == null) {
@@ -481,6 +489,14 @@ object ReadAloudEngine {
 
     fun toggleCaptions(context: Context) {
         setShowCaptions(context, !_state.value.showCaptions)
+    }
+
+    fun dismissPlayer() {
+        _state.value = _state.value.copy(playerDismissed = true)
+    }
+
+    fun restorePlayer() {
+        _state.value = _state.value.copy(playerDismissed = false)
     }
 
     fun startReading(
@@ -576,6 +592,7 @@ object ReadAloudEngine {
         _state.value = _state.value.copy(
             isActive = false,
             isPlaying = false,
+            playerDismissed = false,
             currentSentence = "",
             sentences = emptyList(),
             sentenceIndex = 0,
@@ -752,7 +769,8 @@ fun ReadAloudMiniPlayer(
 ) {
     val ctx = LocalContext.current
     val st by ReadAloudEngine.state.collectAsStateWithLifecycle()
-    var followAlongExpanded by remember { mutableStateOf(false) }
+    val appSettings by SettingsStore.get(ctx).settings.collectAsStateWithLifecycle()
+    var optionsExpanded by remember { mutableStateOf(false) }
 
     val reduceMotion = com.pronotes.app.ui.LocalReduceMotion.current
     var captionTickMs by remember { androidx.compose.runtime.mutableLongStateOf(SystemClock.uptimeMillis()) }
@@ -767,288 +785,249 @@ fun ReadAloudMiniPlayer(
         }
     }
 
+    val showPill = st.isActive && appSettings.showReadAloudPlayer && !st.playerDismissed
+
     AnimatedVisibility(
-        visible = st.isActive,
+        visible = showPill,
         enter = com.pronotes.app.ui.ProMotion.elementPopEnter(reduceMotion, fromBottom = true) + expandVertically(),
         exit = com.pronotes.app.ui.ProMotion.elementPopExit(reduceMotion, fromBottom = true) + shrinkVertically(),
         modifier = modifier,
     ) {
         val scheme = MaterialTheme.colorScheme
-        val smoothProgress by animateFloatAsState(
-            targetValue = if (st.totalSentences > 0) ((st.sentenceIndex + 1).toFloat() / st.totalSentences.toFloat()).coerceIn(0f, 1f) else 0f,
-            animationSpec = tween(if (reduceMotion) 120 else 240, easing = FastOutSlowInEasing),
-            label = "readAloudProg",
-        )
-
-        Surface(
-            shape = RoundedCornerShape(22.dp),
-            color = scheme.surfaceContainerHigh.copy(alpha = 0.95f),
-            border = BorderStroke(1.dp, scheme.primary.copy(alpha = 0.22f)),
-            tonalElevation = 6.dp,
-            shadowElevation = 12.dp,
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.wrapContentWidth(),
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                // Header row with animated equalizer, title, line counter, optional captions toggle & close
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+            // Optional compact follow-along captions pill (off by default)
+            if (st.showCaptions && st.currentSentence.isNotBlank()) {
+                AnimatedContent(
+                    targetState = st.sentenceIndex to st.currentSentence,
+                    transitionSpec = {
+                        if (reduceMotion) {
+                            fadeIn(tween(80)) togetherWith fadeOut(tween(60))
+                        } else {
+                            (fadeIn(tween(180, easing = FastOutSlowInEasing)) +
+                                slideInVertically(tween(180, easing = FastOutSlowInEasing)) { it / 5 })
+                                .togetherWith(
+                                    fadeOut(tween(120)) +
+                                        slideOutVertically(tween(120)) { -it / 5 },
+                                )
+                        }
+                    },
+                    label = "compactCaption",
+                ) { (_, sentenceText) ->
+                    val highlighted = buildAnnotatedString {
+                        val s = st.wordStart.coerceIn(0, sentenceText.length)
+                        val e = st.wordEnd.coerceIn(s, sentenceText.length)
+                        if (e > s && st.isPlaying) {
+                            val spanLen = (e - s).coerceAtLeast(1)
+                            val estMs = ((spanLen * 56f + 65f) / st.speed.coerceIn(0.75f, 2.0f)).coerceIn(130f, 880f)
+                            val elapsed = (captionTickMs - st.wordStartedAtMs).coerceAtLeast(0L).toFloat()
+                            val prog = if (reduceMotion) 1f else (elapsed / estMs).coerceIn(0f, 1f)
+                            val activeCharIdx = (s + (prog * spanLen).toInt()).coerceIn(s, e - 1)
+
+                            if (s > 0) {
+                                withStyle(SpanStyle(color = scheme.primary.copy(alpha = 0.85f), fontWeight = FontWeight.Medium)) {
+                                    append(sentenceText.substring(0, s))
+                                }
+                            }
+                            for (ci in s until e) {
+                                val ch = sentenceText[ci]
+                                when {
+                                    ci < activeCharIdx -> {
+                                        withStyle(SpanStyle(color = scheme.primary, fontWeight = FontWeight.SemiBold)) {
+                                            append(ch)
+                                        }
+                                    }
+                                    ci == activeCharIdx -> {
+                                        withStyle(
+                                            SpanStyle(
+                                                color = scheme.primary,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline,
+                                            ),
+                                        ) {
+                                            append(ch)
+                                        }
+                                    }
+                                    else -> {
+                                        withStyle(SpanStyle(color = scheme.onSurface.copy(alpha = 0.82f))) {
+                                            append(ch)
+                                        }
+                                    }
+                                }
+                            }
+                            if (e < sentenceText.length) {
+                                withStyle(SpanStyle(color = scheme.onSurface.copy(alpha = 0.58f))) {
+                                    append(sentenceText.substring(e))
+                                }
+                            }
+                        } else {
+                            withStyle(SpanStyle(color = scheme.onSurface, fontWeight = FontWeight.Medium)) {
+                                append(sentenceText)
+                            }
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = scheme.surfaceContainerHigh.copy(alpha = 0.94f),
+                        border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.35f)),
+                        shadowElevation = 6.dp,
+                        modifier = Modifier.widthIn(max = 360.dp),
+                    ) {
+                        Text(
+                            text = highlighted,
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
+                }
+            }
+
+            // Optional compact options drawer directly anchored above the small pill
+            AnimatedVisibility(visible = optionsExpanded) {
+                Surface(
+                    shape = CircleShape,
+                    color = scheme.surfaceContainerHigh.copy(alpha = 0.96f),
+                    border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.32f)),
+                    shadowElevation = 8.dp,
                 ) {
-                    LiveReadingEqualizer(isPlaying = st.isPlaying, color = scheme.primary)
                     Row(
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Text(
-                            st.title.ifBlank { "Read Aloud" },
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        if (st.pageLabel.isNotBlank()) {
-                            AppPill {
-                                Text(st.pageLabel, style = MaterialTheme.typography.labelSmall)
-                            }
-                        }
                         if (st.totalSentences > 0) {
                             Text(
-                                "Line ${st.sentenceIndex + 1}/${st.totalSentences}",
+                                "${st.sentenceIndex + 1}/${st.totalSentences}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = scheme.primary,
                                 fontWeight = FontWeight.SemiBold,
                             )
                         }
-                    }
-                    if (st.totalSentences > 0) {
-                        IconButton(
+                        AppChip(
+                            selected = st.showCaptions,
+                            label = "Captions",
                             onClick = { ReadAloudEngine.toggleCaptions(ctx) },
-                            modifier = Modifier.size(28.dp),
-                        ) {
-                            Icon(
-                                Icons.Outlined.ClosedCaption,
-                                contentDescription = if (st.showCaptions) "Hide captions" else "Show captions",
-                                tint = if (st.showCaptions) scheme.primary else scheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                    }
-                    if (st.showCaptions && st.totalSentences > 0) {
-                        IconButton(onClick = { followAlongExpanded = !followAlongExpanded }, modifier = Modifier.size(28.dp)) {
-                            Icon(
-                                if (followAlongExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
-                                contentDescription = "Toggle follow-along lines",
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                    }
-                    IconButton(onClick = { ReadAloudEngine.stop() }, modifier = Modifier.size(28.dp)) {
-                        Icon(Icons.Outlined.Close, contentDescription = "Close Read Aloud", modifier = Modifier.size(18.dp))
+                        )
+                        AppChip(
+                            selected = st.autoAdvance,
+                            label = "Auto page",
+                            onClick = { ReadAloudEngine.toggleAutoAdvance() },
+                        )
+                        AppChip(
+                            selected = st.activeModelId != "system",
+                            label = VoiceModelManager.resolvePack(ctx, st.activeModelId).name.substringBefore(" ("),
+                            onClick = onOpenVoiceModels,
+                        )
                     }
                 }
+            }
 
-                // Optional Follow-Along Captions: hidden unless user turns Captions on
-                if (st.showCaptions && st.currentSentence.isNotBlank()) {
-                    val prevLine = if (followAlongExpanded && st.sentenceIndex > 0) st.sentences.getOrNull(st.sentenceIndex - 1) else null
-                    val nextLine = if (followAlongExpanded) st.sentences.getOrNull(st.sentenceIndex + 1) else null
-
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        if (!prevLine.isNullOrBlank()) {
-                            Text(
-                                text = prevLine,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = scheme.onSurfaceVariant.copy(alpha = 0.50f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable { ReadAloudEngine.jumpToSentence(st.sentenceIndex - 1) }
-                                    .padding(horizontal = 8.dp, vertical = 2.dp),
-                            )
-                        }
-
-                        AnimatedContent(
-                            targetState = st.sentenceIndex to st.currentSentence,
-                            transitionSpec = {
-                                if (reduceMotion) {
-                                    fadeIn(tween(80)) togetherWith fadeOut(tween(60))
-                                } else {
-                                    (fadeIn(tween(200, easing = FastOutSlowInEasing)) +
-                                        slideInVertically(tween(200, easing = FastOutSlowInEasing)) { it / 4 })
-                                        .togetherWith(
-                                            fadeOut(tween(130)) +
-                                                slideOutVertically(tween(130)) { -it / 5 },
-                                        )
-                                }
+            // Sleek compact capsule pill (swipe down or tap v to remove from screen cleanly)
+            Surface(
+                shape = CircleShape,
+                color = scheme.surfaceContainerHigh.copy(alpha = 0.95f),
+                border = BorderStroke(1.dp, scheme.primary.copy(alpha = 0.24f)),
+                tonalElevation = 4.dp,
+                shadowElevation = 10.dp,
+                modifier = Modifier
+                    .wrapContentWidth()
+                    .pointerInput(Unit) {
+                        var dragSum = 0f
+                        detectVerticalDragGestures(
+                            onVerticalDrag = { _, dy ->
+                                dragSum += dy
+                                if (dragSum > 36f) ReadAloudEngine.dismissPlayer()
                             },
-                            label = "activeReadLine",
-                        ) { (_, sentenceText) ->
-                            val highlighted = buildAnnotatedString {
-                                val s = st.wordStart.coerceIn(0, sentenceText.length)
-                                val e = st.wordEnd.coerceIn(s, sentenceText.length)
-                                if (e > s && st.isPlaying) {
-                                    val spanLen = (e - s).coerceAtLeast(1)
-                                    val estMs = ((spanLen * 56f + 65f) / st.speed.coerceIn(0.75f, 2.0f)).coerceIn(130f, 880f)
-                                    val elapsed = (captionTickMs - st.wordStartedAtMs).coerceAtLeast(0L).toFloat()
-                                    val prog = if (reduceMotion) 1f else (elapsed / estMs).coerceIn(0f, 1f)
-                                    val activeCharIdx = (s + (prog * spanLen).toInt()).coerceIn(s, e - 1)
-
-                                    if (s > 0) {
-                                        withStyle(SpanStyle(color = scheme.primary.copy(alpha = 0.85f), fontWeight = FontWeight.Medium)) {
-                                            append(sentenceText.substring(0, s))
-                                        }
-                                    }
-                                    for (ci in s until e) {
-                                        val ch = sentenceText[ci]
-                                        when {
-                                            ci < activeCharIdx -> {
-                                                withStyle(SpanStyle(color = scheme.primary, fontWeight = FontWeight.SemiBold)) {
-                                                    append(ch)
-                                                }
-                                            }
-                                            ci == activeCharIdx -> {
-                                                withStyle(
-                                                    SpanStyle(
-                                                        color = scheme.primary,
-                                                        background = scheme.primary.copy(alpha = 0.16f),
-                                                        fontWeight = FontWeight.ExtraBold,
-                                                        textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline,
-                                                    ),
-                                                ) {
-                                                    append(ch)
-                                                }
-                                            }
-                                            else -> {
-                                                withStyle(SpanStyle(color = scheme.onSurface.copy(alpha = 0.82f))) {
-                                                    append(ch)
-                                                }
-                                            }
-                                        }
-                                    }
-                                    if (e < sentenceText.length) {
-                                        withStyle(SpanStyle(color = scheme.onSurface.copy(alpha = 0.62f))) {
-                                            append(sentenceText.substring(e))
-                                        }
-                                    }
-                                } else {
-                                    withStyle(SpanStyle(color = scheme.onSurface, fontWeight = FontWeight.Medium)) {
-                                        append(sentenceText)
-                                    }
-                                }
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = scheme.primary.copy(alpha = 0.09f),
-                                border = BorderStroke(1.dp, scheme.primary.copy(alpha = 0.24f)),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .width(3.dp)
-                                            .height(22.dp)
-                                            .clip(CircleShape)
-                                            .background(scheme.primary),
-                                    )
-                                    Text(
-                                        text = highlighted,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        maxLines = if (followAlongExpanded) 3 else 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                }
-                            }
-                        }
-
-                        if (!nextLine.isNullOrBlank()) {
-                            Text(
-                                text = nextLine,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = scheme.onSurfaceVariant.copy(alpha = 0.62f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable { ReadAloudEngine.jumpToSentence(st.sentenceIndex + 1) }
-                                    .padding(horizontal = 8.dp, vertical = 2.dp),
-                            )
-                        }
-                    }
-                }
-
-                if (st.totalSentences > 0) {
-                    LinearProgressIndicator(
-                        progress = { smoothProgress },
-                        modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape),
-                    )
-                }
-
+                            onDragEnd = { dragSum = 0f },
+                            onDragCancel = { dragSum = 0f },
+                        )
+                    },
+            ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
+                    Box(Modifier.padding(start = 2.dp, end = 2.dp)) {
+                        LiveReadingEqualizer(isPlaying = st.isPlaying, color = scheme.primary)
+                    }
                     IconButton(
                         onClick = { ReadAloudEngine.previousSentence() },
                         enabled = st.totalSentences > 0,
-                        modifier = Modifier.size(34.dp),
+                        modifier = Modifier.size(30.dp),
                     ) {
-                        Icon(Icons.Outlined.SkipPrevious, contentDescription = "Previous line", modifier = Modifier.size(20.dp))
+                        Icon(Icons.Outlined.SkipPrevious, contentDescription = "Previous line", modifier = Modifier.size(18.dp))
                     }
                     FilledTonalIconButton(
                         onClick = { ReadAloudEngine.togglePlayPause() },
                         enabled = st.totalSentences > 0,
-                        modifier = Modifier.size(36.dp),
+                        modifier = Modifier.size(34.dp),
                     ) {
                         Icon(
                             if (st.isPlaying) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
                             contentDescription = if (st.isPlaying) "Pause" else "Play",
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(19.dp),
                         )
                     }
                     IconButton(
                         onClick = { ReadAloudEngine.nextSentence() },
                         enabled = st.totalSentences > 0,
-                        modifier = Modifier.size(34.dp),
+                        modifier = Modifier.size(30.dp),
                     ) {
-                        Icon(Icons.Outlined.SkipNext, contentDescription = "Next line", modifier = Modifier.size(20.dp))
+                        Icon(Icons.Outlined.SkipNext, contentDescription = "Next line", modifier = Modifier.size(18.dp))
                     }
-
-                    Spacer(Modifier.weight(1f))
-
                     val speeds = listOf(0.85f, 1.0f, 1.25f, 1.5f, 1.75f)
-                    AppChip(
-                        selected = false,
-                        label = "${String.format(Locale.US, "%.2g", st.speed)}x",
+                    TextButton(
                         onClick = {
                             val nextIdx = (speeds.indexOfFirst { kotlin.math.abs(it - st.speed) < 0.08f } + 1) % speeds.size
                             ReadAloudEngine.setSpeed(ctx, speeds[nextIdx])
                         },
-                    )
-                    AppChip(
-                        selected = st.autoAdvance,
-                        label = "Auto page",
-                        onClick = { ReadAloudEngine.toggleAutoAdvance() },
-                    )
-                    AppChip(
-                        selected = st.activeModelId != "system",
-                        label = VoiceModelManager.resolvePack(ctx, st.activeModelId).name.substringBefore(" ("),
-                        onClick = onOpenVoiceModels,
-                    )
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                        modifier = Modifier.height(28.dp),
+                    ) {
+                        Text(
+                            "${String.format(Locale.US, "%.2g", st.speed)}x",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    IconButton(
+                        onClick = { optionsExpanded = !optionsExpanded },
+                        modifier = Modifier.size(28.dp),
+                    ) {
+                        Icon(
+                            Icons.Outlined.Tune,
+                            contentDescription = "Read Aloud options",
+                            tint = if (optionsExpanded || st.showCaptions) scheme.primary else scheme.onSurfaceVariant,
+                            modifier = Modifier.size(17.dp),
+                        )
+                    }
+                    IconButton(
+                        onClick = { ReadAloudEngine.dismissPlayer() },
+                        modifier = Modifier.size(28.dp),
+                    ) {
+                        Icon(
+                            Icons.Outlined.KeyboardArrowDown,
+                            contentDescription = "Hide Read Aloud bar",
+                            tint = scheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    IconButton(
+                        onClick = { ReadAloudEngine.stop() },
+                        modifier = Modifier.size(28.dp),
+                    ) {
+                        Icon(
+                            Icons.Outlined.Close,
+                            contentDescription = "Stop Read Aloud",
+                            modifier = Modifier.size(17.dp),
+                        )
+                    }
                 }
             }
         }

@@ -349,11 +349,13 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
     var settings = AppSettings()
         set(value) {
             val sideChanged = field.sideButton != value.sideButton
+            val rateChanged = field.screenRefreshRate != value.screenRefreshRate
             val relayout = field.scroll != value.scroll ||
                 field.fullPageMode != value.fullPageMode ||
                 (value.scroll == ScrollDirection.HORIZONTAL && field.toolbarDock != value.toolbarDock)
             field = value
             if (sideChanged) penSide = value.sideButton
+            if (rateChanged) com.pronotes.app.ui.DisplayRefreshController.boostView(this, value.screenRefreshRate)
             gestureConfig = GestureConfig.fromSettings(value)
             if (relayout && pages.isNotEmpty()) {
                 val keep = if (fitted) currentIndex else startPage
@@ -737,6 +739,7 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
+        com.pronotes.app.ui.DisplayRefreshController.boostView(this, settings.screenRefreshRate)
         val keep = if (!fitted) startPage.coerceIn(0, (pages.size - 1).coerceAtLeast(0)) else currentIndex.coerceIn(0, (pages.size - 1).coerceAtLeast(0))
         // Horizontal page slots (and Full Page stretched mode) depend on the screen dimensions.
         if ((settings.scroll == ScrollDirection.HORIZONTAL || isFullPageMode) && pages.isNotEmpty()) layout(pages)

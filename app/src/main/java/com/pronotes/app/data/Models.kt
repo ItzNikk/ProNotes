@@ -267,6 +267,7 @@ data class PageDoc(
     val pdfPage: Int = -1,
     val items: List<ItemDoc> = emptyList(),
     val bookmarked: Boolean = false,
+    val bookmarkTitle: String = "",
     /** Paper colour for this page; null follows the app setting. */
     val paperColor: Int? = null,
     /** Set on a notebook's cover page: the cover design drawn full-page (see NotebookMeta.cover). */

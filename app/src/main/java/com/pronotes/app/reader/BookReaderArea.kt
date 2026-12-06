@@ -93,6 +93,7 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material.icons.outlined.Search
@@ -172,6 +173,7 @@ import com.pronotes.app.library.CoverArt
 import com.pronotes.app.library.PdfImportLoaderOverlay
 import com.pronotes.app.ui.AppCard
 import com.pronotes.app.ui.AppChip
+import com.pronotes.app.ui.AppDialog
 import com.pronotes.app.ui.AppPill
 import com.pronotes.app.ui.AppSegmentedControl
 import com.pronotes.app.ui.AppSheet
@@ -986,6 +988,17 @@ fun BookReaderScreen(
     fun toggleBookmarkAt(idx: Int) {
         if (idx !in pages.indices) return
         val updated = pages[idx].copy(bookmarked = !pages[idx].bookmarked)
+        val nextList = pages.toMutableList().also { it[idx] = updated }
+        pages = nextList
+        scope.launch {
+            repo.savePages(bookId, nextList, dirtyPageIds = setOf(updated.id), structureChanged = false)
+        }
+    }
+
+    fun renameBookmarkAt(idx: Int, title: String) {
+        if (idx !in pages.indices) return
+        val cleaned = title.trim().take(80)
+        val updated = pages[idx].copy(bookmarked = true, bookmarkTitle = cleaned)
         val nextList = pages.toMutableList().also { it[idx] = updated }
         pages = nextList
         scope.launch {
@@ -1889,6 +1902,8 @@ fun BookReaderScreen(
                         modifier = Modifier.padding(vertical = 24.dp),
                     )
                 } else {
+                    var renamingBmIdx by remember { mutableStateOf<Int?>(null) }
+                    var renameBmText by remember { mutableStateOf("") }
                     val bookmarkListState = rememberLazyListState()
                     val stackingOn = LocalScrollStacking.current && !LocalReduceEffects.current
                     val density = LocalDensity.current
@@ -1903,6 +1918,8 @@ fun BookReaderScreen(
                         modifier = Modifier.weight(1f, fill = false),
                     ) {
                         items(bookmarkedIndices, key = { it }) { idx ->
+                            val bmPage = pages[idx]
+                            val bmLabel = bmPage.bookmarkTitle.ifBlank { "Page ${idx + 1}" }
                             AppCard(
                                 onClick = {
                                     currentPage = idx
@@ -1924,11 +1941,70 @@ fun BookReaderScreen(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(Icons.Outlined.Bookmark, null, tint = theme.accent, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(10.dp))
-                                    Text("Page ${idx + 1}", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            bmLabel,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        if (bmPage.bookmarkTitle.isNotBlank()) {
+                                            Text(
+                                                "Page ${idx + 1}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            renameBmText = bmPage.bookmarkTitle
+                                            renamingBmIdx = idx
+                                        },
+                                        modifier = Modifier.size(34.dp),
+                                    ) {
+                                        Icon(
+                                            Icons.Outlined.Edit,
+                                            contentDescription = "Rename bookmark",
+                                            modifier = Modifier.size(17.dp),
+                                        )
+                                    }
                                     TextButton(onClick = { toggleBookmarkAt(idx) }) { Text("Remove") }
                                 }
                             }
                         }
+                    }
+                    val activeBmIdx = renamingBmIdx
+                    if (activeBmIdx != null && activeBmIdx in pages.indices) {
+                        AppDialog(
+                            onDismissRequest = { renamingBmIdx = null },
+                            title = { Text("Rename bookmark") },
+                            text = {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        "Page ${activeBmIdx + 1}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    OutlinedTextField(
+                                        value = renameBmText,
+                                        onValueChange = { if (it.length <= 80) renameBmText = it },
+                                        singleLine = true,
+                                        placeholder = { Text("Page ${activeBmIdx + 1}") },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                            },
+                            confirmButton = {
+                                TextButton(onClick = {
+                                    renameBookmarkAt(activeBmIdx, renameBmText)
+                                    renamingBmIdx = null
+                                }) { Text("Save") }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { renamingBmIdx = null }) { Text("Cancel") }
+                            },
+                        )
                     }
                 }
             }
@@ -2080,8 +2156,9 @@ private fun BookReadAloudStageHighlight(
             return@LaunchedEffect
         }
         while (true) {
-            tickMs = android.os.SystemClock.uptimeMillis()
-            kotlinx.coroutines.delay(24L)
+            androidx.compose.runtime.withFrameMillis { frameMs ->
+                tickMs = frameMs
+            }
         }
     }
 
@@ -2119,11 +2196,23 @@ private fun BookReadAloudStageHighlight(
     val spanLen = (e - s).coerceAtLeast(1)
     val estMs = ((spanLen * 56f + 65f) / st.speed.coerceIn(0.75f, 2.0f)).coerceIn(130f, 880f)
     val elapsed = (tickMs - st.wordStartedAtMs).coerceAtLeast(0L).toFloat()
-    val activeLetter = when {
-        !st.isPlaying || e <= s || reduceMotion -> e
-        else -> (s + ((elapsed / estMs).coerceIn(0f, 1f) * spanLen).toInt()).coerceIn(s, e - 1)
+    val rawProg = (elapsed / estMs).coerceIn(0f, 1f)
+    val easedProg = rawProg * 0.84f + (rawProg * rawProg * (3f - 2f * rawProg)) * 0.16f
+    val activeCharFloat = when {
+        !st.isPlaying || e <= s || reduceMotion -> e.toFloat()
+        else -> s + easedProg * spanLen
     }
-    val focalInRange = st.isPlaying && e > s && activeLetter in s until e
+    val activeLetter = activeCharFloat.toInt().coerceIn(0, (sentenceLen - 1).coerceAtLeast(0))
+    val subFrac = (activeCharFloat - activeLetter).coerceIn(0f, 1f)
+
+    val ribbonColors = remember {
+        listOf(
+            Color(0xFF06B6D4),
+            Color(0xFF3B82F6),
+            Color(0xFF6366F1),
+            Color(0xFF8B5CF6),
+        )
+    }
 
     androidx.compose.foundation.Canvas(modifier = modifier) {
         val sheetW = if (spread) size.width * 0.48f else size.width * 0.92f
@@ -2131,78 +2220,216 @@ private fun BookReadAloudStageHighlight(
         val sheetLeft = if (spread) size.width * 0.02f else (size.width - sheetW) * 0.5f
         val sheetTop = (size.height - sheetH) * 0.5f
 
+        fun mapX(px: Float): Float = sheetLeft + sheetW * (px / pw).coerceIn(0.03f, 0.97f)
+        fun mapY(py: Float): Float = sheetTop + sheetH * (py / ph).coerceIn(0.03f, 0.97f)
+
         val lines = track.lineRects
-        if (lines.isNotEmpty()) {
-            val first = lines.first()
-            val fl = sheetLeft + sheetW * (first.left / pw).coerceIn(0.03f, 0.92f)
-            val ft = sheetTop + sheetH * (first.top / ph).coerceIn(0.03f, 0.94f)
-            val fb = (sheetTop + sheetH * (first.bottom / ph).coerceIn(0.04f, 0.97f)).coerceAtLeast(ft + 12.dp.toPx())
-            // Slim vertical rail + delicate baseline guide
-            drawRoundRect(
-                color = Color(0xFF3B82F6).copy(alpha = 0.85f),
-                topLeft = Offset(fl - 7.dp.toPx(), ft),
-                size = androidx.compose.ui.geometry.Size(2.8.dp.toPx(), fb - ft),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.5.dp.toPx()),
+        if (lines.isEmpty()) return@Canvas
+
+        // Resolve exact smooth cursor position on the sheet
+        var targetRect = track.charRects.getOrNull(activeLetter)
+        var cursorX = if (targetRect != null) {
+            val cl = mapX(targetRect.left)
+            val cr = mapX(targetRect.right).coerceAtLeast(cl + 2.dp.toPx())
+            cl + (cr - cl) * subFrac
+        } else Float.NaN
+
+        if (targetRect == null) {
+            var prevR: android.graphics.RectF? = null
+            for (i in activeLetter downTo 0) {
+                val r = track.charRects.getOrNull(i)
+                if (r != null) { prevR = r; break }
+            }
+            var nextR: android.graphics.RectF? = null
+            for (i in (activeLetter + 1) until track.charRects.size) {
+                val r = track.charRects.getOrNull(i)
+                if (r != null) { nextR = r; break }
+            }
+            when {
+                prevR != null && nextR != null && kotlin.math.abs(prevR.centerY() - nextR.centerY()) < maxOf(prevR.height(), nextR.height()) * 0.9f -> {
+                    targetRect = prevR
+                    val px = mapX(prevR.right)
+                    val nx = mapX(nextR.left)
+                    cursorX = px + (nx - px) * subFrac
+                }
+                prevR != null -> {
+                    targetRect = prevR
+                    cursorX = mapX(prevR.right)
+                }
+                nextR != null -> {
+                    targetRect = nextR
+                    cursorX = mapX(nextR.left)
+                }
+                else -> {
+                    targetRect = lines.first()
+                    cursorX = mapX(targetRect.left)
+                }
+            }
+        }
+
+        val cTop = mapY(targetRect.top)
+        val cBot = mapY(targetRect.bottom).coerceAtLeast(cTop + 10.dp.toPx())
+        val cursorMidY = (cTop + cBot) * 0.5f
+        val cursorBaseY = cBot + 1.6.dp.toPx()
+        val charH = (cBot - cTop).coerceIn(10.dp.toPx(), 42.dp.toPx())
+        val phase = if (st.isPlaying && !reduceMotion) {
+            0.78f + 0.22f * kotlin.math.sin(tickMs / 170.0).toFloat()
+        } else 0.92f
+
+        // Match active line for margin beacon
+        var activeLine = lines.first()
+        var bestDist = Float.MAX_VALUE
+        for (lr in lines) {
+            val lMidY = (mapY(lr.top) + mapY(lr.bottom)) * 0.5f
+            val d = kotlin.math.abs(lMidY - cursorMidY)
+            if (d < bestDist) {
+                bestDist = d
+                activeLine = lr
+            }
+        }
+
+        // 1. Glowing gradient margin beacon beside active line
+        val fl = mapX(activeLine.left)
+        val ft = mapY(activeLine.top)
+        val fb = mapY(activeLine.bottom).coerceAtLeast(ft + 12.dp.toPx())
+        val barW = 3.2.dp.toPx()
+        val barX = fl - 8.dp.toPx()
+        drawRoundRect(
+            color = Color(0xFF3B82F6).copy(alpha = 0.22f * phase),
+            topLeft = Offset(barX - 2.dp.toPx(), ft - 2.dp.toPx()),
+            size = androidx.compose.ui.geometry.Size(barW + 4.dp.toPx(), (fb - ft) + 4.dp.toPx()),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx()),
+        )
+        drawRoundRect(
+            brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                colors = listOf(Color(0xFF06B6D4), Color(0xFF6366F1)),
+                startY = ft,
+                endY = fb,
+            ),
+            topLeft = Offset(barX, ft),
+            size = androidx.compose.ui.geometry.Size(barW, fb - ft),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(barW * 0.5f),
+        )
+
+        // 2. Whisper-thin baseline guides across sentence lines
+        for (lr in lines) {
+            val l = mapX(lr.left)
+            val r = mapX(lr.right).coerceAtLeast(l + 16.dp.toPx())
+            val b = mapY(lr.bottom) + 1.6.dp.toPx()
+            drawLine(
+                color = Color(0xFF3B82F6).copy(alpha = 0.13f),
+                start = Offset(l, b),
+                end = Offset(r, b),
+                strokeWidth = 1.2.dp.toPx(),
+                cap = androidx.compose.ui.graphics.StrokeCap.Round,
             )
-            for (lr in lines) {
-                val l = sheetLeft + sheetW * (lr.left / pw).coerceIn(0.03f, 0.92f)
-                val r = (sheetLeft + sheetW * (lr.right / pw).coerceIn(0.05f, 0.97f)).coerceAtLeast(l + 16.dp.toPx())
-                val b = sheetTop + sheetH * (lr.bottom / ph).coerceIn(0.04f, 0.97f)
-                drawLine(
-                    color = Color(0xFF3B82F6).copy(alpha = 0.16f),
-                    start = Offset(l, b + 1.dp.toPx()),
-                    end = Offset(r, b + 1.dp.toPx()),
-                    strokeWidth = 1.4.dp.toPx(),
-                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
+        }
+
+        // 3. Soft rounded ambient pill over ONLY the active word (no rectangular boxes per letter)
+        if (e > s) {
+            var wLeft = Float.MAX_VALUE
+            var wTop = Float.MAX_VALUE
+            var wRight = -Float.MAX_VALUE
+            var wBottom = -Float.MAX_VALUE
+            var hasWordRect = false
+            for (ci in s until e) {
+                val cr = track.charRects.getOrNull(ci) ?: continue
+                val mTop = mapY(cr.top)
+                val mBot = mapY(cr.bottom)
+                if (kotlin.math.abs((mTop + mBot) * 0.5f - cursorMidY) <= charH * 0.95f) {
+                    wLeft = minOf(wLeft, mapX(cr.left))
+                    wTop = minOf(wTop, mTop)
+                    wRight = maxOf(wRight, mapX(cr.right))
+                    wBottom = maxOf(wBottom, mBot)
+                    hasWordRect = true
+                }
+            }
+            if (hasWordRect && wRight > wLeft) {
+                val h = (wBottom - wTop).coerceAtLeast(10.dp.toPx())
+                drawRoundRect(
+                    color = Color(0xFF3B82F6).copy(alpha = if (st.isPlaying) 0.11f else 0.09f),
+                    topLeft = Offset(wLeft - 3.dp.toPx(), wTop - 1.dp.toPx()),
+                    size = androidx.compose.ui.geometry.Size((wRight - wLeft) + 6.dp.toPx(), h + 2.dp.toPx()),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(h * 0.5f),
                 )
             }
         }
 
-        val limit = (if (focalInRange) activeLetter + 1 else e).coerceIn(0, sentenceLen)
-        val padPx = 1.dp.toPx()
-        for (ci in 0 until limit) {
-            val rect = track.charRects.getOrNull(ci) ?: continue
-            val cl = sheetLeft + sheetW * (rect.left / pw).coerceIn(0.03f, 0.97f)
-            val cr = (sheetLeft + sheetW * (rect.right / pw).coerceIn(0.03f, 0.98f)).coerceAtLeast(cl + 2.dp.toPx())
-            val ct = sheetTop + sheetH * (rect.top / ph).coerceIn(0.03f, 0.96f)
-            val cb = (sheetTop + sheetH * (rect.bottom / ph).coerceIn(0.04f, 0.98f)).coerceAtLeast(ct + 10.dp.toPx())
-            val isFocal = focalInRange && ci == activeLetter
-            val inWord = ci in s until e
+        // 4. Feathered radial spotlight halo centered at spoken character tip (zero sharp corners)
+        if (st.isPlaying || e > s) {
+            val haloR = (charH * 1.15f).coerceIn(12.dp.toPx(), 38.dp.toPx())
+            drawCircle(
+                brush = androidx.compose.ui.graphics.Brush.radialGradient(
+                    0.0f to Color(0xFF38BDF8).copy(alpha = 0.26f * phase),
+                    0.5f to Color(0xFF6366F1).copy(alpha = 0.12f * phase),
+                    1.0f to Color.Transparent,
+                    center = Offset(cursorX, cursorMidY),
+                    radius = haloR,
+                ),
+                radius = haloR,
+                center = Offset(cursorX, cursorMidY),
+            )
+        }
 
-            if (isFocal) {
-                drawRoundRect(
-                    color = Color(0xFF3B82F6).copy(alpha = 0.30f),
-                    topLeft = Offset(cl - padPx, ct - padPx),
-                    size = androidx.compose.ui.geometry.Size((cr - cl) + padPx * 2f, (cb - ct) + padPx * 2f),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()),
-                )
-                drawLine(
-                    color = Color(0xFF2563EB).copy(alpha = 0.95f),
-                    start = Offset(cl, cb + 1.2.dp.toPx()),
-                    end = Offset(cr, cb + 1.2.dp.toPx()),
-                    strokeWidth = 2.4.dp.toPx(),
-                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
-                )
-                drawCircle(
-                    color = Color(0xFF2563EB).copy(alpha = 0.95f),
-                    radius = 2.dp.toPx(),
-                    center = Offset((cl + cr) * 0.5f, cb + 4.5.dp.toPx()),
-                )
-            } else {
-                drawRoundRect(
-                    color = Color(0xFF3B82F6).copy(alpha = if (inWord) 0.14f else 0.08f),
-                    topLeft = Offset(cl, ct),
-                    size = androidx.compose.ui.geometry.Size(cr - cl, cb - ct),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()),
-                )
-                drawLine(
-                    color = Color(0xFF2563EB).copy(alpha = if (inWord) 0.72f else 0.35f),
-                    start = Offset(cl, cb + 1.2.dp.toPx()),
-                    end = Offset(cr, cb + 1.2.dp.toPx()),
-                    strokeWidth = 2.0.dp.toPx(),
-                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
-                )
-            }
+        // 5. Continuous luminous multi-stop gradient ribbon underline up to cursorX
+        for (lr in lines) {
+            val l = mapX(lr.left)
+            val r = mapX(lr.right).coerceAtLeast(l + 16.dp.toPx())
+            val lTop = mapY(lr.top)
+            val lBot = mapY(lr.bottom)
+            val lineMidY = (lTop + lBot) * 0.5f
+            val uy = lBot + 1.6.dp.toPx()
+
+            val isAbove = lineMidY < cursorMidY - charH * 0.85f
+            val isActive = kotlin.math.abs(lineMidY - cursorMidY) <= charH * 0.85f
+            if (!isAbove && !isActive) continue
+
+            val spanEndX = if (isActive) cursorX.coerceIn(l, r) else r
+            if (spanEndX <= l + 1f) continue
+
+            val ribbonBrush = androidx.compose.ui.graphics.Brush.horizontalGradient(
+                colors = ribbonColors,
+                startX = l,
+                endX = r,
+            )
+            drawLine(
+                brush = ribbonBrush,
+                start = Offset(l, uy),
+                end = Offset(spanEndX, uy),
+                strokeWidth = 5.5.dp.toPx(),
+                cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                alpha = if (isActive) 0.24f * phase else 0.12f,
+            )
+            drawLine(
+                brush = ribbonBrush,
+                start = Offset(l, uy),
+                end = Offset(spanEndX, uy),
+                strokeWidth = 2.5.dp.toPx(),
+                cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                alpha = if (isActive) 0.94f else 0.55f,
+            )
+        }
+
+        // 6. Breathing leading comet orb riding smoothly on the ribbon tip
+        if (st.isPlaying || activeLetter > 0) {
+            val cometCoreR = 2.4.dp.toPx()
+            val cometGlowR = cometCoreR * (if (reduceMotion) 2.3f else (2.5f + 0.6f * kotlin.math.sin(tickMs / 150.0).toFloat()))
+            drawCircle(
+                brush = androidx.compose.ui.graphics.Brush.radialGradient(
+                    0.0f to Color(0xFF60A5FA).copy(alpha = 0.82f),
+                    0.5f to Color(0xFF8B5CF6).copy(alpha = 0.28f),
+                    1.0f to Color.Transparent,
+                    center = Offset(cursorX, cursorBaseY),
+                    radius = cometGlowR,
+                ),
+                radius = cometGlowR,
+                center = Offset(cursorX, cursorBaseY),
+            )
+            drawCircle(
+                color = Color(0xFFF8FAFC).copy(alpha = 0.96f),
+                radius = cometCoreR * 0.75f,
+                center = Offset(cursorX, cursorBaseY),
+            )
         }
     }
 }

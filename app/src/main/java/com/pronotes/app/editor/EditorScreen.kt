@@ -2735,10 +2735,16 @@ private fun EditorPageIndicatorPill(
                     text = buildString {
                         if (current?.isWhiteboard == true) append("${strings.boardLabel} · ")
                         append("${vm.pageIndex + 1} ${strings.ofLabel} ${pages.size}")
+                        if (current?.bookmarked == true && current.bookmarkTitle.isNotBlank()) {
+                            append(" · ${current.bookmarkTitle}")
+                        }
                         if (current?.hasExtension == true) append(" · ${strings.extendedLabel}")
                     },
                     style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                     fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 240.dp),
                 )
             }
         }
