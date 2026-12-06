@@ -148,7 +148,15 @@ object StudioPrism {
         )
     }
 
-    /** Vibrant multi-color gradient brush for primary floating create FABs. */
+    /** Sleek sculptural high-contrast solid surface for floating '+' and primary circular buttons. */
+    fun sculpturalFabContainer(dark: Boolean): Color = if (dark) DarkInk else LightInk
+
+    fun sculpturalFabContent(dark: Boolean): Color = if (dark) DarkCanvas else Color.White
+
+    fun sculpturalFabBorder(dark: Boolean): Color =
+        if (dark) Color.White.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.14f)
+
+    /** Vibrant multi-color gradient brush retained for legacy/accent highlights. */
     fun fabGradientBrush(dark: Boolean): Brush = Brush.linearGradient(
         colors = if (dark) {
             listOf(CoralDark, BerryDark, PeriwinkleDark)

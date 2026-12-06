@@ -86,10 +86,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import com.pronotes.app.R
@@ -109,9 +111,11 @@ import com.pronotes.app.ui.ColorEditorDialog
 import com.pronotes.app.ui.LocalMotionStyle
 import com.pronotes.app.ui.LocalReduceEffects
 import com.pronotes.app.ui.LocalReduceMotion
+import com.pronotes.app.ui.LocalStudioPrismUi
 import com.pronotes.app.ui.ProButtonPalette
 import com.pronotes.app.ui.ProIcon
 import com.pronotes.app.ui.ProIconView
+import com.pronotes.app.ui.StudioPrism
 import com.pronotes.app.ui.SurfaceRole
 import com.pronotes.app.ui.Swatch
 import com.pronotes.app.ui.ToolGlyph
@@ -1687,26 +1691,33 @@ private fun StudioQuickChip(
     darkDock: Boolean,
     onClick: () -> Unit,
 ) {
+    val studioPrism = LocalStudioPrismUi.current
     val safeAccent = when {
-        darkDock && accent.luminance() < 0.08f -> Color(0xFF93C5FD)
-        !darkDock && accent.luminance() > 0.85f -> ProButtonPalette.ElectricBlue
+        darkDock && accent.luminance() < 0.08f -> if (studioPrism) StudioPrism.sky(true) else Color(0xFF93C5FD)
+        !darkDock && accent.luminance() > 0.85f -> if (studioPrism) StudioPrism.berry(false) else ProButtonPalette.ElectricBlue
         else -> accent
     }
+    val chipShape = if (studioPrism) CircleShape else RoundedCornerShape(10.dp)
     val bg = when {
+        studioPrism && active -> StudioPrism.sculpturalFabContainer(darkDock)
+        studioPrism -> fg.copy(alpha = if (darkDock) 0.07f else 0.055f)
         active && darkDock -> safeAccent.copy(alpha = 0.20f)
         active -> safeAccent.copy(alpha = 0.12f)
         darkDock -> Color.White.copy(alpha = 0.06f)
         else -> Color(0xFF0F172A).copy(alpha = 0.045f)
     }
     val border = when {
+        studioPrism && active -> StudioPrism.sculpturalFabBorder(darkDock)
+        studioPrism -> fg.copy(alpha = if (darkDock) 0.14f else 0.11f)
         active -> safeAccent.copy(alpha = if (darkDock) 0.55f else 0.42f)
         darkDock -> Color.White.copy(alpha = 0.10f)
         else -> Color(0xFF0F172A).copy(alpha = 0.09f)
     }
-    val textColor = if (active) {
-        if (darkDock) Color.White else safeAccent
-    } else {
-        fg.copy(alpha = 0.85f)
+    val textColor = when {
+        studioPrism && active -> StudioPrism.sculpturalFabContent(darkDock)
+        studioPrism -> fg.copy(alpha = 0.88f)
+        active -> if (darkDock) Color.White else safeAccent
+        else -> fg.copy(alpha = 0.85f)
     }
     val chipInteraction = remember { MutableInteractionSource() }
     val waveKey = remember { Any() }
@@ -1715,9 +1726,9 @@ private fun StudioQuickChip(
             .craftTouchWave(waveKey)
             .defaultMinSize(minHeight = 36.dp)
             .tactilePressScale(chipInteraction, pressedScale = 0.93f)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(chipShape)
             .background(bg)
-            .border(1.dp, border, RoundedCornerShape(10.dp))
+            .border(if (studioPrism) 0.9.dp else 1.dp, border, chipShape)
             .clickable(
                 interactionSource = chipInteraction,
                 indication = androidx.compose.foundation.LocalIndication.current,
@@ -1725,16 +1736,38 @@ private fun StudioQuickChip(
                 onClickLabel = label,
                 onClick = onClick,
             )
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .padding(horizontal = if (studioPrism) 12.dp else 10.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-            color = textColor,
-            maxLines = 1,
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (studioPrism && active) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(safeAccent)
+                        .border(0.7.dp, textColor.copy(alpha = 0.35f), CircleShape),
+                )
+            }
+            Text(
+                text = if (studioPrism) label.uppercase() else label,
+                style = if (studioPrism) {
+                    MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.5.sp,
+                        letterSpacing = 0.45.sp,
+                    )
+                } else {
+                    MaterialTheme.typography.labelSmall
+                },
+                fontWeight = if (active || studioPrism) FontWeight.SemiBold else FontWeight.Medium,
+                color = textColor,
+                maxLines = 1,
+            )
+        }
     }
 }
 
@@ -1755,6 +1788,7 @@ fun CustomSwatches(base: List<Int>, current: Int, vm: EditorViewModel, onPick: (
 
 @Composable
 fun AddSwatchButton(onClick: () -> Unit) {
+    val studioPrism = LocalStudioPrismUi.current
     val waveKey = remember { Any() }
     Box(
         Modifier
@@ -1764,26 +1798,44 @@ fun AddSwatchButton(onClick: () -> Unit) {
             .clickable(role = Role.Button, onClickLabel = "Custom colour", onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Box(
-            Modifier
-                .size(22.dp)
-                .clip(CircleShape)
-                .background(
-                    Brush.sweepGradient(
-                        listOf(
-                            Color(0xFFFF3B30),
-                            Color(0xFFFFCC00),
-                            Color(0xFF34C759),
-                            Color(0xFF0A84FF),
-                            Color(0xFFAF52DE),
-                            Color(0xFFFF3B30),
+        if (studioPrism) {
+            Box(
+                Modifier
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+                    .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Outlined.Add,
+                    "Custom colour",
+                    Modifier.size(13.dp),
+                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
+                )
+            }
+        } else {
+            Box(
+                Modifier
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(
+                        Brush.sweepGradient(
+                            listOf(
+                                Color(0xFFFF3B30),
+                                Color(0xFFFFCC00),
+                                Color(0xFF34C759),
+                                Color(0xFF0A84FF),
+                                Color(0xFFAF52DE),
+                                Color(0xFFFF3B30),
+                            ),
                         ),
                     ),
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Box(Modifier.size(16.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surface), contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.Add, "Custom colour", Modifier.size(11.dp))
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(Modifier.size(16.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surface), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Outlined.Add, "Custom colour", Modifier.size(11.dp))
+                }
             }
         }
     }
@@ -1798,6 +1850,7 @@ fun StyleOptions(
     darkDock: Boolean,
     vertical: Boolean = false,
 ) {
+    val studioPrism = LocalStudioPrismUi.current
     var editing by remember { mutableStateOf<Int?>(null) }
     var adding by remember { mutableStateOf(false) }
     var removeMenu by remember { mutableStateOf<Int?>(null) }
@@ -1807,13 +1860,29 @@ fun StyleOptions(
         vm.colorPalettePresets()
     }
 
-    SizeDots(style.sizes, style.size, fg = dockFg, darkDock = darkDock) { sz ->
-        vm.updateStyle(t, style.copy(size = sz))
+    if (studioPrism && !vertical) {
+        Row(
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(dockFg.copy(alpha = if (darkDock) 0.07f else 0.05f))
+                .border(0.85.dp, dockFg.copy(alpha = if (darkDock) 0.13f else 0.10f), CircleShape)
+                .padding(horizontal = 3.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            SizeDots(style.sizes, style.size, fg = dockFg, darkDock = darkDock) { sz ->
+                vm.updateStyle(t, style.copy(size = sz))
+            }
+        }
+    } else {
+        SizeDots(style.sizes, style.size, fg = dockFg, darkDock = darkDock) { sz ->
+            vm.updateStyle(t, style.copy(size = sz))
+        }
     }
     if (vertical) {
         Box(Modifier.padding(vertical = 3.dp).height(1.dp).width(22.dp).background(dockFg.copy(alpha = 0.14f)))
     } else {
-        Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(18.dp).background(dockFg.copy(alpha = 0.14f)))
+        Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(18.dp).background(dockFg.copy(alpha = 0.12f)))
     }
     style.colors.forEachIndexed { i, c ->
         val selected = c == style.color
@@ -1840,13 +1909,22 @@ fun StyleOptions(
                 .craftTouchWave("style_palette_btn")
                 .defaultMinSize(minWidth = 34.dp, minHeight = 34.dp)
                 .clip(CircleShape)
+                .then(
+                    if (studioPrism) {
+                        Modifier
+                            .background(dockFg.copy(alpha = if (darkDock) 0.07f else 0.055f))
+                            .border(0.85.dp, dockFg.copy(alpha = if (darkDock) 0.13f else 0.10f), CircleShape)
+                    } else {
+                        Modifier
+                    },
+                )
                 .clickable(role = Role.Button, onClickLabel = "Colour presets") { paletteMenu = true },
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 Icons.Outlined.Palette,
                 contentDescription = "Colour presets",
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(if (studioPrism) 17.dp else 18.dp),
                 tint = dockFg.copy(alpha = 0.82f),
             )
         }
@@ -1951,9 +2029,11 @@ fun SizeDots(
     darkDock: Boolean = false,
     onPick: (Float) -> Unit,
 ) {
-    val activeBg = WorkbenchDarkElevated
-    val activeAccent = Color(0xFF93C5FD)
-    val activeBorder = activeAccent.copy(alpha = 0.65f)
+    val studioPrism = LocalStudioPrismUi.current
+    val activeBg = if (studioPrism) StudioPrism.sculpturalFabContainer(darkDock) else WorkbenchDarkElevated
+    val activeAccent = if (studioPrism) StudioPrism.sculpturalFabContent(darkDock) else Color(0xFF93C5FD)
+    val activeBorder = if (studioPrism) StudioPrism.sculpturalFabBorder(darkDock) else activeAccent.copy(alpha = 0.65f)
+    val dotShape = if (studioPrism) CircleShape else RoundedCornerShape(11.dp)
     sizes.forEachIndexed { i, s ->
         val selected = s == current
         val waveKey = remember(i) { Any() }
@@ -1962,12 +2042,12 @@ fun SizeDots(
             Modifier
                 .craftTouchWave(waveKey)
                 .padding(horizontal = 1.dp)
-                .size(38.dp)
+                .size(if (studioPrism) 34.dp else 38.dp)
                 .tactilePressScale(dotInteraction, pressedScale = 0.90f)
-                .clip(RoundedCornerShape(11.dp))
+                .clip(dotShape)
                 .background(if (selected) activeBg else Color.Transparent)
                 .then(
-                    if (selected) Modifier.border(1.2.dp, activeBorder, RoundedCornerShape(11.dp))
+                    if (selected) Modifier.border(if (studioPrism) 0.9.dp else 1.2.dp, activeBorder, dotShape)
                     else Modifier,
                 )
                 .clickable(
@@ -1983,11 +2063,11 @@ fun SizeDots(
             } else {
                 val strokeColor = if (selected) activeAccent else fg.copy(alpha = 0.80f)
                 val strokeDp = (1.8f + 1.8f * i).dp
-                Canvas(Modifier.fillMaxSize().padding(8.dp)) {
+                Canvas(Modifier.fillMaxSize().padding(if (studioPrism) 8.5.dp else 8.dp)) {
                     drawLine(
                         color = strokeColor,
-                        start = Offset(size.width * 0.12f, size.height * 0.84f),
-                        end = Offset(size.width * 0.88f, size.height * 0.16f),
+                        start = Offset(size.width * 0.14f, size.height * 0.84f),
+                        end = Offset(size.width * 0.86f, size.height * 0.16f),
                         strokeWidth = strokeDp.toPx(),
                         cap = StrokeCap.Round,
                     )

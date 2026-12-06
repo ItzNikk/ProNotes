@@ -346,19 +346,20 @@ private fun StudioPrismSpotlightCard(
                     )
                 }
 
-                // Multi-color gradient circular open button
+                // Sleek sculptural high-contrast circular open button
                 Box(
                     modifier = Modifier
                         .size(44.dp)
                         .clip(CircleShape)
-                        .background(StudioPrism.fabGradientBrush(dark)),
+                        .background(StudioPrism.sculpturalFabContainer(dark))
+                        .border(1.dp, StudioPrism.sculpturalFabBorder(dark), CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                         contentDescription = "Open ${note.title}",
-                        tint = Color.White,
-                        modifier = Modifier.size(20.dp),
+                        tint = StudioPrism.sculpturalFabContent(dark),
+                        modifier = Modifier.size(19.dp),
                     )
                 }
             }

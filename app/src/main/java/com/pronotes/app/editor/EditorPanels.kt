@@ -118,6 +118,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -138,10 +139,12 @@ import com.pronotes.app.ui.AppPill
 import com.pronotes.app.ui.AppSegmentedControl
 import com.pronotes.app.ui.AppSurface
 import com.pronotes.app.ui.LocalReduceMotion
+import com.pronotes.app.ui.LocalStudioPrismUi
 import com.pronotes.app.ui.ProButtonPalette
 import com.pronotes.app.ui.ProIcon
 import com.pronotes.app.ui.ProIconView
 import com.pronotes.app.ui.ScaleInAnimatedText
+import com.pronotes.app.ui.StudioPrism
 import com.pronotes.app.ui.SurfaceRole
 import com.pronotes.app.ui.appCardShape
 import com.pronotes.app.ui.tactilePressScale
@@ -1332,37 +1335,113 @@ internal fun PagesPanel(vm: EditorViewModel, onJump: (Int) -> Unit, onClose: () 
     var selected by remember(vm) { mutableStateOf(emptySet<String>()) }
     val strings = com.pronotes.app.data.LocalAppStrings.current
     val reduceMotion = LocalReduceMotion.current
+    val studioPrism = LocalStudioPrismUi.current
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.45f
+    val coralTint = StudioPrism.coral(isDark)
+    val bookmarkedCount = vm.pages.count { it.bookmarked }
+    val panelShape = if (studioPrism) RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp) else RoundedCornerShape(0.dp)
     AppSurface(
         role = SurfaceRole.Frost,
-        shape = RoundedCornerShape(0.dp),
+        containerColor = when {
+            studioPrism && isDark -> Color(0xFF131522).copy(alpha = 0.97f)
+            studioPrism -> Color(0xFFFCFCFE).copy(alpha = 0.98f)
+            else -> null
+        },
+        borderColor = when {
+            studioPrism && isDark -> Color.White.copy(alpha = 0.12f)
+            studioPrism -> Color(0xFF151624).copy(alpha = 0.10f)
+            else -> null
+        },
+        shape = panelShape,
         contentPadding = PaddingValues(0.dp),
-        modifier = Modifier.width(204.dp).fillMaxHeight(),
+        modifier = Modifier
+            .width(if (studioPrism) 228.dp else 204.dp)
+            .fillMaxHeight(),
     ) {
         Column {
             Row(
-                Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp, top = 8.dp),
+                Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = if (studioPrism) 16.dp else 14.dp,
+                        end = if (studioPrism) 12.dp else 4.dp,
+                        top = if (studioPrism) 14.dp else 8.dp,
+                        bottom = if (studioPrism) 6.dp else 0.dp,
+                    ),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(if (studioPrism) 6.dp else 0.dp),
             ) {
-                ScaleInAnimatedText(
-                    text = strings.pages,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    modifier = Modifier.weight(1f),
-                )
-                IconButton(onClick = { vm.addPage(atEnd = true) }) { Icon(Icons.Outlined.Add, strings.addPageAtEnd) }
-                IconButton(onClick = onClose) { Icon(Icons.Filled.Close, strings.close) }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    if (studioPrism) {
+                        Text(
+                            "${vm.pages.size} PAGES · $bookmarkedCount PINNED",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 9.5.sp,
+                                letterSpacing = 0.9.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f),
+                            maxLines = 1,
+                        )
+                    }
+                    ScaleInAnimatedText(
+                        text = strings.pages,
+                        style = if (studioPrism) {
+                            MaterialTheme.typography.titleLarge.copy(
+                                fontFamily = FontFamily.Serif,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 20.sp,
+                            )
+                        } else {
+                            MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                        },
+                    )
+                }
+                if (studioPrism) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(StudioPrism.sculpturalFabContainer(isDark))
+                            .border(0.9.dp, StudioPrism.sculpturalFabBorder(isDark), CircleShape)
+                            .clickable(role = Role.Button, onClickLabel = strings.addPageAtEnd) { vm.addPage(atEnd = true) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Outlined.Add,
+                            strings.addPageAtEnd,
+                            tint = StudioPrism.sculpturalFabContent(isDark),
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+                            .clickable(role = Role.Button, onClickLabel = strings.close, onClick = onClose),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Filled.Close, strings.close, modifier = Modifier.size(16.dp))
+                    }
+                } else {
+                    IconButton(onClick = { vm.addPage(atEnd = true) }) { Icon(Icons.Outlined.Add, strings.addPageAtEnd) }
+                    IconButton(onClick = onClose) { Icon(Icons.Filled.Close, strings.close) }
+                }
             }
             AppSegmentedControl(
                 options = listOf(strings.all, strings.bookmarks),
                 selectedIndex = tab,
                 onSelect = { tab = it },
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                modifier = Modifier.padding(horizontal = if (studioPrism) 14.dp else 12.dp, vertical = 6.dp),
             )
             if (!vm.readOnly) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 10.dp, vertical = 2.dp),
+                        .padding(horizontal = if (studioPrism) 14.dp else 10.dp, vertical = 2.dp),
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -1373,10 +1452,25 @@ internal fun PagesPanel(vm: EditorViewModel, onJump: (Int) -> Unit, onClose: () 
                 }
             }
             if (tab == 0 && !vm.readOnly) {
-                androidx.compose.material3.TextButton(onClick = {
-                    selecting = !selecting
-                    selected = emptySet()
-                }) { Text(if (selecting) strings.cancelSelection else strings.selectPages) }
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        selecting = !selecting
+                        selected = emptySet()
+                    },
+                    modifier = Modifier.padding(horizontal = if (studioPrism) 6.dp else 0.dp),
+                ) {
+                    Text(
+                        if (selecting) strings.cancelSelection else strings.selectPages,
+                        style = if (studioPrism) {
+                            MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        } else {
+                            MaterialTheme.typography.labelLarge
+                        },
+                    )
+                }
                 if (selecting && selected.isNotEmpty()) {
                     for (marked in listOf(true, false)) {
                         androidx.compose.material3.TextButton(onClick = {
@@ -1392,8 +1486,8 @@ internal fun PagesPanel(vm: EditorViewModel, onJump: (Int) -> Unit, onClose: () 
                 val reorder = rememberReorderableLazyListState(listState) { from, to -> vm.movePage(from.index, to.index) }
                 LazyColumn(
                     state = listState,
-                    contentPadding = PaddingValues(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    contentPadding = PaddingValues(if (studioPrism) 16.dp else 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (studioPrism) 16.dp else 14.dp),
                 ) {
                     itemsIndexed(vm.pages, key = { _, p -> p.id }) { i, page ->
                         ReorderableItem(reorder, key = page.id) { dragging ->
@@ -1404,10 +1498,40 @@ internal fun PagesPanel(vm: EditorViewModel, onJump: (Int) -> Unit, onClose: () 
                             )
                             if (selecting) {
                                 val checked = page.id in selected
-                                androidx.compose.material3.TextButton(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    onClick = { selected = if (checked) selected - page.id else selected + page.id },
-                                ) { Text((if (checked) "✓  " else "○  ") + "Page " + (i + 1)) }
+                                if (studioPrism) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(
+                                                if (checked) StudioPrism.sculpturalFabContainer(isDark)
+                                                else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f),
+                                            )
+                                            .clickable { selected = if (checked) selected - page.id else selected + page.id }
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Text(
+                                            if (checked) "✓" else "○",
+                                            color = if (checked) StudioPrism.sculpturalFabContent(isDark) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                        Text(
+                                            "PAGE %02d".format(i + 1),
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontFamily = FontFamily.Monospace,
+                                                fontWeight = FontWeight.SemiBold,
+                                            ),
+                                            color = if (checked) StudioPrism.sculpturalFabContent(isDark) else MaterialTheme.colorScheme.onSurface,
+                                        )
+                                    }
+                                } else {
+                                    androidx.compose.material3.TextButton(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        onClick = { selected = if (checked) selected - page.id else selected + page.id },
+                                    ) { Text((if (checked) "✓  " else "○  ") + "Page " + (i + 1)) }
+                                }
                             } else PageThumb(
                                 vm = vm,
                                 i = i,
@@ -1425,24 +1549,59 @@ internal fun PagesPanel(vm: EditorViewModel, onJump: (Int) -> Unit, onClose: () 
                 var renamingPage by remember(vm) { mutableStateOf<Int?>(null) }
                 var renameText by remember(vm) { mutableStateOf("") }
                 if (marks.isEmpty()) {
-                    Text(
-                        "Tap the bookmark icon in the top bar to bookmark pages here.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(16.dp),
-                    )
+                    if (studioPrism) {
+                        Column(
+                            modifier = Modifier
+                                .padding(14.dp)
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.045f))
+                                .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.09f), RoundedCornerShape(20.dp))
+                                .padding(16.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(coralTint.copy(alpha = 0.14f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.Outlined.BookmarkAdd, null, tint = coralTint, modifier = Modifier.size(18.dp))
+                            }
+                            Text(
+                                "No pinned pages",
+                                style = MaterialTheme.typography.titleSmall.copy(fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold),
+                            )
+                            Text(
+                                "Tap the bookmark icon in the top bar to save pages here.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            )
+                        }
+                    } else {
+                        Text(
+                            "Tap the bookmark icon in the top bar to bookmark pages here.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(16.dp),
+                        )
+                    }
                 }
-                LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                LazyColumn(contentPadding = PaddingValues(if (studioPrism) 14.dp else 12.dp), verticalArrangement = Arrangement.spacedBy(if (studioPrism) 12.dp else 10.dp)) {
                     items(marks.size, key = { vm.pages[marks[it]].id }) { k ->
                         val pageIdx = marks[k]
                         val bmPage = vm.pages[pageIdx]
                         val displayTitle = bmPage.bookmarkTitle.ifBlank { "Page ${pageIdx + 1}" }
                         AppCard(
                             onClick = { onJump(pageIdx) },
-                            contentPadding = PaddingValues(8.dp),
+                            shape = RoundedCornerShape(if (studioPrism) 20.dp else 16.dp),
+                            contentPadding = PaddingValues(if (studioPrism) 10.dp else 8.dp),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 PageThumb(vm, pageIdx, bmPage, Modifier, onJump, showLabel = false)
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -1451,15 +1610,30 @@ internal fun PagesPanel(vm: EditorViewModel, onJump: (Int) -> Unit, onClose: () 
                                     Column(Modifier.weight(1f)) {
                                         Text(
                                             displayTitle,
-                                            style = MaterialTheme.typography.labelMedium,
+                                            style = if (studioPrism) {
+                                                MaterialTheme.typography.labelLarge.copy(
+                                                    fontFamily = FontFamily.Serif,
+                                                    fontWeight = FontWeight.Bold,
+                                                )
+                                            } else {
+                                                MaterialTheme.typography.labelMedium
+                                            },
                                             fontWeight = FontWeight.SemiBold,
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
                                         )
-                                        if (bmPage.bookmarkTitle.isNotBlank()) {
+                                        if (bmPage.bookmarkTitle.isNotBlank() || studioPrism) {
                                             Text(
-                                                "Page ${pageIdx + 1}",
-                                                style = MaterialTheme.typography.labelSmall,
+                                                if (studioPrism) "PAGE %02d".format(pageIdx + 1) else "Page ${pageIdx + 1}",
+                                                style = if (studioPrism) {
+                                                    MaterialTheme.typography.labelSmall.copy(
+                                                        fontFamily = FontFamily.Monospace,
+                                                        fontSize = 9.5.sp,
+                                                        letterSpacing = 0.7.sp,
+                                                    )
+                                                } else {
+                                                    MaterialTheme.typography.labelSmall
+                                                },
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
                                         }
@@ -1485,6 +1659,7 @@ internal fun PagesPanel(vm: EditorViewModel, onJump: (Int) -> Unit, onClose: () 
                                             Icon(
                                                 Icons.Filled.Close,
                                                 contentDescription = "Remove bookmark",
+                                                tint = if (studioPrism) coralTint else LocalContentColor.current,
                                                 modifier = Modifier.size(16.dp),
                                             )
                                         }
@@ -1542,17 +1717,32 @@ private fun PageThumb(
 ) {
     val thumb by produceState<Bitmap?>(null, page) { value = vm.thumbnail(i, 220) }
     val reduceMotion = LocalReduceMotion.current
+    val studioPrism = LocalStudioPrismUi.current
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.45f
+    val active = i == vm.pageIndex
+    val thumbShape = RoundedCornerShape(if (studioPrism) 16.dp else 8.dp)
+    val coralTint = StudioPrism.coral(isDark)
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = modifier.fillMaxWidth()) {
         Box(
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(page.width / page.height)
-                .shadow(3.dp, RoundedCornerShape(8.dp))
+                .shadow(if (studioPrism) (if (active) 8.dp else 3.dp) else 3.dp, thumbShape)
+                .clip(thumbShape)
                 .background(Color.White)
                 .border(
-                    if (i == vm.pageIndex) 2.dp else 0.dp,
-                    ProButtonPalette.ElectricBlue,
-                    RoundedCornerShape(8.dp),
+                    width = when {
+                        studioPrism && active -> 2.4.dp
+                        studioPrism -> 1.dp
+                        active -> 2.dp
+                        else -> 0.dp
+                    },
+                    color = when {
+                        studioPrism && active -> StudioPrism.sculpturalFabContainer(isDark)
+                        studioPrism -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
+                        else -> ProButtonPalette.ElectricBlue
+                    },
+                    shape = thumbShape,
                 )
                 .clickable(role = Role.Button, onClickLabel = "Go to page ${i + 1}") { onJump(i) },
         ) {
@@ -1568,22 +1758,73 @@ private fun PageThumb(
                 PdfSkeletonPreviewBox(shimmer = shimmer, modifier = Modifier.fillMaxSize())
             }
             if (page.bookmarked) {
-                ProIconView(
-                    ProIcon.BOOKMARK,
-                    Color(0xFFE34948),
-                    Modifier.align(Alignment.TopEnd).padding(4.dp).size(16.dp),
-                    ink = Color(0xFFE34948),
-                )
+                if (studioPrism) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(end = 10.dp)
+                            .size(width = 11.dp, height = 18.dp)
+                            .clip(RoundedCornerShape(bottomStart = 4.dp, bottomEnd = 4.dp))
+                            .background(coralTint),
+                    )
+                } else {
+                    ProIconView(
+                        ProIcon.BOOKMARK,
+                        Color(0xFFE34948),
+                        Modifier.align(Alignment.TopEnd).padding(4.dp).size(16.dp),
+                        ink = Color(0xFFE34948),
+                    )
+                }
+            }
+            if (studioPrism && showLabel) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(7.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (active) StudioPrism.sculpturalFabContainer(isDark)
+                            else Color(0xFF151624).copy(alpha = 0.72f),
+                        )
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                ) {
+                    Text(
+                        "%02d".format(i + 1),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = if (active) StudioPrism.sculpturalFabContent(isDark) else Color.White,
+                    )
+                }
             }
         }
         if (showLabel) {
-            Text(
-                if (page.bookmarked && page.bookmarkTitle.isNotBlank()) "${i + 1} · ${page.bookmarkTitle}" else "${i + 1}",
-                style = MaterialTheme.typography.labelSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 4.dp),
-            )
+            if (studioPrism) {
+                if (page.bookmarked && page.bookmarkTitle.isNotBlank()) {
+                    Text(
+                        page.bookmarkTitle,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = FontFamily.Serif,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 5.dp),
+                    )
+                }
+            } else {
+                Text(
+                    if (page.bookmarked && page.bookmarkTitle.isNotBlank()) "${i + 1} · ${page.bookmarkTitle}" else "${i + 1}",
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
         }
     }
 }

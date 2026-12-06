@@ -112,6 +112,8 @@ private val StudioSquareGrid: List<List<Int>> = listOf(
 @Composable
 fun Swatch(color: Int, selected: Boolean, size: Int = 26, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     val label = remember(color) { "Colour #" + String.format("%08X", color) }
+    val studioPrism = LocalStudioPrismUi.current
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.45f
     val tileColor = Color(color)
     val lum = tileColor.luminance()
     val innerShape = CircleShape
@@ -119,15 +121,24 @@ fun Swatch(color: Int, selected: Boolean, size: Int = 26, onLongClick: (() -> Un
 
     val innerRimColor = when {
         tileColor.alpha < 0.05f -> MaterialTheme.colorScheme.outline
-        lum > 0.72f -> Color(0xFF14171F).copy(alpha = 0.58f)
-        lum < 0.25f -> Color(0xFFF8FAFC).copy(alpha = 0.65f)
-        else -> Color.White.copy(alpha = 0.28f)
+        lum > 0.72f -> Color(0xFF14171F).copy(alpha = 0.42f)
+        lum < 0.25f -> Color(0xFFF8FAFC).copy(alpha = 0.50f)
+        else -> Color.White.copy(alpha = 0.24f)
     }
     val outerRingColor = if (selected) {
-        when {
-            lum > 0.75f -> Color(0xFF1A84FF)
-            lum < 0.22f -> Color(0xFF60A5FA)
-            else -> MaterialTheme.colorScheme.primary
+        if (studioPrism) {
+            when {
+                tileColor.alpha < 0.05f -> MaterialTheme.colorScheme.onSurface
+                lum > 0.78f && !isDark -> StudioPrism.LightInk
+                lum < 0.16f && isDark -> StudioPrism.DarkInk
+                else -> tileColor
+            }
+        } else {
+            when {
+                lum > 0.75f -> Color(0xFF1A84FF)
+                lum < 0.22f -> Color(0xFF60A5FA)
+                else -> MaterialTheme.colorScheme.primary
+            }
         }
     } else Color.Transparent
 
@@ -136,18 +147,18 @@ fun Swatch(color: Int, selected: Boolean, size: Int = 26, onLongClick: (() -> Un
     Box(
         Modifier
             .craftTouchWave(waveKey)
-            .size(maxOf(size + 8, 34).dp)
+            .size(maxOf(size + if (studioPrism) 10 else 8, if (studioPrism) 35 else 34).dp)
             .semantics { contentDescription = label; this.selected = selected }
             .border(
-                width = if (selected) 2.2.dp else 0.dp,
+                width = if (selected) (if (studioPrism) 2.dp else 2.2.dp) else 0.dp,
                 color = outerRingColor,
                 shape = outerShape,
             )
-            .padding(3.dp)
+            .padding(if (studioPrism) 3.5.dp else 3.dp)
             .clip(innerShape)
             .background(if (tileColor.alpha < 0.05f) MaterialTheme.colorScheme.surfaceVariant else tileColor)
             .border(
-                width = 1.15.dp,
+                width = if (studioPrism) 0.9.dp else 1.15.dp,
                 color = innerRimColor,
                 shape = innerShape,
             )
@@ -157,7 +168,7 @@ fun Swatch(color: Int, selected: Boolean, size: Int = 26, onLongClick: (() -> Un
         if (selected) Icon(
             Icons.Filled.Check,
             null,
-            Modifier.size(if (size <= 20) 13.dp else 16.dp),
+            Modifier.size(if (size <= 20) 12.dp else 15.dp),
             tint = if (tileColor.alpha < 0.05f) MaterialTheme.colorScheme.onSurface else if (lum > 0.45f) Color(0xFF101820) else Color.White,
         )
     }

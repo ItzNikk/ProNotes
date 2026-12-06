@@ -94,6 +94,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.draw.shadow
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
@@ -1923,6 +1924,9 @@ fun LibraryScreen(
                                   onSettings = onSettings,
                                   modifier = Modifier.weight(1f),
                               )
+                              val fabBg = com.pronotes.app.ui.StudioPrism.sculpturalFabContainer(dockDark)
+                              val fabFg = com.pronotes.app.ui.StudioPrism.sculpturalFabContent(dockDark)
+                              val fabRim = com.pronotes.app.ui.StudioPrism.sculpturalFabBorder(dockDark)
                               AppMenuButton(
                                   items = createItems,
                                   contentDescription = appStrings.newAction,
@@ -1935,15 +1939,22 @@ fun LibraryScreen(
                                   Box(
                                       modifier = Modifier
                                           .size(58.dp)
+                                          .shadow(
+                                              elevation = if (dockDark) 10.dp else 14.dp,
+                                              shape = CircleShape,
+                                              ambientColor = Color.Black.copy(alpha = if (dockDark) 0.48f else 0.18f),
+                                              spotColor = Color.Black.copy(alpha = if (dockDark) 0.56f else 0.24f),
+                                          )
                                           .clip(CircleShape)
-                                          .background(com.pronotes.app.ui.StudioPrism.fabGradientBrush(dockDark)),
+                                          .background(fabBg)
+                                          .border(1.dp, fabRim, CircleShape),
                                       contentAlignment = Alignment.Center,
                                   ) {
                                       Icon(
                                           imageVector = Icons.Filled.Add,
                                           contentDescription = appStrings.newAction,
-                                          tint = Color.White,
-                                          modifier = Modifier.size(27.dp),
+                                          tint = fabFg,
+                                          modifier = Modifier.size(25.dp),
                                       )
                                   }
                               }

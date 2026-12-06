@@ -134,12 +134,14 @@ import com.pronotes.app.ui.AppSurface
 import com.pronotes.app.ui.AppToggle
 import com.pronotes.app.ui.ColorEditorDialog
 import com.pronotes.app.ui.LocalReduceEffects
+import com.pronotes.app.ui.LocalStudioPrismUi
 import com.pronotes.app.ui.PenGlyph
 import com.pronotes.app.ui.ProButtonPalette
 import com.pronotes.app.ui.ProIcon
 import com.pronotes.app.ui.ProIconView
 import com.pronotes.app.ui.ScaleInAnimatedText
 import com.pronotes.app.ui.ShapeGlyph
+import com.pronotes.app.ui.StudioPrism
 import com.pronotes.app.ui.SurfaceRole
 import com.pronotes.app.ui.Swatch
 import kotlin.math.roundToInt
@@ -181,19 +183,33 @@ fun ToolPopoverCard(
         if (uri != null) vm.useTapeImage(uri)
     }
     val minimalMono = com.pronotes.app.ui.LocalUiColorScheme.current == com.pronotes.app.data.UiColorScheme.MINIMAL_DARK
+    val studioPrism = LocalStudioPrismUi.current
     val scheme = MaterialTheme.colorScheme
     val cardBg = when {
+        studioPrism && darkUi -> Color(0xFF131522)
+        studioPrism -> Color(0xFFFCFCFE)
         minimalMono && darkUi -> scheme.surfaceContainerLow
         darkUi -> Color(0xFF14171F)
         else -> Color(0xFFFDFDFE)
     }
-    val cardFg = if (darkUi) Color.White else Color(0xFF14171F)
+    val cardFg = when {
+        studioPrism && darkUi -> StudioPrism.DarkInk
+        studioPrism -> StudioPrism.LightInk
+        darkUi -> Color.White
+        else -> Color(0xFF14171F)
+    }
     val borderTint = when {
+        studioPrism && darkUi -> Color.White.copy(alpha = 0.12f)
+        studioPrism -> Color(0xFF151624).copy(alpha = 0.11f)
         minimalMono -> scheme.outlineVariant
         darkUi -> Color.White.copy(alpha = 0.14f)
         else -> Color.Black.copy(alpha = 0.10f)
     }
-    val accentTint = if (minimalMono) scheme.primary else ProButtonPalette.ElectricBlue
+    val accentTint = when {
+        studioPrism -> StudioPrism.periwinkle(darkUi)
+        minimalMono -> scheme.primary
+        else -> ProButtonPalette.ElectricBlue
+    }
     val reduceEffects = LocalReduceEffects.current
     val slideShiftPx = with(LocalDensity.current) { 18.dp.toPx() }
     var cardSize by remember { mutableStateOf(IntSize.Zero) }
@@ -216,7 +232,7 @@ fun ToolPopoverCard(
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
-            .widthIn(min = 260.dp, max = 360.dp)
+            .widthIn(min = 260.dp, max = 368.dp)
             .onSizeChanged { cardSize = it }
             .graphicsLayer {
                 val p = progress.coerceIn(0f, 1.05f)
@@ -252,7 +268,7 @@ fun ToolPopoverCard(
                 } else false
             },
     ) {
-        if (caretSide == PopoverCaretSide.TOP) {
+        if (caretSide == PopoverCaretSide.TOP && !studioPrism) {
             Canvas(Modifier.size(width = 22.dp, height = 9.dp)) {
                 val tri = Path().apply {
                     moveTo(0f, size.height + 1f)
@@ -273,62 +289,103 @@ fun ToolPopoverCard(
             role = SurfaceRole.Popover,
             containerColor = cardBg,
             contentColor = cardFg,
-            shape = RoundedCornerShape(22.dp),
+            shape = RoundedCornerShape(if (studioPrism) 28.dp else 22.dp),
             borderColor = borderTint,
-            shadowElevation = if (reduceEffects) 0.dp else 18.dp,
-            contentPadding = PaddingValues(14.dp),
+            shadowElevation = if (reduceEffects) 0.dp else if (studioPrism) 16.dp else 18.dp,
+            contentPadding = PaddingValues(if (studioPrism) 16.dp else 14.dp),
             modifier = Modifier.fillMaxWidth(),
         ) {
             CompositionLocalProvider(LocalContentColor provides cardFg) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 460.dp)
+                        .heightIn(max = 472.dp)
                         .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (studioPrism) 12.dp else 10.dp),
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(cardFg.copy(alpha = if (darkUi) 0.045f else 0.035f))
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                            .then(
+                                if (studioPrism) {
+                                    Modifier.padding(bottom = 2.dp)
+                                } else {
+                                    Modifier
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(cardFg.copy(alpha = if (darkUi) 0.045f else 0.035f))
+                                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                                },
+                            ),
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(accentTint.copy(alpha = if (darkUi) 0.22f else 0.13f))
-                                .border(1.dp, accentTint.copy(alpha = 0.42f), RoundedCornerShape(12.dp)),
+                                .size(if (studioPrism) 42.dp else 38.dp)
+                                .clip(RoundedCornerShape(if (studioPrism) 15.dp else 12.dp))
+                                .background(
+                                    if (studioPrism) cardFg.copy(alpha = if (darkUi) 0.08f else 0.055f)
+                                    else accentTint.copy(alpha = if (darkUi) 0.22f else 0.13f),
+                                )
+                                .border(
+                                    1.dp,
+                                    if (studioPrism) cardFg.copy(alpha = if (darkUi) 0.14f else 0.10f)
+                                    else accentTint.copy(alpha = 0.42f),
+                                    RoundedCornerShape(if (studioPrism) 15.dp else 12.dp),
+                                ),
                             contentAlignment = Alignment.Center,
                         ) {
                             ProIconView(
                                 com.pronotes.app.ui.iconFor(tool),
-                                accentTint,
-                                Modifier.size(19.dp),
+                                if (studioPrism) cardFg else accentTint,
+                                Modifier.size(if (studioPrism) 20.dp else 19.dp),
                                 ink = Color(vm.styleFor(tool)?.color ?: vm.penStyle.color),
                             )
                         }
-                        Spacer(Modifier.width(10.dp))
+                        Spacer(Modifier.width(11.dp))
                         Column(Modifier.weight(1f)) {
                             ScaleInAnimatedText(
                                 text = if (tool == Tool.PEN) vm.penType.label else toolDisplayName(tool),
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                style = if (studioPrism) {
+                                    MaterialTheme.typography.titleMedium.copy(
+                                        fontFamily = FontFamily.Serif,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 19.sp,
+                                    )
+                                } else {
+                                    MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                                },
                                 color = cardFg,
                             )
                             Text(
-                                text = "Tool preset & behavior",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = cardFg.copy(alpha = 0.58f),
+                                text = if (studioPrism) "TOOL STUDIO · PRESET" else "Tool preset & behavior",
+                                style = if (studioPrism) {
+                                    MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 9.5.sp,
+                                        letterSpacing = 1.0.sp,
+                                    )
+                                } else {
+                                    MaterialTheme.typography.labelSmall
+                                },
+                                color = cardFg.copy(alpha = 0.56f),
                             )
                         }
                         val saveDefaultCtx = LocalContext.current
                         val currentToolTitle = toolDisplayName(tool)
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(accentTint.copy(alpha = if (darkUi) 0.18f else 0.12f))
+                                .clip(CircleShape)
+                                .background(
+                                    if (studioPrism) cardFg.copy(alpha = if (darkUi) 0.08f else 0.055f)
+                                    else accentTint.copy(alpha = if (darkUi) 0.18f else 0.12f),
+                                )
+                                .then(
+                                    if (studioPrism) {
+                                        Modifier.border(0.85.dp, cardFg.copy(alpha = 0.14f), CircleShape)
+                                    } else {
+                                        Modifier
+                                    },
+                                )
                                 .clickable {
                                     vm.notebookSettings.update { cur ->
                                         val nextTd = when (tool) {
@@ -344,10 +401,18 @@ fun ToolPopoverCard(
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
-                                text = "Set default",
-                                style = MaterialTheme.typography.labelSmall,
+                                text = if (studioPrism) "DEFAULT" else "Set default",
+                                style = if (studioPrism) {
+                                    MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 10.sp,
+                                        letterSpacing = 0.6.sp,
+                                    )
+                                } else {
+                                    MaterialTheme.typography.labelSmall
+                                },
                                 fontWeight = FontWeight.SemiBold,
-                                color = accentTint,
+                                color = if (studioPrism) cardFg.copy(alpha = 0.85f) else accentTint,
                             )
                         }
                         Spacer(Modifier.width(6.dp))
@@ -355,12 +420,12 @@ fun ToolPopoverCard(
                             modifier = Modifier
                                 .size(34.dp)
                                 .clip(CircleShape)
-                                .background(cardFg.copy(alpha = 0.07f))
+                                .background(cardFg.copy(alpha = if (studioPrism) 0.06f else 0.07f))
                                 .focusable()
                                 .clickable(role = Role.Button, onClickLabel = "Close settings sheet", onClick = onDismiss),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(Icons.Filled.Close, contentDescription = "Close", tint = cardFg.copy(alpha = 0.80f), modifier = Modifier.size(16.dp))
+                            Icon(Icons.Filled.Close, contentDescription = "Close", tint = cardFg.copy(alpha = 0.78f), modifier = Modifier.size(16.dp))
                         }
                     }
 
@@ -426,7 +491,7 @@ fun ToolPopoverCard(
                 }
             }
         }
-        if (caretSide == PopoverCaretSide.BOTTOM) {
+        if (caretSide == PopoverCaretSide.BOTTOM && !studioPrism) {
             Canvas(Modifier.size(width = 22.dp, height = 9.dp)) {
                 val tri = Path().apply {
                     moveTo(0f, -1f)
@@ -459,21 +524,25 @@ private fun SheetSegments(options: List<String>, selected: Int, onPick: (Int) ->
 @Composable
 private fun StrokePreview(color: Color, width: Float, taper: Boolean, darkUi: Boolean) {
     val minimalMono = com.pronotes.app.ui.LocalUiColorScheme.current == com.pronotes.app.data.UiColorScheme.MINIMAL_DARK
+    val studioPrism = LocalStudioPrismUi.current
     val boxBg = when {
+        studioPrism && darkUi -> Color(0xFF1A1D2E)
+        studioPrism -> Color(0xFFF5F4FA)
         minimalMono && darkUi -> Color(0xFF141418)
         darkUi -> Color(0xFF1D202A)
         else -> Color(0xFFF2F3F7)
     }
-    val gridDot = if (darkUi) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.07f)
+    val gridDot = if (darkUi) Color.White.copy(alpha = if (studioPrism) 0.11f else 0.08f) else Color.Black.copy(alpha = if (studioPrism) 0.08f else 0.07f)
+    val previewShape = RoundedCornerShape(if (studioPrism) 22.dp else 16.dp)
     Box(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(previewShape)
             .background(boxBg)
-            .border(1.dp, if (darkUi) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f), RoundedCornerShape(16.dp))
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .border(1.dp, if (darkUi) Color.White.copy(alpha = if (studioPrism) 0.10f else 0.08f) else Color.Black.copy(alpha = if (studioPrism) 0.07f else 0.06f), previewShape)
+            .padding(horizontal = 12.dp, vertical = if (studioPrism) 10.dp else 8.dp),
     ) {
-        Canvas(Modifier.fillMaxWidth().height(60.dp)) {
+        Canvas(Modifier.fillMaxWidth().height(if (studioPrism) 64.dp else 60.dp)) {
             val step = 14.dp.toPx()
             var gx = step * 0.5f
             while (gx < size.width) {
@@ -494,6 +563,18 @@ private fun StrokePreview(color: Color, width: Float, taper: Boolean, darkUi: Bo
                 }
             }
             drawPath(path, color, style = Stroke(width, cap = StrokeCap.Round))
+        }
+        if (studioPrism) {
+            Text(
+                text = "LIVE INK",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    letterSpacing = 1.0.sp,
+                ),
+                color = if (darkUi) Color.White.copy(alpha = 0.42f) else Color(0xFF151624).copy(alpha = 0.40f),
+                modifier = Modifier.align(Alignment.TopStart),
+            )
         }
     }
 }
@@ -581,12 +662,33 @@ private fun PenCardContent(vm: EditorViewModel, darkUi: Boolean, fgColor: Color)
     var savingPreset by remember { mutableStateOf(false) }
     var renamingPreset by remember { mutableStateOf<PenPreset?>(null) }
 
+    val studioPrism = LocalStudioPrismUi.current
     val strings = com.pronotes.app.data.LocalAppStrings.current
     var section by remember { mutableStateOf(0) }
     SheetSegments(listOf(strings.brush, strings.writing, strings.presets, strings.stylus), section) { section = it }
-    val tileBg = if (darkUi) Color(0xFF2C2C2C) else MaterialTheme.colorScheme.primaryContainer
-    val tileIdleBg = if (darkUi) Color(0xFF232326) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-    val mutedFg = fgColor.copy(alpha = 0.68f)
+    val tileBg = when {
+        studioPrism && darkUi -> Color(0xFF23273D)
+        studioPrism -> Color(0xFFF0EEF8)
+        darkUi -> Color(0xFF2C2C2C)
+        else -> MaterialTheme.colorScheme.primaryContainer
+    }
+    val tileIdleBg = when {
+        studioPrism && darkUi -> Color(0xFF1A1D2E)
+        studioPrism -> Color(0xFFF6F5FB)
+        darkUi -> Color(0xFF232326)
+        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+    }
+    val mutedFg = fgColor.copy(alpha = 0.62f)
+    val eyebrowStyle = if (studioPrism) {
+        MaterialTheme.typography.labelSmall.copy(
+            fontFamily = FontFamily.Monospace,
+            fontSize = 10.sp,
+            letterSpacing = 1.1.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+    } else {
+        MaterialTheme.typography.labelSmall
+    }
 
     if (section == 3) {
         AppCard(
@@ -769,28 +871,60 @@ private fun PenCardContent(vm: EditorViewModel, darkUi: Boolean, fgColor: Color)
         darkUi,
     )
 
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         PenType.entries.forEach { type ->
             val sel = vm.penType == type
-            Column(
+            val penCardShape = RoundedCornerShape(if (studioPrism) 18.dp else 14.dp)
+            Box(
                 Modifier
-                    .width(76.dp)
+                    .width(if (studioPrism) 78.dp else 76.dp)
                     .defaultMinSize(minHeight = 48.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(if (sel) tileBg else tileIdleBg)
-                    .border(if (sel) 1.5.dp else 0.dp, if (sel) ProButtonPalette.ElectricBlue else Color.Transparent, RoundedCornerShape(14.dp))
+                    .clip(penCardShape)
+                    .background(
+                        when {
+                            studioPrism && sel -> StudioPrism.sculpturalFabContainer(darkUi)
+                            sel -> tileBg
+                            else -> tileIdleBg
+                        },
+                    )
+                    .border(
+                        width = if (sel) 1.5.dp else if (studioPrism) 0.9.dp else 0.dp,
+                        color = when {
+                            studioPrism && sel -> StudioPrism.sculpturalFabBorder(darkUi)
+                            studioPrism -> fgColor.copy(alpha = if (darkUi) 0.10f else 0.08f)
+                            sel -> ProButtonPalette.ElectricBlue
+                            else -> Color.Transparent
+                        },
+                        shape = penCardShape,
+                    )
                     .clickable(role = Role.RadioButton, onClickLabel = type.label) { vm.penType = type }
-                    .padding(vertical = 6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                    .padding(vertical = if (studioPrism) 9.dp else 6.dp),
+                contentAlignment = Alignment.Center,
             ) {
-                PenGlyph(type, fgColor, Color(style.color), Modifier.size(28.dp))
-                Spacer(Modifier.height(4.dp))
-                Text(type.label, style = MaterialTheme.typography.labelSmall, color = fgColor, maxLines = 1)
+                val tileFg = if (studioPrism && sel) StudioPrism.sculpturalFabContent(darkUi) else fgColor
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    PenGlyph(type, tileFg, Color(style.color), Modifier.size(28.dp))
+                    Spacer(Modifier.height(5.dp))
+                    Text(
+                        type.label,
+                        style = if (studioPrism) {
+                            MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.sp,
+                                fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
+                            )
+                        } else {
+                            MaterialTheme.typography.labelSmall
+                        },
+                        color = tileFg,
+                        maxLines = 1,
+                    )
+                }
             }
         }
     }
 
-    Text(strings.color.uppercase(), style = MaterialTheme.typography.labelSmall, color = mutedFg)
+    Text(strings.color.uppercase(), style = eyebrowStyle, color = mutedFg)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         StyleOptions(vm, Tool.PEN, style, fgColor, darkUi, vertical = false)
     }
@@ -804,7 +938,7 @@ private fun PenCardContent(vm: EditorViewModel, darkUi: Boolean, fgColor: Color)
     SheetSliderRow(strings.opacity, "%.0f%%".format(s.toolDefaults.penOpacity * 100), s.toolDefaults.penOpacity, 0.15f..1f) { v ->
         store.update { it.copy(toolDefaults = it.toolDefaults.copy(penOpacity = v)) }
     }
-    Text("STROKE STYLE", style = MaterialTheme.typography.labelSmall, color = mutedFg)
+    Text("STROKE STYLE", style = eyebrowStyle, color = mutedFg)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         listOf("solid" to "Solid", "dashed" to "Dashed", "dotted" to "Dotted").forEach { (key, label) ->
             AppChip(
@@ -911,23 +1045,38 @@ private fun PenCardContent(vm: EditorViewModel, darkUi: Boolean, fgColor: Color)
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun PresetChip(p: PenPreset, fgColor: Color, onClick: () -> Unit, onRename: () -> Unit, onRemove: () -> Unit) {
+    val studioPrism = LocalStudioPrismUi.current
     var menu by remember { mutableStateOf(false) }
     Box {
         Row(
             Modifier
                 .defaultMinSize(minHeight = 40.dp)
                 .clip(CircleShape)
-                .border(1.dp, fgColor.copy(alpha = 0.22f), CircleShape)
+                .then(
+                    if (studioPrism) Modifier.background(fgColor.copy(alpha = 0.055f))
+                    else Modifier,
+                )
+                .border(1.dp, fgColor.copy(alpha = if (studioPrism) 0.14f else 0.22f), CircleShape)
                 .combinedClickable(onClick = onClick, onLongClick = { menu = true })
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             PenGlyph(runCatching { PenType.valueOf(p.type) }.getOrDefault(PenType.FOUNTAIN), fgColor, Color(p.color), Modifier.size(18.dp))
-            Spacer(Modifier.width(4.dp))
+            Spacer(Modifier.width(5.dp))
             Box(Modifier.size(width = 16.dp, height = (p.size / 2f).coerceIn(2f, 8f).dp).clip(CircleShape).background(Color(p.color)))
             if (p.name.isNotBlank()) {
-                Spacer(Modifier.width(5.dp))
-                Text(p.name, style = MaterialTheme.typography.labelSmall, color = fgColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    p.name,
+                    style = if (studioPrism) {
+                        MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold)
+                    } else {
+                        MaterialTheme.typography.labelSmall
+                    },
+                    color = fgColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
         AppContextMenu(
@@ -1040,21 +1189,31 @@ private fun EraserCardContent(vm: EditorViewModel) {
     val ef = s.eraserFilter
     val inkPlusHlSelected = !s.eraseHighlighterOnly && ef.ink && ef.highlighter && !ef.shapes && !ef.text && !ef.stickyAndTape && !ef.tablesAndCharts && !ef.images
     val everythingSelected = !s.eraseHighlighterOnly && ef.ink && ef.highlighter && ef.shapes && ef.text && ef.stickyAndTape && ef.tablesAndCharts && ef.images
+    val studioPrism = LocalStudioPrismUi.current
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.45f
     Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = fgColor.copy(alpha = 0.05f),
-        border = BorderStroke(1.dp, fgColor.copy(alpha = 0.10f)),
+        shape = RoundedCornerShape(if (studioPrism) 22.dp else 14.dp),
+        color = fgColor.copy(alpha = if (studioPrism) 0.04f else 0.05f),
+        border = BorderStroke(1.dp, fgColor.copy(alpha = if (studioPrism) 0.11f else 0.10f)),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
-            modifier = Modifier.padding(10.dp),
+            modifier = Modifier.padding(if (studioPrism) 12.dp else 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
                 "WHAT THE ERASER ERASES",
-                style = MaterialTheme.typography.labelSmall,
+                style = if (studioPrism) {
+                    MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.sp,
+                        letterSpacing = 1.1.sp,
+                    )
+                } else {
+                    MaterialTheme.typography.labelSmall
+                },
                 fontWeight = FontWeight.Bold,
-                color = fgColor.copy(alpha = 0.78f),
+                color = fgColor.copy(alpha = 0.72f),
             )
             // Quick presets
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
@@ -1163,32 +1322,54 @@ private fun EraserCardContent(vm: EditorViewModel) {
             },
         )
     }
+    val clearTint = if (studioPrism) StudioPrism.coral(isDark) else Color(0xFFF28B82)
+    val clearShape = RoundedCornerShape(if (studioPrism) 16.dp else 12.dp)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
         Row(
             Modifier
                 .weight(1f)
-                .defaultMinSize(minHeight = 48.dp)
-                .clip(RoundedCornerShape(12.dp))
+                .defaultMinSize(minHeight = 46.dp)
+                .clip(clearShape)
+                .then(
+                    if (studioPrism) {
+                        Modifier
+                            .background(clearTint.copy(alpha = if (isDark) 0.14f else 0.09f))
+                            .border(0.9.dp, clearTint.copy(alpha = 0.30f), clearShape)
+                    } else {
+                        Modifier
+                    },
+                )
                 .clickable(role = Role.Button, onClickLabel = "${strings.clear} ${strings.toolPen}") { confirmClearMode = "ink" }
-                .padding(horizontal = 8.dp, vertical = 10.dp),
+                .padding(horizontal = 10.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
         ) {
-            Icon(Icons.Outlined.CleaningServices, contentDescription = null, Modifier.size(16.dp), tint = Color(0xFFF28B82))
+            Icon(Icons.Outlined.CleaningServices, contentDescription = null, Modifier.size(16.dp), tint = clearTint)
             Spacer(Modifier.width(6.dp))
-            Text("${strings.clear} ${strings.toolPen}", style = MaterialTheme.typography.labelMedium, color = Color(0xFFF28B82))
+            Text("${strings.clear} ${strings.toolPen}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = clearTint)
         }
         Row(
             Modifier
                 .weight(1f)
-                .defaultMinSize(minHeight = 48.dp)
-                .clip(RoundedCornerShape(12.dp))
+                .defaultMinSize(minHeight = 46.dp)
+                .clip(clearShape)
+                .then(
+                    if (studioPrism) {
+                        Modifier
+                            .background(clearTint.copy(alpha = if (isDark) 0.14f else 0.09f))
+                            .border(0.9.dp, clearTint.copy(alpha = 0.30f), clearShape)
+                    } else {
+                        Modifier
+                    },
+                )
                 .clickable(role = Role.Button, onClickLabel = "${strings.clear} ${strings.all}") { confirmClearMode = "all" }
-                .padding(horizontal = 8.dp, vertical = 10.dp),
+                .padding(horizontal = 10.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
         ) {
-            Icon(Icons.Outlined.Delete, contentDescription = null, Modifier.size(16.dp), tint = Color(0xFFF28B82))
+            Icon(Icons.Outlined.Delete, contentDescription = null, Modifier.size(16.dp), tint = clearTint)
             Spacer(Modifier.width(6.dp))
-            Text("${strings.clear} ${strings.all}", style = MaterialTheme.typography.labelMedium, color = Color(0xFFF28B82))
+            Text("${strings.clear} ${strings.all}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = clearTint)
         }
     }
 }
@@ -1771,6 +1952,7 @@ private fun ColorPalettePresetsStrip(
     var savingDialog by remember { mutableStateOf(false) }
     var menuForId by remember { mutableStateOf<String?>(null) }
 
+    val studioPrism = LocalStudioPrismUi.current
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1778,15 +1960,33 @@ private fun ColorPalettePresetsStrip(
         ) {
             Text(
                 "COLOUR PRESETS",
-                style = MaterialTheme.typography.labelSmall,
-                color = fgColor.copy(alpha = 0.68f),
+                style = if (studioPrism) {
+                    MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.sp,
+                        letterSpacing = 1.1.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                } else {
+                    MaterialTheme.typography.labelSmall
+                },
+                color = fgColor.copy(alpha = 0.62f),
                 modifier = Modifier.weight(1f),
             )
             TextButton(
                 onClick = { savingDialog = true },
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
             ) {
-                Text("+ Save current", style = MaterialTheme.typography.labelSmall, color = ProButtonPalette.ElectricBlue, fontWeight = FontWeight.SemiBold)
+                Text(
+                    if (studioPrism) "+ SAVE" else "+ Save current",
+                    style = if (studioPrism) {
+                        MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace, fontSize = 10.sp)
+                    } else {
+                        MaterialTheme.typography.labelSmall
+                    },
+                    color = if (studioPrism) StudioPrism.berry(darkUi) else ProButtonPalette.ElectricBlue,
+                    fontWeight = FontWeight.SemiBold,
+                )
             }
         }
         Row(
@@ -1797,37 +1997,47 @@ private fun ColorPalettePresetsStrip(
         ) {
             presets.forEach { preset ->
                 val isActive = style.colors == preset.colors
+                val cardShape = RoundedCornerShape(if (studioPrism) 18.dp else 12.dp)
                 val cardBg = when {
+                    studioPrism && isActive -> StudioPrism.sculpturalFabContainer(darkUi)
+                    studioPrism && darkUi -> Color(0xFF1A1D2E)
+                    studioPrism -> Color(0xFFF5F4FA)
                     isActive -> ProButtonPalette.ElectricBlue.copy(alpha = if (darkUi) 0.22f else 0.12f)
                     darkUi -> Color(0xFF232326)
                     else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
                 }
-                val cardBorder = if (isActive) ProButtonPalette.ElectricBlue else fgColor.copy(alpha = 0.14f)
+                val cardBorder = when {
+                    studioPrism && isActive -> StudioPrism.sculpturalFabBorder(darkUi)
+                    studioPrism -> fgColor.copy(alpha = 0.11f)
+                    isActive -> ProButtonPalette.ElectricBlue
+                    else -> fgColor.copy(alpha = 0.14f)
+                }
+                val labelColor = if (studioPrism && isActive) StudioPrism.sculpturalFabContent(darkUi) else fgColor
                 Box {
                     Column(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(cardShape)
                             .background(cardBg)
-                            .border(if (isActive) 1.4.dp else 1.dp, cardBorder, RoundedCornerShape(12.dp))
+                            .border(if (isActive) 1.4.dp else 0.9.dp, cardBorder, cardShape)
                             .combinedClickable(
                                 onClick = { vm.applyColorPalettePreset(tool, preset) },
                                 onLongClick = if (!preset.builtIn) ({ menuForId = preset.id }) else null,
                             )
-                            .padding(horizontal = 10.dp, vertical = 7.dp),
-                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                            .padding(horizontal = if (studioPrism) 12.dp else 10.dp, vertical = if (studioPrism) 9.dp else 7.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Text(
                             preset.name,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
-                            color = fgColor,
+                            color = labelColor,
                             maxLines = 1,
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             preset.colors.take(6).forEach { col ->
                                 Box(
                                     Modifier
-                                        .size(11.dp)
+                                        .size(if (studioPrism) 12.dp else 11.dp)
                                         .clip(CircleShape)
                                         .background(Color(col))
                                         .border(0.7.dp, Color.Black.copy(alpha = 0.22f), CircleShape),

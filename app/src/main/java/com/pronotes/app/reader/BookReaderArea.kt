@@ -1712,134 +1712,274 @@ fun BookReaderScreen(
                 .padding(horizontal = 12.dp, vertical = 8.dp),
         ) {
             val studioPrismReader = com.pronotes.app.ui.LocalStudioPrismUi.current
+            val topShape = if (studioPrismReader) RoundedCornerShape(26.dp) else readerBarShape
+            val topPct = (((currentPage + 1).toFloat() / totalPages) * 100f).roundToInt().coerceIn(1, 100)
             AppSurface(
                 role = SurfaceRole.Chrome,
-                containerColor = theme.chromeBg.copy(alpha = if (readerLiveBlur) 0.90f else 0.97f),
+                containerColor = theme.chromeBg.copy(alpha = if (readerLiveBlur) 0.92f else 0.97f),
                 contentColor = theme.inkText,
                 borderColor = when {
-                    studioPrismReader -> null
+                    studioPrismReader -> theme.inkText.copy(alpha = if (theme.isDark) 0.14f else 0.10f)
                     theme.isDark -> Color.Black
                     else -> theme.mutedText.copy(alpha = 0.22f)
                 },
-                shape = readerBarShape,
-                shadowElevation = 8.dp,
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                shape = topShape,
+                shadowElevation = if (studioPrismReader) 12.dp else 8.dp,
+                contentPadding = PaddingValues(horizontal = if (studioPrismReader) 12.dp else 10.dp, vertical = if (studioPrismReader) 8.dp else 6.dp),
                 modifier = Modifier
                     .craftElement("Reader header", isContainer = true)
                     .fillMaxWidth()
-                    .clip(readerBarShape)
+                    .clip(topShape)
                     .then(
                         if (readerLiveBlur) {
                             Modifier.hazeEffect(state = readerHazeState, style = HazeMaterials.regular(theme.chromeBg))
                         } else Modifier,
                     ),
             ) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    com.pronotes.app.ui.WorkbenchButton()
-                    IconButton(
-                        onClick = onBack,
-                        modifier = Modifier.craftElement("Reader back").defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                if (studioPrismReader) {
+                    val coralTint = com.pronotes.app.ui.StudioPrism.coral(theme.isDark)
+                    val isBookmarked = pages.getOrNull(currentPage)?.bookmarked == true
+                    val chipBg = theme.inkText.copy(alpha = if (theme.isDark) 0.08f else 0.055f)
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to shelf", tint = theme.inkText)
-                    }
-                    Column(Modifier.weight(1f).craftElement("Book title")) {
-                        Text(
-                            bookTitle,
-                            style = MaterialTheme.typography.titleSmall.copy(
-                                fontFamily = FontFamily.Serif,
-                                fontWeight = FontWeight.Bold,
-                            ),
-                            color = theme.inkText,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    if (zoom > 1.05f) {
-                        TextButton(
-                            onClick = { zoom = 1f; pan = Offset.Zero },
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        com.pronotes.app.ui.WorkbenchButton()
+                        Box(
+                            modifier = Modifier
+                                .craftElement("Reader back")
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(chipBg)
+                                .clickable(onClick = onBack),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to shelf", tint = theme.inkText, modifier = Modifier.size(19.dp))
+                        }
+                        Column(
+                            Modifier
+                                .weight(1f)
+                                .padding(horizontal = 4.dp)
+                                .craftElement("Book title"),
+                            verticalArrangement = Arrangement.spacedBy(1.dp),
                         ) {
                             Text(
-                                "${(zoom * 100).roundToInt()}% ✕",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = theme.accent,
+                                bookTitle,
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontFamily = FontFamily.Serif,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 15.5.sp,
+                                ),
+                                color = theme.inkText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                "P.%02d / %02d · %d%%".format(currentPage + 1, totalPages, topPct),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 9.5.sp,
+                                    letterSpacing = 0.7.sp,
+                                    fontFeatureSettings = "tnum",
+                                ),
+                                color = theme.mutedText,
+                                maxLines = 1,
+                            )
+                        }
+                        if (zoom > 1.05f) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(theme.inkText)
+                                    .clickable { zoom = 1f; pan = Offset.Zero }
+                                    .padding(horizontal = 9.dp, vertical = 5.dp),
+                            ) {
+                                Text(
+                                    "${(zoom * 100).roundToInt()}% ✕",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                    ),
+                                    color = theme.chromeBg,
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .craftElement("Reader read aloud")
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(chipBg)
+                                .clickable { startBookReadAloud(currentPage) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Outlined.RecordVoiceOver, contentDescription = "Read book aloud", tint = theme.inkText, modifier = Modifier.size(18.dp))
+                        }
+                        Box(
+                            modifier = Modifier
+                                .craftElement("Reader search")
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(chipBg)
+                                .clickable { showSearchSheet = true },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Outlined.Search, contentDescription = stringResource(R.string.reader_search), tint = theme.inkText, modifier = Modifier.size(18.dp))
+                        }
+                        Box(
+                            modifier = Modifier
+                                .craftElement("Reader contents")
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(chipBg)
+                                .clickable { showContentsSheet = true },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Outlined.GridView, contentDescription = stringResource(R.string.reader_contents), tint = theme.inkText, modifier = Modifier.size(18.dp))
+                        }
+                        Box(
+                            modifier = Modifier
+                                .craftElement("Reader display")
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(chipBg)
+                                .clickable { showDisplaySheet = true },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Outlined.TextFields, contentDescription = stringResource(R.string.reader_display_settings), tint = theme.inkText, modifier = Modifier.size(18.dp))
+                        }
+                        Box(
+                            modifier = Modifier
+                                .craftElement("Reader bookmark")
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(if (isBookmarked) coralTint.copy(alpha = if (theme.isDark) 0.24f else 0.15f) else chipBg)
+                                .then(
+                                    if (isBookmarked) Modifier.border(1.dp, coralTint.copy(alpha = 0.45f), CircleShape) else Modifier,
+                                )
+                                .clickable { toggleBookmarkAt(currentPage) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                if (isBookmarked) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder,
+                                contentDescription = stringResource(
+                                    if (isBookmarked) R.string.reader_bookmark_remove else R.string.reader_bookmark_add,
+                                ),
+                                tint = if (isBookmarked) coralTint else theme.inkText,
+                                modifier = Modifier.size(18.dp),
                             )
                         }
                     }
-                    IconButton(
-                        onClick = { startBookReadAloud(currentPage) },
-                        modifier = Modifier.craftElement("Reader read aloud").defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                } else {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Icon(Icons.Outlined.RecordVoiceOver, contentDescription = "Read book aloud", tint = theme.inkText)
-                    }
-                    IconButton(
-                        onClick = { showSearchSheet = true },
-                        modifier = Modifier.craftElement("Reader search").defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                    ) {
-                        Icon(Icons.Outlined.Search, contentDescription = stringResource(R.string.reader_search), tint = theme.inkText)
-                    }
-                    IconButton(
-                        onClick = { showContentsSheet = true },
-                        modifier = Modifier.craftElement("Reader contents").defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                    ) {
-                        Icon(Icons.Outlined.GridView, contentDescription = stringResource(R.string.reader_contents), tint = theme.inkText)
-                    }
-                    val quickModeIcon = when (theme) {
-                        BookTheme.PAPER -> Icons.Outlined.LightMode
-                        BookTheme.WARM_IVORY, BookTheme.SEPIA, BookTheme.FOREST_SAGE -> Icons.Outlined.WbTwilight
-                        BookTheme.NIGHT, BookTheme.AMOLED_BLACK -> Icons.Outlined.DarkMode
-                    }
-                    val quickModeTint = when (theme) {
-                        BookTheme.PAPER -> theme.inkText
-                        BookTheme.WARM_IVORY, BookTheme.SEPIA, BookTheme.FOREST_SAGE -> Color(0xFFB45309)
-                        BookTheme.NIGHT, BookTheme.AMOLED_BLACK -> Color(0xFF93C5FD)
-                    }
-                    IconButton(
-                        onClick = {
-                            val nextTheme = when (theme) {
-                                BookTheme.PAPER -> BookTheme.SEPIA
-                                BookTheme.WARM_IVORY, BookTheme.SEPIA, BookTheme.FOREST_SAGE -> BookTheme.NIGHT
-                                BookTheme.NIGHT, BookTheme.AMOLED_BLACK -> BookTheme.PAPER
+                        com.pronotes.app.ui.WorkbenchButton()
+                        IconButton(
+                            onClick = onBack,
+                            modifier = Modifier.craftElement("Reader back").defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to shelf", tint = theme.inkText)
+                        }
+                        Column(Modifier.weight(1f).craftElement("Book title")) {
+                            Text(
+                                bookTitle,
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontFamily = FontFamily.Serif,
+                                    fontWeight = FontWeight.Bold,
+                                ),
+                                color = theme.inkText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (zoom > 1.05f) {
+                            TextButton(
+                                onClick = { zoom = 1f; pan = Offset.Zero },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            ) {
+                                Text(
+                                    "${(zoom * 100).roundToInt()}% ✕",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = theme.accent,
+                                )
                             }
-                            theme = nextTheme
-                            val syncedMode = when (nextTheme) {
-                                BookTheme.NIGHT, BookTheme.AMOLED_BLACK -> com.pronotes.app.data.PdfDisplayMode.DARK
-                                BookTheme.SEPIA, BookTheme.WARM_IVORY, BookTheme.FOREST_SAGE -> com.pronotes.app.data.PdfDisplayMode.WARM
-                                BookTheme.PAPER -> com.pronotes.app.data.PdfDisplayMode.LIGHT
-                            }
-                            store.update { it.copy(pdfDisplayMode = syncedMode, darkPdf = syncedMode == com.pronotes.app.data.PdfDisplayMode.DARK) }
-                        },
-                        modifier = Modifier.craftElement("Reader quick theme").defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                    ) {
-                        Icon(
-                            quickModeIcon,
-                            contentDescription = "Quick switch Light, Warm, or Dark mode",
-                            tint = quickModeTint,
-                        )
-                    }
-                    IconButton(
-                        onClick = { showDisplaySheet = true },
-                        modifier = Modifier.craftElement("Reader display").defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                    ) {
-                        Icon(Icons.Outlined.TextFields, contentDescription = stringResource(R.string.reader_display_settings), tint = theme.inkText)
-                    }
-                    val isBookmarked = pages.getOrNull(currentPage)?.bookmarked == true
-                    IconButton(
-                        onClick = { toggleBookmarkAt(currentPage) },
-                        modifier = Modifier.craftElement("Reader bookmark").defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                    ) {
-                        Icon(
-                            if (isBookmarked) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder,
-                            contentDescription = stringResource(
-                                if (isBookmarked) R.string.reader_bookmark_remove else R.string.reader_bookmark_add,
-                            ),
-                            tint = if (isBookmarked) theme.accent else theme.mutedText,
-                        )
+                        }
+                        IconButton(
+                            onClick = { startBookReadAloud(currentPage) },
+                            modifier = Modifier.craftElement("Reader read aloud").defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
+                            Icon(Icons.Outlined.RecordVoiceOver, contentDescription = "Read book aloud", tint = theme.inkText)
+                        }
+                        IconButton(
+                            onClick = { showSearchSheet = true },
+                            modifier = Modifier.craftElement("Reader search").defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
+                            Icon(Icons.Outlined.Search, contentDescription = stringResource(R.string.reader_search), tint = theme.inkText)
+                        }
+                        IconButton(
+                            onClick = { showContentsSheet = true },
+                            modifier = Modifier.craftElement("Reader contents").defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
+                            Icon(Icons.Outlined.GridView, contentDescription = stringResource(R.string.reader_contents), tint = theme.inkText)
+                        }
+                        val quickModeIcon = when (theme) {
+                            BookTheme.PAPER -> Icons.Outlined.LightMode
+                            BookTheme.WARM_IVORY, BookTheme.SEPIA, BookTheme.FOREST_SAGE -> Icons.Outlined.WbTwilight
+                            BookTheme.NIGHT, BookTheme.AMOLED_BLACK -> Icons.Outlined.DarkMode
+                        }
+                        val quickModeTint = when (theme) {
+                            BookTheme.PAPER -> theme.inkText
+                            BookTheme.WARM_IVORY, BookTheme.SEPIA, BookTheme.FOREST_SAGE -> Color(0xFFB45309)
+                            BookTheme.NIGHT, BookTheme.AMOLED_BLACK -> Color(0xFF93C5FD)
+                        }
+                        IconButton(
+                            onClick = {
+                                val nextTheme = when (theme) {
+                                    BookTheme.PAPER -> BookTheme.SEPIA
+                                    BookTheme.WARM_IVORY, BookTheme.SEPIA, BookTheme.FOREST_SAGE -> BookTheme.NIGHT
+                                    BookTheme.NIGHT, BookTheme.AMOLED_BLACK -> BookTheme.PAPER
+                                }
+                                theme = nextTheme
+                                val syncedMode = when (nextTheme) {
+                                    BookTheme.NIGHT, BookTheme.AMOLED_BLACK -> com.pronotes.app.data.PdfDisplayMode.DARK
+                                    BookTheme.SEPIA, BookTheme.WARM_IVORY, BookTheme.FOREST_SAGE -> com.pronotes.app.data.PdfDisplayMode.WARM
+                                    BookTheme.PAPER -> com.pronotes.app.data.PdfDisplayMode.LIGHT
+                                }
+                                store.update { it.copy(pdfDisplayMode = syncedMode, darkPdf = syncedMode == com.pronotes.app.data.PdfDisplayMode.DARK) }
+                            },
+                            modifier = Modifier.craftElement("Reader quick theme").defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
+                            Icon(
+                                quickModeIcon,
+                                contentDescription = "Quick switch Light, Warm, or Dark mode",
+                                tint = quickModeTint,
+                            )
+                        }
+                        IconButton(
+                            onClick = { showDisplaySheet = true },
+                            modifier = Modifier.craftElement("Reader display").defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
+                            Icon(Icons.Outlined.TextFields, contentDescription = stringResource(R.string.reader_display_settings), tint = theme.inkText)
+                        }
+                        val isBookmarked = pages.getOrNull(currentPage)?.bookmarked == true
+                        IconButton(
+                            onClick = { toggleBookmarkAt(currentPage) },
+                            modifier = Modifier.craftElement("Reader bookmark").defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
+                            Icon(
+                                if (isBookmarked) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder,
+                                contentDescription = stringResource(
+                                    if (isBookmarked) R.string.reader_bookmark_remove else R.string.reader_bookmark_add,
+                                ),
+                                tint = if (isBookmarked) theme.accent else theme.mutedText,
+                            )
+                        }
                     }
                 }
             }
@@ -1856,58 +1996,132 @@ fun BookReaderScreen(
                 .padding(horizontal = 12.dp, vertical = 8.dp),
         ) {
             val studioPrismBottom = com.pronotes.app.ui.LocalStudioPrismUi.current
+            val bottomShape = if (studioPrismBottom) RoundedCornerShape(28.dp) else readerBarShape
             AppSurface(
                 role = SurfaceRole.Chrome,
-                containerColor = theme.chromeBg.copy(alpha = if (readerLiveBlur) 0.90f else 0.97f),
+                containerColor = theme.chromeBg.copy(alpha = if (readerLiveBlur) 0.92f else 0.97f),
                 contentColor = theme.inkText,
                 borderColor = when {
-                    studioPrismBottom -> null
+                    studioPrismBottom -> theme.inkText.copy(alpha = if (theme.isDark) 0.14f else 0.10f)
                     theme.isDark -> Color.Black
                     else -> theme.mutedText.copy(alpha = 0.22f)
                 },
-                shape = readerBarShape,
-                shadowElevation = 8.dp,
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                shape = bottomShape,
+                shadowElevation = if (studioPrismBottom) 12.dp else 8.dp,
+                contentPadding = PaddingValues(horizontal = if (studioPrismBottom) 14.dp else 12.dp, vertical = if (studioPrismBottom) 10.dp else 8.dp),
                 modifier = Modifier
                     .craftElement("Page controls", isContainer = true)
                     .fillMaxWidth()
-                    .clip(readerBarShape)
+                    .clip(bottomShape)
                     .then(
                         if (readerLiveBlur) {
                             Modifier.hazeEffect(state = readerHazeState, style = HazeMaterials.regular(theme.chromeBg))
                         } else Modifier,
                     ),
             ) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    IconButton(
-                        enabled = canGoPrev(),
-                        onClick = { animatePageTurn(-1) },
-                        modifier = Modifier.craftElement("Previous page").defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                if (studioPrismBottom) {
+                    val pct = (((currentPage + 1).toFloat() / totalPages) * 100f).roundToInt().coerceIn(1, 100)
+                    val navBtnBg = theme.inkText.copy(alpha = if (theme.isDark) 0.08f else 0.055f)
+                    Column(
+                        Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Icon(
-                            Icons.Outlined.ChevronLeft,
-                            contentDescription = stringResource(R.string.reader_previous_page),
-                            tint = if (canGoPrev()) theme.inkText else theme.mutedText.copy(alpha = 0.35f),
-                        )
-                    }
-                    Column(Modifier.weight(1f).craftElement("Page slider")) {
-                        val pct = (((currentPage + 1).toFloat() / totalPages) * 100f).roundToInt().coerceIn(1, 100)
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(
-                                "Page ${currentPage + 1} of $totalPages",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = theme.inkText,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Text(
-                                if (zoom > 1.04f) "${(zoom * 100).roundToInt()}% · $pct%" else "$pct% read",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = theme.mutedText,
-                            )
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .craftElement("Previous page")
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(navBtnBg)
+                                    .clickable(enabled = canGoPrev()) { animatePageTurn(-1) },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    Icons.Outlined.ChevronLeft,
+                                    contentDescription = stringResource(R.string.reader_previous_page),
+                                    tint = if (canGoPrev()) theme.inkText else theme.mutedText.copy(alpha = 0.35f),
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    "PAGE %02d OF %02d · %d%%".format(currentPage + 1, totalPages, pct),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 10.sp,
+                                        letterSpacing = 0.8.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFeatureSettings = "tnum",
+                                    ),
+                                    color = theme.inkText,
+                                    maxLines = 1,
+                                )
+                            }
+                            // Inline 1-tap Paper Theme Swatch Dots (Day / Warm / Night)
+                            Row(
+                                modifier = Modifier
+                                    .craftElement("Reader quick theme")
+                                    .clip(CircleShape)
+                                    .background(navBtnBg)
+                                    .padding(horizontal = 6.dp, vertical = 5.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                val quickThemes = listOf(
+                                    Triple(BookTheme.PAPER, Color(0xFFFAF9F6), com.pronotes.app.data.PdfDisplayMode.LIGHT),
+                                    Triple(BookTheme.SEPIA, Color(0xFFEBDCC2), com.pronotes.app.data.PdfDisplayMode.WARM),
+                                    Triple(BookTheme.NIGHT, Color(0xFF171B26), com.pronotes.app.data.PdfDisplayMode.DARK),
+                                )
+                                quickThemes.forEach { (targetTheme, swatchColor, syncedMode) ->
+                                    val activeDot = when (targetTheme) {
+                                        BookTheme.PAPER -> theme == BookTheme.PAPER
+                                        BookTheme.SEPIA -> theme == BookTheme.SEPIA || theme == BookTheme.WARM_IVORY || theme == BookTheme.FOREST_SAGE
+                                        else -> theme == BookTheme.NIGHT || theme == BookTheme.AMOLED_BLACK
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(20.dp)
+                                            .clip(CircleShape)
+                                            .border(
+                                                width = if (activeDot) 1.8.dp else 0.8.dp,
+                                                color = if (activeDot) com.pronotes.app.ui.StudioPrism.coral(theme.isDark) else theme.inkText.copy(alpha = 0.24f),
+                                                shape = CircleShape,
+                                            )
+                                            .padding(2.dp)
+                                            .clip(CircleShape)
+                                            .background(swatchColor)
+                                            .clickable {
+                                                theme = targetTheme
+                                                store.update {
+                                                    it.copy(
+                                                        pdfDisplayMode = syncedMode,
+                                                        darkPdf = syncedMode == com.pronotes.app.data.PdfDisplayMode.DARK,
+                                                    )
+                                                }
+                                            },
+                                    )
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .craftElement("Next page")
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(navBtnBg)
+                                    .clickable(enabled = canGoNext()) { animatePageTurn(+1) },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    Icons.Outlined.ChevronRight,
+                                    contentDescription = stringResource(R.string.reader_next_page),
+                                    tint = if (canGoNext()) theme.inkText else theme.mutedText.copy(alpha = 0.35f),
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
                         }
                         if (totalPages > 1) {
                             Slider(
@@ -1919,24 +2133,78 @@ fun BookReaderScreen(
                                 valueRange = 0f..(totalPages - 1).toFloat(),
                                 steps = (totalPages - 2).coerceAtLeast(0),
                                 colors = SliderDefaults.colors(
-                                    thumbColor = theme.accent,
-                                    activeTrackColor = theme.accent,
-                                    inactiveTrackColor = theme.mutedText.copy(alpha = 0.24f),
+                                    thumbColor = theme.inkText,
+                                    activeTrackColor = theme.inkText,
+                                    inactiveTrackColor = theme.mutedText.copy(alpha = 0.22f),
                                 ),
-                                modifier = Modifier.height(28.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(24.dp)
+                                    .craftElement("Page slider"),
                             )
                         }
                     }
-                    IconButton(
-                        enabled = canGoNext(),
-                        onClick = { animatePageTurn(+1) },
-                        modifier = Modifier.craftElement("Next page").defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                } else {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Icon(
-                            Icons.Outlined.ChevronRight,
-                            contentDescription = stringResource(R.string.reader_next_page),
-                            tint = if (canGoNext()) theme.inkText else theme.mutedText.copy(alpha = 0.35f),
-                        )
+                        IconButton(
+                            enabled = canGoPrev(),
+                            onClick = { animatePageTurn(-1) },
+                            modifier = Modifier.craftElement("Previous page").defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
+                            Icon(
+                                Icons.Outlined.ChevronLeft,
+                                contentDescription = stringResource(R.string.reader_previous_page),
+                                tint = if (canGoPrev()) theme.inkText else theme.mutedText.copy(alpha = 0.35f),
+                            )
+                        }
+                        Column(Modifier.weight(1f).craftElement("Page slider")) {
+                            val pct = (((currentPage + 1).toFloat() / totalPages) * 100f).roundToInt().coerceIn(1, 100)
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(
+                                    "Page ${currentPage + 1} of $totalPages",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = theme.inkText,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Text(
+                                    if (zoom > 1.04f) "${(zoom * 100).roundToInt()}% · $pct%" else "$pct% read",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = theme.mutedText,
+                                )
+                            }
+                            if (totalPages > 1) {
+                                Slider(
+                                    value = currentPage.toFloat(),
+                                    onValueChange = { v ->
+                                        val target = v.roundToInt().coerceIn(0, totalPages - 1)
+                                        if (target != currentPage) currentPage = target
+                                    },
+                                    valueRange = 0f..(totalPages - 1).toFloat(),
+                                    steps = (totalPages - 2).coerceAtLeast(0),
+                                    colors = SliderDefaults.colors(
+                                        thumbColor = theme.accent,
+                                        activeTrackColor = theme.accent,
+                                        inactiveTrackColor = theme.mutedText.copy(alpha = 0.24f),
+                                    ),
+                                    modifier = Modifier.height(28.dp),
+                                )
+                            }
+                        }
+                        IconButton(
+                            enabled = canGoNext(),
+                            onClick = { animatePageTurn(+1) },
+                            modifier = Modifier.craftElement("Next page").defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
+                            Icon(
+                                Icons.Outlined.ChevronRight,
+                                contentDescription = stringResource(R.string.reader_next_page),
+                                tint = if (canGoNext()) theme.inkText else theme.mutedText.copy(alpha = 0.35f),
+                            )
+                        }
                     }
                 }
             }
@@ -1958,6 +2226,18 @@ fun BookReaderScreen(
 
     // Theme & Reading Comfort Sheet
     if (showDisplaySheet) {
+        val studioPrismDisplay = com.pronotes.app.ui.LocalStudioPrismUi.current
+        val isDarkSheet = MaterialTheme.colorScheme.background.luminance() < 0.45f
+        val sheetEyebrow = if (studioPrismDisplay) {
+            MaterialTheme.typography.labelSmall.copy(
+                fontFamily = FontFamily.Monospace,
+                fontSize = 10.sp,
+                letterSpacing = 1.1.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        } else {
+            MaterialTheme.typography.labelSmall
+        }
         AppSheet(onDismissRequest = { showDisplaySheet = false }) {
             Column(
                 Modifier
@@ -1967,36 +2247,69 @@ fun BookReaderScreen(
                     .navigationBarsPadding(),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(
-                    "Reading Display & Animation",
-                    style = MaterialTheme.typography.titleLarge.copy(fontFamily = FontFamily.Serif),
-                    fontWeight = FontWeight.Bold,
-                )
-                Text("PAPER THEME", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    if (studioPrismDisplay) {
+                        Text(
+                            "PAPER · MOTION · COMFORT",
+                            style = sheetEyebrow,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f),
+                        )
+                    }
+                    Text(
+                        if (studioPrismDisplay) "Reading Studio" else "Reading Display & Animation",
+                        style = MaterialTheme.typography.titleLarge.copy(fontFamily = FontFamily.Serif),
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                Text("PAPER THEME", style = sheetEyebrow, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(if (studioPrismDisplay) 8.dp else 6.dp)) {
                     BookTheme.entries.forEach { t ->
                         val selected = t == theme
+                        val cardShape = RoundedCornerShape(if (studioPrismDisplay) 18.dp else 12.dp)
                         Column(
                             Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(cardShape)
                                 .background(t.pageBg)
                                 .border(
                                     width = if (selected) 2.dp else 1.dp,
-                                    color = if (selected) ProButtonPalette.ElectricBlue else Color.Gray.copy(alpha = 0.28f),
-                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (selected) {
+                                        if (studioPrismDisplay) com.pronotes.app.ui.StudioPrism.coral(isDarkSheet)
+                                        else ProButtonPalette.ElectricBlue
+                                    } else {
+                                        Color.Gray.copy(alpha = 0.28f)
+                                    },
+                                    shape = cardShape,
                                 )
                                 .clickable { theme = t }
-                                .padding(vertical = 10.dp),
+                                .padding(vertical = if (studioPrismDisplay) 12.dp else 10.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            Text("Aa", color = t.inkText, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold)
-                            Text(t.label, style = MaterialTheme.typography.labelSmall, color = t.inkText, maxLines = 1)
+                            Text(
+                                "Aa",
+                                color = t.inkText,
+                                fontFamily = FontFamily.Serif,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = if (studioPrismDisplay) 17.sp else 15.sp,
+                            )
+                            Text(
+                                if (studioPrismDisplay) t.label.uppercase() else t.label,
+                                style = if (studioPrismDisplay) {
+                                    MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 9.sp,
+                                    )
+                                } else {
+                                    MaterialTheme.typography.labelSmall
+                                },
+                                color = t.inkText,
+                                maxLines = 1,
+                            )
                         }
                     }
                 }
-                Text("PAGE TURN ANIMATION", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("PAGE TURN ANIMATION", style = sheetEyebrow, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 AppSegmentedControl(
                     options = BookFlipStyle.entries.map { it.label },
                     selectedIndex = flipStyle.ordinal,
@@ -2004,7 +2317,7 @@ fun BookReaderScreen(
                 )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("ANIMATION SPEED", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("ANIMATION SPEED", style = sheetEyebrow, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         AppSegmentedControl(
                             options = BookFlipSpeed.entries.map { it.label },
                             selectedIndex = flipSpeed.ordinal,
@@ -2012,7 +2325,7 @@ fun BookReaderScreen(
                         )
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("PAGE MARGIN", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("PAGE MARGIN", style = sheetEyebrow, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         AppSegmentedControl(
                             options = BookMargin.entries.map { it.label },
                             selectedIndex = bookMargin.ordinal,
@@ -2068,27 +2381,56 @@ fun BookReaderScreen(
         }
     }
 
-    // Contents & Bookmarks Sheet
+    // Contents & Bookmarks Sheet ("Book Pages" fresh Studio Prism birth!)
     if (showContentsSheet) {
+        val studioPrismPages = com.pronotes.app.ui.LocalStudioPrismUi.current
+        val isDarkSheet = MaterialTheme.colorScheme.background.luminance() < 0.45f
+        val coralTint = com.pronotes.app.ui.StudioPrism.coral(isDarkSheet)
         var tab by remember { mutableIntStateOf(0) }
         val bookmarkedIndices = remember(pages) { pages.indices.filter { pages[it].bookmarked } }
         AppSheet(onDismissRequest = { showContentsSheet = false }) {
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 520.dp)
+                    .heightIn(max = 560.dp)
                     .padding(horizontal = 20.dp)
                     .navigationBarsPadding(),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        "Pages & Bookmarks",
-                        style = MaterialTheme.typography.titleLarge.copy(fontFamily = FontFamily.Serif),
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.weight(1f),
-                    )
-                    IconButton(onClick = { showContentsSheet = false }) { Icon(Icons.Filled.Close, "Close") }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        if (studioPrismPages) {
+                            Text(
+                                "${pages.size} PAGES · ${bookmarkedIndices.size} BOOKMARKED",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 10.sp,
+                                    letterSpacing = 1.0.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f),
+                            )
+                        }
+                        Text(
+                            if (studioPrismPages) "Book Pages" else "Pages & Bookmarks",
+                            style = MaterialTheme.typography.titleLarge.copy(fontFamily = FontFamily.Serif),
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    if (studioPrismPages) {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+                                .clickable { showContentsSheet = false },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Filled.Close, "Close", modifier = Modifier.size(17.dp))
+                        }
+                    } else {
+                        IconButton(onClick = { showContentsSheet = false }) { Icon(Icons.Filled.Close, "Close") }
+                    }
                 }
                 AppSegmentedControl(
                     options = listOf("All Pages (${pages.size})", "Bookmarks (${bookmarkedIndices.size})"),
@@ -2097,42 +2439,150 @@ fun BookReaderScreen(
                 )
                 if (tab == 0) {
                     LazyVerticalGrid(
-                        columns = GridCells.Adaptive(76.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        columns = GridCells.Adaptive(if (studioPrismPages) 88.dp else 76.dp),
+                        horizontalArrangement = Arrangement.spacedBy(if (studioPrismPages) 10.dp else 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (studioPrismPages) 10.dp else 8.dp),
                         contentPadding = PaddingValues(bottom = 20.dp),
                         modifier = Modifier.weight(1f, fill = false),
                     ) {
                         items(pages.size) { idx ->
                             val active = idx == currentPage
                             val marked = pages[idx].bookmarked
-                            Box(
-                                Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(if (active) ProButtonPalette.ElectricBlue else MaterialTheme.colorScheme.surfaceVariant)
-                                    .clickable {
-                                        currentPage = idx
-                                        showContentsSheet = false
+                            if (studioPrismPages) {
+                                val tileShape = RoundedCornerShape(16.dp)
+                                val borderColor = when {
+                                    active -> com.pronotes.app.ui.StudioPrism.sculpturalFabContainer(isDarkSheet)
+                                    marked -> coralTint.copy(alpha = 0.55f)
+                                    else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.11f)
+                                }
+                                Box(
+                                    Modifier
+                                        .aspectRatio(0.76f)
+                                        .clip(tileShape)
+                                        .background(theme.pageBg)
+                                        .border(if (active) 2.2.dp else 1.dp, borderColor, tileShape)
+                                        .clickable {
+                                            currentPage = idx
+                                            showContentsSheet = false
+                                        },
+                                ) {
+                                    // Miniature editorial page lines preview
+                                    Canvas(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 14.dp)) {
+                                        val lineColor = theme.inkText.copy(alpha = 0.11f)
+                                        val lineH = 2.dp.toPx()
+                                        val rows = 6
+                                        val stepY = size.height / (rows + 2)
+                                        for (r in 0 until rows) {
+                                            val frac = when {
+                                                r == 0 -> 0.58f
+                                                r == rows - 1 -> 0.72f
+                                                else -> 1f
+                                            }
+                                            drawRoundRect(
+                                                color = if (r == 0) theme.inkText.copy(alpha = 0.22f) else lineColor,
+                                                topLeft = Offset(0f, stepY * r),
+                                                size = Size(size.width * frac, if (r == 0) lineH * 1.4f else lineH),
+                                                cornerRadius = CornerRadius(lineH, lineH),
+                                            )
+                                        }
                                     }
-                                    .padding(vertical = 12.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    if (marked) "★ ${idx + 1}" else "${idx + 1}",
-                                    color = if (active) Color.White else MaterialTheme.colorScheme.onSurface,
-                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                    style = MaterialTheme.typography.labelLarge,
-                                )
+                                    // Physical mini bookmark ribbon at top-right if bookmarked
+                                    if (marked) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(end = 9.dp)
+                                                .size(width = 10.dp, height = 16.dp)
+                                                .clip(RoundedCornerShape(bottomStart = 4.dp, bottomEnd = 4.dp))
+                                                .background(coralTint),
+                                        )
+                                    }
+                                    // Crisp bottom page numeral badge
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomCenter)
+                                            .padding(bottom = 7.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                if (active) com.pronotes.app.ui.StudioPrism.sculpturalFabContainer(isDarkSheet)
+                                                else theme.inkText.copy(alpha = if (theme.isDark) 0.16f else 0.08f),
+                                            )
+                                            .padding(horizontal = 9.dp, vertical = 3.dp),
+                                    ) {
+                                        Text(
+                                            "%02d".format(idx + 1),
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = FontFamily.Monospace,
+                                                fontSize = 10.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                fontFeatureSettings = "tnum",
+                                            ),
+                                            color = if (active) com.pronotes.app.ui.StudioPrism.sculpturalFabContent(isDarkSheet) else theme.inkText,
+                                        )
+                                    }
+                                }
+                            } else {
+                                Box(
+                                    Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (active) ProButtonPalette.ElectricBlue else MaterialTheme.colorScheme.surfaceVariant)
+                                        .clickable {
+                                            currentPage = idx
+                                            showContentsSheet = false
+                                        }
+                                        .padding(vertical = 12.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        if (marked) "★ ${idx + 1}" else "${idx + 1}",
+                                        color = if (active) Color.White else MaterialTheme.colorScheme.onSurface,
+                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                        style = MaterialTheme.typography.labelLarge,
+                                    )
+                                }
                             }
                         }
                     }
                 } else if (bookmarkedIndices.isEmpty()) {
-                    Text(
-                        "Tap the bookmark icon while reading any page to save it here.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(vertical = 24.dp),
-                    )
+                    if (studioPrismPages) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(22.dp))
+                                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.04f))
+                                .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.09f), RoundedCornerShape(22.dp))
+                                .padding(horizontal = 20.dp, vertical = 28.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .background(coralTint.copy(alpha = 0.14f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.Outlined.BookmarkBorder, null, tint = coralTint, modifier = Modifier.size(22.dp))
+                            }
+                            Text(
+                                "No saved pages yet",
+                                style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold),
+                            )
+                            Text(
+                                "Tap the bookmark icon while reading any page to pin it here.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            )
+                        }
+                    } else {
+                        Text(
+                            "Tap the bookmark icon while reading any page to save it here.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 24.dp),
+                        )
+                    }
                 } else {
                     var renamingBmIdx by remember { mutableStateOf<Int?>(null) }
                     var renameBmText by remember { mutableStateOf("") }
@@ -2145,7 +2595,7 @@ fun BookReaderScreen(
                     val bmPeekPx = with(density) { 7.dp.toPx() }
                     LazyColumn(
                         state = bookmarkListState,
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (studioPrismPages) 10.dp else 8.dp),
                         contentPadding = PaddingValues(top = 4.dp, bottom = 20.dp),
                         modifier = Modifier.weight(1f, fill = false),
                     ) {
@@ -2157,6 +2607,7 @@ fun BookReaderScreen(
                                     currentPage = idx
                                     showContentsSheet = false
                                 },
+                                shape = RoundedCornerShape(if (studioPrismPages) 20.dp else 16.dp),
                                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -2171,19 +2622,53 @@ fun BookReaderScreen(
                                     ),
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Outlined.Bookmark, null, tint = theme.accent, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(10.dp))
+                                    if (studioPrismPages) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(40.dp)
+                                                .clip(RoundedCornerShape(13.dp))
+                                                .background(coralTint.copy(alpha = if (isDarkSheet) 0.22f else 0.12f))
+                                                .border(1.dp, coralTint.copy(alpha = 0.32f), RoundedCornerShape(13.dp)),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text(
+                                                "%02d".format(idx + 1),
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontFamily = FontFamily.Monospace,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontFeatureSettings = "tnum",
+                                                ),
+                                                color = coralTint,
+                                            )
+                                        }
+                                    } else {
+                                        Icon(Icons.Outlined.Bookmark, null, tint = theme.accent, modifier = Modifier.size(18.dp))
+                                    }
+                                    Spacer(Modifier.width(11.dp))
                                     Column(Modifier.weight(1f)) {
                                         Text(
                                             bmLabel,
+                                            style = if (studioPrismPages) {
+                                                MaterialTheme.typography.titleSmall.copy(fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold)
+                                            } else {
+                                                MaterialTheme.typography.bodyMedium
+                                            },
                                             fontWeight = FontWeight.SemiBold,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
-                                        if (bmPage.bookmarkTitle.isNotBlank()) {
+                                        if (bmPage.bookmarkTitle.isNotBlank() || studioPrismPages) {
                                             Text(
-                                                "Page ${idx + 1}",
-                                                style = MaterialTheme.typography.labelSmall,
+                                                if (studioPrismPages) "PAGE %02d".format(idx + 1) else "Page ${idx + 1}",
+                                                style = if (studioPrismPages) {
+                                                    MaterialTheme.typography.labelSmall.copy(
+                                                        fontFamily = FontFamily.Monospace,
+                                                        fontSize = 9.5.sp,
+                                                        letterSpacing = 0.8.sp,
+                                                    )
+                                                } else {
+                                                    MaterialTheme.typography.labelSmall
+                                                },
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
                                         }
@@ -2201,7 +2686,12 @@ fun BookReaderScreen(
                                             modifier = Modifier.size(17.dp),
                                         )
                                     }
-                                    TextButton(onClick = { toggleBookmarkAt(idx) }) { Text("Remove") }
+                                    TextButton(onClick = { toggleBookmarkAt(idx) }) {
+                                        Text(
+                                            "Remove",
+                                            color = if (studioPrismPages) coralTint else MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
                                 }
                             }
                         }

@@ -121,6 +121,8 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
@@ -1665,23 +1667,23 @@ fun AppContextMenu(
     val liveBlurActive = LocalLiveBlur.current && !reduceEffects && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val studioPrismMenu = LocalStudioPrismUi.current
     val menuShape = when {
-        studioPrismMenu -> RoundedCornerShape(30.dp)
+        studioPrismMenu -> RoundedCornerShape(22.dp)
         expressive -> RoundedCornerShape(26.dp)
         else -> ContextMenuShape
     }
     val rowShape = when {
-        studioPrismMenu -> RoundedCornerShape(18.dp)
+        studioPrismMenu -> RoundedCornerShape(13.dp)
         expressive -> RoundedCornerShape(16.dp)
         else -> ContextMenuRowShape
     }
 
     // High-opacity frosted live-blur surface (never transparent/washed out; rich frosted scrim over live blur)
     val glassBg = remember(isDark, liveBlurActive, reduceEffects, minimalMonoDark, studioPrismMenu, scheme.surfaceContainerHigh) {
-        val alpha = if (liveBlurActive) 0.94f else 1.0f
+        val alpha = if (liveBlurActive) 0.95f else 1.0f
         when {
             reduceEffects -> scheme.surfaceContainerHigh.copy(alpha = 1.0f)
-            studioPrismMenu && isDark -> Color(0xFF151726).copy(alpha = alpha)
-            studioPrismMenu -> Color(0xFFFFFFFF).copy(alpha = alpha)
+            studioPrismMenu && isDark -> Color(0xFF141620).copy(alpha = alpha)
+            studioPrismMenu -> Color(0xFFFCFCFE).copy(alpha = alpha)
             minimalMonoDark -> Color(0xFF0E0E12).copy(alpha = alpha)
             isDark -> Color(0xFF141720).copy(alpha = alpha)
             else -> Color(0xFFF6F8FC).copy(alpha = alpha)
@@ -1689,34 +1691,43 @@ fun AppContextMenu(
     }
     val rowBg = remember(isDark, minimalMonoDark, studioPrismMenu) {
         when {
-            studioPrismMenu && isDark -> Color(0xFF1E2236).copy(alpha = 0.72f)
-            studioPrismMenu -> Color(0xFFF6F5FC).copy(alpha = 0.85f)
+            studioPrismMenu -> Color.Transparent
             minimalMonoDark -> Color(0xFF16161C).copy(alpha = 0.96f)
             isDark -> Color(0xFF1B202E).copy(alpha = 0.95f)
             else -> Color.White.copy(alpha = 0.96f)
         }
     }
-    val borderCol = remember(isDark, minimalMonoDark, expressive, scheme.outlineVariant) {
+    val borderCol = remember(isDark, minimalMonoDark, expressive, studioPrismMenu, scheme.outlineVariant) {
         when {
+            studioPrismMenu && isDark -> Color.White.copy(alpha = 0.12f)
+            studioPrismMenu -> Color(0xFF151624).copy(alpha = 0.10f)
             minimalMonoDark -> Color.Black
             expressive -> scheme.outlineVariant.copy(alpha = 0.55f)
             isDark -> Color.White.copy(alpha = 0.14f)
             else -> scheme.outlineVariant.copy(alpha = 0.55f)
         }
     }
-    val topHighlight = remember(isDark, minimalMonoDark) {
+    val topHighlight = remember(isDark, minimalMonoDark, studioPrismMenu) {
         when {
+            studioPrismMenu && isDark -> Color.White.copy(alpha = 0.05f)
+            studioPrismMenu -> Color.White.copy(alpha = 0.85f)
             minimalMonoDark -> Color.White.copy(alpha = 0.05f)
             isDark -> Color.White.copy(alpha = 0.08f)
             else -> Color.White.copy(alpha = 0.94f)
         }
     }
     val selectedColor = when {
-        studioPrismMenu -> StudioPrism.berry(isDark)
+        studioPrismMenu -> scheme.onSurface
         minimalMonoDark -> scheme.primary
         else -> ProButtonPalette.ElectricBlue
     }
-    val selectedRowBg = remember(selectedColor) { selectedColor.copy(alpha = 0.15f) }
+    val selectedRowBg = remember(selectedColor, studioPrismMenu, isDark) {
+        if (studioPrismMenu) {
+            selectedColor.copy(alpha = if (isDark) 0.11f else 0.065f)
+        } else {
+            selectedColor.copy(alpha = 0.15f)
+        }
+    }
     val disabledColor = scheme.onSurface.copy(alpha = 0.38f)
 
     Popup(
@@ -1788,7 +1799,7 @@ fun AppContextMenu(
         ) {
             @Composable
             fun CaretArrow(pointingUp: Boolean) {
-                if (!showCaret) return
+                if (!showCaret || studioPrismMenu) return
                 Canvas(
                     modifier = Modifier
                         .padding(
@@ -1840,17 +1851,23 @@ fun AppContextMenu(
                         .fillMaxWidth()
                         .heightIn(max = maxMenuHeightDp)
                         .shadow(
-                            elevation = if (reduceEffects) 2.dp else if (studioPrismMenu) 20.dp else 16.dp,
+                            elevation = if (reduceEffects) 2.dp else if (studioPrismMenu) 14.dp else 16.dp,
                             shape = menuShape,
-                            ambientColor = Color.Black.copy(alpha = if (isDark) 0.65f else 0.14f),
-                            spotColor = Color.Black.copy(alpha = if (isDark) 0.72f else 0.20f),
+                            ambientColor = Color.Black.copy(alpha = if (isDark) 0.58f else 0.10f),
+                            spotColor = Color.Black.copy(alpha = if (isDark) 0.68f else 0.15f),
                         )
                         .clip(menuShape)
                         .background(glassBg)
                         .background(
                             remember(topHighlight, isDark, studioPrismMenu) {
                                 if (studioPrismMenu) {
-                                    StudioPrism.chromeSheenBrush(isDark)
+                                    Brush.verticalGradient(
+                                        colorStops = arrayOf(
+                                            0f to topHighlight,
+                                            0.20f to Color.Transparent,
+                                            1f to Color.Black.copy(alpha = if (isDark) 0.12f else 0.015f),
+                                        ),
+                                    )
                                 } else {
                                     Brush.verticalGradient(
                                         colorStops = arrayOf(
@@ -1862,69 +1879,55 @@ fun AppContextMenu(
                                 }
                             },
                         )
-                        .then(
-                            if (studioPrismMenu) {
-                                Modifier.border(
-                                    BorderStroke(1.35.dp, StudioPrism.energyBorderBrush(isDark, alpha = if (isDark) 0.64f else 0.56f)),
-                                    menuShape,
-                                )
-                            } else {
-                                Modifier.border(BorderStroke(1.dp, borderCol), menuShape)
-                            },
-                        ),
+                        .border(BorderStroke(1.dp, borderCol), menuShape),
                 ) {
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxWidth(),
                         contentPadding = PaddingValues(
-                            top = if (studioPrismMenu) 12.dp else 8.dp,
-                            bottom = if (canScrollDown) 16.dp else if (studioPrismMenu) 10.dp else 8.dp,
-                            start = if (studioPrismMenu) 9.dp else 7.dp,
-                            end = if (studioPrismMenu) 9.dp else 7.dp,
+                            top = if (studioPrismMenu) 7.dp else 8.dp,
+                            bottom = if (canScrollDown) 16.dp else if (studioPrismMenu) 7.dp else 8.dp,
+                            start = if (studioPrismMenu) 6.dp else 7.dp,
+                            end = if (studioPrismMenu) 6.dp else 7.dp,
                         ),
-                        verticalArrangement = Arrangement.spacedBy(if (studioPrismMenu) 5.dp else 3.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (studioPrismMenu) 2.dp else 3.dp),
                     ) {
-                        if (studioPrismMenu) {
-                            item(key = "prism-menu-cap") {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(bottom = 4.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(width = 36.dp, height = 3.5.dp)
-                                            .clip(CircleShape)
-                                            .background(Brush.horizontalGradient(StudioPrism.energyColors(isDark))),
-                                    )
-                                }
-                            }
-                        }
                         itemsIndexed(items, key = { idx, it -> "${idx}_${it.label}" }) { idx, item ->
-                            val rowAccent = when {
-                                item.destructive -> StudioPrism.coral(isDark)
-                                else -> StudioPrism.accentAt(idx, isDark)
-                            }
                             val color = when {
                                 !item.enabled -> disabledColor
                                 item.destructive -> if (studioPrismMenu) StudioPrism.coral(isDark) else scheme.error
-                                item.selected -> if (studioPrismMenu) rowAccent else selectedColor
+                                item.selected -> selectedColor
                                 else -> scheme.onSurface
+                            }
+                            val iconTint = when {
+                                !item.enabled -> disabledColor
+                                item.destructive -> if (studioPrismMenu) StudioPrism.coral(isDark) else scheme.error
+                                item.selected -> selectedColor
+                                studioPrismMenu -> scheme.onSurfaceVariant
+                                else -> color
                             }
                             if (item.dividerBefore && idx > 0) {
                                 HorizontalDivider(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                    color = scheme.onSurface.copy(alpha = 0.09f),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    thickness = 0.5.dp,
+                                    color = scheme.onSurface.copy(alpha = if (isDark) 0.10f else 0.08f),
                                 )
                             }
                             if (!item.sectionLabel.isNullOrBlank()) {
                                 Text(
                                     text = item.sectionLabel.uppercase(),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (studioPrismMenu) rowAccent else scheme.onSurfaceVariant.copy(alpha = 0.75f),
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(start = 10.dp, top = if (idx == 0) 2.dp else 6.dp, bottom = 2.dp),
+                                    style = if (studioPrismMenu) {
+                                        MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = 10.sp,
+                                            letterSpacing = 1.1.sp,
+                                        )
+                                    } else {
+                                        MaterialTheme.typography.labelSmall
+                                    },
+                                    color = scheme.onSurfaceVariant.copy(alpha = if (studioPrismMenu) 0.62f else 0.75f),
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(start = 12.dp, top = if (idx == 0) 4.dp else 8.dp, bottom = 3.dp),
                                 )
                             }
                             val rowInteraction = remember { MutableInteractionSource() }
@@ -1939,23 +1942,14 @@ fun AppContextMenu(
                                         itemGapPx = itemGapPx,
                                         peekStepPx = peekStepPx,
                                     )
-                                    .tactilePressScale(rowInteraction, enabled = item.enabled, pressedScale = 0.965f)
-                                    .heightIn(min = if (studioPrismMenu) 48.dp else 44.dp)
+                                    .tactilePressScale(rowInteraction, enabled = item.enabled, pressedScale = 0.975f)
+                                    .heightIn(min = if (studioPrismMenu) 42.dp else 44.dp)
                                     .clip(rowShape)
                                     .background(
                                         when {
-                                            item.selected && studioPrismMenu -> rowAccent.copy(alpha = if (isDark) 0.22f else 0.14f)
                                             item.selected -> selectedRowBg
-                                            studioPrismMenu -> rowBg
                                             stackEnabled -> rowBg
                                             else -> Color.Transparent
-                                        },
-                                    )
-                                    .then(
-                                        if (studioPrismMenu && item.selected) {
-                                            Modifier.border(1.dp, rowAccent.copy(alpha = 0.48f), rowShape)
-                                        } else {
-                                            Modifier
                                         },
                                     )
                                     .clickable(
@@ -1971,50 +1965,27 @@ fun AppContextMenu(
                                     }
                                     .padding(horizontal = 12.dp, vertical = if (studioPrismMenu) 8.dp else 9.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(11.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                if (studioPrismMenu && (item.iconVector != null || item.icon != null)) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(32.dp)
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .background(rowAccent.copy(alpha = if (isDark) 0.24f else 0.15f)),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        if (item.iconVector != null) {
-                                            Icon(
-                                                imageVector = item.iconVector,
-                                                contentDescription = null,
-                                                tint = rowAccent,
-                                                modifier = Modifier.size(18.dp),
-                                            )
-                                        } else if (item.icon != null) {
-                                            CompositionLocalProvider(LocalContentColor provides rowAccent) {
-                                                item.icon.invoke()
-                                            }
-                                        }
+                                when {
+                                    item.iconVector != null -> {
+                                        Icon(
+                                            imageVector = item.iconVector,
+                                            contentDescription = null,
+                                            tint = iconTint,
+                                            modifier = Modifier.size(if (studioPrismMenu) 18.dp else 19.dp),
+                                        )
                                     }
-                                } else {
-                                    when {
-                                        item.iconVector != null -> {
-                                            Icon(
-                                                imageVector = item.iconVector,
-                                                contentDescription = null,
-                                                tint = color,
-                                                modifier = Modifier.size(19.dp),
-                                            )
-                                        }
-                                        item.icon != null -> {
-                                            CompositionLocalProvider(LocalContentColor provides color) {
-                                                item.icon.invoke()
-                                            }
+                                    item.icon != null -> {
+                                        CompositionLocalProvider(LocalContentColor provides iconTint) {
+                                            item.icon.invoke()
                                         }
                                     }
                                 }
                                 Text(
                                     item.label,
                                     style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = if (item.selected || studioPrismMenu) FontWeight.SemiBold else FontWeight.Medium,
+                                    fontWeight = if (item.selected) FontWeight.SemiBold else FontWeight.Medium,
                                     color = color,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
@@ -2022,20 +1993,12 @@ fun AppContextMenu(
                                 )
                                 if (item.selected) {
                                     if (studioPrismMenu) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(22.dp)
-                                                .clip(CircleShape)
-                                                .background(rowAccent),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Icon(
-                                                Icons.Outlined.Check,
-                                                contentDescription = null,
-                                                tint = if (isDark) Color(0xFF0B0C14) else Color.White,
-                                                modifier = Modifier.size(14.dp),
-                                            )
-                                        }
+                                        Icon(
+                                            Icons.Outlined.Check,
+                                            contentDescription = null,
+                                            tint = StudioPrism.berry(isDark),
+                                            modifier = Modifier.size(16.dp),
+                                        )
                                     } else {
                                         Icon(
                                             Icons.Outlined.Check,
