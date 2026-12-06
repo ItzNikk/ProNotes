@@ -126,6 +126,19 @@ enum class PaperTint(val label: String, val argb: Int) {
     DARK("Dark", 0xFF22252B.toInt()),
 }
 
+/** Viewing appearance for PDF pages: crisp Light, eye-comfort Warm, or soft-contrast Dark. */
+enum class PdfDisplayMode(val label: String, val subtitle: String) {
+    LIGHT("Light", "Original crisp white PDF pages"),
+    WARM("Warm", "Soft amber tint for easy eye comfort"),
+    DARK("Dark", "Low-glare dark pages for night reading");
+
+    fun next(): PdfDisplayMode = when (this) {
+        LIGHT -> WARM
+        WARM -> DARK
+        DARK -> LIGHT
+    }
+}
+
 enum class DeskColor(val label: String, val argb: Int) {
     AUTO("Match system", 0),
     MIST("Mist", 0xFFE9ECF1.toInt()),
@@ -406,6 +419,7 @@ data class AppSettings(
     val pageNumbers: Boolean = true,
     val keepScreenOn: Boolean = false,
     val darkPdf: Boolean = false,
+    val pdfDisplayMode: PdfDisplayMode = if (darkPdf) PdfDisplayMode.DARK else PdfDisplayMode.LIGHT,
     // toolbar
     val toolbarDock: ToolbarDock = ToolbarDock.TOP,
     val toolbarStyle: ToolbarStyle = ToolbarStyle.FIXED_BAR,
@@ -708,7 +722,20 @@ class SettingsStore private constructor(context: Context, file: String = "settin
             deskColor = enumOf("deskColor2", d.deskColor),
             pageNumbers = b("pageNumbers", d.pageNumbers),
             keepScreenOn = b("keepScreenOn", d.keepScreenOn),
-            darkPdf = b("darkPdf", d.darkPdf),
+            darkPdf = run {
+                val rawMode = prefs.getString("pdfDisplayMode", null)
+                if (rawMode != null) rawMode == PdfDisplayMode.DARK.name else b("darkPdf", d.darkPdf)
+            },
+            pdfDisplayMode = run {
+                val rawMode = prefs.getString("pdfDisplayMode", null)
+                if (rawMode != null) {
+                    runCatching { PdfDisplayMode.valueOf(rawMode) }.getOrDefault(d.pdfDisplayMode)
+                } else if (b("darkPdf", d.darkPdf)) {
+                    PdfDisplayMode.DARK
+                } else {
+                    PdfDisplayMode.LIGHT
+                }
+            },
             toolbarDock = prefs.getString("toolbarDock", d.toolbarDock.name).let { raw ->
                 if (raw == "HEADER") ToolbarDock.TOP
                 else runCatching { ToolbarDock.valueOf(raw ?: d.toolbarDock.name) }.getOrDefault(d.toolbarDock)
@@ -893,7 +920,8 @@ class SettingsStore private constructor(context: Context, file: String = "settin
         putS("deskColor2", prev.deskColor.name, s.deskColor.name)
         putB("pageNumbers", prev.pageNumbers, s.pageNumbers)
         putB("keepScreenOn", prev.keepScreenOn, s.keepScreenOn)
-        putB("darkPdf", prev.darkPdf, s.darkPdf)
+        putB("darkPdf", prev.darkPdf, s.pdfDisplayMode == PdfDisplayMode.DARK)
+        putS("pdfDisplayMode", prev.pdfDisplayMode.name, s.pdfDisplayMode.name)
         putS("toolbarDock", prev.toolbarDock.name, s.toolbarDock.name)
         putS("toolbarStyle", prev.toolbarStyle.name, s.toolbarStyle.name)
         putS("toolbarPos", prev.toolbarPos, s.toolbarPos)

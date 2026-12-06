@@ -516,6 +516,10 @@ internal fun BookCurlStage(
     curRightBmp: Bitmap?,
     nextLeftBmp: Bitmap?,
     nextRightBmp: Bitmap?,
+    curLeftBookmarked: Boolean = false,
+    curRightBookmarked: Boolean = false,
+    nextLeftBookmarked: Boolean = false,
+    nextRightBookmarked: Boolean = false,
     turnDir: Int,
     curlProgress: Float,
     curlTouchY: Float,
@@ -541,6 +545,8 @@ internal fun BookCurlStage(
                 title = title,
                 colorFilter = colorFilter,
                 shimmer = shimmer,
+                leftBookmarked = nextLeftBookmarked,
+                rightBookmarked = nextRightBookmarked,
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -588,6 +594,8 @@ internal fun BookCurlStage(
                     title = title,
                     colorFilter = colorFilter,
                     shimmer = shimmer,
+                    leftBookmarked = curLeftBookmarked,
+                    rightBookmarked = curRightBookmarked,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -810,6 +818,8 @@ internal fun BookSheetFrame(
     colorFilter: ColorFilter?,
     shimmer: Float,
     modifier: Modifier = Modifier,
+    leftBookmarked: Boolean = false,
+    rightBookmarked: Boolean = false,
 ) {
     Box(modifier.background(theme.pageBg)) {
         Column(Modifier.fillMaxSize()) {
@@ -821,6 +831,7 @@ internal fun BookSheetFrame(
                     BookPageSurface(
                         bmp = leftBmp,
                         pageNum = leftPageNum,
+                        bookmarked = leftBookmarked,
                         colorFilter = colorFilter,
                         theme = theme,
                         shimmer = shimmer,
@@ -845,6 +856,7 @@ internal fun BookSheetFrame(
                         BookPageSurface(
                             bmp = rightBmp,
                             pageNum = rightPageNum,
+                            bookmarked = rightBookmarked,
                             colorFilter = colorFilter,
                             theme = theme,
                             shimmer = shimmer,
@@ -858,6 +870,7 @@ internal fun BookSheetFrame(
                 BookPageSurface(
                     bmp = leftBmp,
                     pageNum = leftPageNum,
+                    bookmarked = leftBookmarked,
                     colorFilter = colorFilter,
                     theme = theme,
                     shimmer = shimmer,
@@ -872,6 +885,7 @@ internal fun BookSheetFrame(
 private fun BookPageSurface(
     bmp: Bitmap?,
     pageNum: Int,
+    bookmarked: Boolean,
     colorFilter: ColorFilter?,
     theme: BookTheme,
     shimmer: Float,
@@ -891,6 +905,60 @@ private fun BookPageSurface(
                 colorFilter = colorFilter,
                 modifier = Modifier.fillMaxSize(),
             )
+        }
+        if (bookmarked) {
+            Canvas(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(end = 16.dp)
+                    .width(12.dp)
+                    .fillMaxHeight(0.045f)
+                    .then(Modifier),
+            ) {
+                val w = size.width
+                val h = size.height.coerceAtLeast(18.dp.toPx()).coerceAtMost(26.dp.toPx())
+                val notch = w * 0.42f
+                val dx = 1.2.dp.toPx()
+                val dy = 2.dp.toPx()
+                val shadowPath = Path().apply {
+                    moveTo(dx, dy)
+                    lineTo(w + dx, dy)
+                    lineTo(w + dx, h + dy)
+                    lineTo(w * 0.5f + dx, h - notch + dy)
+                    lineTo(dx, h + dy)
+                    close()
+                }
+                drawPath(shadowPath, color = Color.Black.copy(alpha = if (theme.isDark) 0.45f else 0.22f))
+                val ribbonPath = Path().apply {
+                    moveTo(0f, 0f)
+                    lineTo(w, 0f)
+                    lineTo(w, h)
+                    lineTo(w * 0.5f, h - notch)
+                    lineTo(0f, h)
+                    close()
+                }
+                drawPath(
+                    path = ribbonPath,
+                    brush = Brush.verticalGradient(
+                        0.0f to Color(0xFFB91C1C),
+                        0.15f to Color(0xFFEF4444),
+                        0.75f to Color(0xFFDC2626),
+                        1.0f to Color(0xFF991B1B),
+                        startY = 0f,
+                        endY = h,
+                    ),
+                )
+                drawRect(
+                    color = Color.Black.copy(alpha = 0.24f),
+                    topLeft = Offset.Zero,
+                    size = Size(w, 2.dp.toPx()),
+                )
+                drawRect(
+                    color = Color.White.copy(alpha = 0.24f),
+                    topLeft = Offset(w * 0.18f, 2.dp.toPx()),
+                    size = Size(w * 0.16f, (h - notch * 0.72f - 2.dp.toPx()).coerceAtLeast(2f)),
+                )
+            }
         }
     }
 }

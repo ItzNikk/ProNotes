@@ -4319,13 +4319,97 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
             }
         }
 
-        // 3) Typed TextItems / WriteBoxItems / Stickies
+        // 3) Typed TextItems with real line-by-line glyph layout matching PageRenderer
+        val textMatch = p.items.filterIsInstance<TextItem>().firstOrNull { item ->
+            val clean = stripInlineBoldMarkers(item.text)
+            val norm = normalizeSpeechMatch(clean)
+            norm.isNotBlank() && (norm.contains(targetNorm) || targetNorm.contains(norm))
+        }
+        if (textMatch != null) {
+            buildTextItemReadAloudTrack(textMatch, sentence)?.let { return it }
+        }
+
+        // 4) Fallback to WriteBoxItems / Stickies / general items
         val lineRects = readAloudLineRects(pageIdx, sentence)
         if (lineRects.isEmpty()) return null
         return ReadAloudLetterTrack(
             charRects = subdivideCharsAcrossLine(sentence, lineRects.first()),
             lineRects = lineRects,
         )
+    }
+
+    private fun buildTextItemReadAloudTrack(item: TextItem, sentence: String): ReadAloudLetterTrack? {
+        val cleanFull = stripInlineBoldMarkers(item.text)
+        if (cleanFull.isBlank()) return null
+
+        val tp = android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        applyTextStyle(tp, item.size, item.style)
+        val rawLines = cleanFull.split('\n')
+        val lineWidths = FloatArray(rawLines.size) { idx ->
+            if (rawLines[idx].isEmpty()) 0f else tp.measureText(rawLines[idx])
+        }
+        val b = item.raw
+        val lh = item.size * 1.3f
+
+        // Locate sentence range inside cleanFull
+        val trimmedSent = sentence.trim()
+        val matchStart = cleanFull.indexOf(trimmedSent, ignoreCase = true).takeIf { it >= 0 } ?: run {
+            val words = normalizeSpeechMatch(trimmedSent).split(' ').filter { it.length >= 2 }
+            val probe = words.take(3).joinToString(" ")
+            if (probe.isNotBlank()) cleanFull.indexOf(probe, ignoreCase = true).coerceAtLeast(0) else 0
+        }
+        val matchEnd = (matchStart + trimmedSent.length).coerceIn(matchStart, cleanFull.length)
+
+        // Build per-character RectF across full text lines
+        val fullCharRects = arrayOfNulls<RectF?>(cleanFull.length)
+        val usedLineRects = ArrayList<RectF>(rawLines.size)
+        var globalIdx = 0
+        for (li in rawLines.indices) {
+            val lineText = rawLines[li]
+            val w = lineWidths[li]
+            val startX = when (item.style.align) {
+                TextAlign.LEFT -> b.left
+                TextAlign.CENTER -> b.left + (b.width() - w) / 2f
+                TextAlign.RIGHT -> b.right - w
+            }
+            val baselineY = item.y + item.size + li * lh
+            val lineTop = baselineY - item.size * 0.94f
+            val lineBottom = baselineY + item.size * 0.24f
+
+            var lineHasMatch = false
+            var minMatchX = Float.MAX_VALUE
+            var maxMatchX = -Float.MAX_VALUE
+            var runX = startX
+            for (ci in lineText.indices) {
+                val gIdx = globalIdx + ci
+                val cw = tp.measureText(lineText, ci, ci + 1).coerceAtLeast(1.5f)
+                if (!lineText[ci].isWhitespace()) {
+                    fullCharRects[gIdx] = RectF(runX, lineTop, runX + cw, lineBottom)
+                }
+                if (gIdx in matchStart until matchEnd) {
+                    lineHasMatch = true
+                    minMatchX = minOf(minMatchX, runX)
+                    maxMatchX = maxOf(maxMatchX, runX + cw)
+                }
+                runX += cw
+            }
+            if (lineHasMatch && maxMatchX > minMatchX) {
+                usedLineRects += RectF(minMatchX, lineTop, maxMatchX, lineBottom)
+            }
+            globalIdx += lineText.length + 1 // +1 for '\n'
+        }
+
+        if (usedLineRects.isEmpty()) return null
+        val charRects = MutableList<RectF?>(sentence.length) { null }
+        val sentTrimOffset = sentence.indexOf(trimmedSent).coerceAtLeast(0)
+        for (k in trimmedSent.indices) {
+            val sIdx = sentTrimOffset + k
+            val srcIdx = (matchStart + k).coerceIn(0, fullCharRects.lastIndex.coerceAtLeast(0))
+            if (sIdx in charRects.indices && !trimmedSent[k].isWhitespace()) {
+                charRects[sIdx] = fullCharRects.getOrNull(srcIdx)?.let { RectF(it) }
+            }
+        }
+        return ReadAloudLetterTrack(charRects = charRects, lineRects = usedLineRects)
     }
 
     private fun subdivideCharsAcrossLine(sentence: String, line: RectF): List<RectF?> {

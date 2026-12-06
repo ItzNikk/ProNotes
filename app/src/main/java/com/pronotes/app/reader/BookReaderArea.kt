@@ -92,9 +92,11 @@ import androidx.compose.material.icons.outlined.ChevronRight
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
@@ -103,6 +105,7 @@ import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material.icons.outlined.ViewColumn
 import androidx.compose.material.icons.outlined.VolumeOff
 import androidx.compose.material.icons.outlined.VolumeUp
+import androidx.compose.material.icons.outlined.WbTwilight
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -141,6 +144,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
@@ -894,7 +898,15 @@ fun BookReaderScreen(
     var pages by remember(bookId) { mutableStateOf<List<Page>>(emptyList()) }
     var loaded by remember(bookId) { mutableStateOf(false) }
     var currentPage by remember(bookId) { mutableIntStateOf(store.readerPage(bookId)) }
-    var theme by remember { mutableStateOf(BookTheme.WARM_IVORY) }
+    var theme by remember(bookId) {
+        mutableStateOf(
+            when (store.settings.value.pdfDisplayMode) {
+                com.pronotes.app.data.PdfDisplayMode.DARK -> BookTheme.NIGHT
+                com.pronotes.app.data.PdfDisplayMode.WARM -> BookTheme.SEPIA
+                com.pronotes.app.data.PdfDisplayMode.LIGHT -> BookTheme.PAPER
+            },
+        )
+    }
     var flipStyle by remember { mutableStateOf(BookFlipStyle.REALISTIC_CURL) }
     var flipSpeed by remember { mutableStateOf(BookFlipSpeed.NATURAL) }
     var bookMargin by remember { mutableStateOf(BookMargin.CLASSIC) }
@@ -1457,6 +1469,10 @@ fun BookReaderScreen(
                     curRightBmp = curRightBmp,
                     nextLeftBmp = nextLeftBmp,
                     nextRightBmp = nextRightBmp,
+                    curLeftBookmarked = pages.getOrNull(currentPage)?.bookmarked == true,
+                    curRightBookmarked = effectiveSpread && pages.getOrNull(currentPage + 1)?.bookmarked == true,
+                    nextLeftBookmarked = turnDir != 0 && pages.getOrNull(targetPageIdx)?.bookmarked == true,
+                    nextRightBookmarked = turnDir != 0 && effectiveSpread && pages.getOrNull(targetPageIdx + 1)?.bookmarked == true,
                     turnDir = turnDir,
                     curlProgress = if (effectiveFlipStyle == BookFlipStyle.INSTANT) 0f else p,
                     curlTouchY = curlTouchY,
@@ -1594,6 +1610,39 @@ fun BookReaderScreen(
                         modifier = Modifier.craftElement("Reader contents").defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                     ) {
                         Icon(Icons.Outlined.GridView, contentDescription = stringResource(R.string.reader_contents), tint = theme.inkText)
+                    }
+                    val quickModeIcon = when (theme) {
+                        BookTheme.PAPER -> Icons.Outlined.LightMode
+                        BookTheme.WARM_IVORY, BookTheme.SEPIA, BookTheme.FOREST_SAGE -> Icons.Outlined.WbTwilight
+                        BookTheme.NIGHT, BookTheme.AMOLED_BLACK -> Icons.Outlined.DarkMode
+                    }
+                    val quickModeTint = when (theme) {
+                        BookTheme.PAPER -> theme.inkText
+                        BookTheme.WARM_IVORY, BookTheme.SEPIA, BookTheme.FOREST_SAGE -> Color(0xFFB45309)
+                        BookTheme.NIGHT, BookTheme.AMOLED_BLACK -> Color(0xFF93C5FD)
+                    }
+                    IconButton(
+                        onClick = {
+                            val nextTheme = when (theme) {
+                                BookTheme.PAPER -> BookTheme.SEPIA
+                                BookTheme.WARM_IVORY, BookTheme.SEPIA, BookTheme.FOREST_SAGE -> BookTheme.NIGHT
+                                BookTheme.NIGHT, BookTheme.AMOLED_BLACK -> BookTheme.PAPER
+                            }
+                            theme = nextTheme
+                            val syncedMode = when (nextTheme) {
+                                BookTheme.NIGHT, BookTheme.AMOLED_BLACK -> com.pronotes.app.data.PdfDisplayMode.DARK
+                                BookTheme.SEPIA, BookTheme.WARM_IVORY, BookTheme.FOREST_SAGE -> com.pronotes.app.data.PdfDisplayMode.WARM
+                                BookTheme.PAPER -> com.pronotes.app.data.PdfDisplayMode.LIGHT
+                            }
+                            store.update { it.copy(pdfDisplayMode = syncedMode, darkPdf = syncedMode == com.pronotes.app.data.PdfDisplayMode.DARK) }
+                        },
+                        modifier = Modifier.craftElement("Reader quick theme").defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                    ) {
+                        Icon(
+                            quickModeIcon,
+                            contentDescription = "Quick switch Light, Warm, or Dark mode",
+                            tint = quickModeTint,
+                        )
                     }
                     IconButton(
                         onClick = { showDisplaySheet = true },
@@ -2138,6 +2187,17 @@ fun BookReaderScreen(
 
 // BookCurlStage, BookSheetFrame, and page loader preview extracted to BookReaderCanvas.kt
 
+private class SmoothWordTracker {
+    var sentenceKey: String = ""
+    var lastFrameMs: Long = 0L
+    var wl: Float = Float.NaN
+    var wt: Float = Float.NaN
+    var wr: Float = Float.NaN
+    var wb: Float = Float.NaN
+    var beaconTop: Float = Float.NaN
+    var beaconBot: Float = Float.NaN
+}
+
 @Composable
 private fun BookReadAloudStageHighlight(
     page: com.pronotes.app.editor.Page?,
@@ -2187,32 +2247,13 @@ private fun BookReadAloudStageHighlight(
         }
     }
 
+    val smoother = remember(page.id) { SmoothWordTracker() }
     val pw = page.width.coerceAtLeast(1f)
     val ph = page.height.coerceAtLeast(1f)
     val sentence = st.currentSentence
     val sentenceLen = sentence.length.coerceAtLeast(1)
     val s = st.wordStart.coerceIn(0, sentenceLen)
     val e = st.wordEnd.coerceIn(s, sentenceLen)
-    val spanLen = (e - s).coerceAtLeast(1)
-    val estMs = ((spanLen * 56f + 65f) / st.speed.coerceIn(0.75f, 2.0f)).coerceIn(130f, 880f)
-    val elapsed = (tickMs - st.wordStartedAtMs).coerceAtLeast(0L).toFloat()
-    val rawProg = (elapsed / estMs).coerceIn(0f, 1f)
-    val easedProg = rawProg * 0.84f + (rawProg * rawProg * (3f - 2f * rawProg)) * 0.16f
-    val activeCharFloat = when {
-        !st.isPlaying || e <= s || reduceMotion -> e.toFloat()
-        else -> s + easedProg * spanLen
-    }
-    val activeLetter = activeCharFloat.toInt().coerceIn(0, (sentenceLen - 1).coerceAtLeast(0))
-    val subFrac = (activeCharFloat - activeLetter).coerceIn(0f, 1f)
-
-    val ribbonColors = remember {
-        listOf(
-            Color(0xFF06B6D4),
-            Color(0xFF3B82F6),
-            Color(0xFF6366F1),
-            Color(0xFF8B5CF6),
-        )
-    }
 
     androidx.compose.foundation.Canvas(modifier = modifier) {
         val sheetW = if (spread) size.width * 0.48f else size.width * 0.92f
@@ -2226,211 +2267,209 @@ private fun BookReadAloudStageHighlight(
         val lines = track.lineRects
         if (lines.isEmpty()) return@Canvas
 
-        // Resolve exact smooth cursor position on the sheet
-        var targetRect = track.charRects.getOrNull(activeLetter)
-        var cursorX = if (targetRect != null) {
-            val cl = mapX(targetRect.left)
-            val cr = mapX(targetRect.right).coerceAtLeast(cl + 2.dp.toPx())
-            cl + (cr - cl) * subFrac
-        } else Float.NaN
-
-        if (targetRect == null) {
-            var prevR: android.graphics.RectF? = null
-            for (i in activeLetter downTo 0) {
-                val r = track.charRects.getOrNull(i)
-                if (r != null) { prevR = r; break }
-            }
-            var nextR: android.graphics.RectF? = null
-            for (i in (activeLetter + 1) until track.charRects.size) {
-                val r = track.charRects.getOrNull(i)
-                if (r != null) { nextR = r; break }
-            }
-            when {
-                prevR != null && nextR != null && kotlin.math.abs(prevR.centerY() - nextR.centerY()) < maxOf(prevR.height(), nextR.height()) * 0.9f -> {
-                    targetRect = prevR
-                    val px = mapX(prevR.right)
-                    val nx = mapX(nextR.left)
-                    cursorX = px + (nx - px) * subFrac
-                }
-                prevR != null -> {
-                    targetRect = prevR
-                    cursorX = mapX(prevR.right)
-                }
-                nextR != null -> {
-                    targetRect = nextR
-                    cursorX = mapX(nextR.left)
-                }
-                else -> {
-                    targetRect = lines.first()
-                    cursorX = mapX(targetRect.left)
-                }
+        // Resolve exact target bounding box for the active spoken word
+        var targetWL = Float.MAX_VALUE
+        var targetWT = Float.MAX_VALUE
+        var targetWR = -Float.MAX_VALUE
+        var targetWB = -Float.MAX_VALUE
+        var foundWord = false
+        if (e > s) {
+            var anchorY = Float.NaN
+            for (ci in s until e) {
+                val cr = track.charRects.getOrNull(ci) ?: continue
+                val mTop = mapY(cr.top)
+                val mBot = mapY(cr.bottom).coerceAtLeast(mTop + 10.dp.toPx())
+                val midY = (mTop + mBot) * 0.5f
+                if (anchorY.isNaN()) anchorY = midY
+                if (kotlin.math.abs(midY - anchorY) > (mBot - mTop) * 0.9f) continue
+                targetWL = minOf(targetWL, mapX(cr.left))
+                targetWT = minOf(targetWT, mTop)
+                targetWR = maxOf(targetWR, mapX(cr.right).coerceAtLeast(mapX(cr.left) + 2.dp.toPx()))
+                targetWB = maxOf(targetWB, mBot)
+                foundWord = true
             }
         }
+        if (!foundWord) {
+            var fallback: android.graphics.RectF? = null
+            for (i in s until track.charRects.size) {
+                val cr = track.charRects.getOrNull(i)
+                if (cr != null) { fallback = cr; break }
+            }
+            val r = fallback ?: lines.first()
+            targetWL = mapX(r.left)
+            targetWT = mapY(r.top)
+            targetWR = if (fallback != null) mapX(r.right).coerceAtLeast(targetWL + 6.dp.toPx()) else (targetWL + 36.dp.toPx())
+            targetWB = mapY(r.bottom).coerceAtLeast(targetWT + 12.dp.toPx())
+        }
 
-        val cTop = mapY(targetRect.top)
-        val cBot = mapY(targetRect.bottom).coerceAtLeast(cTop + 10.dp.toPx())
-        val cursorMidY = (cTop + cBot) * 0.5f
-        val cursorBaseY = cBot + 1.6.dp.toPx()
-        val charH = (cBot - cTop).coerceIn(10.dp.toPx(), 42.dp.toPx())
-        val phase = if (st.isPlaying && !reduceMotion) {
-            0.78f + 0.22f * kotlin.math.sin(tickMs / 170.0).toFloat()
-        } else 0.92f
+        val targetMidY = (targetWT + targetWB) * 0.5f
+        val wordH = (targetWB - targetWT).coerceIn(10.dp.toPx(), 48.dp.toPx())
 
-        // Match active line for margin beacon
         var activeLine = lines.first()
         var bestDist = Float.MAX_VALUE
         for (lr in lines) {
             val lMidY = (mapY(lr.top) + mapY(lr.bottom)) * 0.5f
-            val d = kotlin.math.abs(lMidY - cursorMidY)
+            val d = kotlin.math.abs(lMidY - targetMidY)
             if (d < bestDist) {
                 bestDist = d
                 activeLine = lr
             }
         }
+        val actLineTop = mapY(activeLine.top)
+        val actLineBot = mapY(activeLine.bottom).coerceAtLeast(actLineTop + 12.dp.toPx())
 
-        // 1. Glowing gradient margin beacon beside active line
-        val fl = mapX(activeLine.left)
-        val ft = mapY(activeLine.top)
-        val fb = mapY(activeLine.bottom).coerceAtLeast(ft + 12.dp.toPx())
-        val barW = 3.2.dp.toPx()
-        val barX = fl - 8.dp.toPx()
-        drawRoundRect(
-            color = Color(0xFF3B82F6).copy(alpha = 0.22f * phase),
-            topLeft = Offset(barX - 2.dp.toPx(), ft - 2.dp.toPx()),
-            size = androidx.compose.ui.geometry.Size(barW + 4.dp.toPx(), (fb - ft) + 4.dp.toPx()),
-            cornerRadius = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx()),
-        )
-        drawRoundRect(
-            brush = androidx.compose.ui.graphics.Brush.verticalGradient(
-                colors = listOf(Color(0xFF06B6D4), Color(0xFF6366F1)),
-                startY = ft,
-                endY = fb,
-            ),
-            topLeft = Offset(barX, ft),
-            size = androidx.compose.ui.geometry.Size(barW, fb - ft),
-            cornerRadius = androidx.compose.ui.geometry.CornerRadius(barW * 0.5f),
-        )
+        val sentKey = "${page.id}:${st.sentenceIndex}:${sentence.hashCode()}"
+        val dtSec = if (smoother.lastFrameMs > 0L) ((tickMs - smoother.lastFrameMs).coerceIn(1L, 50L) / 1000f) else 0.016f
+        smoother.lastFrameMs = tickMs
 
-        // 2. Whisper-thin baseline guides across sentence lines
-        for (lr in lines) {
-            val l = mapX(lr.left)
-            val r = mapX(lr.right).coerceAtLeast(l + 16.dp.toPx())
-            val b = mapY(lr.bottom) + 1.6.dp.toPx()
-            drawLine(
-                color = Color(0xFF3B82F6).copy(alpha = 0.13f),
-                start = Offset(l, b),
-                end = Offset(r, b),
-                strokeWidth = 1.2.dp.toPx(),
-                cap = androidx.compose.ui.graphics.StrokeCap.Round,
-            )
-        }
-
-        // 3. Soft rounded ambient pill over ONLY the active word (no rectangular boxes per letter)
-        if (e > s) {
-            var wLeft = Float.MAX_VALUE
-            var wTop = Float.MAX_VALUE
-            var wRight = -Float.MAX_VALUE
-            var wBottom = -Float.MAX_VALUE
-            var hasWordRect = false
-            for (ci in s until e) {
-                val cr = track.charRects.getOrNull(ci) ?: continue
-                val mTop = mapY(cr.top)
-                val mBot = mapY(cr.bottom)
-                if (kotlin.math.abs((mTop + mBot) * 0.5f - cursorMidY) <= charH * 0.95f) {
-                    wLeft = minOf(wLeft, mapX(cr.left))
-                    wTop = minOf(wTop, mTop)
-                    wRight = maxOf(wRight, mapX(cr.right))
-                    wBottom = maxOf(wBottom, mBot)
-                    hasWordRect = true
-                }
+        if (reduceMotion || sentKey != smoother.sentenceKey || smoother.wl.isNaN()) {
+            smoother.sentenceKey = sentKey
+            smoother.wl = targetWL
+            smoother.wt = targetWT
+            smoother.wr = targetWR
+            smoother.wb = targetWB
+            smoother.beaconTop = actLineTop
+            smoother.beaconBot = actLineBot
+        } else {
+            val slideAlpha = 1f - kotlin.math.exp(-23f * dtSec)
+            val lineAlpha = 1f - kotlin.math.exp(-18f * dtSec)
+            val curMidY = (smoother.wt + smoother.wb) * 0.5f
+            if (kotlin.math.abs(targetMidY - curMidY) > wordH * 0.9f) {
+                smoother.wl = targetWL
+                smoother.wt = targetWT
+                smoother.wr = targetWL + (targetWR - targetWL) * 0.35f
+                smoother.wb = targetWB
+            } else {
+                smoother.wl += (targetWL - smoother.wl) * slideAlpha
+                smoother.wt += (targetWT - smoother.wt) * slideAlpha
+                smoother.wr += (targetWR - smoother.wr) * slideAlpha
+                smoother.wb += (targetWB - smoother.wb) * slideAlpha
             }
-            if (hasWordRect && wRight > wLeft) {
-                val h = (wBottom - wTop).coerceAtLeast(10.dp.toPx())
-                drawRoundRect(
-                    color = Color(0xFF3B82F6).copy(alpha = if (st.isPlaying) 0.11f else 0.09f),
-                    topLeft = Offset(wLeft - 3.dp.toPx(), wTop - 1.dp.toPx()),
-                    size = androidx.compose.ui.geometry.Size((wRight - wLeft) + 6.dp.toPx(), h + 2.dp.toPx()),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(h * 0.5f),
-                )
-            }
+            smoother.beaconTop += (actLineTop - smoother.beaconTop) * lineAlpha
+            smoother.beaconBot += (actLineBot - smoother.beaconBot) * lineAlpha
         }
 
-        // 4. Feathered radial spotlight halo centered at spoken character tip (zero sharp corners)
-        if (st.isPlaying || e > s) {
-            val haloR = (charH * 1.15f).coerceIn(12.dp.toPx(), 38.dp.toPx())
-            drawCircle(
-                brush = androidx.compose.ui.graphics.Brush.radialGradient(
-                    0.0f to Color(0xFF38BDF8).copy(alpha = 0.26f * phase),
-                    0.5f to Color(0xFF6366F1).copy(alpha = 0.12f * phase),
-                    1.0f to Color.Transparent,
-                    center = Offset(cursorX, cursorMidY),
-                    radius = haloR,
-                ),
-                radius = haloR,
-                center = Offset(cursorX, cursorMidY),
-            )
-        }
+        val padX = 3.5.dp.toPx()
+        val padY = 2.dp.toPx()
 
-        // 5. Continuous luminous multi-stop gradient ribbon underline up to cursorX
+        // 1. Quiet sentence backdrop wash & spoken/unspoken baseline
         for (lr in lines) {
             val l = mapX(lr.left)
             val r = mapX(lr.right).coerceAtLeast(l + 16.dp.toPx())
             val lTop = mapY(lr.top)
-            val lBot = mapY(lr.bottom)
+            val lBot = mapY(lr.bottom).coerceAtLeast(lTop + 10.dp.toPx())
+            val lRad = minOf((lBot - lTop) * 0.28f, 7.dp.toPx()).coerceAtLeast(3.dp.toPx())
+            drawRoundRect(
+                color = Color(0xFF2563EB).copy(alpha = 0.055f),
+                topLeft = Offset(l - padX, lTop - padY * 0.6f),
+                size = androidx.compose.ui.geometry.Size((r - l) + padX * 2f, (lBot - lTop) + padY * 1.2f),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(lRad),
+            )
             val lineMidY = (lTop + lBot) * 0.5f
-            val uy = lBot + 1.6.dp.toPx()
-
-            val isAbove = lineMidY < cursorMidY - charH * 0.85f
-            val isActive = kotlin.math.abs(lineMidY - cursorMidY) <= charH * 0.85f
-            if (!isAbove && !isActive) continue
-
-            val spanEndX = if (isActive) cursorX.coerceIn(l, r) else r
-            if (spanEndX <= l + 1f) continue
-
-            val ribbonBrush = androidx.compose.ui.graphics.Brush.horizontalGradient(
-                colors = ribbonColors,
-                startX = l,
-                endX = r,
-            )
-            drawLine(
-                brush = ribbonBrush,
-                start = Offset(l, uy),
-                end = Offset(spanEndX, uy),
-                strokeWidth = 5.5.dp.toPx(),
-                cap = androidx.compose.ui.graphics.StrokeCap.Round,
-                alpha = if (isActive) 0.24f * phase else 0.12f,
-            )
-            drawLine(
-                brush = ribbonBrush,
-                start = Offset(l, uy),
-                end = Offset(spanEndX, uy),
-                strokeWidth = 2.5.dp.toPx(),
-                cap = androidx.compose.ui.graphics.StrokeCap.Round,
-                alpha = if (isActive) 0.94f else 0.55f,
-            )
+            val ly = lBot + padY
+            val isSpoken = lineMidY < targetMidY - wordH * 0.85f
+            val isActive = kotlin.math.abs(lineMidY - targetMidY) <= wordH * 0.85f
+            when {
+                isSpoken -> drawLine(
+                    color = Color(0xFF2563EB).copy(alpha = 0.32f),
+                    start = Offset(l, ly),
+                    end = Offset(r, ly),
+                    strokeWidth = 1.3.dp.toPx(),
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                )
+                isActive -> {
+                    val splitX = smoother.wl.coerceIn(l, r)
+                    if (splitX > l + 1f) {
+                        drawLine(
+                            color = Color(0xFF2563EB).copy(alpha = 0.32f),
+                            start = Offset(l, ly),
+                            end = Offset(splitX, ly),
+                            strokeWidth = 1.3.dp.toPx(),
+                            cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                        )
+                    }
+                    if (r > splitX + 1f) {
+                        drawLine(
+                            color = Color(0xFF2563EB).copy(alpha = 0.12f),
+                            start = Offset(splitX, ly),
+                            end = Offset(r, ly),
+                            strokeWidth = 1.3.dp.toPx(),
+                            cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                        )
+                    }
+                }
+                else -> drawLine(
+                    color = Color(0xFF2563EB).copy(alpha = 0.12f),
+                    start = Offset(l, ly),
+                    end = Offset(r, ly),
+                    strokeWidth = 1.3.dp.toPx(),
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                )
+            }
         }
 
-        // 6. Breathing leading comet orb riding smoothly on the ribbon tip
-        if (st.isPlaying || activeLetter > 0) {
-            val cometCoreR = 2.4.dp.toPx()
-            val cometGlowR = cometCoreR * (if (reduceMotion) 2.3f else (2.5f + 0.6f * kotlin.math.sin(tickMs / 150.0).toFloat()))
-            drawCircle(
-                brush = androidx.compose.ui.graphics.Brush.radialGradient(
-                    0.0f to Color(0xFF60A5FA).copy(alpha = 0.82f),
-                    0.5f to Color(0xFF8B5CF6).copy(alpha = 0.28f),
-                    1.0f to Color.Transparent,
-                    center = Offset(cursorX, cursorBaseY),
-                    radius = cometGlowR,
-                ),
-                radius = cometGlowR,
-                center = Offset(cursorX, cursorBaseY),
-            )
-            drawCircle(
-                color = Color(0xFFF8FAFC).copy(alpha = 0.96f),
-                radius = cometCoreR * 0.75f,
-                center = Offset(cursorX, cursorBaseY),
-            )
+        // 2. Clean gliding left margin caret
+        val barW = 2.6.dp.toPx()
+        val barX = mapX(activeLine.left) - barW - 6.dp.toPx()
+        drawRoundRect(
+            color = Color(0xFF2563EB).copy(alpha = if (st.isPlaying) 0.84f else 0.6f),
+            topLeft = Offset(barX, smoother.beaconTop + 1f),
+            size = androidx.compose.ui.geometry.Size(barW, (smoother.beaconBot - smoother.beaconTop - 2f).coerceAtLeast(8.dp.toPx())),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(barW * 0.5f),
+        )
+
+        // 3. Fluid gliding word highlighter pill + smooth progressive fill + crisp underline
+        val pillL = smoother.wl - padX
+        val pillT = smoother.wt - padY
+        val pillW = ((smoother.wr - smoother.wl) + padX * 2f).coerceAtLeast(10.dp.toPx())
+        val pillH = ((smoother.wb - smoother.wt) + padY * 2f).coerceAtLeast(12.dp.toPx())
+        val pillRad = minOf(pillH * 0.28f, 8.dp.toPx()).coerceAtLeast(4.dp.toPx())
+
+        drawRoundRect(
+            color = Color(0xFF3B82F6).copy(alpha = if (st.isPlaying) 0.16f else 0.12f),
+            topLeft = Offset(pillL, pillT),
+            size = androidx.compose.ui.geometry.Size(pillW, pillH),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(pillRad),
+        )
+
+        if (st.isPlaying && !reduceMotion && e > s) {
+            val spanLen = (e - s).coerceAtLeast(1)
+            val estMs = ((spanLen * 54f + 70f) / st.speed.coerceIn(0.75f, 2.0f)).coerceIn(130f, 820f)
+            val rawProg = ((tickMs - st.wordStartedAtMs).coerceAtLeast(0L).toFloat() / estMs).coerceIn(0f, 1f)
+            val sweepProg = 1f - (1f - rawProg) * (1f - rawProg)
+            if (sweepProg > 0.02f) {
+                clipRect(
+                    left = pillL,
+                    top = pillT,
+                    right = pillL + pillW * sweepProg,
+                    bottom = pillT + pillH,
+                ) {
+                    drawRoundRect(
+                        color = Color(0xFF2563EB).copy(alpha = 0.12f),
+                        topLeft = Offset(pillL, pillT),
+                        size = androidx.compose.ui.geometry.Size(pillW, pillH),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(pillRad),
+                    )
+                }
+            }
         }
+
+        drawRoundRect(
+            color = Color(0xFF2563EB).copy(alpha = if (st.isPlaying) 0.30f else 0.20f),
+            topLeft = Offset(pillL, pillT),
+            size = androidx.compose.ui.geometry.Size(pillW, pillH),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(pillRad),
+            style = Stroke(width = 1.dp.toPx()),
+        )
+
+        val ulY = pillT + pillH + 0.6.dp.toPx()
+        drawLine(
+            color = Color(0xFF2563EB).copy(alpha = if (st.isPlaying) 0.92f else 0.68f),
+            start = Offset(smoother.wl, ulY),
+            end = Offset(smoother.wr, ulY),
+            strokeWidth = 2.2.dp.toPx(),
+            cap = androidx.compose.ui.graphics.StrokeCap.Round,
+        )
     }
 }
 

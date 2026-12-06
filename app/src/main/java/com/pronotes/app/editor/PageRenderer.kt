@@ -281,12 +281,52 @@ class PageRenderer(
 
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
 
-    /** Shows PDF pages inverted (light text on dark) for night reading. */
-    var darkPdf: Boolean = false
+    /** PDF reading appearance: Light (original), Warm (eye-comfort amber tint), or Dark (low-glare night invert). */
+    var pdfDisplayMode: com.pronotes.app.data.PdfDisplayMode = com.pronotes.app.data.PdfDisplayMode.LIGHT
+
+    /** Convenience alias for Dark PDF mode (kept for backward compatibility). */
+    var darkPdf: Boolean
+        get() = pdfDisplayMode == com.pronotes.app.data.PdfDisplayMode.DARK
+        set(value) {
+            pdfDisplayMode = when {
+                value -> com.pronotes.app.data.PdfDisplayMode.DARK
+                pdfDisplayMode == com.pronotes.app.data.PdfDisplayMode.DARK -> com.pronotes.app.data.PdfDisplayMode.LIGHT
+                else -> pdfDisplayMode
+            }
+        }
+
     private val invertPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG).apply {
         colorFilter = android.graphics.ColorMatrixColorFilter(
-            floatArrayOf(-1f, 0f, 0f, 0f, 255f, 0f, -1f, 0f, 0f, 255f, 0f, 0f, -1f, 0f, 255f, 0f, 0f, 0f, 1f, 0f),
+            floatArrayOf(
+                -0.86f, 0f, 0f, 0f, 238f,
+                0f, -0.86f, 0f, 0f, 240f,
+                0f, 0f, -0.86f, 0f, 244f,
+                0f, 0f, 0f, 1f, 0f,
+            ),
         )
+    }
+
+    private val warmPdfPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG).apply {
+        colorFilter = android.graphics.ColorMatrixColorFilter(
+            floatArrayOf(
+                0.975f, 0f, 0f, 0f, 3f,
+                0f, 0.920f, 0f, 0f, 0f,
+                0f, 0f, 0.795f, 0f, -4f,
+                0f, 0f, 0f, 1f, 0f,
+            ),
+        )
+    }
+
+    private fun pdfPaint(): Paint = when (pdfDisplayMode) {
+        com.pronotes.app.data.PdfDisplayMode.LIGHT -> bitmapPaint
+        com.pronotes.app.data.PdfDisplayMode.WARM -> warmPdfPaint
+        com.pronotes.app.data.PdfDisplayMode.DARK -> invertPaint
+    }
+
+    private fun pdfPageBgArgb(): Int = when (pdfDisplayMode) {
+        com.pronotes.app.data.PdfDisplayMode.LIGHT -> Color.WHITE
+        com.pronotes.app.data.PdfDisplayMode.WARM -> 0xFFFAF1DC.toInt()
+        com.pronotes.app.data.PdfDisplayMode.DARK -> 0xFF131519.toInt()
     }
 
     private val pagePaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -394,7 +434,7 @@ class PageRenderer(
     /** Sharp zoomed-in part of a PDF page, drawn over the base page bitmap. */
     fun drawPdfDetail(canvas: Canvas, bmp: Bitmap, region: RectF) {
         if (!bmp.isRecycled) {
-            canvas.drawBitmap(bmp, null, region, if (darkPdf) invertPaint else bitmapPaint)
+            canvas.drawBitmap(bmp, null, region, pdfPaint())
         }
     }
 
@@ -650,8 +690,9 @@ class PageRenderer(
         paperRectScratch.set(0f, 0f, page.width, page.height)
         val rect = paperRectScratch
         val extBg = page.paperColor ?: paperColor
-        val bg = if (page.pdfPage >= 0 && !page.hasExtension) Color.WHITE else extBg
-        currentBg = if (page.pdfPage >= 0 && darkPdf) Color.BLACK else bg
+        val pdfBg = pdfPageBgArgb()
+        val bg = if (page.pdfPage >= 0 && !page.hasExtension) pdfBg else extBg
+        currentBg = if (page.pdfPage >= 0 && darkPdf) pdfBg else bg
         if (shadow) {
             // A live blur shadow is redrawn every frame while scrolling; a few soft layers look alike and are far cheaper.
             for (k in 1..4) {
@@ -678,12 +719,12 @@ class PageRenderer(
         }
         if (pdf != null) {
             if (page.hasExtension) {
-                pagePaint.color = if (darkPdf) Color.BLACK else Color.WHITE
+                pagePaint.color = pdfBg
                 canvas.drawRect(targetPdfRect, pagePaint)
             }
             // Dark PDF pages (light text on a dark slide) need highlights blended the other way.
-            currentBg = if (isDarkBitmap(pdf) != darkPdf) Color.BLACK else Color.WHITE
-            canvas.drawBitmap(pdf, null, targetPdfRect, if (darkPdf) invertPaint else bitmapPaint)
+            currentBg = if (isDarkBitmap(pdf) != darkPdf) Color.BLACK else pdfBg
+            canvas.drawBitmap(pdf, null, targetPdfRect, pdfPaint())
             if (page.hasExtension) drawPageExtensionSeams(canvas, page)
             return
         }
@@ -3048,13 +3089,42 @@ class PageRenderer(
     private fun drawPdfLoaderPreview(canvas: Canvas, page: Page, loaderPhase: Float) {
         val w = page.width.coerceAtLeast(100f)
         val h = page.height.coerceAtLeast(100f)
-        val bgColor = if (darkPdf) 0xFF1A1D24.toInt() else 0xFFF8F9FC.toInt()
-        val lineColor = if (darkPdf) 0xFF2B3140.toInt() else 0xFFE2E8F0.toInt()
-        val accentColor = if (darkPdf) 0xFF2D436B.toInt() else 0xFFD9E6FB.toInt()
-        val boxColor = if (darkPdf) 0xFF222733.toInt() else 0xFFEEF2F7.toInt()
-        val badgeBg = if (darkPdf) 0xFF242A36.toInt() else 0xFFFFFFFF.toInt()
-        val badgeBorder = if (darkPdf) 0xFF3E485C.toInt() else 0xFFCBD5E1.toInt()
-        val badgeText = if (darkPdf) 0xFFE2E8F0.toInt() else 0xFF334155.toInt()
+        val isWarmPdf = pdfDisplayMode == com.pronotes.app.data.PdfDisplayMode.WARM
+        val bgColor = when {
+            darkPdf -> 0xFF161920.toInt()
+            isWarmPdf -> 0xFFF7EEDB.toInt()
+            else -> 0xFFF8F9FC.toInt()
+        }
+        val lineColor = when {
+            darkPdf -> 0xFF2B3140.toInt()
+            isWarmPdf -> 0xFFE6D9BE.toInt()
+            else -> 0xFFE2E8F0.toInt()
+        }
+        val accentColor = when {
+            darkPdf -> 0xFF2D436B.toInt()
+            isWarmPdf -> 0xFFE7CFA4.toInt()
+            else -> 0xFFD9E6FB.toInt()
+        }
+        val boxColor = when {
+            darkPdf -> 0xFF222733.toInt()
+            isWarmPdf -> 0xFFEFE4CC.toInt()
+            else -> 0xFFEEF2F7.toInt()
+        }
+        val badgeBg = when {
+            darkPdf -> 0xFF242A36.toInt()
+            isWarmPdf -> 0xFFFFF9EC.toInt()
+            else -> 0xFFFFFFFF.toInt()
+        }
+        val badgeBorder = when {
+            darkPdf -> 0xFF3E485C.toInt()
+            isWarmPdf -> 0xFFD4C19C.toInt()
+            else -> 0xFFCBD5E1.toInt()
+        }
+        val badgeText = when {
+            darkPdf -> 0xFFE2E8F0.toInt()
+            isWarmPdf -> 0xFF4A3A24.toInt()
+            else -> 0xFF334155.toInt()
+        }
 
         pdfSkeletonPaint.shader = null
         pdfSkeletonPaint.style = Paint.Style.FILL

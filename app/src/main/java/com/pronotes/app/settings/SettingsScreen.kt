@@ -259,6 +259,7 @@ private val SettingsSearchIndex = listOf(
     SettingSearchEntry("Dynamic bold handwriting", "Auto-bold headings when converting handwriting", Category.GESTURES, "convert text auto bold"),
     SettingSearchEntry("Scroll direction", "Vertical or horizontal page swiping", Category.PAGES, "swipe flip page"),
     SettingSearchEntry("Full page mode", "Stretch notebook pages edge-to-edge in portrait and landscape", Category.PAGES, "full page stretch screen fit landscape portrait"),
+    SettingSearchEntry("PDF reading mode", "Switch PDFs between Light, Warm eye-comfort, and Dark mode", Category.PAGES, "pdf dark light warm sepia eye comfort night invert"),
     SettingSearchEntry("Default paper template & color", "Blank, ruled, dotted, Cornell, planner", Category.PAGES, "paper tint dark grid"),
     SettingSearchEntry("Page size & orientation", "A4, Letter, portrait, landscape", Category.PAGES, "preset portrait"),
     SettingSearchEntry("Toolbar style & position", "Fixed bar, floating pill, compact, dock edge", Category.TOOLBAR, "dock top bottom left right"),
@@ -1282,7 +1283,25 @@ private fun Detail(
                         Toggle("Full page mode", "Stretch notebook pages edge-to-edge horizontally and vertically in both portrait and landscape", s.fullPageMode) { v -> up { it.copy(fullPageMode = v) } }
                         Toggle("Swipe to add a page", "Swipe past the last page to add a new page", s.pullToAddPage) { v -> up { it.copy(pullToAddPage = v) } }
                         Toggle("Page numbers", "Show a number under each page", s.pageNumbers) { v -> up { it.copy(pageNumbers = v) } }
-                        Toggle("Dark PDF pages", "Invert PDF pages for reading at night", s.darkPdf) { v -> up { it.copy(darkPdf = v) } }
+                        Text(
+                            "PDF READING MODE",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 16.dp, top = 10.dp),
+                        )
+                        Segmented(
+                            com.pronotes.app.data.PdfDisplayMode.entries.map { it.label },
+                            s.pdfDisplayMode.ordinal,
+                        ) { i ->
+                            val picked = com.pronotes.app.data.PdfDisplayMode.entries[i]
+                            up { it.copy(pdfDisplayMode = picked, darkPdf = picked == com.pronotes.app.data.PdfDisplayMode.DARK) }
+                        }
+                        Text(
+                            s.pdfDisplayMode.subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp),
+                        )
                         Toggle("Keep screen on", "While a notebook is open", s.keepScreenOn) { v -> up { it.copy(keepScreenOn = v) } }
                     }
                     Section("Paper colour") {

@@ -190,7 +190,7 @@ internal suspend fun EditorViewModel.regionImage(page: Page, rect: RectF): Bitma
         c.concat(m)
         val r = PageRenderer(repo.noteDir(noteId)).apply {
             paperColor = settingsFlow.value.paperTint.argb
-            darkPdf = settingsFlow.value.darkPdf
+            pdfDisplayMode = settingsFlow.value.pdfDisplayMode
         }
         r.drawPaper(c, page, bg, shadow = false)
         r.drawItems(c, page.items, m)

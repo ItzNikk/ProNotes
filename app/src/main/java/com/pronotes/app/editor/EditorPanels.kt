@@ -69,12 +69,14 @@ import androidx.compose.material.icons.outlined.Crop
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.AutoFixHigh
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.IosShare
+import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.PictureAsPdf
@@ -84,6 +86,7 @@ import androidx.compose.material.icons.outlined.Replay
 import androidx.compose.material.icons.outlined.Subtitles
 import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material.icons.outlined.UploadFile
+import androidx.compose.material.icons.outlined.WbTwilight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -118,6 +121,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.pronotes.app.data.AppSettings
 import com.pronotes.app.data.PaperStyle
+import com.pronotes.app.data.PdfDisplayMode
 import com.pronotes.app.data.ScrollDirection
 import com.pronotes.app.data.SettingsStore
 import com.pronotes.app.data.UiColorScheme
@@ -445,6 +449,106 @@ internal fun TopBar(
             Spacer(Modifier.width(3.dp))
         }
 
+        val isPdfDoc = vm.isPdf || (vm.currentPage?.pdfPage ?: -1) >= 0
+        if (isPdfDoc) {
+            val pdfMode = settings.pdfDisplayMode
+            val pdfModeHaptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+            val pdfModeInteraction = remember { MutableInteractionSource() }
+            var pdfModeMenuOpen by remember { mutableStateOf(false) }
+            val pdfModeIcon = when (pdfMode) {
+                PdfDisplayMode.LIGHT -> Icons.Outlined.LightMode
+                PdfDisplayMode.WARM -> Icons.Outlined.WbTwilight
+                PdfDisplayMode.DARK -> Icons.Outlined.DarkMode
+            }
+            val pdfModeBg = when (pdfMode) {
+                PdfDisplayMode.LIGHT -> Color.White.copy(alpha = 0.08f)
+                PdfDisplayMode.WARM -> Color(0xFFF59E0B).copy(alpha = 0.24f)
+                PdfDisplayMode.DARK -> Color(0xFF6366F1).copy(alpha = 0.28f)
+            }
+            val pdfModeTint = when (pdfMode) {
+                PdfDisplayMode.LIGHT -> fgColor
+                PdfDisplayMode.WARM -> if (darkUi) Color(0xFFFCD34D) else Color(0xFFB45309)
+                PdfDisplayMode.DARK -> if (darkUi) Color(0xFFA5B4FC) else Color(0xFF3730A3)
+            }
+            fun applyPdfMode(next: PdfDisplayMode) {
+                store.update { it.copy(pdfDisplayMode = next, darkPdf = next == PdfDisplayMode.DARK) }
+                vm.say(
+                    when (next) {
+                        PdfDisplayMode.LIGHT -> "PDF: Light mode"
+                        PdfDisplayMode.WARM -> "PDF: Warm eye comfort"
+                        PdfDisplayMode.DARK -> "PDF: Dark mode"
+                    },
+                )
+            }
+            Box {
+                Row(
+                    modifier = Modifier
+                        .craftElement("PDF view mode")
+                        .height(34.dp)
+                        .then(if (compact) Modifier.width(34.dp) else Modifier)
+                        .tactilePressScale(pdfModeInteraction, pressedScale = 0.90f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(pdfModeBg)
+                        .combinedClickable(
+                            interactionSource = pdfModeInteraction,
+                            indication = androidx.compose.foundation.LocalIndication.current,
+                            role = Role.Button,
+                            onClickLabel = "Switch PDF reading mode (currently ${pdfMode.label})",
+                            onClick = {
+                                pdfModeHaptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                applyPdfMode(pdfMode.next())
+                            },
+                            onLongClick = {
+                                pdfModeHaptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                pdfModeMenuOpen = true
+                            },
+                        )
+                        .padding(horizontal = if (compact) 0.dp else 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+                ) {
+                    Icon(
+                        pdfModeIcon,
+                        contentDescription = "PDF mode: ${pdfMode.label}",
+                        tint = pdfModeTint,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    if (!compact) {
+                        Text(
+                            pdfMode.label,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = pdfModeTint,
+                            maxLines = 1,
+                        )
+                    }
+                }
+                AppContextMenu(
+                    expanded = pdfModeMenuOpen,
+                    onDismissRequest = { pdfModeMenuOpen = false },
+                    items = listOf(
+                        AppMenuItem(
+                            label = "Light · Crisp white",
+                            selected = pdfMode == PdfDisplayMode.LIGHT,
+                            iconVector = Icons.Outlined.LightMode,
+                            sectionLabel = "PDF Reading Mode",
+                        ) { applyPdfMode(PdfDisplayMode.LIGHT) },
+                        AppMenuItem(
+                            label = "Warm · Easy on eyes",
+                            selected = pdfMode == PdfDisplayMode.WARM,
+                            iconVector = Icons.Outlined.WbTwilight,
+                        ) { applyPdfMode(PdfDisplayMode.WARM) },
+                        AppMenuItem(
+                            label = "Dark · Night reading",
+                            selected = pdfMode == PdfDisplayMode.DARK,
+                            iconVector = Icons.Outlined.DarkMode,
+                        ) { applyPdfMode(PdfDisplayMode.DARK) },
+                    ),
+                )
+            }
+            Spacer(Modifier.width(3.dp))
+        }
+
             if (!vm.readOnly && vm.currentPage?.isWhiteboard != true) {
                 val extendInteraction = remember { MutableInteractionSource() }
                 Box(
@@ -643,6 +747,30 @@ internal fun TopBar(
                     icon = { ProIconView(ProIcon.FOCUS, MaterialTheme.colorScheme.onSurface, Modifier.size(18.dp)) },
                 ) { onFocus() },
             )
+            if (isPdfDoc) {
+                val curPdfMode = settings.pdfDisplayMode
+                add(
+                    AppMenuItem(
+                        label = "PDF mode: ${curPdfMode.label} (tap to switch)",
+                        selected = curPdfMode != PdfDisplayMode.LIGHT,
+                        iconVector = when (curPdfMode) {
+                            PdfDisplayMode.LIGHT -> Icons.Outlined.LightMode
+                            PdfDisplayMode.WARM -> Icons.Outlined.WbTwilight
+                            PdfDisplayMode.DARK -> Icons.Outlined.DarkMode
+                        },
+                    ) {
+                        val next = curPdfMode.next()
+                        store.update { it.copy(pdfDisplayMode = next, darkPdf = next == PdfDisplayMode.DARK) }
+                        vm.say(
+                            when (next) {
+                                PdfDisplayMode.LIGHT -> "PDF: Light mode"
+                                PdfDisplayMode.WARM -> "PDF: Warm eye comfort"
+                                PdfDisplayMode.DARK -> "PDF: Dark mode"
+                            },
+                        )
+                    },
+                )
+            }
             add(
                 AppMenuItem(
                     label = if (vm.settingsFlow.value.scroll == ScrollDirection.HORIZONTAL) "${strings.scrollDirection}: ${strings.vertical}" else "${strings.scrollDirection}: ${strings.horizontal}",

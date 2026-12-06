@@ -246,6 +246,36 @@ class StickyNavAndMotionUnitTest {
     }
 
     @Test
+    fun readAloudLetterTrack_multiLineTextItemMapsWordsOntoTheirOwnLineBounds() = runBlocking {
+        val vm = createLoadedVm("MultiLine Read Aloud Test")
+        val twoLines = "First line words\nSecond line words"
+        val typed = TextItem(
+            id = 502L,
+            text = twoLines,
+            x = 120f,
+            y = 180f,
+            size = 28f,
+            color = 0xFF111827.toInt(),
+        )
+        vm.pages.clear()
+        vm.pages += Page(id = "p0", width = 1200f, height = 1600f, paper = PaperStyle.BLANK, items = listOf(typed))
+
+        val track = vm.readAloudLetterTrack(0, twoLines)
+        assertNotNull(track)
+        assertEquals(2, track!!.lineRects.size)
+        val line1 = track.lineRects[0]
+        val line2 = track.lineRects[1]
+        assertTrue(line2.top > line1.top + 20f)
+
+        val firstLineChar = track.charRects[0]!!
+        val secondLineStart = twoLines.indexOf("Second")
+        val secondLineChar = track.charRects[secondLineStart]!!
+        assertTrue(secondLineChar.top > firstLineChar.top + 20f)
+        assertEquals(line1.top, firstLineChar.top, 1f)
+        assertEquals(line2.top, secondLineChar.top, 1f)
+    }
+
+    @Test
     fun bookmarkTitle_roundTripsThroughInkCodecAndRenameBookmarkUpdatesPage() = runBlocking {
         val vm = createLoadedVm("Bookmark Rename Test")
         vm.pages.clear()
@@ -299,5 +329,31 @@ class StickyNavAndMotionUnitTest {
                 showReadAloudPlayer = true,
             )
         }
+    }
+
+    @Test
+    fun pdfDisplayMode_cyclesPersistsAndSyncsLegacyDarkPdfFlag() {
+        assertEquals(com.pronotes.app.data.PdfDisplayMode.WARM, com.pronotes.app.data.PdfDisplayMode.LIGHT.next())
+        assertEquals(com.pronotes.app.data.PdfDisplayMode.DARK, com.pronotes.app.data.PdfDisplayMode.WARM.next())
+        assertEquals(com.pronotes.app.data.PdfDisplayMode.LIGHT, com.pronotes.app.data.PdfDisplayMode.DARK.next())
+
+        val store = com.pronotes.app.data.SettingsStore.get(app)
+        store.update { it.copy(pdfDisplayMode = com.pronotes.app.data.PdfDisplayMode.WARM, darkPdf = false) }
+        assertEquals(com.pronotes.app.data.PdfDisplayMode.WARM, store.settings.value.pdfDisplayMode)
+        assertFalse(store.settings.value.darkPdf)
+
+        store.update { it.copy(pdfDisplayMode = com.pronotes.app.data.PdfDisplayMode.DARK, darkPdf = true) }
+        assertEquals(com.pronotes.app.data.PdfDisplayMode.DARK, store.settings.value.pdfDisplayMode)
+        assertTrue(store.settings.value.darkPdf)
+
+        val renderer = PageRenderer(app.cacheDir)
+        renderer.pdfDisplayMode = com.pronotes.app.data.PdfDisplayMode.WARM
+        assertFalse(renderer.darkPdf)
+        renderer.darkPdf = true
+        assertEquals(com.pronotes.app.data.PdfDisplayMode.DARK, renderer.pdfDisplayMode)
+        renderer.darkPdf = false
+        assertEquals(com.pronotes.app.data.PdfDisplayMode.LIGHT, renderer.pdfDisplayMode)
+
+        store.update { it.copy(pdfDisplayMode = com.pronotes.app.data.PdfDisplayMode.LIGHT, darkPdf = false) }
     }
 }

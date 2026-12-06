@@ -133,10 +133,17 @@ class PdfTextIndex private constructor(private val pages: Map<Int, PageText>) {
             if (probe.length < 3) continue
             val at = folded.indexOf(probe)
             if (at >= 0) {
-                val endIdx = (at + rawQuery.length - 1).coerceAtMost(folded.lastIndex)
                 val origStart = idxMap[at.coerceIn(0, idxMap.lastIndex)]
-                val origEnd = (idxMap[endIdx.coerceIn(0, idxMap.lastIndex)] + 1).coerceAtMost(pt.boxes.size)
-                val nonSpaceBoxes = ArrayList<RectF>(origEnd - origStart)
+                val targetGlyphs = rawQuery.count { !it.isWhitespace() }.coerceAtLeast(1)
+                var glyphsSeen = 0
+                var origEnd = origStart
+                while (origEnd < pt.text.length && glyphsSeen < targetGlyphs) {
+                    val ch = pt.text[origEnd]
+                    if (!ch.isWhitespace()) glyphsSeen++
+                    origEnd++
+                }
+                origEnd = origEnd.coerceAtMost(pt.boxes.size)
+                val nonSpaceBoxes = ArrayList<RectF>((origEnd - origStart).coerceAtLeast(1))
                 for (i in origStart until origEnd) {
                     val ch = pt.text.getOrNull(i) ?: continue
                     if (!ch.isWhitespace()) {
