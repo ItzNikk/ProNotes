@@ -223,12 +223,14 @@ import com.pronotes.app.ui.AppToggle
 import com.pronotes.app.ui.ColorEditorDialog
 import com.pronotes.app.ui.LocalReduceEffects
 import com.pronotes.app.ui.LocalReduceMotion
+import com.pronotes.app.ui.LocalStudioPrismUi
 import com.pronotes.app.ui.ProButtonPalette
 import com.pronotes.app.ui.sharedCardElement
 import com.pronotes.app.ui.ProIcon
 import com.pronotes.app.ui.ProIconView
 import com.pronotes.app.ui.ScaleInAnimatedText
 import com.pronotes.app.ui.StickerSet
+import com.pronotes.app.ui.StudioPrism
 import com.pronotes.app.ui.SurfaceRole
 import com.pronotes.app.ui.Swatch
 import com.pronotes.app.ui.appBackdropBlur
@@ -385,6 +387,14 @@ fun EditorScreen(
     var focus by remember { mutableStateOf(false) }
     var pageColor by remember { mutableStateOf(false) }
     var wheelAt by remember { mutableStateOf<Offset?>(null) }
+    var colorCycleHud by remember { mutableStateOf<Pair<Offset, EditorViewModel.ColorCycleResult>?>(null) }
+    var colorCycleSeq by remember { mutableIntStateOf(0) }
+    LaunchedEffect(colorCycleSeq) {
+        if (colorCycleSeq > 0) {
+            kotlinx.coroutines.delay(1350L)
+            colorCycleHud = null
+        }
+    }
     var showTemplates by remember { mutableStateOf(false) }
     var videoUrl by remember { mutableStateOf<String?>(null) }
     var activeVideoUrl by remember { mutableStateOf<String?>(null) }
@@ -1089,6 +1099,11 @@ fun EditorScreen(
                                         val prof = store.registerPen(deviceName)
                                         when (if (doubleClick) prof.doubleClick else prof.click) {
                                             PenAction.QUICK_WHEEL -> wheelAt = Offset(x, y)
+                                            PenAction.NEXT_COLOR -> {
+                                                val res = vm.cycleQuickColor()
+                                                colorCycleHud = Offset(x, y) to res
+                                                colorCycleSeq += 1
+                                            }
                                             PenAction.UNDO -> vm.undo()
                                             PenAction.TOGGLE_ERASER -> vm.tool = if (vm.tool == Tool.ERASER) Tool.PEN else Tool.ERASER
                                             PenAction.LAST_TOOL -> vm.swapToPrevious()
@@ -2093,6 +2108,102 @@ fun EditorScreen(
                             },
                             onDismiss = { wheelAt = null },
                         )
+                    }
+                    // Instant floating Ink Colour Cycle HUD near stylus tip when PenAction.NEXT_COLOR fires
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = colorCycleHud != null,
+                        enter = if (reduceMotion) fadeIn(androidx.compose.animation.core.snap()) else fadeIn(tween(120)) + scaleIn(
+                            initialScale = 0.84f,
+                            animationSpec = StudioPrism.expressiveFloatSpring(),
+                        ),
+                        exit = if (reduceMotion) fadeOut(androidx.compose.animation.core.snap()) else fadeOut(tween(180)) + scaleOut(
+                            targetScale = 0.90f,
+                            animationSpec = tween(160),
+                        ),
+                    ) {
+                        val hud = colorCycleHud ?: return@AnimatedVisibility
+                        val (anchor, res) = hud
+                        val prismHud = LocalStudioPrismUi.current
+                        val density = LocalDensity.current.density
+                        val pillWPx = ((126 + res.palette.size * 26).coerceAtLeast(168).coerceAtMost(320) * density).roundToInt()
+                        val pillHPx = (48f * density).roundToInt()
+                        val clamped = ToolbarGeometry.clampFloatingOffset(
+                            desiredX = (anchor.x - pillWPx / 2f).roundToInt(),
+                            desiredY = (anchor.y - pillHPx - 24f * density).roundToInt(),
+                            pillSize = IntSize(pillWPx, pillHPx),
+                            areaSize = areaSize,
+                            marginPx = (14f * density).roundToInt(),
+                        )
+                        val activeCol = Color(res.color)
+                        val hudBg = if (prismHud) {
+                            if (darkUi) StudioPrism.DarkSurface.copy(alpha = 0.96f) else StudioPrism.LightSurface.copy(alpha = 0.97f)
+                        } else {
+                            if (darkUi) Color(0xF01C1F2B) else Color(0xF8FFFFFF)
+                        }
+                        val hudFg = if (prismHud) {
+                            if (darkUi) StudioPrism.DarkInk else StudioPrism.LightInk
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        }
+                        Box(
+                            modifier = Modifier
+                                .offset { clamped }
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(hudBg)
+                                .then(
+                                    if (prismHud) {
+                                        Modifier.border(1.35.dp, StudioPrism.aiEnergyAuraBrush(darkUi, alpha = 0.72f), RoundedCornerShape(24.dp))
+                                    } else {
+                                        Modifier.border(1.dp, activeCol.copy(alpha = 0.45f), RoundedCornerShape(24.dp))
+                                    },
+                                )
+                                .padding(horizontal = 14.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = toolDisplayName(res.tool),
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontFamily = if (prismHud) androidx.compose.ui.text.font.FontFamily.Serif else MaterialTheme.typography.labelMedium.fontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                    ),
+                                    color = hudFg,
+                                    maxLines = 1,
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    res.palette.forEachIndexed { idx, argb ->
+                                        val isCurrent = idx == res.activeIndex
+                                        val orbSize by androidx.compose.animation.core.animateDpAsState(
+                                            targetValue = if (isCurrent) 22.dp else 13.dp,
+                                            animationSpec = StudioPrism.expressiveDpSpring(),
+                                            label = "cycleOrbSize",
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .size(orbSize)
+                                                .clip(CircleShape)
+                                                .background(Color(argb))
+                                                .border(
+                                                    width = if (isCurrent) 2.2.dp else 1.dp,
+                                                    color = if (isCurrent) {
+                                                        if (Color(argb).luminance() > 0.78f) hudFg.copy(alpha = 0.55f) else Color.White
+                                                    } else {
+                                                        hudFg.copy(alpha = 0.22f)
+                                                    },
+                                                    shape = CircleShape,
+                                                ),
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                     // Merged in-screen draggable & resizable Floating Video Player (no separate Activity)
                     var lastActiveVideo by remember { mutableStateOf<String?>(null) }

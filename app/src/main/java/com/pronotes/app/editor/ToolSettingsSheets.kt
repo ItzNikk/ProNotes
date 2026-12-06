@@ -117,6 +117,7 @@ import com.pronotes.app.data.EraserMode
 import com.pronotes.app.data.HighlighterMode
 import com.pronotes.app.data.LassoFilter
 import com.pronotes.app.data.LassoMode
+import com.pronotes.app.data.PenAction
 import com.pronotes.app.data.PenPreset
 import com.pronotes.app.data.ScribbleSensitivity
 import com.pronotes.app.data.SettingsStore
@@ -727,10 +728,10 @@ private fun PenCardContent(vm: EditorViewModel, darkUi: Boolean, fgColor: Color)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(14.dp))
                 .background(tileIdleBg)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(strings.holdSideButton.uppercase(), style = MaterialTheme.typography.labelSmall, color = mutedFg, letterSpacing = 0.7.sp)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -739,6 +740,42 @@ private fun PenCardContent(vm: EditorViewModel, darkUi: Boolean, fgColor: Color)
                         selected = s.sideButton == btn,
                         onClick = { SettingsStore.get(context).setSideButton(btn) },
                         label = btn.label,
+                        tint = ProButtonPalette.ElectricBlue,
+                    )
+                }
+            }
+
+            // Pen button single-click & double-click actions (including Cycle ink colour)
+            val appStore = SettingsStore.get(context)
+            val pens by appStore.pens.collectAsStateWithLifecycle()
+            val activePen = pens.firstOrNull()
+            val currentClick = activePen?.click ?: PenAction.QUICK_WHEEL
+            val currentDouble = activePen?.doubleClick ?: PenAction.UNDO
+            fun updateActivePenAction(update: (com.pronotes.app.data.PenProfile) -> com.pronotes.app.data.PenProfile) {
+                val base = activePen ?: appStore.registerPen(s.penName.ifBlank { "Stylus" })
+                appStore.updatePen(update(base))
+            }
+
+            HorizontalDivider(color = fgColor.copy(alpha = 0.08f))
+            Text("PEN BUTTON · CLICK", style = MaterialTheme.typography.labelSmall, color = mutedFg, letterSpacing = 0.7.sp)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                PenAction.entries.forEach { action ->
+                    AppChip(
+                        selected = currentClick == action,
+                        onClick = { updateActivePenAction { it.copy(click = action) } },
+                        label = action.label,
+                        tint = ProButtonPalette.ElectricBlue,
+                    )
+                }
+            }
+
+            Text("PEN BUTTON · DOUBLE-CLICK", style = MaterialTheme.typography.labelSmall, color = mutedFg, letterSpacing = 0.7.sp)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                PenAction.entries.forEach { action ->
+                    AppChip(
+                        selected = currentDouble == action,
+                        onClick = { updateActivePenAction { it.copy(doubleClick = action) } },
+                        label = action.label,
                         tint = ProButtonPalette.ElectricBlue,
                     )
                 }

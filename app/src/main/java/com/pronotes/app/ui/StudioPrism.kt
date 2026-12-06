@@ -37,6 +37,9 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.animation.core.SpringSpec
+import androidx.compose.animation.core.spring
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.pronotes.app.data.AccentColor
 
@@ -181,6 +184,59 @@ object StudioPrism {
             sky(dark).copy(alpha = if (dark) 0.18f else 0.13f),
         ),
     )
+
+    /**
+     * Google AI-era luminous energy aura border: calm periwinkle -> electric sky -> warm coral -> soft mint.
+     * Used sparingly on high-focus floating surfaces (Quick Actions, ink cycle HUD, active morphs)
+     * so calm frosted surfaces carry quiet luminous energy without noisy clutter.
+     */
+    fun aiEnergyAuraBrush(dark: Boolean, alpha: Float = if (dark) 0.72f else 0.56f): Brush =
+        Brush.linearGradient(
+            colors = if (dark) {
+                listOf(
+                    PeriwinkleDark.copy(alpha = alpha),
+                    SkyDark.copy(alpha = alpha * 0.95f),
+                    CoralDark.copy(alpha = alpha * 0.88f),
+                    MintDark.copy(alpha = alpha * 0.90f),
+                )
+            } else {
+                listOf(
+                    PeriwinkleLight.copy(alpha = alpha),
+                    SkyLight.copy(alpha = alpha * 0.92f),
+                    CoralLight.copy(alpha = alpha * 0.85f),
+                    MintLight.copy(alpha = alpha * 0.88f),
+                )
+            },
+        )
+
+    /** Soft luminous surface wash echoing Google's translucent AI-era layering over porcelain/obsidian glass. */
+    fun aiAmbientSurfaceWash(dark: Boolean, accent: Color): Brush = Brush.linearGradient(
+        colors = if (dark) {
+            listOf(
+                lerp(DarkSurface, accent, 0.14f).copy(alpha = 0.97f),
+                DarkSurface.copy(alpha = 0.97f),
+                lerp(DarkSurface, PeriwinkleDark, 0.10f).copy(alpha = 0.97f),
+            )
+        } else {
+            listOf(
+                lerp(LightSurface, accent, 0.09f).copy(alpha = 0.98f),
+                LightSurface.copy(alpha = 0.98f),
+                lerp(LightSurface, SkyLight, 0.06f).copy(alpha = 0.98f),
+            )
+        },
+    )
+
+    /** Google Material 3 Expressive tactile spring for floating chrome and morphing controls. */
+    fun expressiveFloatSpring(): SpringSpec<Float> =
+        spring(dampingRatio = 0.74f, stiffness = 480f)
+
+    /** Google Material 3 Expressive shape-morph spring for corner radius transitions. */
+    fun expressiveDpSpring(): SpringSpec<Dp> =
+        spring(dampingRatio = 0.72f, stiffness = 500f)
+
+    /** Contrasting M3 Expressive shape morph: idle circular pill morphs into a sculptural squircle when active. */
+    fun morphingCornerDp(selected: Boolean, idleDp: Dp = 24.dp, activeDp: Dp = 15.dp): Dp =
+        if (selected) activeDp else idleDp
 
     fun lightScheme(accent: AccentColor): ColorScheme {
         val seed = if (accent == AccentColor.GRAPHITE) CobaltLight else lerp(CobaltLight, Color(accent.argb), 0.55f)

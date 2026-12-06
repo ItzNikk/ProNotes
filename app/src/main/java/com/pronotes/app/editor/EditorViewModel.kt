@@ -470,6 +470,39 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
     }
     fun shapeFill(): Int? = if (shapeFillOn) shapeFillColor else null
 
+    /** Snapshot returned when the user cycles ink colour via stylus button or Quick Actions. */
+    data class ColorCycleResult(
+        val tool: Tool,
+        val color: Int,
+        val palette: List<Int>,
+        val activeIndex: Int,
+    )
+
+    /**
+     * Cycles to the next colour in the active drawing tool's palette.
+     * If on a non-coloured tool (e.g. Eraser or Lasso), switches back to Pen and advances Pen's colour
+     * so the user can immediately draw in the new ink colour.
+     */
+    fun cycleQuickColor(): ColorCycleResult {
+        val targetTool = if (styleFor(tool) != null) tool else Tool.PEN
+        if (tool != targetTool) {
+            tool = targetTool
+        }
+        val style = styleFor(targetTool) ?: penStyle
+        val palette = style.colors.distinct().ifEmpty { listOf(style.color) }
+        val currentIdx = palette.indexOf(style.color)
+        val nextIdx = if (currentIdx >= 0) (currentIdx + 1) % palette.size else 0
+        val nextColor = palette[nextIdx]
+        updateStyle(targetTool, style.copy(color = nextColor, colors = palette))
+        pushRecent(nextColor)
+        return ColorCycleResult(
+            tool = targetTool,
+            color = nextColor,
+            palette = palette,
+            activeIndex = nextIdx,
+        )
+    }
+
     fun addSwatch(t: Tool, color: Int) {
         val s = styleFor(t) ?: return
         if (color !in s.colors && s.colors.size >= MAX_COLOR_SLOTS) return

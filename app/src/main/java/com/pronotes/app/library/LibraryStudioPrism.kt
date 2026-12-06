@@ -261,7 +261,7 @@ private fun StudioPrismSpotlightCard(
     Surface(
         shape = RoundedCornerShape(28.dp),
         color = scheme.surface.copy(alpha = if (dark) 0.92f else 0.98f),
-        border = BorderStroke(1.3.dp, StudioPrism.energyBorderBrush(dark, alpha = if (dark) 0.56f else 0.46f)),
+        border = BorderStroke(1.35.dp, StudioPrism.aiEnergyAuraBrush(dark, alpha = if (dark) 0.62f else 0.48f)),
         shadowElevation = if (dark) 3.dp else 5.dp,
         modifier = Modifier
             .fillMaxWidth()
@@ -394,9 +394,10 @@ private fun QuickStudioTile(
         ) {
             Box(
                 modifier = Modifier
-                    .size(38.dp)
-                    .clip(CircleShape)
-                    .background(action.accent.copy(alpha = if (dark) 0.28f else 0.16f)),
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(action.accent.copy(alpha = if (dark) 0.26f else 0.15f))
+                    .border(1.dp, action.accent.copy(alpha = if (dark) 0.34f else 0.22f), RoundedCornerShape(14.dp)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(

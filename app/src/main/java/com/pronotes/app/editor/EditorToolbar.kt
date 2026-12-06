@@ -49,6 +49,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.PlayCircleOutline
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Autorenew
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material3.Icon
@@ -522,15 +523,16 @@ fun FloatingToolbarPill(
         studioPrismPill -> Color(0xF6FFFFFF)
         else -> dockBg
     }
+    val pillShape = when {
+        studioPrismPill -> RoundedCornerShape(32.dp)
+        isVertical -> RoundedCornerShape(24.dp)
+        else -> RoundedCornerShape(22.dp)
+    }
     AppSurface(
         role = SurfaceRole.Chrome,
         containerColor = pillBg,
         contentColor = dockFg,
-        shape = when {
-            studioPrismPill -> RoundedCornerShape(32.dp)
-            isVertical -> RoundedCornerShape(24.dp)
-            else -> RoundedCornerShape(22.dp)
-        },
+        shape = pillShape,
         shadowElevation = if (reduceEffects) 0.dp else if (studioPrismPill) 16.dp else 14.dp,
         borderColor = if (studioPrismPill) null else Color.White.copy(alpha = 0.16f),
         contentPadding = PaddingValues(
@@ -538,6 +540,15 @@ fun FloatingToolbarPill(
             vertical = if (isVertical) 8.dp else if (studioPrismPill) 6.dp else 5.dp,
         ),
         modifier = modifier.craftElement("Drawing toolbar", isContainer = true)
+            .then(
+                if (studioPrismPill) {
+                    Modifier.border(
+                        width = 1.25.dp,
+                        brush = StudioPrism.aiEnergyAuraBrush(darkUi, alpha = if (darkUi) 0.52f else 0.36f),
+                        shape = pillShape,
+                    )
+                } else Modifier,
+            )
             .then(if (isVertical) Modifier.width(if (studioPrismPill) 70.dp else 66.dp) else Modifier.widthIn(max = maxDockW))
             .then(if (isVertical) Modifier.heightIn(max = maxDockH) else Modifier.heightIn(min = if (studioPrismPill) 60.dp else 56.dp, max = 72.dp))
             .graphicsLayer { alpha = overlayFade() },
@@ -1193,7 +1204,16 @@ fun ToolButton(
         animationSpec = if (reduceMotion) snap() else spring(dampingRatio = if (studioPrism) 0.82f else 0.54f, stiffness = 460f),
         label = "toolExpressiveScale",
     )
-    val pedestalShape = if (expressive || studioPrism) CircleShape else RoundedCornerShape(14.dp)
+    val prismCornerDp by animateDpAsState(
+        targetValue = StudioPrism.morphingCornerDp(selected || dragging, idleDp = 22.dp, activeDp = 13.dp),
+        animationSpec = if (reduceMotion) snap() else StudioPrism.expressiveDpSpring(),
+        label = "prismToolMorph",
+    )
+    val pedestalShape = when {
+        studioPrism -> RoundedCornerShape(prismCornerDp)
+        expressive -> CircleShape
+        else -> RoundedCornerShape(14.dp)
+    }
     val buttonInteraction = remember { MutableInteractionSource() }
     val toolAnchorRegistry = LocalToolAnchorRegistry.current
 
@@ -1251,11 +1271,19 @@ fun ToolButton(
                 .background(animatedSlotBg)
                 .then(
                     if (selected || dragging) {
-                        Modifier.border(
-                            width = 1.4.dp,
-                            color = accent.copy(alpha = if (darkUi) 0.72f else 0.58f),
-                            shape = pedestalShape,
-                        )
+                        if (studioPrism) {
+                            Modifier.border(
+                                width = 1.4.dp,
+                                brush = StudioPrism.aiEnergyAuraBrush(darkUi, alpha = if (darkUi) 0.78f else 0.62f),
+                                shape = pedestalShape,
+                            )
+                        } else {
+                            Modifier.border(
+                                width = 1.4.dp,
+                                color = accent.copy(alpha = if (darkUi) 0.72f else 0.58f),
+                                shape = pedestalShape,
+                            )
+                        }
                     } else Modifier,
                 )
                 .pointerInput(t) {
@@ -1903,6 +1931,31 @@ fun StyleOptions(
         }
     }
     if (style.colors.size < MAX_COLOR_SLOTS) AddSwatchButton { adding = true }
+    if (studioPrism && !vertical && style.colors.size > 1) {
+        val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+        val cycleAccent = StudioPrism.periwinkle(darkDock)
+        Box(
+            modifier = Modifier
+                .craftTouchWave("cycle_ink_btn")
+                .defaultMinSize(minWidth = 34.dp, minHeight = 34.dp)
+                .clip(CircleShape)
+                .background(cycleAccent.copy(alpha = if (darkDock) 0.18f else 0.11f))
+                .border(0.9.dp, cycleAccent.copy(alpha = if (darkDock) 0.36f else 0.28f), CircleShape)
+                .semantics { contentDescription = "Cycle ink colour" }
+                .clickable(role = Role.Button, onClickLabel = "Cycle ink colour") {
+                    haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                    vm.cycleQuickColor()
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Autorenew,
+                contentDescription = "Cycle ink colour",
+                modifier = Modifier.size(16.dp),
+                tint = cycleAccent,
+            )
+        }
+    }
     Box {
         Box(
             Modifier

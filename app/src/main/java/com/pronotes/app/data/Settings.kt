@@ -149,7 +149,12 @@ enum class DeskColor(val label: String, val argb: Int) {
 
 /** What a pen button click (without touching the screen) does. */
 enum class PenAction(val label: String) {
-    QUICK_WHEEL("Quick Actions"), UNDO("Undo"), TOGGLE_ERASER("Pen / eraser"), LAST_TOOL("Previous tool"), NONE("Nothing")
+    QUICK_WHEEL("Quick Actions"),
+    NEXT_COLOR("Cycle ink colour"),
+    UNDO("Undo"),
+    TOGGLE_ERASER("Pen / eraser"),
+    LAST_TOOL("Previous tool"),
+    NONE("Nothing"),
 }
 
 /** Per-pen settings, keyed by the pen's input device name. */
@@ -1217,9 +1222,9 @@ class SettingsStore private constructor(context: Context, file: String = "settin
                 PenProfile(
                     name = p[0],
                     brand = p[1],
-                    sideButton = SideButton.valueOf(p[2]),
-                    click = PenAction.valueOf(p[3]),
-                    doubleClick = PenAction.valueOf(p[4]),
+                    sideButton = runCatching { SideButton.valueOf(p[2]) }.getOrDefault(SideButton.ERASER),
+                    click = runCatching { PenAction.valueOf(p[3]) }.getOrDefault(PenAction.QUICK_WHEEL),
+                    doubleClick = runCatching { PenAction.valueOf(p[4]) }.getOrDefault(PenAction.UNDO),
                     alias = p.getOrNull(5) ?: "",
                 )
             }.getOrNull()

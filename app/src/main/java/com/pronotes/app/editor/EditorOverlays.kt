@@ -1,10 +1,15 @@
 package com.pronotes.app.editor
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -36,6 +41,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Autorenew
 import androidx.compose.material.icons.outlined.Bookmark
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.ColorLens
@@ -84,7 +90,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
@@ -104,6 +112,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import com.pronotes.app.R
@@ -120,9 +129,11 @@ import com.pronotes.app.ui.AppSurface
 import com.pronotes.app.ui.ColorEditorDialog
 import com.pronotes.app.ui.LocalReduceEffects
 import com.pronotes.app.ui.LocalReduceMotion
+import com.pronotes.app.ui.LocalStudioPrismUi
 import com.pronotes.app.ui.ProButtonPalette
 import com.pronotes.app.ui.ProIcon
 import com.pronotes.app.ui.ProIconView
+import com.pronotes.app.ui.StudioPrism
 import com.pronotes.app.ui.SurfaceRole
 import com.pronotes.app.ui.tactilePressScale
 import com.pronotes.app.ui.ToolGlyph
@@ -630,6 +641,20 @@ fun QuickActionsOverlay(
     onAddWebPage: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
+    if (LocalStudioPrismUi.current) {
+        StudioPrismQuickActionsOverlay(
+            vm = vm,
+            at = at,
+            areaSize = areaSize,
+            visible = visible,
+            onOpenToolSettings = onOpenToolSettings,
+            onAddTable = onAddTable,
+            onAddDiagram = onAddDiagram,
+            onAddWebPage = onAddWebPage,
+            onDismiss = onDismiss,
+        )
+        return
+    }
     val density = LocalDensity.current.density
     val reduceMotion = LocalReduceMotion.current
     val reduceEffects = LocalReduceEffects.current
@@ -1367,6 +1392,723 @@ fun QuickActionsOverlay(
             openCustomColor = false
             onDismiss()
         }
+    }
+}
+
+private enum class PrismQuickDrawerTab(val label: String) {
+    SIZES("Weight"),
+    NIBS("Nibs"),
+    INSERT("Insert"),
+}
+
+/**
+ * Redesigned Studio Prism Pen Quick Actions overlay inspired by Google Material 3 Expressive
+ * and Google's AI-era visual identity:
+ * - Calm frosted porcelain/obsidian floating studio card framed by a delicate luminous energy rim.
+ * - M3 Expressive shape-morphing core tools (idle circles morph smoothly into sculptural squircles when selected)
+ *   while preserving every original drawing tool glyph.
+ * - Direct 1-tap Ink Colour rail + instant Next-Colour Cycle action right on the main face (no submenu needed).
+ * - Clean unboxed editorial Serif + Monospace typography and a compact animated Weight / Nibs / Insert drawer.
+ */
+@Composable
+private fun StudioPrismQuickActionsOverlay(
+    vm: EditorViewModel,
+    at: Offset,
+    areaSize: IntSize,
+    visible: Boolean,
+    onOpenToolSettings: (Tool) -> Unit,
+    onAddTable: () -> Unit,
+    onAddDiagram: () -> Unit,
+    onAddWebPage: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val density = LocalDensity.current.density
+    val reduceMotion = LocalReduceMotion.current
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val darkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+
+    var activeTab by remember { mutableStateOf(PrismQuickDrawerTab.SIZES) }
+    var openCustomColor by remember { mutableStateOf(false) }
+
+    var entered by remember(at) { mutableStateOf(false) }
+    LaunchedEffect(at) { entered = true }
+    val showing = entered && visible
+    val appear = remember { Animatable(if (reduceMotion) 1f else 0.72f) }
+    LaunchedEffect(showing, reduceMotion) {
+        if (reduceMotion) {
+            appear.snapTo(if (showing) 1f else 0f)
+        } else if (showing) {
+            appear.animateTo(1f, StudioPrism.expressiveFloatSpring())
+        } else {
+            appear.animateTo(0.76f, tween(durationMillis = 140, easing = FastOutSlowInEasing))
+        }
+    }
+    val cardAlpha = ((appear.value - 0.74f) / 0.26f).coerceIn(0f, 1f)
+
+    val cardWidthDp = 330.dp
+    val cardEstHeightDp = 304.dp
+    val cardWPx = (330f * density).roundToInt()
+    val cardHPx = (304f * density).roundToInt()
+    val marginPx = (12f * density).roundToInt()
+
+    // Anchor smartly near the stylus tip without hiding the writing stroke directly under the nib
+    val preferAbove = areaSize.height <= 0 || at.y > cardHPx + 28f * density
+    val desiredX = (at.x - cardWPx / 2f).roundToInt()
+    val desiredY = if (preferAbove) {
+        (at.y - cardHPx - 20f * density).roundToInt()
+    } else {
+        (at.y + 22f * density).roundToInt()
+    }
+    val cardOffset = remember(at, areaSize, cardWPx, cardHPx, marginPx, preferAbove) {
+        ToolbarGeometry.clampFloatingOffset(
+            desiredX = desiredX,
+            desiredY = desiredY,
+            pillSize = IntSize(cardWPx, cardHPx),
+            areaSize = areaSize,
+            marginPx = marginPx,
+        )
+    }
+
+    val activeStyle = vm.styleFor(vm.tool) ?: vm.penStyle
+    val activeColor = Color(activeStyle.color)
+    val paletteColors = remember(activeStyle.colors) { activeStyle.colors.distinct().take(6) }
+    val sizePresets = remember(activeStyle.sizes) {
+        val base = activeStyle.sizes.distinct().sorted()
+        if (base.size >= 4) base.take(5) else listOf(1.5f, 3f, 5f, 8f, 12f)
+    }
+    val quickNibs = remember {
+        listOf(
+            PenType.FOUNTAIN to "Fountain",
+            PenType.BALL to "Ball",
+            PenType.FINELINER to "Fine",
+            PenType.BRUSH to "Brush",
+            PenType.PENCIL to "Pencil",
+            PenType.CALLIGRAPHY to "Callig",
+        )
+    }
+    val isBookmarked = vm.currentPage?.bookmarked == true
+    val inkFg = if (darkTheme) StudioPrism.DarkInk else StudioPrism.LightInk
+    val inkMuted = if (darkTheme) StudioPrism.DarkInkMuted else StudioPrism.LightInkMuted
+    val tileSurface = if (darkTheme) StudioPrism.DarkContainer.copy(alpha = 0.90f) else StudioPrism.LightContainer.copy(alpha = 0.92f)
+    val coral = StudioPrism.coral(darkTheme)
+    val periwinkle = StudioPrism.periwinkle(darkTheme)
+    val sky = StudioPrism.sky(darkTheme)
+    val mint = StudioPrism.mint(darkTheme)
+    val sculpturalBg = StudioPrism.sculpturalFabContainer(darkTheme)
+    val sculpturalFg = StudioPrism.sculpturalFabContent(darkTheme)
+
+    val activeToolTitle = toolDisplayName(vm.tool)
+    val activeMeta = remember(vm.tool, vm.penType, activeStyle.size, activeToolTitle) {
+        val sizeStr = if (activeStyle.size >= 10f) "${activeStyle.size.roundToInt()}pt" else String.format(java.util.Locale.US, "%.1fpt", activeStyle.size)
+        when (vm.tool) {
+            Tool.PEN -> "${vm.penType.name.lowercase().replaceFirstChar { it.uppercase() }} · $sizeStr"
+            Tool.HIGHLIGHTER, Tool.CRAYON, Tool.SHAPE -> sizeStr
+            Tool.ERASER -> "Eraser"
+            Tool.LASSO -> "Selection"
+            else -> activeToolTitle
+        }
+    }
+
+    val pivotFracX = ((at.x - cardOffset.x) / cardWPx.toFloat()).coerceIn(0.15f, 0.85f)
+    val pivotFracY = if (preferAbove) 0.96f else 0.04f
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown && ev.key == Key.Escape) {
+                    onDismiss()
+                    true
+                } else false
+            }
+            .pointerInput(Unit) { detectTapGestures { onDismiss() } },
+    ) {
+        // Luminous stylus-tip anchor beacon so the floating studio feels physically connected to the pen nib
+        val beaconPx = (14f * density).roundToInt()
+        Box(
+            modifier = Modifier
+                .offset { IntOffset((at.x - beaconPx / 2f).roundToInt(), (at.y - beaconPx / 2f).roundToInt()) }
+                .size(14.dp)
+                .graphicsLayer {
+                    scaleX = appear.value
+                    scaleY = appear.value
+                    alpha = cardAlpha * 0.92f
+                }
+                .clip(CircleShape)
+                .background(activeColor.copy(alpha = 0.28f))
+                .border(1.5.dp, StudioPrism.aiEnergyAuraBrush(darkTheme, alpha = 0.88f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(5.dp)
+                    .clip(CircleShape)
+                    .background(activeColor),
+            )
+        }
+
+        // Main M3 Expressive + Google AI-Era floating Quick Actions card
+        val cardShape = RoundedCornerShape(30.dp)
+        Column(
+            modifier = Modifier
+                .offset { cardOffset }
+                .width(cardWidthDp)
+                .graphicsLayer {
+                    scaleX = appear.value
+                    scaleY = appear.value
+                    alpha = cardAlpha
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(pivotFracX, pivotFracY)
+                }
+                .shadow(
+                    elevation = if (darkTheme) 22.dp else 18.dp,
+                    shape = cardShape,
+                    ambientColor = periwinkle.copy(alpha = 0.22f),
+                    spotColor = Color.Black.copy(alpha = if (darkTheme) 0.45f else 0.16f),
+                )
+                .clip(cardShape)
+                .background(StudioPrism.aiAmbientSurfaceWash(darkTheme, activeColor))
+                .border(1.45.dp, StudioPrism.aiEnergyAuraBrush(darkTheme, alpha = if (darkTheme) 0.72f else 0.56f), cardShape)
+                .pointerInput(Unit) { detectTapGestures { /* absorb taps inside card */ } }
+                .padding(horizontal = 14.dp, vertical = 13.dp),
+            verticalArrangement = Arrangement.spacedBy(11.dp),
+        ) {
+            // ── Row 1: Editorial Tool Title + Unboxed Mono Spec + Rapid Undo / Redo / Bookmark / Tune ──
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(12.dp)
+                            .clip(CircleShape)
+                            .background(activeColor)
+                            .border(
+                                1.5.dp,
+                                if (activeColor.luminance() > 0.78f) inkFg.copy(alpha = 0.4f) else Color.White.copy(alpha = 0.85f),
+                                CircleShape,
+                            ),
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text(
+                            text = toolDisplayName(vm.tool),
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontFamily = FontFamily.Serif,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 16.sp,
+                            ),
+                            color = inkFg,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = activeMeta,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.5.sp,
+                            ),
+                            color = inkMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+
+                // Rapid utility buttons (Undo & Redo stay open for multi-step taps)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PrismQuickMiniButton(
+                        label = "Undo",
+                        enabled = vm.canUndo,
+                        active = false,
+                        tileSurface = tileSurface,
+                        activeBg = sculpturalBg,
+                        onClick = {
+                            haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                            vm.undo()
+                        },
+                    ) {
+                        ProIconView(ProIcon.UNDO, if (vm.canUndo) inkFg else inkMuted.copy(alpha = 0.36f), Modifier.size(17.dp))
+                    }
+                    PrismQuickMiniButton(
+                        label = "Redo",
+                        enabled = vm.canRedo,
+                        active = false,
+                        tileSurface = tileSurface,
+                        activeBg = sculpturalBg,
+                        onClick = {
+                            haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                            vm.redo()
+                        },
+                    ) {
+                        ProIconView(ProIcon.REDO, if (vm.canRedo) inkFg else inkMuted.copy(alpha = 0.36f), Modifier.size(17.dp))
+                    }
+                    PrismQuickMiniButton(
+                        label = if (isBookmarked) "Remove bookmark" else "Bookmark page",
+                        enabled = true,
+                        active = isBookmarked,
+                        tileSurface = tileSurface,
+                        activeBg = coral.copy(alpha = if (darkTheme) 0.24f else 0.16f),
+                        onClick = {
+                            haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                            vm.toggleBookmark()
+                        },
+                    ) {
+                        Icon(
+                            if (isBookmarked) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder,
+                            contentDescription = null,
+                            modifier = Modifier.size(17.dp),
+                            tint = if (isBookmarked) coral else inkFg,
+                        )
+                    }
+                    PrismQuickMiniButton(
+                        label = "Tool settings",
+                        enabled = true,
+                        active = false,
+                        tileSurface = tileSurface,
+                        activeBg = sculpturalBg,
+                        onClick = {
+                            val current = vm.tool
+                            onDismiss()
+                            onOpenToolSettings(current)
+                        },
+                    ) {
+                        Icon(
+                            Icons.Outlined.Tune,
+                            contentDescription = null,
+                            modifier = Modifier.size(17.dp),
+                            tint = inkFg,
+                        )
+                    }
+                }
+            }
+
+            // ── Row 2: Core Tools Dock (M3 Expressive shape-morphing: idle Circle -> active Squircle) ──
+            val coreTools = remember {
+                listOf(Tool.PEN, Tool.ERASER, Tool.HIGHLIGHTER, Tool.LASSO, Tool.SHAPE)
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                coreTools.forEach { toolItem ->
+                    val isSelected = vm.tool == toolItem
+                    val cornerDp by animateDpAsState(
+                        targetValue = StudioPrism.morphingCornerDp(isSelected, idleDp = 24.dp, activeDp = 15.dp),
+                        animationSpec = StudioPrism.expressiveDpSpring(),
+                        label = "quickToolCorner",
+                    )
+                    val shape = RoundedCornerShape(cornerDp)
+                    val toolInk = Color(vm.styleFor(toolItem)?.color ?: vm.penStyle.color)
+                    val toolLabel = toolDisplayName(toolItem)
+                    Box(
+                        modifier = Modifier
+                            .size(52.dp)
+                            .clip(shape)
+                            .background(if (isSelected) sculpturalBg else tileSurface)
+                            .then(
+                                if (isSelected) {
+                                    Modifier.border(1.4.dp, StudioPrism.aiEnergyAuraBrush(darkTheme, alpha = 0.85f), shape)
+                                } else {
+                                    Modifier.border(1.dp, inkFg.copy(alpha = 0.06f), shape)
+                                },
+                            )
+                            .semantics { contentDescription = toolLabel }
+                            .clickable(role = Role.Button, onClickLabel = toolLabel) {
+                                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                vm.tool = toolItem
+                                onDismiss()
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        ToolGlyph(
+                            tool = toolItem,
+                            tint = if (isSelected) sculpturalFg else inkFg,
+                            inkColor = toolInk,
+                            modifier = Modifier.size(22.dp),
+                            active = isSelected,
+                        )
+                    }
+                }
+            }
+
+            // ── Row 3: Instant 1-Tap Ink Colour Rail + Rapid Next-Color Cycle Button + Custom Wheel ──
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(tileSurface)
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    paletteColors.forEach { argb ->
+                        val isPicked = argb == activeStyle.color && vm.styleFor(vm.tool) != null
+                        val swatchColor = Color(argb)
+                        val orbSize by animateDpAsState(
+                            targetValue = if (isPicked) 26.dp else 21.dp,
+                            animationSpec = StudioPrism.expressiveDpSpring(),
+                            label = "quickInkOrb",
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .clickable(role = Role.Button, onClickLabel = "Ink colour") {
+                                    haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                    val targetTool = if (vm.styleFor(vm.tool) != null) vm.tool else Tool.PEN
+                                    if (vm.tool != targetTool) vm.tool = targetTool
+                                    val st = vm.styleFor(targetTool) ?: activeStyle
+                                    vm.updateStyle(targetTool, st.copy(color = argb))
+                                    onDismiss()
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(orbSize)
+                                    .clip(CircleShape)
+                                    .background(swatchColor)
+                                    .border(
+                                        width = if (isPicked) 2.3.dp else 1.dp,
+                                        color = if (isPicked) {
+                                            if (swatchColor.luminance() > 0.78f) inkFg.copy(alpha = 0.65f) else Color.White
+                                        } else {
+                                            inkFg.copy(alpha = 0.16f)
+                                        },
+                                        shape = CircleShape,
+                                    ),
+                            )
+                        }
+                    }
+                }
+
+                // Instant Cycle Next Ink Colour button (stays open for rapid cycling!) + Custom Colour Wheel
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(periwinkle.copy(alpha = if (darkTheme) 0.22f else 0.14f))
+                            .border(1.dp, periwinkle.copy(alpha = 0.40f), CircleShape)
+                            .semantics { contentDescription = "Cycle next ink colour" }
+                            .clickable(role = Role.Button, onClickLabel = "Cycle next ink colour") {
+                                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                vm.cycleQuickColor()
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Outlined.Autorenew,
+                            contentDescription = null,
+                            modifier = Modifier.size(17.dp),
+                            tint = periwinkle,
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(coral.copy(alpha = if (darkTheme) 0.18f else 0.12f))
+                            .semantics { contentDescription = "Custom ink colour" }
+                            .clickable(role = Role.Button, onClickLabel = "Custom ink colour") {
+                                openCustomColor = true
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Outlined.ColorLens,
+                            contentDescription = null,
+                            modifier = Modifier.size(17.dp),
+                            tint = coral,
+                        )
+                    }
+                }
+            }
+
+            // ── Row 4: Compact Segmented Drawer (Weight · Nibs · Insert) ──
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(tileSurface)
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    PrismQuickDrawerTab.entries.forEach { tab ->
+                        val selected = activeTab == tab
+                        val tabBg = if (selected) {
+                            if (darkTheme) StudioPrism.DarkSurface else Color.White
+                        } else {
+                            Color.Transparent
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(32.dp)
+                                .clip(RoundedCornerShape(13.dp))
+                                .background(tabBg)
+                                .clickable(role = Role.Tab) { activeTab = tab },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = tab.label,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontFamily = if (selected) FontFamily.Serif else FontFamily.SansSerif,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                ),
+                                color = if (selected) inkFg else inkMuted,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+
+                AnimatedContent(
+                    targetState = activeTab,
+                    transitionSpec = { fadeIn(tween(140)) togetherWith fadeOut(tween(110)) },
+                    label = "prismQuickDrawer",
+                ) { tab ->
+                    when (tab) {
+                        PrismQuickDrawerTab.SIZES -> {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                sizePresets.forEachIndexed { idx, sizeVal ->
+                                    val isPicked = kotlin.math.abs(activeStyle.size - sizeVal) < 0.25f
+                                    val dotDp = (6f + idx * 3.8f).coerceIn(6f, 20.dp.value).dp
+                                    val corner by animateDpAsState(
+                                        targetValue = StudioPrism.morphingCornerDp(isPicked, idleDp = 20.dp, activeDp = 13.dp),
+                                        animationSpec = StudioPrism.expressiveDpSpring(),
+                                        label = "sizeTileCorner",
+                                    )
+                                    val tileShape = RoundedCornerShape(corner)
+                                    val sizeLabel = if (sizeVal >= 10f) "${sizeVal.roundToInt()}" else String.format(java.util.Locale.US, "%.1f", sizeVal)
+                                    Column(
+                                        modifier = Modifier
+                                            .width(54.dp)
+                                            .height(52.dp)
+                                            .clip(tileShape)
+                                            .background(if (isPicked) sculpturalBg else tileSurface)
+                                            .clickable(role = Role.Button, onClickLabel = "$sizeLabel pt") {
+                                                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                                val targetTool = if (vm.styleFor(vm.tool) != null) vm.tool else Tool.PEN
+                                                vm.updateStyle(targetTool, activeStyle.copy(size = sizeVal))
+                                                onDismiss()
+                                            },
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center,
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(dotDp)
+                                                .clip(CircleShape)
+                                                .background(if (isPicked) activeColor.takeIf { it.luminance() in 0.12f..0.88f } ?: sculpturalFg else inkFg),
+                                        )
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(
+                                            text = sizeLabel,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = FontFamily.Monospace,
+                                                fontSize = 10.sp,
+                                            ),
+                                            color = if (isPicked) sculpturalFg else inkMuted,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        PrismQuickDrawerTab.NIBS -> {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                quickNibs.chunked(3).forEach { rowNibs ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        rowNibs.forEach { (nib, shortName) ->
+                                            val isPicked = vm.tool == Tool.PEN && vm.penType == nib
+                                            val nibShape = RoundedCornerShape(if (isPicked) 14.dp else 18.dp)
+                                            Box(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(40.dp)
+                                                    .clip(nibShape)
+                                                    .background(if (isPicked) sculpturalBg else tileSurface)
+                                                    .clickable(role = Role.Button, onClickLabel = shortName) {
+                                                        haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                                        vm.tool = Tool.PEN
+                                                        vm.penType = nib
+                                                        onDismiss()
+                                                    },
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Text(
+                                                    text = shortName,
+                                                    style = MaterialTheme.typography.labelMedium.copy(
+                                                        fontFamily = if (isPicked) FontFamily.Serif else FontFamily.SansSerif,
+                                                        fontWeight = if (isPicked) FontWeight.Bold else FontWeight.Medium,
+                                                    ),
+                                                    color = if (isPicked) sculpturalFg else inkFg,
+                                                    maxLines = 1,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        PrismQuickDrawerTab.INSERT -> {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    PrismQuickInsertTile("Text", vm.tool == Tool.TEXT, tileSurface, sculpturalBg, inkFg, sculpturalFg, Modifier.weight(1f), {
+                                        vm.tool = Tool.TEXT; onDismiss()
+                                    }) {
+                                        Icon(Icons.Outlined.TextFields, null, Modifier.size(16.dp), tint = if (vm.tool == Tool.TEXT) sculpturalFg else sky)
+                                    }
+                                    PrismQuickInsertTile("Sticky", vm.tool == Tool.STICKY, tileSurface, sculpturalBg, inkFg, sculpturalFg, Modifier.weight(1f), {
+                                        vm.tool = Tool.STICKY; onDismiss()
+                                    }) {
+                                        Icon(Icons.Outlined.StickyNote2, null, Modifier.size(16.dp), tint = if (vm.tool == Tool.STICKY) sculpturalFg else StudioPrism.tangerine(darkTheme))
+                                    }
+                                    PrismQuickInsertTile("Tape", vm.tool == Tool.TAPE, tileSurface, sculpturalBg, inkFg, sculpturalFg, Modifier.weight(1f), {
+                                        vm.tool = Tool.TAPE; onDismiss()
+                                    }) {
+                                        Icon(Icons.Outlined.Style, null, Modifier.size(16.dp), tint = if (vm.tool == Tool.TAPE) sculpturalFg else coral)
+                                    }
+                                    PrismQuickInsertTile("Table", false, tileSurface, sculpturalBg, inkFg, sculpturalFg, Modifier.weight(1f), {
+                                        onDismiss(); onAddTable()
+                                    }) {
+                                        Icon(Icons.Outlined.TableChart, null, Modifier.size(16.dp), tint = mint)
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    PrismQuickInsertTile("Diagram", false, tileSurface, sculpturalBg, inkFg, sculpturalFg, Modifier.weight(1f), {
+                                        onDismiss(); onAddDiagram()
+                                    }) {
+                                        ProIconView(ProIcon.DIAGRAM, periwinkle, Modifier.size(16.dp))
+                                    }
+                                    PrismQuickInsertTile("Web", false, tileSurface, sculpturalBg, inkFg, sculpturalFg, Modifier.weight(1f), {
+                                        onDismiss(); onAddWebPage()
+                                    }) {
+                                        Icon(Icons.Outlined.Public, null, Modifier.size(16.dp), tint = sky)
+                                    }
+                                    PrismQuickInsertTile("Auto-Text", vm.tool == Tool.AUTO_TEXT, tileSurface, sculpturalBg, inkFg, sculpturalFg, Modifier.weight(1f), {
+                                        if (vm.selection.isNotEmpty()) vm.convertSelectionToText() else vm.tool = Tool.AUTO_TEXT
+                                        onDismiss()
+                                    }) {
+                                        Icon(Icons.Outlined.AutoAwesome, null, Modifier.size(16.dp), tint = if (vm.tool == Tool.AUTO_TEXT) sculpturalFg else periwinkle)
+                                    }
+                                    PrismQuickInsertTile("Type", vm.keyboardMode, tileSurface, sculpturalBg, inkFg, sculpturalFg, Modifier.weight(1f), {
+                                        vm.toggleKeyboardMode(); onDismiss()
+                                    }) {
+                                        Icon(Icons.Outlined.Keyboard, null, Modifier.size(16.dp), tint = if (vm.keyboardMode) sculpturalFg else inkFg)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (openCustomColor) {
+        ColorEditorDialog(
+            initial = activeStyle.color,
+            presets = PenPalette,
+            recent = vm.recentColors(),
+            onDismiss = { openCustomColor = false },
+        ) { picked ->
+            val targetTool = if (vm.styleFor(vm.tool) != null) vm.tool else Tool.PEN
+            vm.updateStyle(targetTool, activeStyle.copy(color = picked))
+            openCustomColor = false
+            onDismiss()
+        }
+    }
+}
+
+@Composable
+private fun PrismQuickMiniButton(
+    label: String,
+    enabled: Boolean,
+    active: Boolean,
+    tileSurface: Color,
+    activeBg: Color,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .clip(CircleShape)
+            .background(if (active) activeBg else tileSurface)
+            .semantics { contentDescription = label }
+            .clickable(enabled = enabled, role = Role.Button, onClickLabel = label, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun PrismQuickInsertTile(
+    label: String,
+    active: Boolean,
+    tileSurface: Color,
+    activeBg: Color,
+    fg: Color,
+    activeFg: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+    icon: @Composable () -> Unit,
+) {
+    val shape = RoundedCornerShape(if (active) 13.dp else 16.dp)
+    Column(
+        modifier = modifier
+            .height(46.dp)
+            .clip(shape)
+            .background(if (active) activeBg else tileSurface)
+            .semantics { contentDescription = label }
+            .clickable(role = Role.Button, onClickLabel = label, onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        icon()
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Medium),
+            color = if (active) activeFg else fg,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
