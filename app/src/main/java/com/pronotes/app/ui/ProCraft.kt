@@ -777,6 +777,17 @@ private fun rememberCraftWaveMotion(
 ): CraftWaveMotion {
     val density = LocalDensity.current
     val reduceMotion = LocalReduceMotion.current
+    val studioPrism = LocalStudioPrismUi.current
+    if (!editMode && studioPrism) {
+        return CraftWaveMotion(
+            dx = 0f,
+            dy = 0f,
+            scale = 1f,
+            rotationZ = 0f,
+            alpha = 1f,
+            isSelfActive = false,
+        )
+    }
 
     LaunchedEffect(screen, key, isContainer, isActiveUse) {
         if (!isContainer && isActiveUse) {
@@ -912,8 +923,9 @@ internal fun Modifier.craftTouchWave(
     isActiveUse: Boolean = false,
 ): Modifier = composed {
     val screen = LocalCraft.current ?: return@composed this
-    val holder = remember { CraftBoundsHolder() }
     val editMode = screen.workbenchEnabled && screen.editing
+    if (!editMode && LocalStudioPrismUi.current) return@composed this
+    val holder = remember { CraftBoundsHolder() }
     DisposableEffect(screen, key) {
         onDispose {
             screen.endTouchInteraction(key)

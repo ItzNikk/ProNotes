@@ -1125,12 +1125,29 @@ fun ToolButton(
     }
 
     val expressive = com.pronotes.app.ui.LocalMaterial3Expressive.current
-    val minimalMono = com.pronotes.app.ui.LocalUiColorScheme.current == com.pronotes.app.data.UiColorScheme.MINIMAL_DARK
+    val studioPrism = com.pronotes.app.ui.LocalStudioPrismUi.current
+    val minimalMono = !studioPrism && com.pronotes.app.ui.LocalUiColorScheme.current == com.pronotes.app.data.UiColorScheme.MINIMAL_DARK
     val scheme = MaterialTheme.colorScheme
     val pedestalBg = WorkbenchDarkElevated
-    val activeAccent = if (minimalMono) scheme.primary else accent
+    val prismToolAccent = when (t) {
+        Tool.PEN, Tool.CRAYON, Tool.AUTO_TEXT -> com.pronotes.app.ui.StudioPrism.CobaltDark
+        Tool.HIGHLIGHTER -> com.pronotes.app.ui.StudioPrism.AmberDark
+        Tool.ERASER -> com.pronotes.app.ui.StudioPrism.CoralDark
+        Tool.SHAPE, Tool.TABLE -> com.pronotes.app.ui.StudioPrism.EmeraldDark
+        Tool.LASSO, Tool.DIAGRAM, Tool.MINDMAP -> com.pronotes.app.ui.StudioPrism.PeriwinkleDark
+        Tool.TEXT, Tool.WEBLINK -> com.pronotes.app.ui.StudioPrism.SkyDark
+        Tool.STICKY -> Color(0xFFFCD34D)
+        Tool.TAPE, Tool.STICKER, Tool.IMAGE -> com.pronotes.app.ui.StudioPrism.CoralDark
+        Tool.LASER -> Color(0xFFFB7185)
+    }
+    val activeAccent = when {
+        minimalMono -> scheme.primary
+        studioPrism && !hasColorBar -> prismToolAccent
+        else -> accent
+    }
     val targetSlotBg = when {
         dragging -> activeAccent.copy(alpha = 0.28f)
+        selected && studioPrism -> activeAccent.copy(alpha = 0.24f)
         selected && expressive -> activeAccent.copy(alpha = 0.30f)
         selected -> androidx.compose.ui.graphics.lerp(pedestalBg, activeAccent, 0.18f)
         hovered -> barFg.copy(alpha = 0.06f)
@@ -1138,15 +1155,15 @@ fun ToolButton(
     }
     val animatedSlotBg by animateColorAsState(
         targetValue = targetSlotBg,
-        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = if (expressive) 0.58f else 0.78f, stiffness = Spring.StiffnessMediumLow),
+        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = if (studioPrism) 0.82f else if (expressive) 0.58f else 0.78f, stiffness = Spring.StiffnessMediumLow),
         label = "slotBg",
     )
     val selectedScale by animateFloatAsState(
-        targetValue = if (expressive && selected) 1.07f else 1f,
-        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.54f, stiffness = 420f),
+        targetValue = if (expressive && selected) 1.07f else if (studioPrism && selected) 1.03f else 1f,
+        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = if (studioPrism) 0.82f else 0.54f, stiffness = 460f),
         label = "toolExpressiveScale",
     )
-    val pedestalShape = if (expressive) CircleShape else RoundedCornerShape(14.dp)
+    val pedestalShape = if (expressive) CircleShape else RoundedCornerShape(if (studioPrism) 13.dp else 14.dp)
     val buttonInteraction = remember { MutableInteractionSource() }
     val toolAnchorRegistry = LocalToolAnchorRegistry.current
 

@@ -84,7 +84,27 @@ private fun typographyFor(
     headingGradient: List<Color>?,
     subGradient: List<Color>?,
     expressive: Boolean = false,
+    studioPrism: Boolean = false,
 ): Typography {
+    if (studioPrism) {
+        // Playful yet professional mixed typography: refined editorial serif display + crisp humanist sans UI/body + tabular numerals.
+        val headBrush = headingGradient?.let { Brush.linearGradient(it) }
+        return Typography(
+            displaySmall = TextStyle(fontFamily = FontFamily.Serif, fontSize = 36.sp, lineHeight = 43.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp, brush = headBrush),
+            headlineLarge = TextStyle(fontFamily = FontFamily.Serif, fontSize = 31.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp, brush = headBrush),
+            headlineMedium = TextStyle(fontFamily = FontFamily.Serif, fontSize = 25.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp, brush = headBrush),
+            headlineSmall = TextStyle(fontFamily = FontFamily.Serif, fontSize = 21.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.2).sp),
+            titleLarge = TextStyle(fontFamily = FontFamily.Serif, fontSize = 20.sp, lineHeight = 27.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.15).sp),
+            titleMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp),
+            titleSmall = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.08.sp),
+            bodyLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 15.5.sp, lineHeight = 23.sp, fontWeight = FontWeight.Normal),
+            bodyMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Normal),
+            bodySmall = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 12.5.sp, lineHeight = 18.sp, fontWeight = FontWeight.Normal, fontFeatureSettings = "tnum"),
+            labelLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 13.5.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.08.sp, fontFeatureSettings = "tnum"),
+            labelMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.12.sp, fontFeatureSettings = "tnum"),
+            labelSmall = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.15.sp, fontFeatureSettings = "tnum"),
+        )
+    }
     val bodyFamily = when (font) {
         AppFont.MODERN_SANS -> FontFamily.SansSerif
         AppFont.EDITORIAL_SERIF -> FontFamily.SansSerif
@@ -138,6 +158,7 @@ private data class ThemeSlice(
     val removeAnimations: Boolean,
     val iosBottomNavBarExperimental: Boolean,
     val material3ExpressiveExperimental: Boolean,
+    val studioPrismUiExperimental: Boolean,
     val scrollRevealExperimental: Boolean,
     val appLanguage: String,
 )
@@ -159,6 +180,7 @@ private fun com.pronotes.app.data.AppSettings.toThemeSlice() = ThemeSlice(
     removeAnimations = removeAnimations,
     iosBottomNavBarExperimental = iosBottomNavBarExperimental,
     material3ExpressiveExperimental = material3ExpressiveExperimental,
+    studioPrismUiExperimental = studioPrismUiExperimental,
     scrollRevealExperimental = scrollRevealExperimental,
     appLanguage = appLanguage,
 )
@@ -187,11 +209,17 @@ fun ProNotesTheme(content: @Composable () -> Unit) {
         }
     }
     val uiScheme = settings.uiColorScheme
-    val minimalMono = uiScheme == UiColorScheme.MINIMAL_DARK
-    val colorful = uiScheme == UiColorScheme.COLORFUL
+    val studioPrism = settings.studioPrismUiExperimental
+    val minimalMono = !studioPrism && uiScheme == UiColorScheme.MINIMAL_DARK
+    val colorful = !studioPrism && uiScheme == UiColorScheme.COLORFUL
     val expressive = settings.material3ExpressiveExperimental
     val accent = settings.accent
-    val schemeBundle = remember(uiScheme, accent, expressive) {
+    val schemeBundle = remember(uiScheme, accent, expressive, studioPrism) {
+        if (studioPrism) {
+            val l = StudioPrism.lightScheme(accent)
+            val d = StudioPrism.darkScheme(accent)
+            return@remember Triple(l, d, l.primary to d.primary)
+        }
         if (minimalMono) {
             // True Minimal Monochrome Dark & Light (black/grey/white + subtle crimson red accent; zero rainbow colors)
             val redAccent = Color(0xFFEF4444)
@@ -325,9 +353,11 @@ fun ProNotesTheme(content: @Composable () -> Unit) {
     val darkPrimary = schemeBundle.third.second
 
     // Vibrant multi-stop colorful UI gradient for headings & expressive titles (strictly follows settings & disabled in Minimal Dark).
-    val enableGradients = !minimalMono && settings.gradientTitles
-    val gradient = remember(enableGradients, dark, primary, darkPrimary) {
-        if (enableGradients) {
+    val enableGradients = !minimalMono && (settings.gradientTitles || studioPrism)
+    val gradient = remember(enableGradients, dark, primary, darkPrimary, studioPrism) {
+        if (studioPrism) {
+            StudioPrism.titleGradient(dark, if (dark) darkPrimary else primary)
+        } else if (enableGradients) {
             if (dark) {
                 listOf(
                     lerp(darkPrimary, Color(0xFF60A5FA), 0.35f),
@@ -347,8 +377,10 @@ fun ProNotesTheme(content: @Composable () -> Unit) {
             null
         }
     }
-    val subGradient = remember(settings.colorfulUiText, minimalMono, dark) {
-        if (!minimalMono && settings.colorfulUiText) {
+    val subGradient = remember(settings.colorfulUiText, minimalMono, dark, studioPrism) {
+        if (studioPrism) {
+            null // Keep subheadings crisp solid ink for professional editorial legibility
+        } else if (!minimalMono && settings.colorfulUiText) {
             if (dark) {
                 listOf(Color(0xFF7DD3FC), Color(0xFFD8B4FE), Color(0xFFF9A8D4))
             } else {
@@ -358,22 +390,22 @@ fun ProNotesTheme(content: @Composable () -> Unit) {
             null
         }
     }
-    val typography = remember(settings.appFont, gradient, subGradient, expressive) {
-        typographyFor(settings.appFont, gradient, subGradient, expressive)
+    val typography = remember(settings.appFont, gradient, subGradient, expressive, studioPrism) {
+        typographyFor(settings.appFont, gradient, subGradient, expressive, studioPrism)
     }
-    val roundnessValue = if (expressive) {
-        (settings.cornerRoundnessDp + 8f).coerceIn(18f, 36f)
-    } else {
-        settings.cornerRoundnessDp.coerceIn(8f, 32f)
+    val roundnessValue = when {
+        studioPrism -> (settings.cornerRoundnessDp + 2f).coerceIn(16f, 28f)
+        expressive -> (settings.cornerRoundnessDp + 8f).coerceIn(18f, 36f)
+        else -> settings.cornerRoundnessDp.coerceIn(8f, 32f)
     }
     val cornerDp = roundnessValue.dp
-    val shapes = remember(roundnessValue, expressive) {
+    val shapes = remember(roundnessValue, expressive, studioPrism) {
         Shapes(
-            extraSmall = RoundedCornerShape(if (expressive) 10.dp else 6.dp),
-            small = RoundedCornerShape((roundnessValue * (if (expressive) 0.65f else 0.55f)).coerceIn(8f, 22f).dp),
-            medium = RoundedCornerShape((roundnessValue * (if (expressive) 0.85f else 0.75f)).coerceIn(10f, 28f).dp),
+            extraSmall = RoundedCornerShape(if (studioPrism) 10.dp else if (expressive) 10.dp else 6.dp),
+            small = RoundedCornerShape((roundnessValue * (if (expressive || studioPrism) 0.65f else 0.55f)).coerceIn(10f, 22f).dp),
+            medium = RoundedCornerShape((roundnessValue * (if (expressive || studioPrism) 0.85f else 0.75f)).coerceIn(14f, 28f).dp),
             large = RoundedCornerShape(cornerDp),
-            extraLarge = RoundedCornerShape((roundnessValue + (if (expressive) 6f else 2f)).coerceIn(16f, 36f).dp),
+            extraLarge = RoundedCornerShape((roundnessValue + (if (expressive || studioPrism) 6f else 2f)).coerceIn(20f, 36f).dp),
         )
     }
     val perf = settings.performanceMode
@@ -417,6 +449,7 @@ fun ProNotesTheme(content: @Composable () -> Unit) {
         LocalReduceMotion provides reduceMotion,
         LocalIosBottomNavBarExperimental provides settings.iosBottomNavBarExperimental,
         LocalMaterial3Expressive provides expressive,
+        LocalStudioPrismUi provides studioPrism,
         LocalScrollRevealExperimental provides settings.scrollRevealExperimental,
         LocalAppStrings provides appStrings,
         LocalAppLanguage provides appLanguageOpt,

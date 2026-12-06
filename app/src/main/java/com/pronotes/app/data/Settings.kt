@@ -503,6 +503,8 @@ data class AppSettings(
     val removeAnimations: Boolean = false,
     val iosBottomNavBarExperimental: Boolean = true,
     val material3ExpressiveExperimental: Boolean = false,
+    /** Experimental whole-app Studio Prism UI redesign (luminous glass, mixed editorial typography, colorful accents, no neighbor bounce). */
+    val studioPrismUiExperimental: Boolean = false,
     val scrollRevealExperimental: Boolean = false,
     val proCraftEnabled: Boolean = false,
     val proCraftDockOrder: String = "",
@@ -849,6 +851,7 @@ class SettingsStore private constructor(context: Context, file: String = "settin
             removeAnimations = b("removeAnimations", d.removeAnimations),
             iosBottomNavBarExperimental = b("iosBottomNavBarExperimental", d.iosBottomNavBarExperimental),
             material3ExpressiveExperimental = b("material3ExpressiveExperimental", d.material3ExpressiveExperimental),
+            studioPrismUiExperimental = b("studioPrismUiExperimental", d.studioPrismUiExperimental),
             scrollRevealExperimental = b("scrollRevealExperimental", d.scrollRevealExperimental),
             proCraftEnabled = b("proCraftEnabled", d.proCraftEnabled),
             proCraftDockOrder = prefs.getString("proCraftDockOrder", "").orEmpty(),
@@ -1034,6 +1037,7 @@ class SettingsStore private constructor(context: Context, file: String = "settin
         putB("removeAnimations", prev.removeAnimations, s.removeAnimations)
         putB("iosBottomNavBarExperimental", prev.iosBottomNavBarExperimental, s.iosBottomNavBarExperimental)
         putB("material3ExpressiveExperimental", prev.material3ExpressiveExperimental, s.material3ExpressiveExperimental)
+        putB("studioPrismUiExperimental", prev.studioPrismUiExperimental, s.studioPrismUiExperimental)
         putB("scrollRevealExperimental", prev.scrollRevealExperimental, s.scrollRevealExperimental)
         putB("proCraftEnabled", prev.proCraftEnabled, s.proCraftEnabled)
         putS("proCraftDockOrder", prev.proCraftDockOrder, s.proCraftDockOrder)

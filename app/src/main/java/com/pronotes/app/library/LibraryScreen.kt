@@ -263,7 +263,9 @@ internal fun LibraryDock(
     val strings = com.pronotes.app.data.LocalAppStrings.current
     val scheme = MaterialTheme.colorScheme
     val expressive = com.pronotes.app.ui.LocalMaterial3Expressive.current
-    val minimalMono = com.pronotes.app.ui.LocalUiColorScheme.current == com.pronotes.app.data.UiColorScheme.MINIMAL_DARK
+    val studioPrism = com.pronotes.app.ui.LocalStudioPrismUi.current
+    val darkDock = scheme.background.luminance() < 0.5f
+    val minimalMono = !studioPrism && com.pronotes.app.ui.LocalUiColorScheme.current == com.pronotes.app.data.UiColorScheme.MINIMAL_DARK
     val reduceMotion = com.pronotes.app.ui.LocalReduceMotion.current
 
     val hasReader = onReader != null || inReader
@@ -279,8 +281,17 @@ internal fun LibraryDock(
         section == Section.FAVORITES -> LibraryDockAction.FAVORITES
         else -> LibraryDockAction.DOCUMENTS
     }
+    fun prismAccentFor(action: LibraryDockAction): Color = when (action) {
+        LibraryDockAction.DOCUMENTS -> com.pronotes.app.ui.StudioPrism.cobalt(darkDock)
+        LibraryDockAction.RECENT -> com.pronotes.app.ui.StudioPrism.periwinkle(darkDock)
+        LibraryDockAction.FAVORITES -> com.pronotes.app.ui.StudioPrism.amber(darkDock)
+        LibraryDockAction.READER -> com.pronotes.app.ui.StudioPrism.sky(darkDock)
+        LibraryDockAction.SEARCH -> com.pronotes.app.ui.StudioPrism.emerald(darkDock)
+        LibraryDockAction.SETTINGS -> com.pronotes.app.ui.StudioPrism.coral(darkDock)
+    }
+    val selectedPrismAccent = prismAccentFor(selected)
     val activeIndex = controls.indexOf(selected)
-    val tabHeight = if (expressive) 56.dp else 52.dp
+    val tabHeight = if (expressive || studioPrism) 54.dp else 52.dp
     var rowWidthPx by remember { mutableFloatStateOf(0f) }
     var dragX by remember { mutableFloatStateOf(-1f) }
     val tabWidthPx = if (rowWidthPx > 0f) rowWidthPx / tabCount else 0f
@@ -291,15 +302,17 @@ internal fun LibraryDock(
     }
     val pillOffsetPx by animateFloatAsState(
         targetValue = targetPillX,
-        animationSpec = if (reduceMotion || dragX >= 0f) snap() else spring(dampingRatio = 0.78f, stiffness = 520f),
+        animationSpec = if (reduceMotion || dragX >= 0f) snap() else spring(dampingRatio = 0.80f, stiffness = 540f),
         label = "dockPill",
     )
     val pillBg = when {
+        studioPrism -> selectedPrismAccent.copy(alpha = if (darkDock) 0.22f else 0.14f)
         minimalMono -> scheme.primary.copy(alpha = 0.18f)
         expressive -> scheme.primaryContainer
         else -> scheme.secondaryContainer
     }
     val pillBorder = when {
+        studioPrism -> selectedPrismAccent.copy(alpha = if (darkDock) 0.48f else 0.34f)
         minimalMono -> scheme.primary.copy(alpha = 0.42f)
         expressive -> scheme.primary.copy(alpha = 0.35f)
         else -> scheme.outlineVariant.copy(alpha = 0.45f)
@@ -321,9 +334,17 @@ internal fun LibraryDock(
         modifier = modifier.craftElement("Navigation dock", isContainer = true).sharedDockElement("shared-bottom-dock"),
         role = SurfaceRole.Chrome,
         shape = RoundedCornerShape(30.dp),
-        containerColor = if (minimalMono) scheme.surfaceContainerLow else scheme.surfaceContainerHigh,
-        borderColor = if (minimalMono) scheme.outlineVariant else scheme.outlineVariant.copy(alpha = 0.55f),
-        shadowElevation = 6.dp,
+        containerColor = when {
+            studioPrism -> if (darkDock) Color(0xE6141926) else Color(0xF0FFFFFF)
+            minimalMono -> scheme.surfaceContainerLow
+            else -> scheme.surfaceContainerHigh
+        },
+        borderColor = when {
+            studioPrism -> null // Use StudioPrism luminous energy border on Chrome surface
+            minimalMono -> scheme.outlineVariant
+            else -> scheme.outlineVariant.copy(alpha = 0.55f)
+        },
+        shadowElevation = if (studioPrism) 8.dp else 6.dp,
         contentPadding = PaddingValues(4.dp),
     ) {
         Box(
@@ -377,7 +398,14 @@ internal fun LibraryDock(
                         LibraryDockAction.SEARCH -> strings.search to Icons.Rounded.Search
                         LibraryDockAction.SETTINGS -> strings.settings to Icons.Rounded.Settings
                     }
-                    DockTab(label, icon, action == selected, Modifier.weight(1f).craftElement(action.title), tabHeight) {
+                    DockTab(
+                        label = label,
+                        icon = icon,
+                        selected = action == selected,
+                        modifier = Modifier.weight(1f).craftElement(action.title),
+                        tabHeight = tabHeight,
+                        prismAccent = if (studioPrism) prismAccentFor(action) else null,
+                    ) {
                         select(action)
                     }
                 }
@@ -393,13 +421,15 @@ private fun DockTab(
     selected: Boolean,
     modifier: Modifier,
     tabHeight: Dp,
+    prismAccent: Color? = null,
     onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val expressive = com.pronotes.app.ui.LocalMaterial3Expressive.current
-    val minimalMono = com.pronotes.app.ui.LocalUiColorScheme.current == com.pronotes.app.data.UiColorScheme.MINIMAL_DARK
+    val minimalMono = prismAccent == null && com.pronotes.app.ui.LocalUiColorScheme.current == com.pronotes.app.data.UiColorScheme.MINIMAL_DARK
     val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val tint = when {
+        selected && prismAccent != null -> prismAccent
         selected && minimalMono -> scheme.primary
         selected && expressive -> scheme.onPrimaryContainer
         selected -> scheme.onSecondaryContainer
@@ -443,7 +473,7 @@ private fun SortBy.localizedLabel(strings: com.pronotes.app.data.AppStrings): St
     SortBy.NAME -> strings.sortName
 }
 
-private sealed interface Entry {
+internal sealed interface Entry {
     data class F(val folder: Folder, val count: Int) : Entry
     data class N(val note: NotebookMeta) : Entry
 }
@@ -871,7 +901,19 @@ fun LibraryScreen(
         }.toImmutableList()
     }
 
-    val showBottomNav = LocalIosBottomNavBarExperimental.current
+    val studioPrism = com.pronotes.app.ui.LocalStudioPrismUi.current
+    val showBottomNav = LocalIosBottomNavBarExperimental.current || studioPrism
+    val prismHomeMode = studioPrism && section == Section.DOCUMENTS && folderId == null && query.isBlank()
+    val prismFolders = remember(entries, prismHomeMode) {
+        if (prismHomeMode) entries.filterIsInstance<Entry.F>() else emptyList()
+    }
+    val gridEntries = remember(entries, prismHomeMode, listView) {
+        if (prismHomeMode && !listView && prismFolders.isNotEmpty()) entries.filterIsInstance<Entry.N>() else entries
+    }
+    val totalLiveNotebooks = remember(lib.notebooks) { lib.notebooks.count { it.deletedAt == null } }
+    val recentSpotlightNote = remember(lib.notebooks, prismHomeMode) {
+        if (prismHomeMode) lib.notebooks.filter { it.deletedAt == null }.maxByOrNull { it.opened } else null
+    }
     val appStrings = com.pronotes.app.data.LocalAppStrings.current
     val currentFolder = lib.folders.firstOrNull { it.id == folderId }
     val title = if (section == Section.DOCUMENTS && currentFolder != null) currentFolder.name else section.localizedLabel(appStrings)
@@ -1082,6 +1124,116 @@ fun LibraryScreen(
                             .padding(top = 6.dp, bottom = 6.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
+                        if (prismHomeMode) {
+                            StudioPrismHeroDesk(
+                                totalNotebooks = totalLiveNotebooks,
+                                totalFolders = lib.folders.size,
+                                recentNote = recentSpotlightNote,
+                                repo = repo,
+                                wide = wide,
+                                onOpenRecent = { onOpen(it.id) },
+                                onNewNotebook = { newNotebook = true },
+                                onQuickNote = {
+                                    scope.launch {
+                                        val k = PagePreset.UNITS_PER_MM
+                                        val defaultPreset = newBookPrefs.defaultPreset
+                                        val defaultLandscape = newBookPrefs.defaultLandscape
+                                        val defaultPaper = newBookPrefs.defaultPaper
+                                        var w = defaultPreset.wMm * k
+                                        var h = defaultPreset.hMm * k
+                                        if (!defaultPreset.isWhiteboard && defaultLandscape != (w > h)) {
+                                            val t = w; w = h; h = t
+                                        }
+                                        onOpen(
+                                            repo.createNotebook(
+                                                appStrings.quickNote, folderId, CoverColors.random(), defaultPaper,
+                                                width = w, height = h, isWhiteboard = defaultPreset.isWhiteboard,
+                                            ),
+                                        )
+                                    }
+                                },
+                                onWhiteboard = {
+                                    scope.launch {
+                                        val k = PagePreset.UNITS_PER_MM
+                                        val p = PagePreset.WHITEBOARD
+                                        val id = repo.createNotebook(
+                                            "Whiteboard", folderId, 0xFF3D6CF4.toInt(), PaperStyle.DOTTED,
+                                            width = p.wMm * k, height = p.hMm * k, isWhiteboard = true,
+                                        )
+                                        onOpen(id)
+                                    }
+                                },
+                                onImportPdf = { importFilesLauncher.launch(arrayOf("*/*")) },
+                                onOpenTemplates = { destination = "Templates" },
+                            )
+                            if (prismFolders.isNotEmpty() && !listView) {
+                                StudioPrismFolderShelf(
+                                    folders = prismFolders,
+                                    actions = actions,
+                                    onNewFolder = { newFolder = true },
+                                )
+                            }
+                            StudioPrismGalleryHeader(
+                                title = if (listView) "Library" else "Notebooks",
+                                count = if (listView) entries.size else gridEntries.size,
+                                sortLabel = sort.localizedLabel(appStrings),
+                                sortItems = sortItems,
+                                listView = listView,
+                                onListViewChange = { listView = it },
+                                selectionMode = selectionMode,
+                                selectedCount = selectedDocuments.size,
+                                onToggleSelection = {
+                                    if (!batchBusy) {
+                                        selectionMode = !selectionMode
+                                        selectedDocuments = emptySet()
+                                    }
+                                },
+                                showSelect = true,
+                            )
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = selectionMode,
+                                enter = androidx.compose.animation.expandVertically(
+                                    animationSpec = com.pronotes.app.ui.ProMotion.snappySpring(com.pronotes.app.ui.LocalReduceMotion.current),
+                                ) + androidx.compose.animation.fadeIn(com.pronotes.app.ui.ProMotion.quickTween(com.pronotes.app.ui.LocalReduceMotion.current, 140)),
+                                exit = androidx.compose.animation.shrinkVertically(
+                                    animationSpec = com.pronotes.app.ui.ProMotion.quickTween(com.pronotes.app.ui.LocalReduceMotion.current, 130),
+                                ) + androidx.compose.animation.fadeOut(com.pronotes.app.ui.ProMotion.quickTween(com.pronotes.app.ui.LocalReduceMotion.current, 100)),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    TextButton(enabled = !batchBusy, onClick = { selectedDocuments = entries.filterIsInstance<Entry.N>().map { it.note.id }.toSet() }) { Text("Select all") }
+                                    TextButton(enabled = !batchBusy, onClick = { selectedDocuments = emptySet() }) { Text("Clear") }
+                                    TextButton(enabled = selectedDocuments.isNotEmpty() && !batchBusy, onClick = {
+                                        val firstNote = lib.notebooks.firstOrNull { it.id in selectedDocuments }
+                                        if (firstNote != null) {
+                                            exportPdfTarget = firstNote
+                                            val safe = firstNote.title.replace(Regex("[^a-zA-Z0-9._ -]"), "_").trim().ifBlank { "Notebook" }
+                                            exportPdfLauncher.launch("$safe.pdf")
+                                        }
+                                    }) { Text("Export PDF") }
+                                    TextButton(enabled = selectedDocuments.isNotEmpty() && !batchBusy, onClick = {
+                                        val ids = selectedDocuments
+                                        batchBusy = true
+                                        scope.launch {
+                                            try {
+                                                lib.notebooks.filter { it.id in ids && !it.favorite }.forEach { repo.toggleFavorite(it.id) }
+                                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                                throw cancelled
+                                            } catch (_: Exception) {
+                                                android.widget.Toast.makeText(context, "Could not update every favorite. Please try again.", android.widget.Toast.LENGTH_LONG).show()
+                                            } finally { batchBusy = false }
+                                        }
+                                    }) { Text("Favorite") }
+                                    TextButton(enabled = selectedDocuments.isNotEmpty() && !batchBusy, onClick = { bulkMoveOpen = true }) { Text("Move") }
+                                    TextButton(enabled = selectedDocuments.isNotEmpty() && !batchBusy, onClick = { confirmBulkTrash = selectedDocuments.toSet() }) { Text("Trash") }
+                                }
+                            }
+                        } else {
                         Row(
                             Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -1102,6 +1254,9 @@ fun LibraryScreen(
                             val perfMode = com.pronotes.app.ui.LocalPerformanceMode.current
                             val motionStyle = com.pronotes.app.ui.LocalMotionStyle.current
                             val minimalMonoHeader = com.pronotes.app.ui.LocalUiColorScheme.current == com.pronotes.app.data.UiColorScheme.MINIMAL_DARK
+                            val studioPrismHeader = com.pronotes.app.ui.LocalStudioPrismUi.current
+                            val folderCount = remember(entries) { entries.count { it is Entry.F } }
+                            val noteCount = remember(entries) { entries.count { it is Entry.N } }
                             AnimatedContent(
                                 targetState = title,
                                 transitionSpec = { com.pronotes.app.ui.ProMotion.contentSwap(reduceMotion, perfMode, motionStyle, 0.03f) },
@@ -1119,7 +1274,22 @@ fun LibraryScreen(
                                         }
                                     },
                             ) { t ->
-                                com.pronotes.app.ui.GradientTitle(t, MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold))
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    com.pronotes.app.ui.GradientTitle(t, MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold))
+                                    if (studioPrismHeader) {
+                                        val summaryText = buildList {
+                                            if (noteCount > 0) add(if (noteCount == 1) "1 notebook" else "$noteCount notebooks")
+                                            if (folderCount > 0) add(if (folderCount == 1) "1 folder" else "$folderCount folders")
+                                        }.joinToString(" · ").ifBlank { "Ready for your next idea" }
+                                        Text(
+                                            text = summaryText,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
                             }
 
                             if (section == Section.TRASH) {
@@ -1330,6 +1500,7 @@ fun LibraryScreen(
                                 }
                             }
                         }
+                        }
 
                         val searchReduceMotion = com.pronotes.app.ui.LocalReduceMotion.current
                         AnimatedVisibility(
@@ -1493,11 +1664,11 @@ fun LibraryScreen(
                                   val gridBottomInsetPx = with(density) { (navBottom + 44.dp).toPx() }
                                   LazyVerticalGrid(
                                       state = gridScrollState,
-                                      columns = GridCells.Adaptive(154.dp),
+                                      columns = GridCells.Adaptive(if (studioPrism) 166.dp else 154.dp),
                                       modifier = Modifier.fillMaxSize(),
                                       contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = topHeaderInset, bottom = listBottomPad),
-                                      horizontalArrangement = Arrangement.spacedBy(20.dp),
-                                      verticalArrangement = Arrangement.spacedBy(22.dp),
+                                      horizontalArrangement = Arrangement.spacedBy(if (studioPrism) 18.dp else 20.dp),
+                                      verticalArrangement = Arrangement.spacedBy(if (studioPrism) 20.dp else 22.dp),
                                   ) {
                                       item(
                                           key = "lib-header",
@@ -1507,7 +1678,7 @@ fun LibraryScreen(
                                           libraryScrollHeader()
                                       }
                                       items(
-                                          entries,
+                                          gridEntries,
                                           key = { keyOf(it) },
                                           contentType = { if (it is Entry.F) "folder_tile" else "note_tile" },
                                       ) { e ->
@@ -1638,19 +1809,26 @@ fun LibraryScreen(
                       UpdatePill()
 
                       val minimalMonoTop = com.pronotes.app.ui.LocalUiColorScheme.current == com.pronotes.app.data.UiColorScheme.MINIMAL_DARK
+                      val topDark = barScheme.surface.luminance() < 0.45f
                       Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                          AppPill(
-                              tint = if (minimalMonoTop) barScheme.primary else ProButtonPalette.VibrantOrange,
-                              onClick = onOpenBookReader,
-                              modifier = Modifier.craftElement("Open reader"),
-                              contentPadding = PaddingValues(8.dp),
-                          ) {
-                              Icon(Icons.AutoMirrored.Outlined.MenuBook, appStrings.readerMode, Modifier.size(18.dp))
+                          if (!studioPrism) {
+                              AppPill(
+                                  tint = if (minimalMonoTop) barScheme.primary else ProButtonPalette.VibrantOrange,
+                                  onClick = onOpenBookReader,
+                                  modifier = Modifier.craftElement("Open reader"),
+                                  contentPadding = PaddingValues(8.dp),
+                              ) {
+                                  Icon(Icons.AutoMirrored.Outlined.MenuBook, appStrings.readerMode, Modifier.size(18.dp))
+                              }
                           }
                           AppPill(
                               selected = searching,
                               modifier = Modifier.craftElement("Library search"),
-                              tint = if (minimalMonoTop) barScheme.primary else ProButtonPalette.VibrantOrange,
+                              tint = when {
+                                  studioPrism -> com.pronotes.app.ui.StudioPrism.cobalt(topDark)
+                                  minimalMonoTop -> barScheme.primary
+                                  else -> ProButtonPalette.VibrantOrange
+                              },
                               onClick = { searching = !searching; if (!searching) query = "" },
                               contentPadding = PaddingValues(8.dp),
                           ) {
@@ -1658,6 +1836,7 @@ fun LibraryScreen(
                                   ProIcon.SEARCH,
                                   when {
                                       searching -> Color.White
+                                      studioPrism -> com.pronotes.app.ui.StudioPrism.cobalt(topDark)
                                       minimalMonoTop -> barScheme.primary
                                       else -> ProButtonPalette.VibrantOrange
                                   },
@@ -1675,27 +1854,77 @@ fun LibraryScreen(
                   }
 
                   if (showBottomNav && !supportCard && !sidebar) {
-                      LibraryDock(
-                          section = section,
-                          searching = searching,
-                          onSection = { destination ->
-                              section = destination
-                              folderId = null
-                              searching = false
-                              query = ""
-                          },
-                          onSearch = {
-                              searching = !searching
-                              if (!searching) query = ""
-                          },
-                          onReader = onOpenBookReader,
-                          onSettings = onSettings,
-                          modifier = Modifier.align(Alignment.BottomCenter)
-                              .navigationBarsPadding()
-                              .padding(horizontal = 12.dp, vertical = 8.dp)
-                              .widthIn(max = 460.dp)
-                              .fillMaxWidth(),
-                      )
+                      if (studioPrism) {
+                          val dockDark = barScheme.surface.luminance() < 0.45f
+                          Row(
+                              modifier = Modifier
+                                  .align(Alignment.BottomCenter)
+                                  .navigationBarsPadding()
+                                  .padding(horizontal = 12.dp, vertical = 10.dp)
+                                  .widthIn(max = 520.dp)
+                                  .fillMaxWidth(),
+                              verticalAlignment = Alignment.CenterVertically,
+                              horizontalArrangement = Arrangement.spacedBy(10.dp),
+                          ) {
+                              LibraryDock(
+                                  section = section,
+                                  searching = searching,
+                                  onSection = { destination ->
+                                      section = destination
+                                      folderId = null
+                                      searching = false
+                                      query = ""
+                                  },
+                                  onSearch = {
+                                      searching = !searching
+                                      if (!searching) query = ""
+                                  },
+                                  onReader = onOpenBookReader,
+                                  onSettings = onSettings,
+                                  modifier = Modifier.weight(1f),
+                              )
+                              AppMenuButton(
+                                  items = createItems,
+                                  contentDescription = appStrings.newAction,
+                                  role = SurfaceRole.Control,
+                                  shape = CircleShape,
+                                  containerColor = com.pronotes.app.ui.StudioPrism.cobalt(dockDark),
+                                  contentPadding = PaddingValues(0.dp),
+                                  modifier = Modifier.size(56.dp),
+                              ) {
+                                  Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) {
+                                      Icon(
+                                          imageVector = Icons.Filled.Add,
+                                          contentDescription = appStrings.newAction,
+                                          tint = if (dockDark) Color(0xFF0B0D14) else Color.White,
+                                          modifier = Modifier.size(26.dp),
+                                      )
+                                  }
+                              }
+                          }
+                      } else {
+                          LibraryDock(
+                              section = section,
+                              searching = searching,
+                              onSection = { destination ->
+                                  section = destination
+                                  folderId = null
+                                  searching = false
+                                  query = ""
+                              },
+                              onSearch = {
+                                  searching = !searching
+                                  if (!searching) query = ""
+                              },
+                              onReader = onOpenBookReader,
+                              onSettings = onSettings,
+                              modifier = Modifier.align(Alignment.BottomCenter)
+                                  .navigationBarsPadding()
+                                  .padding(horizontal = 12.dp, vertical = 8.dp)
+                                  .widthIn(max = 460.dp)
+                                  .fillMaxWidth(),
+                          )
+                      }
                   }
                   if (supportCard) {
                       Box(
@@ -2056,7 +2285,7 @@ fun LibraryScreen(
 
 private fun keyOf(e: Entry) = if (e is Entry.F) "f" + e.folder.id else "n" + (e as Entry.N).note.id
 
-private class TileActions(
+internal class TileActions(
     val onOpenFolder: (Folder) -> Unit,
     val onOpenNote: (NotebookMeta) -> Unit,
     val selectionMode: Boolean = false,
@@ -2287,7 +2516,7 @@ fun FolderArt(color: Int, tag: String, modifier: Modifier = Modifier) {
     }
 }
 
-private fun folderMenuItems(e: Entry.F, a: TileActions): List<AppMenuItem> = listOf(
+internal fun folderMenuItems(e: Entry.F, a: TileActions): List<AppMenuItem> = listOf(
     AppMenuItem("Colour & label", icon = { Icon(Icons.Rounded.Palette, null, Modifier.size(18.dp)) }) { a.onEditFolder(e.folder) },
     AppMenuItem("Rename", icon = { Icon(Icons.Rounded.Edit, null, Modifier.size(18.dp)) }) { a.onRename(e) },
     AppMenuItem("Move", icon = { Icon(Icons.AutoMirrored.Rounded.DriveFileMove, null, Modifier.size(18.dp)) }) { a.onMove(e) },

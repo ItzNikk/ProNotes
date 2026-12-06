@@ -71,7 +71,11 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.rounded.BrightnessAuto
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Check
@@ -269,6 +273,7 @@ private val SettingsSearchIndex = listOf(
     SettingSearchEntry("Custom app icon & dark icon", "Switch launcher icon and dark mode adaptive icon", Category.LOOK, "launcher icon dark mode custom"),
     SettingSearchEntry("Screen background wallpaper", "Set a custom background photo for Documents and Settings", Category.LOOK, "wallpaper photo background image documents"),
     SettingSearchEntry("Workbench (Experimental)", "Long-press pickaxe in top bar to customize UI elements", Category.LOOK, "procraft pickaxe layout"),
+    SettingSearchEntry("Studio Prism UI (Experimental)", "Modern, colorful, connected redesign with mixed fonts and calm motion", Category.LOOK, "studio prism new ui redesign modern google colorful fonts experimental"),
     SettingSearchEntry("Material 3 Expressive", "Playful spring physics, extra-rounded pill containers, expressive typography", Category.LOOK, "material3 expressive experimental rounded spring"),
     SettingSearchEntry("Live blur & corner roundness", "Glass blur effects and corner radius", Category.LOOK, "glass slider gradient"),
     SettingSearchEntry("Remove animations", "Disable UI transitions, page-turn motion, and spring effects", Category.LOOK, "remove animations motion reduce instant disable transition"),
@@ -379,12 +384,22 @@ fun SettingsScreen(onBack: () -> Unit, onSupport: () -> Unit = {}, onOpenGuide: 
                     ) { targetCat ->
                         if (targetCat == null) {
                             scrollState.SaveableStateProvider("categories") {
-                                CategoryList(
-                                    selected = null,
-                                    topContentPadding = topHeaderInset,
-                                    wide = false,
-                                    modifier = Modifier.fillMaxSize(),
-                                ) { selected = it }
+                                if (com.pronotes.app.ui.LocalStudioPrismUi.current) {
+                                    StudioPrismSettingsBentoHub(
+                                        settings = s,
+                                        store = store,
+                                        topContentPadding = topHeaderInset,
+                                        modifier = Modifier.fillMaxSize(),
+                                        onPick = { selected = it },
+                                    )
+                                } else {
+                                    CategoryList(
+                                        selected = null,
+                                        topContentPadding = topHeaderInset,
+                                        wide = false,
+                                        modifier = Modifier.fillMaxSize(),
+                                    ) { selected = it }
+                                }
                             }
                         } else {
                             Box(Modifier.fillMaxSize().graphicsLayer {
@@ -592,19 +607,36 @@ fun SettingsScreen(onBack: () -> Unit, onSupport: () -> Unit = {}, onOpenGuide: 
                     }
                 }
 
-                // Bigger, clean floating pill search bar on bottom-left (crisp black border in dark mode)
+                // Bigger, clean floating pill search bar on bottom-left (frosted Studio Prism glass when enabled)
                 val pillDark = scheme.surface.luminance() < 0.45f
+                val studioPrismSearch = com.pronotes.app.ui.LocalStudioPrismUi.current
                 Box(
                     modifier = Modifier
                         .widthIn(min = 264.dp, max = 396.dp)
                         .width(pillWidth)
                         .defaultMinSize(minHeight = 56.dp)
                         .clip(CircleShape)
-                        .background(scheme.surfaceContainerHigh.copy(alpha = 0.94f))
-                        .then(if (pillDark) Modifier else Modifier.background(searchGradientFill))
+                        .background(
+                            if (studioPrismSearch) {
+                                scheme.surface.copy(alpha = if (pillDark) 0.90f else 0.95f)
+                            } else {
+                                scheme.surfaceContainerHigh.copy(alpha = 0.94f)
+                            },
+                        )
+                        .then(if (pillDark || studioPrismSearch) Modifier else Modifier.background(searchGradientFill))
                         .then(
-                            if (pillDark) Modifier.border(width = 1.25.dp, color = Color.Black, shape = CircleShape)
-                            else Modifier.border(width = if (searchExpanded) 1.6.dp else 1.2.dp, brush = searchGradientBorder, shape = CircleShape),
+                            when {
+                                studioPrismSearch -> Modifier.border(
+                                    width = if (searchExpanded) 1.5.dp else 1.dp,
+                                    brush = com.pronotes.app.ui.StudioPrism.energyBorderBrush(
+                                        dark = pillDark,
+                                        alpha = if (searchExpanded) 0.72f else if (pillDark) 0.42f else 0.34f,
+                                    ),
+                                    shape = CircleShape,
+                                )
+                                pillDark -> Modifier.border(width = 1.25.dp, color = Color.Black, shape = CircleShape)
+                                else -> Modifier.border(width = if (searchExpanded) 1.6.dp else 1.2.dp, brush = searchGradientBorder, shape = CircleShape)
+                            },
                         ),
                     contentAlignment = Alignment.CenterStart,
                 ) {
@@ -670,7 +702,8 @@ private fun CategoryList(
     val strings = com.pronotes.app.data.LocalAppStrings.current
     val reduceMotion = com.pronotes.app.ui.LocalReduceMotion.current
     val scrollStacking = com.pronotes.app.ui.LocalScrollStacking.current
-    val stackingActive = scrollStacking
+    val studioPrism = com.pronotes.app.ui.LocalStudioPrismUi.current
+    val stackingActive = scrollStacking && !studioPrism
     val density = LocalDensity.current
     val scrollState = rememberScrollState()
     val scope = rememberCoroutineScope()
@@ -860,6 +893,255 @@ private fun CategoryList(
     }
 }
 
+/**
+ * Brand-new 2-column Studio Prism Bento Hub for Settings on narrow screens:
+ * pairs a live Studio Prism toggle banner, 2 instant quick controls (Theme & PDF Mode),
+ * and a colorful 2-column Bento category grid with zero notification-deck overlap.
+ */
+@Composable
+private fun StudioPrismSettingsBentoHub(
+    settings: AppSettings,
+    store: SettingsStore,
+    topContentPadding: androidx.compose.ui.unit.Dp,
+    modifier: Modifier,
+    onPick: (Category) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val strings = com.pronotes.app.data.LocalAppStrings.current
+    val dark = scheme.surface.luminance() < 0.45f
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val categories = com.pronotes.app.ui.craftOrder("Settings categories", Category.entries) { "${it.label} category" }
+    val optionCounts = remember(categories) {
+        categories.associateWith { cat -> SettingsSearchIndex.count { it.category == cat } }
+    }
+
+    Column(
+        modifier = modifier
+            .verticalScroll(rememberScrollState())
+            .padding(
+                start = 16.dp,
+                end = 16.dp,
+                top = topContentPadding + 8.dp,
+                bottom = navBottom + 108.dp,
+            ),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        // Live Studio Prism toggle card right at top of Settings Hub
+        com.pronotes.app.ui.StudioPrismPreviewCard(
+            enabled = settings.studioPrismUiExperimental,
+            onToggle = {
+                store.update { it.copy(studioPrismUiExperimental = !it.studioPrismUiExperimental) }
+            },
+        )
+
+        // Instant Quick Controls 2-column Bento Row (Appearance + PDF Reading Mode)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            val themeAccent = com.pronotes.app.ui.StudioPrism.cobalt(dark)
+            val nextTheme = when (settings.themeMode) {
+                ThemeMode.SYSTEM -> ThemeMode.LIGHT
+                ThemeMode.LIGHT -> ThemeMode.DARK
+                ThemeMode.DARK -> ThemeMode.SYSTEM
+            }
+            val themeIcon = when (settings.themeMode) {
+                ThemeMode.LIGHT -> Icons.Rounded.LightMode
+                ThemeMode.DARK -> Icons.Rounded.DarkMode
+                ThemeMode.SYSTEM -> Icons.Rounded.BrightnessAuto
+            }
+            StudioPrismQuickSettingTile(
+                label = "Appearance",
+                value = settings.themeMode.label,
+                icon = themeIcon,
+                accent = themeAccent,
+                dark = dark,
+                onClick = { store.update { it.copy(themeMode = nextTheme) } },
+                modifier = Modifier.weight(1f),
+            )
+
+            val pdfAccent = when (settings.pdfDisplayMode) {
+                com.pronotes.app.data.PdfDisplayMode.WARM -> com.pronotes.app.ui.StudioPrism.amber(dark)
+                com.pronotes.app.data.PdfDisplayMode.DARK -> com.pronotes.app.ui.StudioPrism.periwinkle(dark)
+                com.pronotes.app.data.PdfDisplayMode.LIGHT -> com.pronotes.app.ui.StudioPrism.sky(dark)
+            }
+            val nextPdf = settings.pdfDisplayMode.next()
+            StudioPrismQuickSettingTile(
+                label = "PDF reading",
+                value = settings.pdfDisplayMode.label,
+                icon = Icons.AutoMirrored.Outlined.MenuBook,
+                accent = pdfAccent,
+                dark = dark,
+                onClick = {
+                    store.update {
+                        it.copy(
+                            pdfDisplayMode = nextPdf,
+                            darkPdf = nextPdf == com.pronotes.app.data.PdfDisplayMode.DARK,
+                        )
+                    }
+                },
+                modifier = Modifier.weight(1f),
+            )
+        }
+
+        // Section heading
+        Text(
+            text = "All settings",
+            style = MaterialTheme.typography.titleMedium.copy(
+                fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+                fontWeight = FontWeight.Bold,
+            ),
+            color = scheme.onSurface,
+            modifier = Modifier.padding(top = 4.dp, start = 2.dp),
+        )
+
+        // 2-column Bento grid of all Settings categories
+        categories.chunked(2).forEach { pair ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                pair.forEach { cat ->
+                    StudioPrismCategoryBentoCard(
+                        category = cat,
+                        optionCount = optionCounts[cat] ?: 0,
+                        dark = dark,
+                        strings = strings,
+                        onClick = { onPick(cat) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .craftElement("${cat.label} category"),
+                    )
+                }
+                if (pair.size == 1) {
+                    Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StudioPrismQuickSettingTile(
+    label: String,
+    value: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    accent: Color,
+    dark: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val src = remember { MutableInteractionSource() }
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = scheme.surface.copy(alpha = if (dark) 0.88f else 0.96f),
+        border = BorderStroke(1.dp, accent.copy(alpha = if (dark) 0.34f else 0.24f)),
+        modifier = modifier
+            .tactilePressScale(src, pressedScale = 0.97f)
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(interactionSource = src, indication = null, onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(accent.copy(alpha = if (dark) 0.12f else 0.06f))
+                .padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(accent.copy(alpha = if (dark) 0.24f else 0.14f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StudioPrismCategoryBentoCard(
+    category: Category,
+    optionCount: Int,
+    dark: Boolean,
+    strings: com.pronotes.app.data.AppStrings,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val accent = Color(category.tint)
+    val src = remember { MutableInteractionSource() }
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = scheme.surface.copy(alpha = if (dark) 0.88f else 0.96f),
+        border = BorderStroke(1.dp, accent.copy(alpha = if (dark) 0.26f else 0.18f)),
+        modifier = modifier
+            .height(114.dp)
+            .tactilePressScale(src, pressedScale = 0.97f)
+            .clip(RoundedCornerShape(20.dp))
+            .clickable(interactionSource = src, indication = null, onClick = onClick),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(accent.copy(alpha = if (dark) 0.10f else 0.05f))
+                .padding(14.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(accent.copy(alpha = if (dark) 0.24f else 0.14f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (category == Category.LANGUAGE) {
+                    Icon(Icons.Outlined.Language, null, Modifier.size(20.dp), tint = accent)
+                } else {
+                    com.pronotes.app.ui.WorkspaceIcon(category.icon, accent, Modifier.size(20.dp))
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = category.localizedLabel(strings),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = if (optionCount == 1) "1 option" else "$optionCount options",
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun IosNotificationCategoryCard(
     category: Category,
@@ -871,18 +1153,21 @@ private fun IosNotificationCategoryCard(
     onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val studioPrism = com.pronotes.app.ui.LocalStudioPrismUi.current
     val accent = Color(category.tint)
-    // High-opacity surface; in dark mode crisp pitch-black borders & minimal monochrome aesthetics
-    val cardBg = if (active) {
-        androidx.compose.ui.graphics.lerp(scheme.surfaceContainerHigh, if (dark) scheme.primary else accent, if (dark) 0.18f else 0.14f)
+    // High-opacity surface; in Studio Prism mode use clean single-level surface + colorful squircle icon + unboxed tabular count
+    val cardBg = when {
+        studioPrism && active -> androidx.compose.ui.graphics.lerp(scheme.surface, accent, if (dark) 0.16f else 0.09f)
+        studioPrism -> scheme.surface.copy(alpha = if (dark) 0.96f else 0.99f)
+        active -> androidx.compose.ui.graphics.lerp(scheme.surfaceContainerHigh, if (dark) scheme.primary else accent, if (dark) 0.18f else 0.14f)
             .copy(alpha = 0.98f)
-    } else if (dark) {
-        scheme.surfaceContainerLow.copy(alpha = 0.98f)
-    } else {
-        androidx.compose.ui.graphics.lerp(scheme.surfaceContainerLowest, scheme.surfaceContainerHigh, 0.42f)
+        dark -> scheme.surfaceContainerLow.copy(alpha = 0.98f)
+        else -> androidx.compose.ui.graphics.lerp(scheme.surfaceContainerLowest, scheme.surfaceContainerHigh, 0.42f)
             .copy(alpha = 0.98f)
     }
     val borderStroke = when {
+        studioPrism && active -> BorderStroke(1.25.dp, accent.copy(alpha = if (dark) 0.65f else 0.55f))
+        studioPrism -> BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = if (dark) 0.72f else 0.85f))
         dark -> BorderStroke(1.25.dp, Color.Black)
         active -> BorderStroke(
             1.25.dp,
@@ -900,30 +1185,53 @@ private fun IosNotificationCategoryCard(
         interactionSource = interactionSource,
         modifier = Modifier
             .fillMaxWidth()
-            .tactilePressScale(interactionSource, pressedScale = 0.975f)
+            .tactilePressScale(interactionSource, pressedScale = if (studioPrism) 0.982f else 0.975f)
             .semantics { this.selected = active },
-        shape = RoundedCornerShape(26.dp),
+        shape = RoundedCornerShape(if (studioPrism) 22.dp else 26.dp),
         color = cardBg,
         border = borderStroke,
-        shadowElevation = if (active) 8.dp else if (dark) 2.dp else 5.dp,
+        shadowElevation = when {
+            studioPrism -> if (active) 4.dp else if (dark) 0.dp else 2.dp
+            active -> 8.dp
+            dark -> 2.dp
+            else -> 5.dp
+        },
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = if (wide) 15.dp else 17.dp),
+                .padding(horizontal = 16.dp, vertical = if (wide) 14.dp else 15.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            // Minimal monochrome glyph (no bulky colored icon box in dark mode; ultra-clean minimal icon)
-            val glyphTint = when {
-                active -> if (dark) scheme.primary else accent
-                dark -> scheme.onSurfaceVariant.copy(alpha = 0.62f)
-                else -> accent.copy(alpha = 0.85f)
-            }
-            if (category == Category.LANGUAGE) {
-                Icon(Icons.Outlined.Language, null, Modifier.size(20.dp), tint = glyphTint)
+            if (studioPrism) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(13.dp))
+                        .background(accent.copy(alpha = if (dark) 0.22f else 0.13f))
+                        .border(1.dp, accent.copy(alpha = if (dark) 0.36f else 0.22f), RoundedCornerShape(13.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val iconTint = if (dark) androidx.compose.ui.graphics.lerp(accent, Color.White, 0.25f) else accent
+                    if (category == Category.LANGUAGE) {
+                        Icon(Icons.Outlined.Language, null, Modifier.size(20.dp), tint = iconTint)
+                    } else {
+                        com.pronotes.app.ui.WorkspaceIcon(category.icon, iconTint, Modifier.size(20.dp))
+                    }
+                }
             } else {
-                com.pronotes.app.ui.WorkspaceIcon(category.icon, glyphTint, Modifier.size(20.dp))
+                // Minimal monochrome glyph (no bulky colored icon box in dark mode; ultra-clean minimal icon)
+                val glyphTint = when {
+                    active -> if (dark) scheme.primary else accent
+                    dark -> scheme.onSurfaceVariant.copy(alpha = 0.62f)
+                    else -> accent.copy(alpha = 0.85f)
+                }
+                if (category == Category.LANGUAGE) {
+                    Icon(Icons.Outlined.Language, null, Modifier.size(20.dp), tint = glyphTint)
+                } else {
+                    com.pronotes.app.ui.WorkspaceIcon(category.icon, glyphTint, Modifier.size(20.dp))
+                }
             }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Row(
@@ -934,25 +1242,33 @@ private fun IosNotificationCategoryCard(
                     Text(
                         category.localizedLabel(strings),
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = if (studioPrism) FontWeight.SemiBold else FontWeight.Bold,
                         color = scheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
                     if (optionCount > 0) {
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(accent.copy(alpha = if (dark) 0.20f else 0.12f))
-                                .padding(horizontal = 8.dp, vertical = 2.dp),
-                        ) {
+                        if (studioPrism) {
                             Text(
                                 text = "$optionCount",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = if (dark) accent.copy(alpha = 0.98f) else accent,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (active) accent else scheme.onSurfaceVariant,
                             )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(accent.copy(alpha = if (dark) 0.20f else 0.12f))
+                                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                            ) {
+                                Text(
+                                    text = "$optionCount",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (dark) accent.copy(alpha = 0.98f) else accent,
+                                )
+                            }
                         }
                     }
                 }
@@ -1416,6 +1732,10 @@ private fun Detail(
                     }
                 }
                 Category.LOOK -> {
+                    com.pronotes.app.ui.StudioPrismPreviewCard(
+                        enabled = s.studioPrismUiExperimental,
+                        onToggle = { enabled -> up { it.copy(studioPrismUiExperimental = enabled) } },
+                    )
                     Section("Appearance") {
                         Segmented(ThemeMode.entries.map { it.label }, s.themeMode.ordinal) { i -> up { it.copy(themeMode = ThemeMode.entries[i]) } }
                         Toggle("Live blur", "Soften menus, reading chrome, and panels on Android 12 or later", s.liveBlur) { enabled ->

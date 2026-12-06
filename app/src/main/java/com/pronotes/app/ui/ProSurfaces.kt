@@ -219,16 +219,24 @@ private fun resolveSurfaceColors(
     role: SurfaceRole,
     scheme: androidx.compose.material3.ColorScheme,
     classicAppearance: Boolean,
+    studioPrism: Boolean,
     containerColor: Color?,
     contentColor: Color?,
 ): Pair<Color, Color> {
+    val dark = scheme.background.luminance() < 0.5f
     val base = containerColor ?: when (role) {
-        SurfaceRole.Chrome, SurfaceRole.Popover -> scheme.surfaceContainerHigh
+        SurfaceRole.Chrome, SurfaceRole.Popover ->
+            if (studioPrism) (if (dark) Color(0xFF151926) else Color(0xFFFFFFFF)) else scheme.surfaceContainerHigh
         SurfaceRole.Frost, SurfaceRole.Sheet -> scheme.surface
-        SurfaceRole.Control, SurfaceRole.Capsule -> scheme.surfaceVariant
+        SurfaceRole.Control, SurfaceRole.Capsule ->
+            if (studioPrism) (if (dark) Color(0xFF1C2133) else Color(0xFFEEF2FA)) else scheme.surfaceVariant
     }
     val bg = when {
         classicAppearance -> base.copy(alpha = 1f)
+        studioPrism && (role == SurfaceRole.Chrome || role == SurfaceRole.Popover || role == SurfaceRole.Sheet) -> {
+            val a = if (dark) 0.88f else 0.92f
+            if (base.alpha > a) base.copy(alpha = a) else base
+        }
         role == SurfaceRole.Chrome || role == SurfaceRole.Popover -> {
             val a = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 0.88f else 0.95f
             if (base.alpha > a) base.copy(alpha = a) else base
@@ -261,29 +269,38 @@ fun AppSurface(
     val classic = LocalClassicAppearance.current
     val reduceEffects = LocalReduceEffects.current
     val expressive = LocalMaterial3Expressive.current
-    val (bg, fg) = resolveSurfaceColors(role, scheme, classic, containerColor, contentColor)
+    val studioPrism = LocalStudioPrismUi.current
+    val dark = scheme.background.luminance() < 0.5f
+    val (bg, fg) = resolveSurfaceColors(role, scheme, classic, studioPrism, containerColor, contentColor)
 
     val baseElevation = if (shadowElevation > 0.dp) shadowElevation else when (role) {
         SurfaceRole.Popover -> if (expressive) 14.dp else 12.dp
         SurfaceRole.Sheet -> if (expressive) 10.dp else 8.dp
         SurfaceRole.Chrome -> if (expressive) 6.dp else 4.dp
-        SurfaceRole.Capsule, SurfaceRole.Control -> if (expressive) 3.dp else 2.dp
+        SurfaceRole.Capsule, SurfaceRole.Control -> if (studioPrism) 0.dp else if (expressive) 3.dp else 2.dp
         else -> 0.dp
     }
     val effectiveElevation = if (reduceEffects) 0.dp else baseElevation
     val resolvedBorderColor = when {
         borderColor != null -> borderColor
+        studioPrism && (role == SurfaceRole.Control || role == SurfaceRole.Capsule) ->
+            scheme.outlineVariant.copy(alpha = if (dark) 0.65f else 0.78f)
         expressive && (role == SurfaceRole.Chrome || role == SurfaceRole.Popover || role == SurfaceRole.Sheet) ->
             scheme.primary.copy(alpha = 0.24f)
         role == SurfaceRole.Chrome || role == SurfaceRole.Popover || role == SurfaceRole.Sheet ->
             scheme.outlineVariant.copy(alpha = 0.72f)
         else -> null
     }
-    val stroke = resolvedBorderColor?.let { BorderStroke(if (expressive) 1.dp else 0.85.dp, it) }
+    val stroke = when {
+        studioPrism && borderColor == null && !reduceEffects &&
+            (role == SurfaceRole.Chrome || role == SurfaceRole.Popover || role == SurfaceRole.Sheet) ->
+            BorderStroke(1.dp, StudioPrism.energyBorderBrush(dark, alpha = if (dark) 0.34f else 0.26f))
+        else -> resolvedBorderColor?.let { BorderStroke(if (expressive || studioPrism) 1.dp else 0.85.dp, it) }
+    }
 
     val interactionSource = remember { MutableInteractionSource() }
     val pressModifier = if (onClick != null) {
-        Modifier.tactilePressScale(interactionSource, enabled = enabled, pressedScale = if (expressive) 0.94f else 0.965f)
+        Modifier.tactilePressScale(interactionSource, enabled = enabled, pressedScale = if (studioPrism) 0.96f else if (expressive) 0.94f else 0.965f)
     } else Modifier
     val clickModifier = if (onClick != null) {
         Modifier.clickable(

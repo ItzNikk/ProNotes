@@ -1538,11 +1538,16 @@ fun BookReaderScreen(
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 8.dp),
         ) {
+            val studioPrismReader = com.pronotes.app.ui.LocalStudioPrismUi.current
             AppSurface(
                 role = SurfaceRole.Chrome,
-                containerColor = theme.chromeBg.copy(alpha = if (readerLiveBlur) 0.92f else 0.98f),
+                containerColor = theme.chromeBg.copy(alpha = if (readerLiveBlur) 0.90f else 0.97f),
                 contentColor = theme.inkText,
-                borderColor = if (theme.isDark) Color.Black else theme.mutedText.copy(alpha = 0.22f),
+                borderColor = when {
+                    studioPrismReader -> null
+                    theme.isDark -> Color.Black
+                    else -> theme.mutedText.copy(alpha = 0.22f)
+                },
                 shape = readerBarShape,
                 shadowElevation = 8.dp,
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
@@ -1677,11 +1682,16 @@ fun BookReaderScreen(
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 8.dp),
         ) {
+            val studioPrismBottom = com.pronotes.app.ui.LocalStudioPrismUi.current
             AppSurface(
                 role = SurfaceRole.Chrome,
-                containerColor = theme.chromeBg.copy(alpha = if (readerLiveBlur) 0.92f else 0.98f),
+                containerColor = theme.chromeBg.copy(alpha = if (readerLiveBlur) 0.90f else 0.97f),
                 contentColor = theme.inkText,
-                borderColor = if (theme.isDark) Color.Black else theme.mutedText.copy(alpha = 0.22f),
+                borderColor = when {
+                    studioPrismBottom -> null
+                    theme.isDark -> Color.Black
+                    else -> theme.mutedText.copy(alpha = 0.22f)
+                },
                 shape = readerBarShape,
                 shadowElevation = 8.dp,
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),

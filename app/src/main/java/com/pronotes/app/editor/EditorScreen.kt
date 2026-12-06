@@ -652,10 +652,19 @@ fun EditorScreen(
     androidx.compose.runtime.SideEffect {
         vm.animateHandwritingConversion = !reduceMotion && !reduceEffects
     }
+    val studioPrism = com.pronotes.app.ui.LocalStudioPrismUi.current
     val workspaceBg = if (darkUi) WorkspaceDarkBg else WorkspaceLightBg
-    val tabStripBg = if (darkUi) Color(0xE6080A0F) else Color(0xEDF1F5F9)
-    val topBarBg = if (darkUi) Color(0xE00C0F16) else Color(0xEAF8FAFC)
-    val topBarFg = if (darkUi) Color(0xFFF1F5F9) else Color(0xFF0F172A)
+    val tabStripBg = when {
+        studioPrism -> if (darkUi) Color(0xF00B0E17) else Color(0xF5F1F5FC)
+        darkUi -> Color(0xE6080A0F)
+        else -> Color(0xEDF1F5F9)
+    }
+    val topBarBg = when {
+        studioPrism -> if (darkUi) Color(0xEB111624) else Color(0xF5FAFBFD)
+        darkUi -> Color(0xE00C0F16)
+        else -> Color(0xEAF8FAFC)
+    }
+    val topBarFg = if (darkUi) Color(0xFFF3F6FC) else Color(0xFF121726)
     val resolvedTabs = remember(tabs, activeNotebookTitles, noteId, vm.title) {
         val list = tabs.mapNotNull { id ->
             activeNotebookTitles[id]?.let { id to it }
@@ -836,6 +845,7 @@ fun EditorScreen(
                         shape = RoundedCornerShape(0.dp),
                         containerColor = topBarBg,
                         contentColor = topBarFg,
+                        borderColor = if (studioPrism) Color.Transparent else null,
                         modifier = Modifier.craftElement("Editor header", isContainer = true).fillMaxWidth(),
                     ) {
                         CompositionLocalProvider(LocalContentColor provides topBarFg) {
@@ -894,6 +904,14 @@ fun EditorScreen(
                                 onReadAloud = { startReadAloudAt(vm.pageIndex) },
                             )
                         }
+                    }
+                    if (studioPrism) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(1.5.dp)
+                                .background(com.pronotes.app.ui.StudioPrism.chromeSheenBrush(darkUi)),
+                        )
                     }
                     if (!hideTools && isFixedBar && settings.toolbarDock == ToolbarDock.TOP) {
                         AdaptiveFixedToolbar(

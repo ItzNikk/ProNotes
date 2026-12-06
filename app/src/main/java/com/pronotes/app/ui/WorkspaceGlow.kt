@@ -55,7 +55,8 @@ fun WorkspaceGlow(
     paused: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val minimalMono = LocalUiColorScheme.current == com.pronotes.app.data.UiColorScheme.MINIMAL_DARK
+    val studioPrism = LocalStudioPrismUi.current
+    val minimalMono = !studioPrism && LocalUiColorScheme.current == com.pronotes.app.data.UiColorScheme.MINIMAL_DARK
     val dark = scheme.background.luminance() < 0.5f
     val reduceMotion = LocalReduceMotion.current
     val reduceEffects = LocalReduceEffects.current
@@ -87,8 +88,18 @@ fun WorkspaceGlow(
     val accentPrimary = scheme.primary
     val accentSecondary = scheme.secondary
 
-    val baseFill = remember(scheme.background, dark, minimalMono) {
+    val baseFill = remember(scheme.background, dark, minimalMono, studioPrism) {
         when {
+            studioPrism && dark -> Brush.verticalGradient(
+                0.00f to Color(0xFF0A0D16),
+                0.52f to Color(0xFF0E1220),
+                1.00f to Color(0xFF090B12),
+            )
+            studioPrism -> Brush.verticalGradient(
+                0.00f to Color(0xFFF6F8FD),
+                0.48f to Color(0xFFFCFDFE),
+                1.00f to Color(0xFFF3F6FC),
+            )
             minimalMono && dark -> Brush.verticalGradient(
                 0.00f to Color(0xFF000000),
                 0.55f to Color(0xFF070709),
@@ -113,7 +124,45 @@ fun WorkspaceGlow(
         }
     }
 
-    val orbs = remember(accentPrimary, accentSecondary, dark, k, minimalMono) {
+    val orbs = remember(accentPrimary, accentSecondary, dark, k, minimalMono, studioPrism) {
+        if (studioPrism) {
+            return@remember listOf(
+                // 1. Periwinkle-cobalt luminous energy cloud (top-left)
+                GlowOrbSpec(
+                    baseX = 0.14f, baseY = 0.10f,
+                    ampX = 0.045f, ampY = 0.035f,
+                    freqX = 1f, freqY = 1f, phaseOff = 0.2f,
+                    radiusFactor = 0.72f, useMinDim = false, breatheAmp = 0.04f,
+                    color = StudioPrism.cobalt(dark), coreAlpha = (if (dark) 0.18f else 0.11f) * k,
+                ),
+                // 2. Soft violet-coral warmth (upper-right)
+                GlowOrbSpec(
+                    baseX = 0.88f, baseY = 0.18f,
+                    ampX = 0.04f, ampY = 0.04f,
+                    freqX = 1f, freqY = 1f, phaseOff = 1.9f,
+                    radiusFactor = 0.64f, useMinDim = false, breatheAmp = 0.035f,
+                    color = lerp(StudioPrism.periwinkle(dark), StudioPrism.coral(dark), 0.35f),
+                    coreAlpha = (if (dark) 0.15f else 0.09f) * k,
+                ),
+                // 3. Serene sky-cyan luminous accent (mid-left)
+                GlowOrbSpec(
+                    baseX = 0.22f, baseY = 0.56f,
+                    ampX = 0.05f, ampY = 0.04f,
+                    freqX = 1f, freqY = 2f, phaseOff = 3.5f,
+                    radiusFactor = 0.58f, useMinDim = true, breatheAmp = 0.035f,
+                    color = StudioPrism.sky(dark), coreAlpha = (if (dark) 0.13f else 0.08f) * k,
+                ),
+                // 4. Warm golden-amber & emerald energy whisper (bottom-right)
+                GlowOrbSpec(
+                    baseX = 0.78f, baseY = 0.86f,
+                    ampX = 0.05f, ampY = 0.035f,
+                    freqX = 2f, freqY = 1f, phaseOff = 5.1f,
+                    radiusFactor = 0.62f, useMinDim = false, breatheAmp = 0.04f,
+                    color = lerp(StudioPrism.emerald(dark), StudioPrism.amber(dark), 0.42f),
+                    coreAlpha = (if (dark) 0.14f else 0.085f) * k,
+                ),
+            )
+        }
         val cSapphire = when {
             minimalMono -> Color(0xFF27272A)
             dark -> lerp(accentPrimary, Color(0xFF2563EB), 0.35f)

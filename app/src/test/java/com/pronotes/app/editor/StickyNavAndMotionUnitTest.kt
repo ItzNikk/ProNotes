@@ -4,6 +4,7 @@ import android.app.Application
 import android.graphics.RectF
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.ui.graphics.luminance
 import androidx.test.core.app.ApplicationProvider
 import com.pronotes.app.data.PaperStyle
 import com.pronotes.app.data.Repository
@@ -355,5 +356,48 @@ class StickyNavAndMotionUnitTest {
         assertEquals(com.pronotes.app.data.PdfDisplayMode.LIGHT, renderer.pdfDisplayMode)
 
         store.update { it.copy(pdfDisplayMode = com.pronotes.app.data.PdfDisplayMode.LIGHT, darkPdf = false) }
+    }
+
+    @Test
+    fun studioPrismUi_persistsToggleAndMeetsContrastAndSpectralTokens() {
+        val defaults = com.pronotes.app.data.AppSettings()
+        assertFalse(defaults.studioPrismUiExperimental)
+
+        val store = com.pronotes.app.data.SettingsStore.get(app)
+        store.update { it.copy(studioPrismUiExperimental = true) }
+        assertTrue(store.settings.value.studioPrismUiExperimental)
+        store.update { it.copy(studioPrismUiExperimental = false) }
+        assertFalse(store.settings.value.studioPrismUiExperimental)
+
+        fun contrastRatio(fg: androidx.compose.ui.graphics.Color, bg: androidx.compose.ui.graphics.Color): Float {
+            val l1 = fg.luminance()
+            val l2 = bg.luminance()
+            val lighter = maxOf(l1, l2)
+            val darker = minOf(l1, l2)
+            return (lighter + 0.05f) / (darker + 0.05f)
+        }
+
+        for (accent in com.pronotes.app.data.AccentColor.entries) {
+            val light = com.pronotes.app.ui.StudioPrism.lightScheme(accent)
+            assertTrue(contrastRatio(light.onBackground, light.background) >= 4.5f)
+            assertTrue(contrastRatio(light.onSurface, light.surface) >= 4.5f)
+
+            val dark = com.pronotes.app.ui.StudioPrism.darkScheme(accent)
+            assertTrue(contrastRatio(dark.onBackground, dark.background) >= 4.5f)
+            assertTrue(contrastRatio(dark.onSurface, dark.surface) >= 4.5f)
+        }
+
+        assertEquals(5, com.pronotes.app.ui.StudioPrism.energyColors(dark = false).distinct().size)
+        assertEquals(5, com.pronotes.app.ui.StudioPrism.energyColors(dark = true).distinct().size)
+
+        assertEquals("Good morning", com.pronotes.app.library.studioPrismGreeting(9))
+        assertEquals("Good afternoon", com.pronotes.app.library.studioPrismGreeting(14))
+        assertEquals("Good evening", com.pronotes.app.library.studioPrismGreeting(21))
+
+        val now = 1_765_000_000_000L
+        assertEquals("Just now", com.pronotes.app.library.studioPrismRelativeTime(now - 30_000L, now))
+        assertEquals("25m ago", com.pronotes.app.library.studioPrismRelativeTime(now - 25 * 60_000L, now))
+        assertEquals("3h ago", com.pronotes.app.library.studioPrismRelativeTime(now - 3 * 3_600_000L, now))
+        assertEquals("2d ago", com.pronotes.app.library.studioPrismRelativeTime(now - 2 * 86_400_000L, now))
     }
 }
