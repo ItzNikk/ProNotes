@@ -2,6 +2,7 @@ package com.pronotes.app.audio
 
 import android.content.Context
 import android.content.Intent
+import android.os.SystemClock
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
@@ -42,6 +43,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ClosedCaption
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.ExpandLess
@@ -65,6 +67,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -363,6 +366,8 @@ data class ReadAloudUiState(
     val totalSentences: Int = 0,
     val wordStart: Int = 0,
     val wordEnd: Int = 0,
+    val wordStartedAtMs: Long = 0L,
+    val showCaptions: Boolean = false,
     val speed: Float = 1.0f,
     val activeModelId: String = "system",
     val autoAdvance: Boolean = true,
@@ -395,6 +400,7 @@ object ReadAloudEngine {
         currentPack = VoiceModelManager.resolvePack(ctx, saved.selectedVoiceModelId)
         _state.value = _state.value.copy(
             speed = saved.readAloudSpeed.coerceIn(0.75f, 2.0f),
+            showCaptions = saved.showReadAloudCaptions,
             activeModelId = currentPack.id,
         )
         if (tts == null) {
@@ -405,7 +411,11 @@ object ReadAloudEngine {
                     tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                         override fun onStart(utteranceId: String?) {
                             if (utteranceId == "utt_$currentIdx") {
-                                _state.value = _state.value.copy(wordStart = 0, wordEnd = 0)
+                                _state.value = _state.value.copy(
+                                    wordStart = 0,
+                                    wordEnd = 0,
+                                    wordStartedAtMs = SystemClock.uptimeMillis(),
+                                )
                             }
                         }
 
@@ -414,7 +424,11 @@ object ReadAloudEngine {
                             val len = sentences.getOrNull(currentIdx)?.length ?: return
                             val s = start.coerceIn(0, len)
                             val e = end.coerceIn(s, len)
-                            _state.value = _state.value.copy(wordStart = s, wordEnd = e)
+                            _state.value = _state.value.copy(
+                                wordStart = s,
+                                wordEnd = e,
+                                wordStartedAtMs = SystemClock.uptimeMillis(),
+                            )
                         }
 
                         override fun onDone(utteranceId: String?) {
@@ -460,6 +474,15 @@ object ReadAloudEngine {
         _state.value = _state.value.copy(autoAdvance = !_state.value.autoAdvance)
     }
 
+    fun setShowCaptions(context: Context, show: Boolean) {
+        SettingsStore.get(context.applicationContext).update { it.copy(showReadAloudCaptions = show) }
+        _state.value = _state.value.copy(showCaptions = show)
+    }
+
+    fun toggleCaptions(context: Context) {
+        setShowCaptions(context, !_state.value.showCaptions)
+    }
+
     fun startReading(
         context: Context,
         title: String,
@@ -499,6 +522,7 @@ object ReadAloudEngine {
             totalSentences = sentences.size,
             wordStart = 0,
             wordEnd = 0,
+            wordStartedAtMs = SystemClock.uptimeMillis(),
             voiceStatus = currentPack.name,
         )
         if (ttsReady) speakCurrentSentence()
@@ -604,6 +628,7 @@ object ReadAloudEngine {
             totalSentences = sentences.size,
             wordStart = 0,
             wordEnd = 0,
+            wordStartedAtMs = SystemClock.uptimeMillis(),
         )
     }
 
@@ -727,9 +752,21 @@ fun ReadAloudMiniPlayer(
 ) {
     val ctx = LocalContext.current
     val st by ReadAloudEngine.state.collectAsStateWithLifecycle()
-    var followAlongExpanded by remember { mutableStateOf(true) }
+    var followAlongExpanded by remember { mutableStateOf(false) }
 
     val reduceMotion = com.pronotes.app.ui.LocalReduceMotion.current
+    var captionTickMs by remember { androidx.compose.runtime.mutableLongStateOf(SystemClock.uptimeMillis()) }
+    LaunchedEffect(st.isActive, st.isPlaying, st.showCaptions, st.sentenceIndex, st.wordStart, st.wordEnd, st.wordStartedAtMs, reduceMotion) {
+        if (!st.isActive || !st.isPlaying || !st.showCaptions || reduceMotion) {
+            captionTickMs = SystemClock.uptimeMillis()
+            return@LaunchedEffect
+        }
+        while (true) {
+            captionTickMs = SystemClock.uptimeMillis()
+            kotlinx.coroutines.delay(32L)
+        }
+    }
+
     AnimatedVisibility(
         visible = st.isActive,
         enter = com.pronotes.app.ui.ProMotion.elementPopEnter(reduceMotion, fromBottom = true) + expandVertically(),
@@ -739,7 +776,7 @@ fun ReadAloudMiniPlayer(
         val scheme = MaterialTheme.colorScheme
         val smoothProgress by animateFloatAsState(
             targetValue = if (st.totalSentences > 0) ((st.sentenceIndex + 1).toFloat() / st.totalSentences.toFloat()).coerceIn(0f, 1f) else 0f,
-            animationSpec = tween(260, easing = FastOutSlowInEasing),
+            animationSpec = tween(if (reduceMotion) 120 else 240, easing = FastOutSlowInEasing),
             label = "readAloudProg",
         )
 
@@ -756,7 +793,7 @@ fun ReadAloudMiniPlayer(
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                // Header row with animated equalizer, title, line counter, expand & close
+                // Header row with animated equalizer, title, line counter, optional captions toggle & close
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -791,6 +828,19 @@ fun ReadAloudMiniPlayer(
                         }
                     }
                     if (st.totalSentences > 0) {
+                        IconButton(
+                            onClick = { ReadAloudEngine.toggleCaptions(ctx) },
+                            modifier = Modifier.size(28.dp),
+                        ) {
+                            Icon(
+                                Icons.Outlined.ClosedCaption,
+                                contentDescription = if (st.showCaptions) "Hide captions" else "Show captions",
+                                tint = if (st.showCaptions) scheme.primary else scheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                    if (st.showCaptions && st.totalSentences > 0) {
                         IconButton(onClick = { followAlongExpanded = !followAlongExpanded }, modifier = Modifier.size(28.dp)) {
                             Icon(
                                 if (followAlongExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
@@ -804,8 +854,8 @@ fun ReadAloudMiniPlayer(
                     }
                 }
 
-                // Animated Follow-Along Line Reader: highlights active line + spoken word in real time
-                if (st.currentSentence.isNotBlank()) {
+                // Optional Follow-Along Captions: hidden unless user turns Captions on
+                if (st.showCaptions && st.currentSentence.isNotBlank()) {
                     val prevLine = if (followAlongExpanded && st.sentenceIndex > 0) st.sentences.getOrNull(st.sentenceIndex - 1) else null
                     val nextLine = if (followAlongExpanded) st.sentences.getOrNull(st.sentenceIndex + 1) else null
 
@@ -828,12 +878,16 @@ fun ReadAloudMiniPlayer(
                         AnimatedContent(
                             targetState = st.sentenceIndex to st.currentSentence,
                             transitionSpec = {
-                                (fadeIn(tween(220, easing = FastOutSlowInEasing)) +
-                                    slideInVertically(tween(220, easing = FastOutSlowInEasing)) { it / 3 })
-                                    .togetherWith(
-                                        fadeOut(tween(150)) +
-                                            slideOutVertically(tween(150)) { -it / 4 },
-                                    )
+                                if (reduceMotion) {
+                                    fadeIn(tween(80)) togetherWith fadeOut(tween(60))
+                                } else {
+                                    (fadeIn(tween(200, easing = FastOutSlowInEasing)) +
+                                        slideInVertically(tween(200, easing = FastOutSlowInEasing)) { it / 4 })
+                                        .togetherWith(
+                                            fadeOut(tween(130)) +
+                                                slideOutVertically(tween(130)) { -it / 5 },
+                                        )
+                                }
                             },
                             label = "activeReadLine",
                         ) { (_, sentenceText) ->
@@ -841,22 +895,46 @@ fun ReadAloudMiniPlayer(
                                 val s = st.wordStart.coerceIn(0, sentenceText.length)
                                 val e = st.wordEnd.coerceIn(s, sentenceText.length)
                                 if (e > s && st.isPlaying) {
+                                    val spanLen = (e - s).coerceAtLeast(1)
+                                    val estMs = ((spanLen * 56f + 65f) / st.speed.coerceIn(0.75f, 2.0f)).coerceIn(130f, 880f)
+                                    val elapsed = (captionTickMs - st.wordStartedAtMs).coerceAtLeast(0L).toFloat()
+                                    val prog = if (reduceMotion) 1f else (elapsed / estMs).coerceIn(0f, 1f)
+                                    val activeCharIdx = (s + (prog * spanLen).toInt()).coerceIn(s, e - 1)
+
                                     if (s > 0) {
-                                        withStyle(SpanStyle(color = scheme.onSurface.copy(alpha = 0.72f))) {
+                                        withStyle(SpanStyle(color = scheme.primary.copy(alpha = 0.85f), fontWeight = FontWeight.Medium)) {
                                             append(sentenceText.substring(0, s))
                                         }
                                     }
-                                    withStyle(
-                                        SpanStyle(
-                                            color = scheme.onPrimary,
-                                            background = scheme.primary,
-                                            fontWeight = FontWeight.Bold,
-                                        ),
-                                    ) {
-                                        append(sentenceText.substring(s, e))
+                                    for (ci in s until e) {
+                                        val ch = sentenceText[ci]
+                                        when {
+                                            ci < activeCharIdx -> {
+                                                withStyle(SpanStyle(color = scheme.primary, fontWeight = FontWeight.SemiBold)) {
+                                                    append(ch)
+                                                }
+                                            }
+                                            ci == activeCharIdx -> {
+                                                withStyle(
+                                                    SpanStyle(
+                                                        color = scheme.primary,
+                                                        background = scheme.primary.copy(alpha = 0.16f),
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                        textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline,
+                                                    ),
+                                                ) {
+                                                    append(ch)
+                                                }
+                                            }
+                                            else -> {
+                                                withStyle(SpanStyle(color = scheme.onSurface.copy(alpha = 0.82f))) {
+                                                    append(ch)
+                                                }
+                                            }
+                                        }
                                     }
                                     if (e < sentenceText.length) {
-                                        withStyle(SpanStyle(color = scheme.onSurface)) {
+                                        withStyle(SpanStyle(color = scheme.onSurface.copy(alpha = 0.62f))) {
                                             append(sentenceText.substring(e))
                                         }
                                     }
@@ -868,8 +946,8 @@ fun ReadAloudMiniPlayer(
                             }
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
-                                color = scheme.primary.copy(alpha = 0.13f),
-                                border = BorderStroke(1.dp, scheme.primary.copy(alpha = 0.34f)),
+                                color = scheme.primary.copy(alpha = 0.09f),
+                                border = BorderStroke(1.dp, scheme.primary.copy(alpha = 0.24f)),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Row(

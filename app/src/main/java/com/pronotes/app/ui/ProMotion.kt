@@ -234,7 +234,7 @@ object ProMotion {
         style: MotionStyle = MotionStyle.SPRING,
         expressive: Boolean = false,
     ): EnterTransition {
-        if (reduceMotion) return EnterTransition.None
+        if (reduceMotion) return fadeIn(tween(95, easing = FastOutSlowInEasing))
         return fadeIn(tween(130, easing = FastOutSlowInEasing))
     }
 
@@ -245,7 +245,7 @@ object ProMotion {
         style: MotionStyle = MotionStyle.SPRING,
         expressive: Boolean = false,
     ): ExitTransition {
-        if (reduceMotion) return ExitTransition.None
+        if (reduceMotion) return fadeOut(tween(80, easing = FastOutLinearInEasing))
         return fadeOut(tween(110, easing = FastOutLinearInEasing))
     }
 
@@ -256,7 +256,7 @@ object ProMotion {
         style: MotionStyle = MotionStyle.SPRING,
         expressive: Boolean = false,
     ): EnterTransition {
-        if (reduceMotion) return EnterTransition.None
+        if (reduceMotion) return fadeIn(tween(95, easing = FastOutSlowInEasing))
         return fadeIn(tween(125, easing = FastOutSlowInEasing))
     }
 
@@ -267,7 +267,7 @@ object ProMotion {
         style: MotionStyle = MotionStyle.SPRING,
         expressive: Boolean = false,
     ): ExitTransition {
-        if (reduceMotion) return ExitTransition.None
+        if (reduceMotion) return fadeOut(tween(80, easing = FastOutLinearInEasing))
         return fadeOut(tween(110, easing = FastOutLinearInEasing))
     }
 
@@ -278,7 +278,7 @@ object ProMotion {
         style: MotionStyle = MotionStyle.SPRING,
         horizontalShiftFraction: Float = 0.03f,
     ): ContentTransform {
-        if (reduceMotion) return fadeIn(snap()) togetherWith fadeOut(snap())
+        if (reduceMotion) return fadeIn(tween(95, easing = FastOutSlowInEasing)) togetherWith fadeOut(tween(75, easing = FastOutLinearInEasing))
         val spec = spring<IntOffset>(dampingRatio = 0.90f, stiffness = 760f * stiffnessMultiplier(mode, style))
         val enter = fadeIn(tween(140, easing = FastOutSlowInEasing)) +
             slideInHorizontally(animationSpec = spec) { (it * horizontalShiftFraction).toInt() } +
@@ -289,13 +289,13 @@ object ProMotion {
 
     /** Smooth spring top/bottom bar chrome reveal for Reader & Editor overlays. */
     fun barEnter(fromTop: Boolean, reduceMotion: Boolean, mode: PerformanceMode = PerformanceMode.BALANCED): EnterTransition {
-        if (reduceMotion) return fadeIn(snap())
+        if (reduceMotion) return fadeIn(tween(100, easing = FastOutSlowInEasing))
         return fadeIn(tween(200, easing = FastOutSlowInEasing)) +
             slideInVertically(animationSpec = navOffsetSpring(false, mode)) { if (fromTop) -(it / 2) else (it / 2) }
     }
 
     fun barExit(fromTop: Boolean, reduceMotion: Boolean): ExitTransition {
-        if (reduceMotion) return fadeOut(snap())
+        if (reduceMotion) return fadeOut(tween(85, easing = FastOutLinearInEasing))
         return fadeOut(tween(160, easing = FastOutLinearInEasing)) +
             slideOutVertically(animationSpec = tween(180, easing = FastOutLinearInEasing)) { if (fromTop) -(it / 2) else (it / 2) }
     }
@@ -368,7 +368,7 @@ object ProMotion {
         shiftYFraction: Float = 0f,
         initialScale: Float = 0.84f,
     ): EnterTransition {
-        if (reduceMotion) return fadeIn(snap())
+        if (reduceMotion) return fadeIn(tween(95, easing = FastOutSlowInEasing))
         val origin = androidx.compose.ui.graphics.TransformOrigin(
             pivotFractionX = pivotX.coerceIn(0f, 1f),
             pivotFractionY = pivotY.coerceIn(0f, 1f),
@@ -400,7 +400,7 @@ object ProMotion {
         shiftYFraction: Float = 0f,
         targetScale: Float = 0.84f,
     ): ExitTransition {
-        if (reduceMotion) return fadeOut(snap())
+        if (reduceMotion) return fadeOut(tween(80, easing = FastOutLinearInEasing))
         val origin = androidx.compose.ui.graphics.TransformOrigin(
             pivotFractionX = pivotX.coerceIn(0f, 1f),
             pivotFractionY = pivotY.coerceIn(0f, 1f),
@@ -447,8 +447,8 @@ private class TactilePressScaleNode(
     private var pressedScale: Float,
 ) : Modifier.Node(), LayoutModifierNode, CompositionLocalConsumerModifierNode {
 
-    private val scaleAnim = Animatable(1f)
-    private val depthAnim = Animatable(0f)
+    private var scaleAnim: Animatable<Float, *>? = null
+    private var depthAnim: Animatable<Float, *>? = null
     private var collectJob: Job? = null
     private var animJob: Job? = null
     private var isPressed = false
@@ -496,9 +496,13 @@ private class TactilePressScaleNode(
         val reduceMotion = currentValueOf(LocalReduceMotion)
         if (reduceMotion) {
             animJob?.cancel()
-            animJob = coroutineScope.launch {
-                scaleAnim.snapTo(1f)
-                depthAnim.snapTo(0f)
+            val s = scaleAnim
+            val d = depthAnim
+            if (s != null || d != null) {
+                animJob = coroutineScope.launch {
+                    s?.snapTo(1f)
+                    d?.snapTo(0f)
+                }
             }
             return
         }
@@ -508,7 +512,6 @@ private class TactilePressScaleNode(
         val target = if (pressed) {
             if (expressive) (pressedScale - 0.03f).coerceAtLeast(0.87f) else pressedScale
         } else 1f
-        // Natural asymmetric feel: crisp decisive press-in, warm organic spring rebound on release
         val scaleSpec = if (pressed) {
             spring<Float>(dampingRatio = 0.86f, stiffness = 780f)
         } else if (expressive) {
@@ -516,10 +519,12 @@ private class TactilePressScaleNode(
         } else {
             ProMotion.snappySpring(false, mode, style)
         }
+        val sAnim = scaleAnim ?: Animatable(1f).also { scaleAnim = it }
+        val dAnim = depthAnim ?: Animatable(0f).also { depthAnim = it }
         animJob?.cancel()
         animJob = coroutineScope.launch {
-            launch { scaleAnim.animateTo(targetValue = target, animationSpec = scaleSpec) }
-            launch { depthAnim.animateTo(targetValue = if (pressed) 1f else 0f, animationSpec = tween(if (pressed) 75 else 160)) }
+            launch { sAnim.animateTo(targetValue = target, animationSpec = scaleSpec) }
+            launch { dAnim.animateTo(targetValue = if (pressed) 1f else 0f, animationSpec = tween(if (pressed) 75 else 160)) }
         }
     }
 
@@ -529,11 +534,16 @@ private class TactilePressScaleNode(
     ): MeasureResult {
         val placeable = measurable.measure(constraints)
         return layout(placeable.width, placeable.height) {
-            placeable.placeWithLayer(0, 0) {
-                val s = scaleAnim.value
-                scaleX = s
-                scaleY = s
-                alpha = 1f - 0.05f * depthAnim.value
+            val s = scaleAnim?.value ?: 1f
+            val d = depthAnim?.value ?: 0f
+            if (s == 1f && d == 0f) {
+                placeable.place(0, 0)
+            } else {
+                placeable.placeWithLayer(0, 0) {
+                    scaleX = s
+                    scaleY = s
+                    alpha = 1f - 0.05f * d
+                }
             }
         }
     }

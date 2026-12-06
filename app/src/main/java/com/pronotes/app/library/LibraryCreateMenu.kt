@@ -242,7 +242,7 @@ internal fun LibraryCreateMenu(
                 val canScrollDown by remember(listState) {
                     androidx.compose.runtime.derivedStateOf { listState.canScrollForward }
                 }
-                val stackEnabled = scrollStacking && !reduceMotion && items.size >= 2
+                val stackEnabled = scrollStacking && items.size >= 2
 
                 AnimatedVisibility(
                     visibleState = expandedState,

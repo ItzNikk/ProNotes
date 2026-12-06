@@ -318,7 +318,11 @@ internal fun NoteCanvasView.handleFingers(e: MotionEvent, action: Int) {
                     (StickyHitZones.nextPageHitRect(taskSticky.raw)?.contains(lx, ly) == true)
                 val hitAddPage = taskSticky != null && !taskSticky.collapsed && !hitCollapse && !hitEdit && !hitPin && !hitPrevPage && !hitNextPage &&
                     (StickyHitZones.addPageHitRect(taskSticky.raw)?.contains(lx, ly) == true)
-                val taskIdx = if (taskSticky != null && !taskSticky.collapsed && !hitCollapse && !hitEdit && !hitPin && !hitPrevPage && !hitNextPage && !hitAddPage) {
+                val hitPrevNote = taskSticky != null && !taskSticky.collapsed && !hitCollapse && !hitEdit && !hitPin && !hitPrevPage && !hitNextPage && !hitAddPage &&
+                    (StickyHitZones.prevNoteHitRect(taskSticky.raw)?.contains(lx, ly) == true)
+                val hitNextNote = taskSticky != null && !taskSticky.collapsed && !hitCollapse && !hitEdit && !hitPin && !hitPrevPage && !hitNextPage && !hitAddPage && !hitPrevNote &&
+                    (StickyHitZones.nextNoteHitRect(taskSticky.raw)?.contains(lx, ly) == true)
+                val taskIdx = if (taskSticky != null && !taskSticky.collapsed && !hitCollapse && !hitEdit && !hitPin && !hitPrevPage && !hitNextPage && !hitAddPage && !hitPrevNote && !hitNextNote) {
                     findStickyChecklistLine(taskSticky, lx, ly)
                 } else null
                 if (taskSticky != null && taskSticky.collapsed) {
@@ -354,6 +358,16 @@ internal fun NoteCanvasView.handleFingers(e: MotionEvent, action: Int) {
                 } else if (taskSticky != null && hitAddPage) {
                     buzz(HapticFeedbackConstants.CLOCK_TICK)
                     host.onStickyAddPage(pi, taskSticky)
+                    lastTapTime = 0L
+                    null
+                } else if (taskSticky != null && hitPrevNote) {
+                    buzz(HapticFeedbackConstants.CLOCK_TICK)
+                    host.onStickyJumpNote(pi, taskSticky, -1)
+                    lastTapTime = 0L
+                    null
+                } else if (taskSticky != null && hitNextNote) {
+                    buzz(HapticFeedbackConstants.CLOCK_TICK)
+                    host.onStickyJumpNote(pi, taskSticky, 1)
                     lastTapTime = 0L
                     null
                 } else if (taskSticky != null && taskIdx != null) {
@@ -604,15 +618,11 @@ internal fun NoteCanvasView.settleAfterPinch() {
     val toX = transX
     val toY = transY
     zoomAnim?.cancel()
-    if (settings.animationsRemoved()) {
-        updateMatrix()
-        return
-    }
     scale = fromS
     transX = fromX
     transY = fromY
     zoomAnim = ValueAnimator.ofFloat(0f, 1f).apply {
-        duration = 240
+        duration = if (settings.animationsRemoved()) 160L else 240L
         interpolator = DecelerateInterpolator()
         addUpdateListener {
             val t = it.animatedValue as Float
@@ -659,15 +669,11 @@ internal fun NoteCanvasView.toggleZoom(x: Float, y: Float) {
     val toS = scale
     val toX = transX
     val toY = transY
-    if (settings.animationsRemoved()) {
-        updateMatrix()
-        return
-    }
     scale = fromS
     transX = fromX
     transY = fromY
     zoomAnim = ValueAnimator.ofFloat(0f, 1f).apply {
-        duration = 260
+        duration = if (settings.animationsRemoved()) 180L else 260L
         interpolator = DecelerateInterpolator()
         addUpdateListener {
             val t = it.animatedValue as Float

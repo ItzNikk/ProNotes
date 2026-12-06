@@ -46,6 +46,14 @@ object StickyHitZones {
         RectF(r.left + 120f, r.bottom - FOOTER_HEIGHT, r.left + 156f, r.bottom)
     } else null
 
+    fun prevNoteHitRect(r: RectF): RectF? = if (r.width() >= 298f && r.height() >= 110f) {
+        RectF(r.right - 138f, r.bottom - FOOTER_HEIGHT, r.right - 108f, r.bottom)
+    } else null
+
+    fun nextNoteHitRect(r: RectF): RectF? = if (r.width() >= 298f && r.height() >= 110f) {
+        RectF(r.right - 76f, r.bottom - FOOTER_HEIGHT, r.right - 46f, r.bottom)
+    } else null
+
     fun resizeHitRect(r: RectF): RectF =
         RectF(r.right - RESIZE_ZONE, r.bottom - RESIZE_ZONE, r.right + 10f, r.bottom + 10f)
 }
@@ -68,6 +76,8 @@ object StickyPagination {
         else -> Typeface.SANS_SERIF
     }
 
+    private val optimalFontCache = android.util.LruCache<String, Float>(256)
+
     /**
      * Computes the optimal, Notein-inspired font size automatically for [text] inside a sticky note
      * of size ([stickyW], [stickyH]), keeping on-page text comfortably readable without microscopic shrinking.
@@ -79,7 +89,12 @@ object StickyPagination {
         font: String,
     ): Float {
         val idealBase = ((minOf(stickyW, stickyH) * 0.056f)).coerceIn(20f, 26f)
-        return adaptiveFontSize(text, stickyW, stickyH, idealBase, font)
+        if (text.isBlank()) return idealBase
+        val key = "${text.hashCode()}:${text.length}:${stickyW.toInt()}:${stickyH.toInt()}:$font"
+        optimalFontCache.get(key)?.let { return it }
+        return adaptiveFontSize(text, stickyW, stickyH, idealBase, font).also {
+            optimalFontCache.put(key, it)
+        }
     }
 
     /**

@@ -735,10 +735,26 @@ internal fun <T : Any> craftOrder(group: String, items: List<T>, name: (T) -> St
 }
 
 private class CraftBoundsHolder {
+    var coords: androidx.compose.ui.layout.LayoutCoordinates? = null
     var restCenter: Offset? = null
     var lastBounds: Rect? = null
     var appliedDx: Float = 0f
     var appliedDy: Float = 0f
+
+    fun resolveRect(): Rect? {
+        val c = coords
+        if (c != null && c.isAttached) {
+            val rect = c.boundsInWindow()
+            lastBounds = rect
+            restCenter = Offset(rect.center.x - appliedDx, rect.center.y - appliedDy)
+        }
+        return lastBounds
+    }
+
+    fun resolveCenter(): Offset? {
+        if (restCenter == null) resolveRect()
+        return restCenter ?: lastBounds?.center
+    }
 }
 
 private data class CraftWaveMotion(
@@ -764,7 +780,7 @@ private fun rememberCraftWaveMotion(
 
     LaunchedEffect(screen, key, isContainer, isActiveUse) {
         if (!isContainer && isActiveUse) {
-            screen.setPassiveActiveUse(key, holder.restCenter ?: holder.lastBounds?.center)
+            screen.setPassiveActiveUse(key, holder.resolveCenter())
         } else {
             screen.clearPassiveActiveUse(key)
         }
@@ -773,7 +789,11 @@ private fun rememberCraftWaveMotion(
     val activeName = screen.effectiveActiveName
     val activeCenter = screen.effectiveActiveCenter
     val activeStrength = screen.effectiveActiveStrength
-    val myCenter = holder.restCenter ?: holder.lastBounds?.center
+    val myCenter = if (!reduceMotion && !isContainer && activeName != null && activeName != key) {
+        holder.resolveCenter()
+    } else {
+        holder.restCenter ?: holder.lastBounds?.center
+    }
 
     var targetDx = 0f
     var targetDy = 0f
@@ -861,14 +881,14 @@ private fun Modifier.craftPointerWaveEmitter(
                 androidx.compose.ui.input.pointer.PointerEventType.Enter,
                 androidx.compose.ui.input.pointer.PointerEventType.Move -> {
                     if (event.changes.none { it.pressed }) {
-                        screen.beginHoverInteraction(key, holder.restCenter ?: holder.lastBounds?.center)
+                        screen.beginHoverInteraction(key, holder.resolveCenter())
                     }
                 }
                 androidx.compose.ui.input.pointer.PointerEventType.Exit -> {
                     screen.endHoverInteraction(key)
                 }
                 androidx.compose.ui.input.pointer.PointerEventType.Press -> {
-                    screen.beginTouchInteraction(key, holder.restCenter ?: holder.lastBounds?.center, 1.08f)
+                    screen.beginTouchInteraction(key, holder.resolveCenter(), 1.08f)
                 }
                 androidx.compose.ui.input.pointer.PointerEventType.Release -> {
                     screen.endTouchInteraction(key)
@@ -910,10 +930,14 @@ internal fun Modifier.craftTouchWave(
         isActiveUse = isActiveUse,
     )
     val track = Modifier.onGloballyPositioned { coords ->
+        holder.coords = coords
         if (!coords.isAttached) return@onGloballyPositioned
-        val rect = coords.boundsInWindow()
-        holder.lastBounds = rect
-        holder.restCenter = Offset(rect.center.x - holder.appliedDx, rect.center.y - holder.appliedDy)
+        if (editMode || screen.effectiveActiveName != null) {
+            holder.resolveRect()
+        } else {
+            holder.restCenter = null
+            holder.lastBounds = null
+        }
     }
     val motion = Modifier.graphicsLayer {
         translationX = wave.dx
@@ -982,12 +1006,16 @@ internal fun Modifier.craftElement(
         shape = outlineShape,
     ) else Modifier
     val track = Modifier.onGloballyPositioned { coords ->
+        holder.coords = coords
         if (!coords.isAttached) return@onGloballyPositioned
-        val rect = coords.boundsInWindow()
-        holder.lastBounds = rect
-        holder.restCenter = Offset(rect.center.x - holder.appliedDx, rect.center.y - holder.appliedDy)
-        if (editMode) {
-            screen.visibleBounds[instance] = name to rect
+        if (editMode || screen.effectiveActiveName != null) {
+            val rect = holder.resolveRect()
+            if (editMode && rect != null) {
+                screen.visibleBounds[instance] = name to rect
+            }
+        } else {
+            holder.restCenter = null
+            holder.lastBounds = null
         }
     }
     val touchObserver = if (!isContainer && !editMode) {

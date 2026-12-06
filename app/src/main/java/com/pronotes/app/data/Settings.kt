@@ -511,6 +511,7 @@ data class AppSettings(
     val encryptLocalData: Boolean = true,
     val selectedVoiceModelId: String = "system",
     val readAloudSpeed: Float = 1.0f,
+    val showReadAloudCaptions: Boolean = false,
     val stickyAutoPaginate: Boolean = false,
     val openWhereYouLeft: Boolean = false,
     val lastScreenRoute: String = "library",
@@ -837,6 +838,7 @@ class SettingsStore private constructor(context: Context, file: String = "settin
             encryptLocalData = b("encryptLocalData", d.encryptLocalData),
             selectedVoiceModelId = prefs.getString("selectedVoiceModelId", d.selectedVoiceModelId) ?: d.selectedVoiceModelId,
             readAloudSpeed = prefs.getFloat("readAloudSpeed", d.readAloudSpeed).coerceIn(0.75f, 2.0f),
+            showReadAloudCaptions = b("showReadAloudCaptions", d.showReadAloudCaptions),
             stickyAutoPaginate = b("stickyAutoPaginate", d.stickyAutoPaginate),
             openWhereYouLeft = b("openWhereYouLeft", d.openWhereYouLeft),
             lastScreenRoute = prefs.getString("lastScreenRoute", d.lastScreenRoute) ?: d.lastScreenRoute,
@@ -1016,6 +1018,7 @@ class SettingsStore private constructor(context: Context, file: String = "settin
         putB("encryptLocalData", prev.encryptLocalData, s.encryptLocalData)
         putS("selectedVoiceModelId", prev.selectedVoiceModelId, s.selectedVoiceModelId)
         putF("readAloudSpeed", prev.readAloudSpeed.coerceIn(0.75f, 2.0f), s.readAloudSpeed.coerceIn(0.75f, 2.0f))
+        putB("showReadAloudCaptions", prev.showReadAloudCaptions, s.showReadAloudCaptions)
         putB("stickyAutoPaginate", prev.stickyAutoPaginate, s.stickyAutoPaginate)
         putB("openWhereYouLeft", prev.openWhereYouLeft, s.openWhereYouLeft)
         putS("lastScreenRoute", prev.lastScreenRoute, s.lastScreenRoute)

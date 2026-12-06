@@ -234,6 +234,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
     var mindShape by mutableStateOf("pill")
     var moveMindSubtree by mutableStateOf(false)
     var fitMindMapOnCanvas: ((Int, RectF) -> Unit)? = null
+    var onFocusRect: ((Int, RectF, Boolean) -> Unit)? = null
 
     var canUndo by mutableStateOf(false)
         private set
@@ -2288,12 +2289,124 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         say(if (updated.pinned) "Note locked in place" else "Note unlocked")
     }
 
+    data class StickyNavTarget(val page: Int, val item: StickyItem)
+
+    fun orderedStickyTargets(): List<StickyNavTarget> {
+        val out = ArrayList<StickyNavTarget>()
+        pages.forEachIndexed { pageIdx, page ->
+            val stickies = page.items.filterIsInstance<StickyItem>()
+            if (stickies.isNotEmpty()) {
+                stickies.sortedWith(compareBy<StickyItem>({ it.y }, { it.x }, { it.id }))
+                    .forEach { out += StickyNavTarget(pageIdx, it) }
+            }
+        }
+        return out
+    }
+
+    fun stickyNavStatus(stickyId: Long): Pair<Int, Int>? {
+        val all = orderedStickyTargets()
+        if (all.size <= 1) return null
+        val idx = all.indexOfFirst { it.item.id == stickyId }
+        return if (idx >= 0) (idx + 1) to all.size else null
+    }
+
+    fun jumpToAdjacentSticky(
+        fromPage: Int,
+        fromStickyId: Long,
+        delta: Int,
+        openPopup: Boolean = false,
+    ): StickyNavTarget? {
+        val all = orderedStickyTargets()
+        if (all.size <= 1) return null
+        val curIdx = all.indexOfFirst { it.item.id == fromStickyId }.let { found ->
+            if (found >= 0) found else all.indexOfFirst { it.page == fromPage }.coerceAtLeast(0)
+        }
+        val cur = all[curIdx]
+        val step = if (delta >= 0) 1 else -1
+        val nextIdx = (curIdx + step).mod(all.size)
+        val target = all[nextIdx]
+        if (target.item.id == cur.item.id) return null
+
+        val targetPageObj = pages.getOrNull(target.page) ?: return null
+        val unfoldedTarget = if (target.item.collapsed) {
+            val cx = target.item.x.coerceIn(16f, (targetPageObj.width - target.item.w - 16f).coerceAtLeast(16f))
+            val cy = target.item.y.coerceIn(16f, (targetPageObj.height - target.item.h - 16f).coerceAtLeast(16f))
+            target.item.copy(collapsed = false, x = cx, y = cy, attachedIds = emptySet())
+        } else {
+            target.item
+        }
+
+        val foldCurrent = !readOnly && !cur.item.collapsed && !cur.item.pinned
+        if (!readOnly) {
+            if (cur.page == target.page) {
+                val p = pages.getOrNull(cur.page)
+                if (p != null && (foldCurrent || unfoldedTarget != target.item)) {
+                    beginEdit(cur.page)
+                    val nextItems = p.items.map { item ->
+                        when (item.id) {
+                            cur.item.id -> if (foldCurrent) {
+                                cur.item.copy(collapsed = true, attachedIds = computeStickyAttachedIds(p.items, cur.item))
+                            } else item
+                            target.item.id -> unfoldedTarget
+                            else -> item
+                        }
+                    }
+                    applyItems(cur.page, nextItems)
+                }
+            } else {
+                if (foldCurrent) {
+                    val curPg = pages.getOrNull(cur.page)
+                    if (curPg != null) {
+                        beginEdit(cur.page)
+                        applyItems(
+                            cur.page,
+                            curPg.items.map { item ->
+                                if (item.id == cur.item.id) {
+                                    cur.item.copy(collapsed = true, attachedIds = computeStickyAttachedIds(curPg.items, cur.item))
+                                } else item
+                            },
+                        )
+                    }
+                }
+                if (unfoldedTarget != target.item) {
+                    beginEdit(target.page)
+                    applyItems(
+                        target.page,
+                        targetPageObj.items.map { item ->
+                            if (item.id == target.item.id) unfoldedTarget else item
+                        },
+                    )
+                }
+            }
+        }
+
+        val resolvedTarget = StickyNavTarget(target.page, unfoldedTarget)
+        if (onFocusRect != null) {
+            onFocusRect?.invoke(target.page, unfoldedTarget.paperBounds, !openPopup)
+        } else {
+            goToPage(target.page)
+        }
+        if (openPopup) {
+            stickyEdit = StickyEdit(target.page, unfoldedTarget, isNew = false)
+        } else if (stickyEdit != null) {
+            stickyEdit = null
+        }
+        return resolvedTarget
+    }
+
     fun flipStickyPage(page: Int, sticky: StickyItem, delta: Int) {
         val p = pages.getOrNull(page) ?: return
         val resolved = sticky.resolvedPages()
-        if (resolved.size <= 1) return
-        val nextIdx = (sticky.activePageIndex() + delta).coerceIn(0, resolved.size - 1)
-        if (nextIdx == sticky.activePageIndex()) return
+        val curPage = sticky.activePageIndex()
+        val atBoundary = resolved.size <= 1 ||
+            (delta < 0 && curPage <= 0) ||
+            (delta > 0 && curPage >= resolved.lastIndex)
+        if (atBoundary) {
+            jumpToAdjacentSticky(page, sticky.id, delta, openPopup = false)
+            return
+        }
+        val nextIdx = (curPage + delta).coerceIn(0, resolved.size - 1)
+        if (nextIdx == curPage) return
         val updated = sticky.copy(
             pages = resolved,
             currentPage = nextIdx,
@@ -4091,6 +4204,131 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
             } else null
         }
         return itemHits
+    }
+
+    /** Returns exact per-character + line bounds for letter-by-letter Read Aloud highlighting. */
+    fun readAloudLetterTrack(pageIdx: Int, sentence: String): ReadAloudLetterTrack? {
+        val p = pages.getOrNull(pageIdx) ?: return null
+        if (sentence.isBlank()) return null
+
+        // 1) Native PDF glyph boxes
+        if (p.pdfPage >= 0) {
+            val idx = pageTextIdx[p.pdfPage]
+            if (idx != null) {
+                val track = idx.sentenceLetterTrack(p.pdfPage, sentence)
+                if (track != null) {
+                    return if (p.extLeft != 0f || p.extTop != 0f) {
+                        ReadAloudLetterTrack(
+                            charRects = track.charRects.map { r -> r?.let { RectF(it).apply { offset(p.extLeft, p.extTop) } } },
+                            lineRects = track.lineRects.map { r -> RectF(r).apply { offset(p.extLeft, p.extTop) } },
+                        )
+                    } else {
+                        track
+                    }
+                }
+            }
+        }
+
+        val targetNorm = normalizeSpeechMatch(sentence)
+        if (targetNorm.isBlank()) return null
+        val targetTokens = targetNorm.split(' ').filter { it.length >= 2 }.toSet()
+
+        // 2) Handwritten ink lines using recognized word-cluster bounding boxes
+        val lang = settingsFlow.value.toolDefaults.handwritingLanguage
+        val inkItems = pageHandwritingInkItems(p)
+        if (inkItems.isNotEmpty()) {
+            val fp = pageHandwritingFingerprint(p, inkItems, lang)
+            val cachedLines = handwritingSearchCache[fp]
+            if (!cachedLines.isNullOrEmpty()) {
+                val autoSpell = settingsFlow.value.toolDefaults.autoSpellCheck
+                val matched = cachedLines.mapNotNull { line ->
+                    val texts = buildList {
+                        add(line.primaryText)
+                        if (autoSpell) add(AutoSpellChecker.autoCorrect(line.primaryText, lang))
+                        addAll(line.allCandidates)
+                    }
+                    var best = 0f
+                    for (t in texts) {
+                        val norm = normalizeSpeechMatch(t)
+                        if (norm.isBlank()) continue
+                        if (norm == targetNorm) {
+                            best = 1.0f
+                            break
+                        }
+                        if (norm.contains(targetNorm) || targetNorm.contains(norm)) {
+                            val ratio = minOf(norm.length, targetNorm.length).toFloat() / maxOf(norm.length, targetNorm.length).coerceAtLeast(1)
+                            best = maxOf(best, 0.72f + 0.25f * ratio)
+                        } else if (targetTokens.isNotEmpty()) {
+                            val lineTokens = norm.split(' ').filter { it.length >= 2 }.toSet()
+                            if (lineTokens.isNotEmpty()) {
+                                val overlap = targetTokens.count { it in lineTokens }
+                                val cov = overlap.toFloat() / minOf(targetTokens.size, lineTokens.size).coerceAtLeast(1)
+                                if (cov >= 0.5f) best = maxOf(best, cov * 0.85f)
+                            }
+                        }
+                    }
+                    if (best >= 0.45f) line to best else null
+                }
+                if (matched.isNotEmpty()) {
+                    val topScore = matched.maxOf { it.second }
+                    val lines = matched
+                        .filter { it.second >= (topScore - 0.12f).coerceAtLeast(0.45f) }
+                        .sortedBy { it.first.bounds.top }
+                        .map { it.first }
+                    val wordEntries = lines.flatMap { it.wordBoxes }
+                    val lineRects = lines.map { RectF(it.bounds).apply { inset(-6f, -4f) } }
+                    if (wordEntries.isNotEmpty()) {
+                        val charRects = MutableList<RectF?>(sentence.length) { null }
+                        val tokens = Regex("\\S+").findAll(sentence).toList()
+                        tokens.forEachIndexed { tIdx, match ->
+                            val wb = wordEntries.getOrNull(
+                                ((tIdx.toFloat() / tokens.size.coerceAtLeast(1)) * wordEntries.size)
+                                    .toInt()
+                                    .coerceIn(0, wordEntries.lastIndex),
+                            )?.first ?: return@forEachIndexed
+                            val len = match.value.length.coerceAtLeast(1)
+                            val charW = (wb.width() / len.toFloat()).coerceAtLeast(2f)
+                            for (k in 0 until len) {
+                                val ci = match.range.first + k
+                                if (ci in charRects.indices) {
+                                    val cl = wb.left + charW * k
+                                    val cr = (cl + charW).coerceAtMost(wb.right)
+                                    charRects[ci] = RectF(cl, wb.top, cr, wb.bottom)
+                                }
+                            }
+                        }
+                        return ReadAloudLetterTrack(charRects = charRects, lineRects = lineRects)
+                    }
+                    if (lineRects.isNotEmpty()) {
+                        val band = lineRects.first()
+                        val charRects = subdivideCharsAcrossLine(sentence, band)
+                        return ReadAloudLetterTrack(charRects = charRects, lineRects = lineRects)
+                    }
+                }
+            }
+        }
+
+        // 3) Typed TextItems / WriteBoxItems / Stickies
+        val lineRects = readAloudLineRects(pageIdx, sentence)
+        if (lineRects.isEmpty()) return null
+        return ReadAloudLetterTrack(
+            charRects = subdivideCharsAcrossLine(sentence, lineRects.first()),
+            lineRects = lineRects,
+        )
+    }
+
+    private fun subdivideCharsAcrossLine(sentence: String, line: RectF): List<RectF?> {
+        val len = sentence.length.coerceAtLeast(1)
+        val charW = (line.width() / len.toFloat()).coerceAtLeast(2f)
+        return List(sentence.length) { idx ->
+            if (sentence[idx].isWhitespace()) {
+                null
+            } else {
+                val cl = line.left + charW * idx
+                val cr = (cl + charW).coerceAtMost(line.right)
+                RectF(cl, line.top, cr, line.bottom)
+            }
+        }
     }
 
     // --------------------------------------------------------------- collab & reader helpers

@@ -954,7 +954,7 @@ fun LibraryScreen(
                 val libraryHazeState = remember { HazeState() }
                 val barScheme = MaterialTheme.colorScheme
                 val density = LocalDensity.current
-                val scrollStacking = LocalScrollStacking.current && !reduceMotion
+                val scrollStacking = LocalScrollStacking.current
                 val topHeaderInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 62.dp
                 val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                 val listBottomPad = appContentBottomPadding(if (listView && scrollStacking) 128.dp else 82.dp)
@@ -2338,7 +2338,7 @@ private fun FolderTile(e: Entry.F, a: TileActions) {
         ) {
             FolderArt(e.folder.color, e.folder.emoji, Modifier.fillMaxWidth(0.88f).aspectRatio(1f))
         }
-        Caption(e.folder.name, "${e.count} items", menuItems = remember(e) { folderMenuItems(e, a) })
+        Caption(e.folder.name, "${e.count} items", menuItemsProvider = { folderMenuItems(e, a) })
     }
 }
 
@@ -2387,7 +2387,7 @@ private fun NotebookTile(note: NotebookMeta, repo: Repository, a: TileActions) {
         Caption(
             note.title,
             formattedDate,
-            menuItems = remember(note, a) { noteMenuItems(note, a) },
+            menuItemsProvider = { noteMenuItems(note, a) },
         )
 
     }
@@ -2407,11 +2407,11 @@ private fun NotebookTile(note: NotebookMeta, repo: Repository, a: TileActions) {
 }
 
 @Composable
-private fun Caption(title: String, sub: String, menuItems: List<AppMenuItem>) {
+private fun Caption(title: String, sub: String, menuItemsProvider: () -> List<AppMenuItem>) {
     Spacer(Modifier.height(10.dp))
     AppMenuButton(
         contentPadding = PaddingValues(0.dp),
-        items = menuItems,
+        itemsProvider = menuItemsProvider,
         contentDescription = "$title options",
         role = SurfaceRole.Frost,
         containerColor = Color.Transparent,
@@ -2433,7 +2433,6 @@ private fun Caption(title: String, sub: String, menuItems: List<AppMenuItem>) {
 private fun ListRow(e: Entry, repo: Repository, a: TileActions) {
     var trashPrompt by remember { mutableStateOf(false) }
     var dropHover by remember { mutableStateOf(false) }
-    val items = remember(e, a) { if (e is Entry.N) noteMenuItems(e.note, a) else folderMenuItems(e as Entry.F, a) }
     val scheme = MaterialTheme.colorScheme
     val dark = scheme.surface.luminance() < 0.4f
     val reduceEffects = com.pronotes.app.ui.LocalReduceEffects.current
@@ -2548,7 +2547,7 @@ private fun ListRow(e: Entry, repo: Repository, a: TileActions) {
             }
             AppMenuButton(
                 contentPadding = PaddingValues(0.dp),
-                items = items,
+                itemsProvider = { if (e is Entry.N) noteMenuItems(e.note, a) else folderMenuItems(e as Entry.F, a) },
                 contentDescription = "Options",
                 role = SurfaceRole.Control,
                 shape = appPillShape(),

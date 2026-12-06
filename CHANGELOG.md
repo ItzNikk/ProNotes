@@ -2,6 +2,17 @@
 
 All notable changes to Pro Notes are documented here.
 
+## v21.4.7 - 2026-12-06
+
+- **Letter-by-Letter Read Aloud & Optional Captions:** Replaced chunky whole-word/line highlight boxes across notebooks, PDFs, handwritten lines, sticky notes, and Book Reader with smooth letter-by-letter glyph tinting, underline progression, and a gliding focal dot; bottom Read Aloud captions are now hidden by default with a 1-tap `CC` toggle in the mini player and a setting under **Settings -> Voice models & read aloud**.
+- **Crisper Lasso Animation:** Fixed flickering/hidden marching ants, eliminated the 0%-retrace loop wipe and per-frame gradient allocations, stabilized the selection settle, and smoothed Lasso toolbar transitions.
+
+## v21.4.6 - 2026-12-06
+
+- **Sticky Note Back-and-Forth Navigation:** Added direct previous/next navigation across collapsible and expanded sticky notes across pages — works from the sticky note's footer switcher (`#1/3`), boundary `<` / `>` arrows, and the floating pop-up editor header, unfolding target notes and smoothly panning to keep them centered.
+- **Refined "Remove Animations":** Keeps scroll-stacking cards active, eliminates note/book opening morph and zoom transitions cleanly, removes wavy sliders, deck auto-cycling, and heavy pulse effects, while preserving subtle page turns (`Crisp Slide` / canvas page settles) and quick, clean fades.
+- **Smoother UI & Canvas Scrolling:** Eliminated scroll-frame Compose allocations, eager render-layer wrappers on idle tiles, per-frame bounds/position layout queries, non-PDF bitmap detail churn, and redundant canvas sticky text layout allocations.
+
 ## v21.4.5 - 2026-12-06
 
 - **Collapsible Sticky Note Handwriting Fix:** Handwriting and drawings near folded Notein sticky notes no longer disappear — collapsed stickies now hide only items explicitly attached inside them and no longer intercept pen/crayon/highlighter strokes outside the 48×48 pin icon.

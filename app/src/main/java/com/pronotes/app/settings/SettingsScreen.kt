@@ -272,7 +272,7 @@ private val SettingsSearchIndex = listOf(
     SettingSearchEntry("Typography & performance", "App font, performance mode, reduced effects", Category.LOOK, "font animation speed"),
     SettingSearchEntry("App display language", "Switch interface language and RTL", Category.LANGUAGE, "locale translation"),
     SettingSearchEntry("Handwriting recognition packs", "Download offline language models", Category.LANGUAGE, "ocr convert text"),
-    SettingSearchEntry("Voice models & read aloud", "Optional speech voices and read-aloud speed", Category.LANGUAGE, "tts read aloud speak voice model"),
+    SettingSearchEntry("Voice models & read aloud", "Speech voices, read-aloud speed, and optional bottom captions", Category.LANGUAGE, "tts read aloud speak voice model captions subtitles"),
     SettingSearchEntry("Local encryption & .pnbak", "Android Keystore AES-256-GCM encryption and encrypted backups", Category.LIBRARY, "security keystore encrypt password"),
     SettingSearchEntry("Library covers & backups", "Page 1 thumbnails, export/import backup zip", Category.LIBRARY, "cover restore"),
     SettingSearchEntry("Interactive Feature Guide", "Animated walkthrough of ProNotes tools and gestures", Category.ABOUT, "guide tutorial walkthrough help beginner"),
@@ -667,7 +667,7 @@ private fun CategoryList(
     val strings = com.pronotes.app.data.LocalAppStrings.current
     val reduceMotion = com.pronotes.app.ui.LocalReduceMotion.current
     val scrollStacking = com.pronotes.app.ui.LocalScrollStacking.current
-    val stackingActive = scrollStacking && !reduceMotion
+    val stackingActive = scrollStacking
     val density = LocalDensity.current
     val scrollState = rememberScrollState()
     val scope = rememberCoroutineScope()
@@ -1910,6 +1910,15 @@ private fun Detail(
                                     tint = ProButtonPalette.ElectricBlue,
                                 )
                             }
+                        }
+                        HorizontalDivider(Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                        Toggle(
+                            "Bottom captions",
+                            "Show live follow-along captions at the bottom during Read Aloud",
+                            s.showReadAloudCaptions,
+                        ) { v ->
+                            up { it.copy(showReadAloudCaptions = v) }
+                            com.pronotes.app.audio.ReadAloudEngine.setShowCaptions(context, v)
                         }
                         if (installedVoiceIds.isNotEmpty()) {
                             Row(

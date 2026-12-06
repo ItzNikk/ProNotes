@@ -173,6 +173,7 @@ class PageRenderer(
     }
     private val bgRenderer: PageRenderer by lazy { PageRenderer(noteDir, isBackgroundRenderer = true) }
     private val cacheMatrixVals = FloatArray(9)
+    @Volatile var stickyNavLookup: ((Long) -> Pair<Int, Int>?)? = null
 
     private val cacheLock = Any()
     private val visibilityCache = java.util.IdentityHashMap<List<PageItem>, Pair<Set<Long>, Set<Long>>>()
@@ -1448,6 +1449,7 @@ class PageRenderer(
         val paperTint = paperColor
         val hlBehind = highlighterBehind
         val activeMind = activeMindNodeId
+        val navLookup = stickyNavLookup
         exec.execute {
             try {
                 val maxEdge = when (bucket) {
@@ -1465,6 +1467,7 @@ class PageRenderer(
                 bgRenderer.paperColor = paperTint
                 bgRenderer.highlighterBehind = hlBehind
                 bgRenderer.activeMindNodeId = activeMind
+                bgRenderer.stickyNavLookup = navLookup
                 bgRenderer.visible.set(-1e7f, -1e7f, 1e7f, 1e7f)
                 val hiddenNodes = bgRenderer.hiddenMindNodeIds(allItems)
                 if (allItems.any { it is MindNodeItem }) {
@@ -2356,12 +2359,23 @@ class PageRenderer(
                 val pageIdx = item.activePageIndex()
                 val pageTotal = item.pageCount()
                 val fCy = footerTop + StickyHitZones.FOOTER_HEIGHT * 0.5f
+                val noteNav = stickyNavLookup?.invoke(item.id) ?: run {
+                    val samePageStickies = allItems.filterIsInstance<StickyItem>()
+                    if (samePageStickies.size <= 1) null
+                    else {
+                        val sorted = samePageStickies.sortedWith(compareBy<StickyItem>({ it.y }, { it.x }, { it.id }))
+                        val idx = sorted.indexOfFirst { it.id == item.id }
+                        if (idx >= 0) (idx + 1) to sorted.size else null
+                    }
+                }
+                val canGoPrev = pageIdx > 0 || noteNav != null
+                val canGoNext = pageIdx < pageTotal - 1 || noteNav != null
 
                 StickyHitZones.prevPageHitRect(r)?.let { pr ->
                     stickyBtnRect.set(pr.left + 4f, fCy - 11f, pr.right - 4f, fCy + 11f)
-                    fillPaint.color = if (pageIdx > 0) 0x14000000 else 0x06000000
+                    fillPaint.color = if (canGoPrev) 0x14000000 else 0x06000000
                     canvas.drawRoundRect(stickyBtnRect, 7f, 7f, fillPaint)
-                    stickyStroke.color = if (pageIdx > 0) fg else fgMuted
+                    stickyStroke.color = if (canGoPrev) fg else fgMuted
                     stickyStroke.strokeWidth = 2f
                     val px = stickyBtnRect.centerX()
                     canvas.drawLine(px + 2.5f, fCy - 4f, px - 2.5f, fCy, stickyStroke)
@@ -2376,9 +2390,9 @@ class PageRenderer(
 
                 StickyHitZones.nextPageHitRect(r)?.let { nr ->
                     stickyBtnRect.set(nr.left + 4f, fCy - 11f, nr.right - 4f, fCy + 11f)
-                    fillPaint.color = if (pageIdx < pageTotal - 1) 0x14000000 else 0x06000000
+                    fillPaint.color = if (canGoNext) 0x14000000 else 0x06000000
                     canvas.drawRoundRect(stickyBtnRect, 7f, 7f, fillPaint)
-                    stickyStroke.color = if (pageIdx < pageTotal - 1) fg else fgMuted
+                    stickyStroke.color = if (canGoNext) fg else fgMuted
                     stickyStroke.strokeWidth = 2f
                     val nx = stickyBtnRect.centerX()
                     canvas.drawLine(nx - 2.5f, fCy - 4f, nx + 2.5f, fCy, stickyStroke)
@@ -2394,6 +2408,37 @@ class PageRenderer(
                     val ax = stickyBtnRect.centerX()
                     canvas.drawLine(ax - 4.5f, fCy, ax + 4.5f, fCy, stickyStroke)
                     canvas.drawLine(ax, fCy - 4.5f, ax, fCy + 4.5f, stickyStroke)
+                }
+
+                if (noteNav != null) {
+                    val pnr = StickyHitZones.prevNoteHitRect(r)
+                    val nnr = StickyHitZones.nextNoteHitRect(r)
+                    if (pnr != null && nnr != null) {
+                        stickyBtnRect.set(pnr.left + 3f, fCy - 11f, pnr.right - 3f, fCy + 11f)
+                        fillPaint.color = 0x14000000
+                        canvas.drawRoundRect(stickyBtnRect, 7f, 7f, fillPaint)
+                        stickyStroke.color = fg
+                        stickyStroke.strokeWidth = 1.9f
+                        val cx1 = stickyBtnRect.centerX()
+                        canvas.drawLine(cx1 + 2.2f, fCy - 3.8f, cx1 - 2.2f, fCy, stickyStroke)
+                        canvas.drawLine(cx1 - 2.2f, fCy, cx1 + 2.2f, fCy + 3.8f, stickyStroke)
+
+                        stickyTitleText.color = fgMuted
+                        stickyTitleText.textSize = 11.5f
+                        val noteLabel = "#${noteNav.first}/${noteNav.second}"
+                        val nlw = stickyTitleText.measureText(noteLabel)
+                        val labelCx = (pnr.right + nnr.left) * 0.5f
+                        canvas.drawText(noteLabel, labelCx - nlw * 0.5f, fCy + 4f, stickyTitleText)
+
+                        stickyBtnRect.set(nnr.left + 3f, fCy - 11f, nnr.right - 3f, fCy + 11f)
+                        fillPaint.color = 0x14000000
+                        canvas.drawRoundRect(stickyBtnRect, 7f, 7f, fillPaint)
+                        stickyStroke.color = fg
+                        stickyStroke.strokeWidth = 1.9f
+                        val cx2 = stickyBtnRect.centerX()
+                        canvas.drawLine(cx2 - 2.2f, fCy - 3.8f, cx2 + 2.2f, fCy, stickyStroke)
+                        canvas.drawLine(cx2 + 2.2f, fCy, cx2 - 2.2f, fCy + 3.8f, stickyStroke)
+                    }
                 }
             }
 
@@ -2452,11 +2497,14 @@ class PageRenderer(
                                 stickyText.color = if (checked) fgMuted else fg
                                 stickyText.isStrikeThruText = checked
                                 val textAvail = (availW - boxSz.toInt() - 10).coerceAtLeast(16)
-                                val lay = StaticLayout.Builder.obtain(label, 0, label.length, stickyText, textAvail)
+                                val lineKey = "chk:${item.id}:${label.hashCode()}:${item.font}:${(fSize * 10f).toInt()}:$textAvail:$checked:${stickyText.color}"
+                                val lay = stickyLayoutCache.get(lineKey) ?: StaticLayout.Builder
+                                    .obtain(label, 0, label.length, TextPaint(stickyText), textAvail)
                                     .setAlignment(Layout.Alignment.ALIGN_NORMAL)
                                     .setLineSpacing(2f, 1.08f)
                                     .setMaxLines(4)
                                     .build()
+                                    .also { stickyLayoutCache.put(lineKey, it) }
                                 canvas.save()
                                 canvas.translate(bx + boxSz + 10f, cy)
                                 lay.draw(canvas)
@@ -2465,11 +2513,14 @@ class PageRenderer(
                             } else {
                                 stickyText.color = fg
                                 stickyText.isStrikeThruText = false
-                                val lay = StaticLayout.Builder.obtain(line, 0, line.length, stickyText, availW)
+                                val lineKey = "pln:${item.id}:${line.hashCode()}:${item.font}:${(fSize * 10f).toInt()}:$availW:${stickyText.color}"
+                                val lay = stickyLayoutCache.get(lineKey) ?: StaticLayout.Builder
+                                    .obtain(line, 0, line.length, TextPaint(stickyText), availW)
                                     .setAlignment(Layout.Alignment.ALIGN_NORMAL)
                                     .setLineSpacing(2f, 1.08f)
                                     .setMaxLines(6)
                                     .build()
+                                    .also { stickyLayoutCache.put(lineKey, it) }
                                 canvas.save()
                                 canvas.translate(r.left + 16f, cy)
                                 lay.draw(canvas)

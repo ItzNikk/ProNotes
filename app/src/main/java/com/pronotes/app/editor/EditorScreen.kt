@@ -566,6 +566,7 @@ fun EditorScreen(
             vm.onPagesChanged = null
             vm.onScrollTo = null
             vm.onRedraw = null
+            vm.onFocusRect = null
         }
     }
 
@@ -579,6 +580,7 @@ fun EditorScreen(
         vm.onRedraw = { c.redraw() }
         vm.toScreen = { pg, r -> c.pageToScreen(pg, r) }
         vm.fitMindMapOnCanvas = { pg, r -> c.fitRect(pg, r) }
+        vm.onFocusRect = { pg, r, anim -> c.focusStickyRect(pg, r, animate = anim) }
         c.settings = vm.settingsFlow.value
         c.startPage = vm.pageIndex
         c.setPages(vm.pages.toList())
@@ -1015,6 +1017,11 @@ fun EditorScreen(
                                         vm.toggleStickyCheckLine(page, sticky, lineIndex)
                                     override fun onStickyFlipPage(page: Int, sticky: StickyItem, delta: Int) =
                                         vm.flipStickyPage(page, sticky, delta)
+                                    override fun onStickyJumpNote(page: Int, sticky: StickyItem, delta: Int) {
+                                        vm.jumpToAdjacentSticky(page, sticky.id, delta, openPopup = false)
+                                    }
+                                    override fun stickyNavStatus(stickyId: Long): Pair<Int, Int>? =
+                                        vm.stickyNavStatus(stickyId)
                                     override fun onStickyAddPage(page: Int, sticky: StickyItem) =
                                         vm.addStickyPage(page, sticky)
                                     override fun onWebLinkTap(page: Int, x: Float, y: Float, existing: WebLinkItem?) =
@@ -1077,6 +1084,7 @@ fun EditorScreen(
                                     override fun onAutoConvertWriteBox(page: Int, boxId: Long) = vm.autoConvertWriteBox(page, boxId)
                                     override fun onSelectWriteBox(page: Int, boxId: Long?) = vm.selectWriteBox(page, boxId)
                                     override fun readAloudLineRects(page: Int, sentence: String) = vm.readAloudLineRects(page, sentence)
+                                    override fun readAloudLetterTrack(page: Int, sentence: String) = vm.readAloudLetterTrack(page, sentence)
                                     override fun onHint(message: String) = vm.showHint(message)
                                     override fun onScribbleErased() = vm.onScribbleErased()
                                     override fun onQuickConvertInk(page: Int, ids: Set<Long>) {
@@ -1088,7 +1096,9 @@ fun EditorScreen(
                                         }
                                     }
                                 }).also {
-                                    it.renderer = vm.renderer()
+                                    it.renderer = vm.renderer().apply {
+                                        stickyNavLookup = { id -> vm.stickyNavStatus(id) }
+                                    }
                                     it.settings = settings
                                     it.tool = vm.tool
                                     var lastViewportItems: List<PageItem>? = null
@@ -2093,7 +2103,7 @@ fun EditorScreen(
                     }
                     // Inline sticky note editor
                     vm.stickyEdit?.let { edit ->
-                        androidx.compose.runtime.key(edit) {
+                        androidx.compose.runtime.key(edit.item.id) {
                             InlineStickyNoteEditor(
                                 vm = vm,
                                 edit = edit,
@@ -2400,15 +2410,15 @@ private fun EditorSelectionMenuOverlay(
     } ?: false
     androidx.compose.animation.AnimatedVisibility(
         visible = visible,
-        enter = if (reduceMotion) fadeIn(androidx.compose.animation.core.snap()) else fadeIn(androidx.compose.animation.core.tween(160)) + scaleIn(
-            initialScale = 0.34f,
+        enter = if (reduceMotion) fadeIn(androidx.compose.animation.core.tween(90)) else fadeIn(androidx.compose.animation.core.tween(150)) + scaleIn(
+            initialScale = 0.88f,
             transformOrigin = TransformOrigin(0.5f, if (placedAbove) 1f else 0f),
-            animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.76f, stiffness = 480f),
+            animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.86f, stiffness = 540f),
         ),
-        exit = if (reduceMotion) fadeOut(androidx.compose.animation.core.snap()) else fadeOut(androidx.compose.animation.core.tween(145)) + scaleOut(
-            targetScale = 0.34f,
+        exit = if (reduceMotion) fadeOut(androidx.compose.animation.core.tween(75)) else fadeOut(androidx.compose.animation.core.tween(120)) + scaleOut(
+            targetScale = 0.90f,
             transformOrigin = TransformOrigin(0.5f, if (placedAbove) 1f else 0f),
-            animationSpec = androidx.compose.animation.core.tween(145),
+            animationSpec = androidx.compose.animation.core.tween(120),
         ),
         modifier = Modifier
             .onSizeChanged { selMenuSize = it }
@@ -2754,6 +2764,8 @@ private fun EditorReadAloudCanvasBridge(
         st.totalSentences,
         st.wordStart,
         st.wordEnd,
+        st.wordStartedAtMs,
+        st.speed,
         targetPage,
     ) {
         canvas?.setReadAloudState(
@@ -2766,6 +2778,8 @@ private fun EditorReadAloudCanvasBridge(
                 totalSentences = st.totalSentences,
                 wordStart = st.wordStart,
                 wordEnd = st.wordEnd,
+                wordStartedAtMs = st.wordStartedAtMs,
+                speed = st.speed,
             ),
         )
     }

@@ -1416,7 +1416,7 @@ private fun CreatorBrowserPane(
         val tileW = if (effectiveLandscape) 86.dp else 66.dp
         val tileH = if (effectiveLandscape) 60.dp else 88.dp
         val cardW = if (effectiveLandscape) 122.dp else 104.dp
-        val scrollStacking = LocalScrollStacking.current && !reduceMotion
+        val scrollStacking = LocalScrollStacking.current
         val density = LocalDensity.current
         val hGapPx = with(density) { 10.dp.toPx() }
         val hStartAnchorPx = with(density) { 10.dp.toPx() }

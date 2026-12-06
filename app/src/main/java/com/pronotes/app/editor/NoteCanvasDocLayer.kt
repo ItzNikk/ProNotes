@@ -239,6 +239,7 @@ internal class NoteCanvasDocLayer(
     private var antsPhase = 0f
     private var antsAnim: ValueAnimator? = null
     private var selScale = 1f
+    private var selPopAnim: ValueAnimator? = null
     private var flashAlpha = 0f
     private val tmpPath = Path()
     private val m = Matrix()
@@ -262,9 +263,9 @@ internal class NoteCanvasDocLayer(
         // Never restart from phase 0 if already smoothly flowing.
         if (antsAnim?.isRunning == true) return
         antsAnim?.cancel()
-        val period = (9f + 6f) * density
-        antsAnim = ValueAnimator.ofFloat(0f, period).apply {
-            duration = 620L
+        val period = (10f + 6f) * density
+        antsAnim = ValueAnimator.ofFloat(0f, -period).apply {
+            duration = 680L
             interpolator = android.view.animation.LinearInterpolator()
             repeatCount = ValueAnimator.INFINITE
             repeatMode = ValueAnimator.RESTART
@@ -279,21 +280,35 @@ internal class NoteCanvasDocLayer(
     fun stopAnts() {
         antsAnim?.cancel()
         antsAnim = null
+        morphAnimator?.cancel()
+        morphAnimator = null
+        morph = null
+        selPopAnim?.cancel()
+        selPopAnim = null
+        selScale = 1f
     }
 
     fun popSelection() {
+        selPopAnim?.cancel()
         if (owner.settings.animationsRemoved()) {
             selScale = 1f
+            selPopAnim = null
             invalidate()
             return
         }
-        ValueAnimator.ofFloat(0.92f, 1f).apply {
-            duration = 220
-            interpolator = OvershootInterpolator(2f)
+        selPopAnim = ValueAnimator.ofFloat(0.96f, 1f).apply {
+            duration = 160L
+            interpolator = DecelerateInterpolator(1.6f)
             addUpdateListener {
                 selScale = it.animatedValue as Float
                 invalidate()
             }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    selScale = 1f
+                    selPopAnim = null
+                }
+            })
             start()
         }
     }
@@ -667,12 +682,13 @@ internal class NoteCanvasDocLayer(
 
     override fun onDetachedFromWindow() {
         textRevealAnimator?.cancel()
+        stopAnts()
         super.onDetachedFromWindow()
     }
 
     fun playLassoMorph(screen: List<Pt>, onDone: () -> Unit) {
         morphAnimator?.cancel()
-        if (owner.settings.animationsRemoved()) {
+        if (owner.settings.animationsRemoved() || owner.selection.isEmpty()) {
             morph = null
             morphAnimator = null
             invalidate()
@@ -682,7 +698,7 @@ internal class NoteCanvasDocLayer(
         morph = screen
         morphT = 0f
         morphAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 320
+            duration = 200L
             interpolator = DecelerateInterpolator(1.6f)
             addUpdateListener {
                 morphT = it.animatedValue as Float
@@ -702,30 +718,24 @@ internal class NoteCanvasDocLayer(
 
     fun drawMorph(canvas: Canvas) {
         val pts = morph ?: return
-        if (pts.size < 2) return
+        if (pts.size < 2 || owner.selection.isEmpty()) {
+            morph = null
+            return
+        }
         buildSmoothContourPath(pts, tmpPath, closeLoop = true)
         val t = morphT.coerceIn(0f, 1f)
-        // Soft fill fades in smoothly as the dashed line finishes tracing the loop
-        lassoFill.alpha = (0x0E * t).toInt().coerceIn(0, 0x18)
+        // Smooth lock-in glow over the full closed contour (no jarring 0% perimeter wipe-and-retrace)
+        lassoFill.color = 0x123D6CF4
+        lassoFill.alpha = (18f * (0.4f + 0.6f * t)).toInt().coerceIn(6, 22)
         canvas.drawPath(tmpPath, lassoFill)
 
-        // Progressive line-appear trace along the contour perimeter
-        morphMeasure.setPath(tmpPath, false)
-        val totalLen = morphMeasure.length
-        if (totalLen > 1f) {
-            morphSegmentPath.reset()
-            morphMeasure.getSegment(0f, totalLen * t, morphSegmentPath, true)
-            // Subtle luminous leading glow that fades out as the dashed contour locks in
-            val glowFade = (1f - t).coerceIn(0f, 1f)
-            if (glowFade > 0.04f) {
-                morphGlowPaint.strokeWidth = (4.8f * density) * (0.65f + 0.35f * glowFade)
-                morphGlowPaint.alpha = (glowFade * 115f).toInt()
-                canvas.drawPath(morphSegmentPath, morphGlowPaint)
-            }
-            drawDashedLasso(canvas, morphSegmentPath)
-        } else {
-            drawDashedLasso(canvas, tmpPath)
+        val glowFade = (1f - t) * (1f - t)
+        if (glowFade > 0.03f) {
+            morphGlowPaint.strokeWidth = (4.2f * density) * (0.7f + 0.3f * glowFade)
+            morphGlowPaint.alpha = (glowFade * 110f).toInt().coerceIn(0, 255)
+            canvas.drawPath(tmpPath, morphGlowPaint)
         }
+        drawDashedLasso(canvas, tmpPath)
         lassoFill.alpha = 0x0E
     }
 
@@ -1011,7 +1021,8 @@ internal class NoteCanvasDocLayer(
     private fun drawReplayHighlights(canvas: Canvas, page: Page, nowMs: Long) {
         val st = owner.replayState
         if (!st.active || st.activeIds.isEmpty()) return
-        val pulse = if (st.isPlaying) (0.72f + 0.28f * kotlin.math.sin(nowMs / 190.0).toFloat()) else 0.85f
+        val noAnim = owner.settings.animationsRemoved()
+        val pulse = if (st.isPlaying && !noAnim) (0.72f + 0.28f * kotlin.math.sin(nowMs / 190.0).toFloat()) else 0.85f
         val pad = 8f
         replayGlowFillPaint.alpha = (54 * pulse).toInt().coerceIn(28, 78)
         replayGlowStrokePaint.alpha = (210 * pulse).toInt().coerceIn(130, 235)
@@ -1026,165 +1037,162 @@ internal class NoteCanvasDocLayer(
             canvas.drawRoundRect(replayRectScratch, corner, corner, replayGlowStrokePaint)
             drewAny = true
         }
-        if (drewAny && st.isPlaying) postInvalidateOnAnimation()
+        if (drewAny && st.isPlaying && !noAnim) postInvalidateOnAnimation()
     }
 
-    // Animated on-screen Read Aloud line & active-word highlight state
-    private val readLineFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x2B3D6CF4 }
+    // Animated on-screen Read Aloud letter-by-letter highlight state
     private val readLineBarPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF3B82F6.toInt() }
-    private val readWordSweepPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x4E60A5FA }
+    private val readGuidePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        color = 0x263B82F6
+    }
+    private val readCharSpokenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x183B82F6 }
+    private val readCharActivePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x523B82F6 }
     private val readUnderlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
-        color = 0xCC3B82F6.toInt()
+        color = 0xDE2563EB.toInt()
     }
-    private var readAnimRect: RectF? = null
-    private var readAnimPage: Int = -1
+    private val readFocalDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF2563EB.toInt() }
+    private val readLetterScratch = RectF()
     private var readCachedKey: String = ""
-    private var readCachedRects: List<RectF> = emptyList()
+    private var readCachedTrack: ReadAloudLetterTrack? = null
+    private var lastReadWordKey: String = ""
+    private var readWordChangeAtMs: Long = 0L
 
-    private fun resolveReadAloudLineRects(pageIndex: Int, page: Page, st: ReadAloudCanvasState): List<RectF> {
+    private fun resolveReadAloudTrack(pageIndex: Int, page: Page, st: ReadAloudCanvasState): ReadAloudLetterTrack? {
         val key = "$pageIndex:${st.sentenceIndex}:${st.sentence.hashCode()}"
-        if (key == readCachedKey && readCachedRects.isNotEmpty()) return readCachedRects
+        if (key == readCachedKey && readCachedTrack != null) return readCachedTrack
 
-        // 1) Exact PDF text line bounds (when reading a PDF page)
-        val pdfRects = owner.host.readAloudLineRects(pageIndex, st.sentence)
-        if (pdfRects.isNotEmpty()) {
+        val hostTrack = owner.host.readAloudLetterTrack(pageIndex, st.sentence)
+        if (hostTrack != null && hostTrack.lineRects.isNotEmpty()) {
             readCachedKey = key
-            readCachedRects = pdfRects
-            return pdfRects
+            readCachedTrack = hostTrack
+            return hostTrack
         }
 
-        // 2) Match TextItem or StickyItem on the page
-        val needle = st.sentence.trim().replace(Regex("\\s+"), " ").lowercase()
-        val probe = needle.split(' ').take(5).joinToString(" ").take(36)
-        if (probe.length >= 3) {
-            for (item in page.items) {
-                when (item) {
-                    is TextItem -> {
-                        val hay = item.text.replace(Regex("\\s+"), " ").lowercase()
-                        val idx = hay.indexOf(probe)
-                        if (idx >= 0) {
-                            val b = item.bounds
-                            val ratio = (idx.toFloat() / hay.length.coerceAtLeast(1)).coerceIn(0f, 0.9f)
-                            val lineH = (item.size * 1.32f).coerceIn(24f, b.height().coerceAtLeast(28f))
-                            val topY = (b.top + ratio * (b.height() - lineH).coerceAtLeast(0f)).coerceIn(b.top, (b.bottom - lineH).coerceAtLeast(b.top))
-                            val rect = RectF(b.left - 6f, topY - 3f, b.right + 6f, topY + lineH + 3f)
-                            readCachedKey = key
-                            readCachedRects = listOf(rect)
-                            return readCachedRects
-                        }
-                    }
-                    is StickyItem -> {
-                        if (item.collapsed) continue
-                        val hay = item.activePageText().replace(Regex("\\s+"), " ").lowercase()
-                        val idx = hay.indexOf(probe)
-                        if (idx >= 0) {
-                            val b = item.raw
-                            val barH = minOf(b.height(), 36f)
-                            val bodyH = (b.height() - barH - StickyHitZones.FOOTER_HEIGHT - 12f).coerceAtLeast(24f)
-                            val ratio = (idx.toFloat() / hay.length.coerceAtLeast(1)).coerceIn(0f, 0.88f)
-                            val lineH = (item.fontSize * 1.38f).coerceIn(22f, bodyH)
-                            val topY = b.top + barH + 6f + ratio * (bodyH - lineH).coerceAtLeast(0f)
-                            val rect = RectF(b.left + 10f, topY, b.right - 10f, topY + lineH)
-                            readCachedKey = key
-                            readCachedRects = listOf(rect)
-                            return readCachedRects
-                        }
-                    }
-                    else -> Unit
-                }
+        val hostLines = owner.host.readAloudLineRects(pageIndex, st.sentence)
+        val fallbackLines = if (hostLines.isNotEmpty()) {
+            hostLines
+        } else {
+            val total = st.totalSentences.coerceAtLeast(1)
+            val frac = (st.sentenceIndex.toFloat() / total.toFloat()).coerceIn(0f, 0.94f)
+            val marginX = (page.width * 0.08f).coerceAtLeast(16f)
+            val topMargin = (page.height * 0.08f).coerceAtLeast(24f)
+            val usableH = (page.height * 0.80f).coerceAtLeast(120f)
+            val bandH = (usableH / total.coerceIn(6, 22)).coerceIn(28f, 52f)
+            val y = topMargin + frac * (usableH - bandH).coerceAtLeast(0f)
+            listOf(RectF(marginX, y, (page.width - marginX).coerceAtLeast(marginX + 60f), y + bandH))
+        }
+        val band = fallbackLines.first()
+        val len = st.sentence.length.coerceAtLeast(1)
+        val charW = (band.width() / len.toFloat()).coerceAtLeast(2f)
+        val chars = List(st.sentence.length) { idx ->
+            if (st.sentence[idx].isWhitespace()) null
+            else {
+                val cl = band.left + charW * idx
+                val cr = (cl + charW).coerceAtMost(band.right)
+                RectF(cl, band.top, cr, band.bottom)
             }
         }
-
-        // 3) Smooth vertical reading band proportional to sentence progress across the page
-        val total = st.totalSentences.coerceAtLeast(1)
-        val frac = (st.sentenceIndex.toFloat() / total.toFloat()).coerceIn(0f, 0.94f)
-        val marginX = page.width * 0.08f
-        val topMargin = page.height * 0.09f
-        val usableH = (page.height * 0.80f).coerceAtLeast(120f)
-        val bandH = (usableH / total.coerceIn(6, 22)).coerceIn(28f, 52f)
-        val y = topMargin + frac * (usableH - bandH).coerceAtLeast(0f)
-        val fallback = listOf(RectF(marginX, y, page.width - marginX, y + bandH))
-        readCachedKey = key
-        readCachedRects = fallback
-        return fallback
+        return ReadAloudLetterTrack(charRects = chars, lineRects = fallbackLines).also {
+            readCachedKey = key
+            readCachedTrack = it
+        }
     }
 
     private fun drawReadAloudHighlight(canvas: Canvas, pageIndex: Int, page: Page, nowMs: Long) {
         val st = owner.readAloudState
         if (!st.active || st.pageIndex != pageIndex) return
-        val targets = resolveReadAloudLineRects(pageIndex, page, st)
-        if (targets.isEmpty()) return
+        val track = resolveReadAloudTrack(pageIndex, page, st) ?: return
+        val lineRects = track.lineRects
+        if (lineRects.isEmpty()) return
 
-        val primary = RectF(targets.first()).apply { inset(-6f, -4f) }
-        val existingAnim = if (readAnimPage == pageIndex) readAnimRect else null
-        val currentAnim = existingAnim ?: RectF(primary).also {
-            readAnimRect = it
-            readAnimPage = pageIndex
+        val noAnim = owner.settings.animationsRemoved()
+        val sentence = st.sentence
+        val sentenceLen = sentence.length.coerceAtLeast(1)
+        val s = st.wordStart.coerceIn(0, sentenceLen)
+        val e = st.wordEnd.coerceIn(s, sentenceLen)
+
+        val wordKey = "$pageIndex:${st.sentenceIndex}:$s:$e:${st.wordStartedAtMs}"
+        if (wordKey != lastReadWordKey) {
+            lastReadWordKey = wordKey
+            readWordChangeAtMs = nowMs
         }
 
-        // Smooth glide animation from previous line to current line
-        val lerp = 0.24f
-        currentAnim.left += (primary.left - currentAnim.left) * lerp
-        currentAnim.top += (primary.top - currentAnim.top) * lerp
-        currentAnim.right += (primary.right - currentAnim.right) * lerp
-        currentAnim.bottom += (primary.bottom - currentAnim.bottom) * lerp
-
-        val pulse = if (st.isPlaying) (0.78f + 0.22f * kotlin.math.sin(nowMs / 240.0).toFloat()) else 0.72f
-        val cornerR = (currentAnim.height() * 0.26f).coerceIn(6f, 14f)
-
-        // Draw any additional wrapped lines of the same sentence softly
-        for (idx in 1 until targets.size) {
-            val extra = RectF(targets[idx]).apply { inset(-5f, -3f) }
-            readLineFillPaint.alpha = (34 * pulse).toInt().coerceIn(20, 56)
-            canvas.drawRoundRect(extra, cornerR, cornerR, readLineFillPaint)
+        val spanLen = (e - s).coerceAtLeast(1)
+        val estWordMs = ((spanLen * 56f + 65f) / st.speed.coerceIn(0.75f, 2.0f)).coerceIn(130f, 880f)
+        val wordElapsed = (nowMs - readWordChangeAtMs).coerceAtLeast(0L).toFloat()
+        val activeCharFloat = when {
+            !st.isPlaying || e <= s -> e.toFloat()
+            noAnim -> e.toFloat()
+            else -> s + (wordElapsed / estWordMs).coerceIn(0f, 1f) * spanLen
         }
+        val activeCharIdx = activeCharFloat.toInt().coerceIn(0, (sentenceLen - 1).coerceAtLeast(0))
+        val focalInRange = st.isPlaying && e > s && activeCharIdx in s until e
 
-        // Primary animated line glow highlight
-        readLineFillPaint.alpha = (46 * pulse).toInt().coerceIn(26, 72)
-        canvas.drawRoundRect(currentAnim, cornerR, cornerR, readLineFillPaint)
+        // Subtle slim baseline guide & narrow left reading rail (no chunky word box)
+        val invScale = 1f / owner.scale.coerceAtLeast(0.4f)
+        val barW = (3.4f * invScale).coerceIn(2.4f, 6f)
+        val guideStroke = (1.6f * invScale).coerceIn(1.2f, 3.2f)
+        val underlineStroke = (2.6f * invScale).coerceIn(1.8f, 4.8f)
 
-        // Active word sweep pill interpolated across the active line
-        val sentenceLen = st.sentence.length.coerceAtLeast(1)
-        val startFrac = (st.wordStart.toFloat() / sentenceLen).coerceIn(0f, 0.92f)
-        val endFrac = (st.wordEnd.toFloat() / sentenceLen).coerceIn((startFrac + 0.08f).coerceAtMost(1f), 1f)
-        val lineW = currentAnim.width().coerceAtLeast(24f)
-        val wordLeft = currentAnim.left + lineW * startFrac
-        val wordRight = (currentAnim.left + lineW * endFrac).coerceAtLeast(wordLeft + 22f).coerceAtMost(currentAnim.right)
-        readWordSweepPaint.alpha = (84 * pulse).toInt().coerceIn(48, 120)
+        val primaryLine = lineRects.first()
+        readLineBarPaint.alpha = 215
         canvas.drawRoundRect(
-            wordLeft,
-            currentAnim.top + 1.5f,
-            wordRight,
-            currentAnim.bottom - 1.5f,
-            cornerR * 0.8f,
-            cornerR * 0.8f,
-            readWordSweepPaint,
-        )
-
-        // Crisp glowing underline directly beneath the spoken word
-        readUnderlinePaint.strokeWidth = (3.0f / owner.scale.coerceAtLeast(0.4f)).coerceIn(2.2f, 5.5f)
-        readUnderlinePaint.alpha = (210 * pulse).toInt().coerceIn(130, 240)
-        canvas.drawLine(wordLeft + 2f, currentAnim.bottom + 1.5f, wordRight - 2f, currentAnim.bottom + 1.5f, readUnderlinePaint)
-
-        // Left active reading rail indicator
-        val barW = (4.5f / owner.scale.coerceAtLeast(0.4f)).coerceIn(3.5f, 7.5f)
-        readLineBarPaint.alpha = (230 * pulse).toInt().coerceIn(150, 255)
-        canvas.drawRoundRect(
-            currentAnim.left - barW - 3f,
-            currentAnim.top + 2f,
-            currentAnim.left - 3f,
-            currentAnim.bottom - 2f,
-            barW / 2f,
-            barW / 2f,
+            primaryLine.left - barW - 4f,
+            primaryLine.top + 2f,
+            primaryLine.left - 4f,
+            primaryLine.bottom - 2f,
+            barW * 0.5f,
+            barW * 0.5f,
             readLineBarPaint,
         )
 
-        val stillMoving = kotlin.math.abs(primary.top - currentAnim.top) > 0.6f ||
-            kotlin.math.abs(primary.left - currentAnim.left) > 0.6f ||
-            kotlin.math.abs(primary.bottom - currentAnim.bottom) > 0.6f
-        if (st.isPlaying || stillMoving) {
+        readGuidePaint.strokeWidth = guideStroke
+        for (lr in lineRects) {
+            val y = lr.bottom + 1.5f
+            canvas.drawLine(lr.left, y, lr.right, y, readGuidePaint)
+        }
+
+        val limit = (if (focalInRange) activeCharIdx + 1 else e).coerceIn(0, sentenceLen)
+        val charRects = track.charRects
+        readUnderlinePaint.strokeWidth = underlineStroke
+
+        for (ci in 0 until limit) {
+            val cr = charRects.getOrNull(ci) ?: continue
+            if (cr.width() <= 0.5f || cr.height() <= 0.5f) continue
+            val isActiveLetter = focalInRange && ci == activeCharIdx
+            val inCurrentWord = ci in s until e
+
+            if (isActiveLetter) {
+                readLetterScratch.set(cr)
+                readLetterScratch.inset(-1.6f, -2.0f)
+                val crRad = (minOf(readLetterScratch.width(), readLetterScratch.height()) * 0.25f).coerceIn(2f, 6f)
+                readCharActivePaint.alpha = 84
+                canvas.drawRoundRect(readLetterScratch, crRad, crRad, readCharActivePaint)
+
+                readUnderlinePaint.alpha = 245
+                val uy = cr.bottom + 1.5f
+                canvas.drawLine(cr.left, uy, cr.right, uy, readUnderlinePaint)
+
+                readFocalDotPaint.alpha = 245
+                canvas.drawCircle(cr.centerX(), uy + underlineStroke * 1.45f, (2.2f * invScale).coerceIn(1.6f, 4.0f), readFocalDotPaint)
+            } else {
+                readLetterScratch.set(cr)
+                readLetterScratch.inset(-0.6f, -0.5f)
+                readCharSpokenPaint.alpha = if (inCurrentWord) 40 else 22
+                val crRad = (minOf(readLetterScratch.width(), readLetterScratch.height()) * 0.2f).coerceIn(1.5f, 4f)
+                canvas.drawRoundRect(readLetterScratch, crRad, crRad, readCharSpokenPaint)
+
+                readUnderlinePaint.alpha = if (inCurrentWord) 185 else 95
+                val uy = cr.bottom + 1.5f
+                canvas.drawLine(cr.left, uy, cr.right, uy, readUnderlinePaint)
+            }
+        }
+
+        if (st.isPlaying && !noAnim) {
             postInvalidateOnAnimation()
         }
     }
@@ -1248,6 +1256,10 @@ internal class NoteCanvasDocLayer(
                 canvas.drawRoundRect(a[0] - 1.0f * density, a[1] - h, a[0] + w + 1.0f * density, a[1] + h, h, h, linkGlyph)
                 canvas.restore()
             }
+        }
+        if (owner.settings.animationsRemoved()) {
+            owner.linkFlash = null
+            return
         }
         val f = owner.linkFlash ?: return
         val age = SystemClock.uptimeMillis() - owner.linkFlashAt
@@ -1350,49 +1362,17 @@ internal class NoteCanvasDocLayer(
                 }
                 buildSmoothContourPath(mapped, outlinePath, closeLoop = true)
                 outlinePath.computeBounds(lassoBounds, true)
-                val sweepRot = Matrix().apply { setRotate(antsPhase * 8f, lassoBounds.centerX(), lassoBounds.centerY()) }
-                val selAuraGrad = android.graphics.SweepGradient(
-                    lassoBounds.centerX(),
-                    lassoBounds.centerY(),
-                    intArrayOf(0x36000000, 0x3627272A, 0x3652525B, 0x3618181B, 0x36000000),
-                    null,
-                ).apply { setLocalMatrix(sweepRot) }
-                val selCoreGrad = android.graphics.SweepGradient(
-                    lassoBounds.centerX(),
-                    lassoBounds.centerY(),
-                    intArrayOf(0xFF000000.toInt(), 0xFF27272A.toInt(), 0xFF52525B.toInt(), 0xFF18181B.toInt(), 0xFF000000.toInt()),
-                    null,
-                ).apply { setLocalMatrix(sweepRot) }
+                lassoFill.color = 0x103D6CF4
                 canvas.drawPath(outlinePath, lassoFill)
-                lassoAuraPaint.shader = selAuraGrad
-                canvas.drawPath(outlinePath, lassoAuraPaint)
-                lassoCoreGlowPaint.shader = selCoreGrad
-                canvas.drawPath(outlinePath, lassoCoreGlowPaint)
                 drawDashedLasso(canvas, outlinePath)
-                postInvalidateOnAnimation()
             } else {
                 val bounds = owner.selectionPageBounds() ?: return
                 owner.pageMatrix(owner.selectionPage, m).mapRect(bounds)
                 outlinePath.reset()
                 outlinePath.addRoundRect(bounds, 12f * density, 12f * density, Path.Direction.CW)
-                val sweepRot = Matrix().apply { setRotate(antsPhase * 8f, bounds.centerX(), bounds.centerY()) }
-                lassoAuraPaint.shader = android.graphics.SweepGradient(
-                    bounds.centerX(),
-                    bounds.centerY(),
-                    intArrayOf(0x36000000, 0x3627272A, 0x3652525B, 0x3618181B, 0x36000000),
-                    null,
-                ).apply { setLocalMatrix(sweepRot) }
-                lassoCoreGlowPaint.shader = android.graphics.SweepGradient(
-                    bounds.centerX(),
-                    bounds.centerY(),
-                    intArrayOf(0xFF000000.toInt(), 0xFF27272A.toInt(), 0xFF52525B.toInt(), 0xFF18181B.toInt(), 0xFF000000.toInt()),
-                    null,
-                ).apply { setLocalMatrix(sweepRot) }
+                lassoFill.color = 0x103D6CF4
                 canvas.drawPath(outlinePath, lassoFill)
-                canvas.drawPath(outlinePath, lassoAuraPaint)
-                canvas.drawPath(outlinePath, lassoCoreGlowPaint)
                 drawDashedLasso(canvas, outlinePath)
-                postInvalidateOnAnimation()
             }
         }
         val selItems = owner.pages.getOrNull(owner.selectionPage)?.items?.filter { it.id in owner.selection }.orEmpty()
@@ -1431,7 +1411,7 @@ internal class NoteCanvasDocLayer(
         val rad = 7f * density
         if (antsPhase != cachedLassoPhase || cachedLassoDash == null) {
             cachedLassoPhase = antsPhase
-            cachedLassoDash = DashPathEffect(floatArrayOf(9f * density, 6f * density), antsPhase)
+            cachedLassoDash = DashPathEffect(floatArrayOf(10f * density, 6f * density), antsPhase)
         }
         selHaloPaint.pathEffect = cachedLassoDash
         selPaint.pathEffect = cachedLassoDash
@@ -1534,10 +1514,9 @@ internal class NoteCanvasDocLayer(
         canvas.drawText(label, x + pad, baseline, transformLabelText)
     }
     private fun drawDashedLasso(canvas: Canvas, path: Path) {
-        // Keep the entire contour dashed, including circle-to-lasso conversion.
         if (antsPhase != cachedLassoPhase || cachedLassoDash == null) {
             cachedLassoPhase = antsPhase
-            cachedLassoDash = DashPathEffect(floatArrayOf(9f * density, 6f * density), antsPhase)
+            cachedLassoDash = DashPathEffect(floatArrayOf(10f * density, 6f * density), antsPhase)
         }
         lassoHaloPaint.pathEffect = cachedLassoDash
         lassoPaint.pathEffect = cachedLassoDash
@@ -1546,41 +1525,18 @@ internal class NoteCanvasDocLayer(
     }
     private val lassoAuraPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 8.5f * owner.density
+        strokeWidth = 6.0f * owner.density
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
-    }
-    private val lassoCoreGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 3.2f * owner.density
-        strokeCap = Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
+        color = 0x263D6CF4
     }
     private val lassoBounds = RectF()
     private fun drawLasso(canvas: Canvas, pts: List<Pt>) {
         if (pts.size < 2) return
         buildSmoothContourPath(pts, tmpPath, closeLoop = false)
-        tmpPath.computeBounds(lassoBounds, true)
-        val cx = lassoBounds.centerX()
-        val cy = lassoBounds.centerY()
-        val grad = android.graphics.SweepGradient(
-            cx,
-            cy,
-            intArrayOf(0xFF000000.toInt(), 0xFF27272A.toInt(), 0xFF52525B.toInt(), 0xFF18181B.toInt(), 0xFF000000.toInt()),
-            null,
-        )
-        val softGrad = android.graphics.SweepGradient(
-            cx,
-            cy,
-            intArrayOf(0x36000000, 0x3627272A, 0x3652525B, 0x3618181B, 0x36000000),
-            null,
-        )
-        lassoFill.color = 0x12000000
+        lassoFill.color = 0x103D6CF4
         canvas.drawPath(tmpPath, lassoFill)
-        lassoAuraPaint.shader = softGrad
         canvas.drawPath(tmpPath, lassoAuraPaint)
-        lassoCoreGlowPaint.shader = grad
-        canvas.drawPath(tmpPath, lassoCoreGlowPaint)
         drawDashedLasso(canvas, tmpPath)
     }
 

@@ -119,6 +119,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -1010,9 +1011,10 @@ fun BookReaderScreen(
             try {
                 turnProgress.snapTo(start)
                 settling = true
-                if (!reduceMotion && flipStyle != BookFlipStyle.INSTANT) {
+                if (flipStyle != BookFlipStyle.INSTANT) {
                     val end = if (commit) 1f else 0f
-                    val duration = (flipSpeed.durationMs * abs(end - start)).roundToInt().coerceAtLeast(1)
+                    val baseDur = if (reduceMotion) minOf(flipSpeed.durationMs, 170) else flipSpeed.durationMs
+                    val duration = (baseDur * abs(end - start)).roundToInt().coerceAtLeast(1)
                     turnProgress.animateTo(end, tween(duration, easing = if (start == 0f) FastOutSlowInEasing else androidx.compose.animation.core.LinearOutSlowInEasing))
                 }
                 if (commit && currentPage == origin) currentPage = destination
@@ -1425,9 +1427,14 @@ fun BookReaderScreen(
                 )
             } else {
                 val p = if (settling) turnProgress.value else dragProgress
+                val effectiveFlipStyle = if (reduceMotion && flipStyle != BookFlipStyle.INSTANT) {
+                    BookFlipStyle.CRISP_SLIDE
+                } else {
+                    flipStyle
+                }
                 BookCurlStage(
                     theme = theme,
-                    flipStyle = flipStyle,
+                    flipStyle = effectiveFlipStyle,
                     spread = effectiveSpread,
                     title = bookTitle,
                     totalPages = totalPages,
@@ -1438,7 +1445,7 @@ fun BookReaderScreen(
                     nextLeftBmp = nextLeftBmp,
                     nextRightBmp = nextRightBmp,
                     turnDir = turnDir,
-                    curlProgress = if (reduceMotion || flipStyle == BookFlipStyle.INSTANT) 0f else p,
+                    curlProgress = if (effectiveFlipStyle == BookFlipStyle.INSTANT) 0f else p,
                     curlTouchY = curlTouchY,
                     colorFilter = colorFilter,
                     shimmer = shimmer,
@@ -2065,12 +2072,25 @@ private fun BookReadAloudStageHighlight(
     val st by com.pronotes.app.audio.ReadAloudEngine.state.collectAsStateWithLifecycle()
     if (!st.isActive || page == null) return
 
-    val lineRect = remember(page, textIndex, st.currentSentence, st.sentenceIndex, st.totalSentences) {
-        val pdfRects = if (page.pdfPage >= 0 && textIndex != null) {
-            textIndex.sentenceLineRects(page.pdfPage, st.currentSentence)
-        } else emptyList()
-        if (pdfRects.isNotEmpty()) {
-            pdfRects.first()
+    val reduceMotion = com.pronotes.app.ui.LocalReduceMotion.current
+    var tickMs by remember { mutableLongStateOf(android.os.SystemClock.uptimeMillis()) }
+    LaunchedEffect(st.isActive, st.isPlaying, st.sentenceIndex, st.wordStart, st.wordEnd, st.wordStartedAtMs, reduceMotion) {
+        if (!st.isActive || !st.isPlaying || reduceMotion) {
+            tickMs = android.os.SystemClock.uptimeMillis()
+            return@LaunchedEffect
+        }
+        while (true) {
+            tickMs = android.os.SystemClock.uptimeMillis()
+            kotlinx.coroutines.delay(24L)
+        }
+    }
+
+    val track = remember(page, textIndex, st.currentSentence, st.sentenceIndex, st.totalSentences) {
+        val pdfTrack = if (page.pdfPage >= 0 && textIndex != null) {
+            textIndex.sentenceLetterTrack(page.pdfPage, st.currentSentence)
+        } else null
+        if (pdfTrack != null && pdfTrack.lineRects.isNotEmpty()) {
+            pdfTrack
         } else {
             val total = st.totalSentences.coerceAtLeast(1)
             val frac = (st.sentenceIndex.toFloat() / total.toFloat()).coerceIn(0f, 0.94f)
@@ -2079,49 +2099,31 @@ private fun BookReadAloudStageHighlight(
             val usableH = (page.height * 0.80f).coerceAtLeast(120f)
             val bandH = (usableH / total.coerceIn(6, 22)).coerceIn(28f, 48f)
             val y = topMargin + frac * (usableH - bandH).coerceAtLeast(0f)
-            android.graphics.RectF(marginX, y, page.width - marginX, y + bandH)
+            val band = android.graphics.RectF(marginX, y, page.width - marginX, y + bandH)
+            val len = st.currentSentence.length.coerceAtLeast(1)
+            val cw = (band.width() / len.toFloat()).coerceAtLeast(2f)
+            val chars = List(st.currentSentence.length) { i ->
+                if (st.currentSentence[i].isWhitespace()) null
+                else android.graphics.RectF(band.left + cw * i, band.top, (band.left + cw * (i + 1)).coerceAtMost(band.right), band.bottom)
+            }
+            com.pronotes.app.editor.ReadAloudLetterTrack(charRects = chars, lineRects = listOf(band))
         }
     }
 
     val pw = page.width.coerceAtLeast(1f)
     val ph = page.height.coerceAtLeast(1f)
-    val targetTopFrac = (lineRect.top / ph).coerceIn(0.04f, 0.92f)
-    val targetBottomFrac = (lineRect.bottom / ph).coerceIn(targetTopFrac + 0.022f, 0.96f)
-    val targetLeftFrac = (lineRect.left / pw).coerceIn(0.05f, 0.88f)
-    val targetRightFrac = (lineRect.right / pw).coerceIn(targetLeftFrac + 0.08f, 0.95f)
-
-    val animTop by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = targetTopFrac,
-        animationSpec = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.82f, stiffness = 420f),
-        label = "bookReadTop",
-    )
-    val animBottom by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = targetBottomFrac,
-        animationSpec = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.82f, stiffness = 420f),
-        label = "bookReadBottom",
-    )
-    val animLeft by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = targetLeftFrac,
-        animationSpec = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.84f, stiffness = 420f),
-        label = "bookReadLeft",
-    )
-    val animRight by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = targetRightFrac,
-        animationSpec = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.84f, stiffness = 420f),
-        label = "bookReadRight",
-    )
-
-    val sentenceLen = st.currentSentence.length.coerceAtLeast(1)
-    val wordStartFrac by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = (st.wordStart.toFloat() / sentenceLen).coerceIn(0f, 0.92f),
-        animationSpec = tween(110, easing = FastOutSlowInEasing),
-        label = "bookWordStart",
-    )
-    val wordEndFrac by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = (st.wordEnd.toFloat() / sentenceLen).coerceIn((st.wordStart.toFloat() / sentenceLen + 0.08f).coerceAtMost(1f), 1f),
-        animationSpec = tween(110, easing = FastOutSlowInEasing),
-        label = "bookWordEnd",
-    )
+    val sentence = st.currentSentence
+    val sentenceLen = sentence.length.coerceAtLeast(1)
+    val s = st.wordStart.coerceIn(0, sentenceLen)
+    val e = st.wordEnd.coerceIn(s, sentenceLen)
+    val spanLen = (e - s).coerceAtLeast(1)
+    val estMs = ((spanLen * 56f + 65f) / st.speed.coerceIn(0.75f, 2.0f)).coerceIn(130f, 880f)
+    val elapsed = (tickMs - st.wordStartedAtMs).coerceAtLeast(0L).toFloat()
+    val activeLetter = when {
+        !st.isPlaying || e <= s || reduceMotion -> e
+        else -> (s + ((elapsed / estMs).coerceIn(0f, 1f) * spanLen).toInt()).coerceIn(s, e - 1)
+    }
+    val focalInRange = st.isPlaying && e > s && activeLetter in s until e
 
     androidx.compose.foundation.Canvas(modifier = modifier) {
         val sheetW = if (spread) size.width * 0.48f else size.width * 0.92f
@@ -2129,46 +2131,79 @@ private fun BookReadAloudStageHighlight(
         val sheetLeft = if (spread) size.width * 0.02f else (size.width - sheetW) * 0.5f
         val sheetTop = (size.height - sheetH) * 0.5f
 
-        val l = sheetLeft + sheetW * animLeft
-        val r = (sheetLeft + sheetW * animRight).coerceAtLeast(l + 32.dp.toPx())
-        val t = sheetTop + sheetH * animTop
-        val b = (sheetTop + sheetH * animBottom).coerceAtLeast(t + 18.dp.toPx())
-        val h = b - t
-        val cr = androidx.compose.ui.geometry.CornerRadius((h * 0.28f).coerceIn(6.dp.toPx(), 12.dp.toPx()))
+        val lines = track.lineRects
+        if (lines.isNotEmpty()) {
+            val first = lines.first()
+            val fl = sheetLeft + sheetW * (first.left / pw).coerceIn(0.03f, 0.92f)
+            val ft = sheetTop + sheetH * (first.top / ph).coerceIn(0.03f, 0.94f)
+            val fb = (sheetTop + sheetH * (first.bottom / ph).coerceIn(0.04f, 0.97f)).coerceAtLeast(ft + 12.dp.toPx())
+            // Slim vertical rail + delicate baseline guide
+            drawRoundRect(
+                color = Color(0xFF3B82F6).copy(alpha = 0.85f),
+                topLeft = Offset(fl - 7.dp.toPx(), ft),
+                size = androidx.compose.ui.geometry.Size(2.8.dp.toPx(), fb - ft),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.5.dp.toPx()),
+            )
+            for (lr in lines) {
+                val l = sheetLeft + sheetW * (lr.left / pw).coerceIn(0.03f, 0.92f)
+                val r = (sheetLeft + sheetW * (lr.right / pw).coerceIn(0.05f, 0.97f)).coerceAtLeast(l + 16.dp.toPx())
+                val b = sheetTop + sheetH * (lr.bottom / ph).coerceIn(0.04f, 0.97f)
+                drawLine(
+                    color = Color(0xFF3B82F6).copy(alpha = 0.16f),
+                    start = Offset(l, b + 1.dp.toPx()),
+                    end = Offset(r, b + 1.dp.toPx()),
+                    strokeWidth = 1.4.dp.toPx(),
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                )
+            }
+        }
 
-        // Line highlight pill
-        drawRoundRect(
-            color = Color(0xFF3B82F6).copy(alpha = 0.22f),
-            topLeft = Offset(l - 4.dp.toPx(), t - 2.dp.toPx()),
-            size = androidx.compose.ui.geometry.Size((r - l) + 8.dp.toPx(), h + 4.dp.toPx()),
-            cornerRadius = cr,
-        )
+        val limit = (if (focalInRange) activeLetter + 1 else e).coerceIn(0, sentenceLen)
+        val padPx = 1.dp.toPx()
+        for (ci in 0 until limit) {
+            val rect = track.charRects.getOrNull(ci) ?: continue
+            val cl = sheetLeft + sheetW * (rect.left / pw).coerceIn(0.03f, 0.97f)
+            val cr = (sheetLeft + sheetW * (rect.right / pw).coerceIn(0.03f, 0.98f)).coerceAtLeast(cl + 2.dp.toPx())
+            val ct = sheetTop + sheetH * (rect.top / ph).coerceIn(0.03f, 0.96f)
+            val cb = (sheetTop + sheetH * (rect.bottom / ph).coerceIn(0.04f, 0.98f)).coerceAtLeast(ct + 10.dp.toPx())
+            val isFocal = focalInRange && ci == activeLetter
+            val inWord = ci in s until e
 
-        // Active spoken word sweep pill + underline
-        val lineW = (r - l).coerceAtLeast(24.dp.toPx())
-        val wl = l + lineW * wordStartFrac
-        val wr = (l + lineW * wordEndFrac).coerceAtLeast(wl + 18.dp.toPx()).coerceAtMost(r)
-        drawRoundRect(
-            color = Color(0xFF60A5FA).copy(alpha = 0.36f),
-            topLeft = Offset(wl, t),
-            size = androidx.compose.ui.geometry.Size(wr - wl, h),
-            cornerRadius = cr,
-        )
-        drawLine(
-            color = Color(0xFF2563EB).copy(alpha = 0.85f),
-            start = Offset(wl + 2.dp.toPx(), b + 1.5.dp.toPx()),
-            end = Offset(wr - 2.dp.toPx(), b + 1.5.dp.toPx()),
-            strokeWidth = 2.6.dp.toPx(),
-            cap = androidx.compose.ui.graphics.StrokeCap.Round,
-        )
-
-        // Left active reading rail indicator
-        drawRoundRect(
-            color = Color(0xFF3B82F6).copy(alpha = 0.92f),
-            topLeft = Offset(l - 9.dp.toPx(), t),
-            size = androidx.compose.ui.geometry.Size(3.5.dp.toPx(), h),
-            cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()),
-        )
+            if (isFocal) {
+                drawRoundRect(
+                    color = Color(0xFF3B82F6).copy(alpha = 0.30f),
+                    topLeft = Offset(cl - padPx, ct - padPx),
+                    size = androidx.compose.ui.geometry.Size((cr - cl) + padPx * 2f, (cb - ct) + padPx * 2f),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()),
+                )
+                drawLine(
+                    color = Color(0xFF2563EB).copy(alpha = 0.95f),
+                    start = Offset(cl, cb + 1.2.dp.toPx()),
+                    end = Offset(cr, cb + 1.2.dp.toPx()),
+                    strokeWidth = 2.4.dp.toPx(),
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                )
+                drawCircle(
+                    color = Color(0xFF2563EB).copy(alpha = 0.95f),
+                    radius = 2.dp.toPx(),
+                    center = Offset((cl + cr) * 0.5f, cb + 4.5.dp.toPx()),
+                )
+            } else {
+                drawRoundRect(
+                    color = Color(0xFF3B82F6).copy(alpha = if (inWord) 0.14f else 0.08f),
+                    topLeft = Offset(cl, ct),
+                    size = androidx.compose.ui.geometry.Size(cr - cl, cb - ct),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()),
+                )
+                drawLine(
+                    color = Color(0xFF2563EB).copy(alpha = if (inWord) 0.72f else 0.35f),
+                    start = Offset(cl, cb + 1.2.dp.toPx()),
+                    end = Offset(cr, cb + 1.2.dp.toPx()),
+                    strokeWidth = 2.0.dp.toPx(),
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                )
+            }
+        }
     }
 }
 

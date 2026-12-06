@@ -17,6 +17,22 @@ import androidx.compose.ui.layout.layout
  * Alpha fade thresholds are derived dynamically from the exact recycle distance at each edge so
  * cards always fade smoothly to 0f before the lazy container recycles them (zero pop-out).
  */
+private fun findListItem(list: List<androidx.compose.foundation.lazy.LazyListItemInfo>, key: Any): androidx.compose.foundation.lazy.LazyListItemInfo? {
+    for (i in 0 until list.size) {
+        val item = list[i]
+        if (item.key == key) return item
+    }
+    return null
+}
+
+private fun findGridItem(list: List<androidx.compose.foundation.lazy.grid.LazyGridItemInfo>, key: Any): androidx.compose.foundation.lazy.grid.LazyGridItemInfo? {
+    for (i in 0 until list.size) {
+        val item = list[i]
+        if (item.key == key) return item
+    }
+    return null
+}
+
 fun Modifier.verticalLazyStackCard(
     listState: LazyListState,
     itemKey: Any,
@@ -33,7 +49,7 @@ fun Modifier.verticalLazyStackCard(
             val placeable = measurable.measure(constraints)
             layout(placeable.width, placeable.height) {
                 val info = listState.layoutInfo
-                val itemInfo = info.visibleItemsInfo.firstOrNull { it.key == itemKey }
+                val itemInfo = findListItem(info.visibleItemsInfo, itemKey)
                 var dynamicZ = 100f
                 if (itemInfo != null) {
                     val itemY = itemInfo.offset.toFloat()
@@ -53,7 +69,7 @@ fun Modifier.verticalLazyStackCard(
         }
         .graphicsLayer {
             val info = listState.layoutInfo
-            val itemInfo = info.visibleItemsInfo.firstOrNull { it.key == itemKey } ?: return@graphicsLayer
+            val itemInfo = findListItem(info.visibleItemsInfo, itemKey) ?: return@graphicsLayer
             val itemY = itemInfo.offset.toFloat()
             val itemH = itemInfo.size.toFloat().coerceAtLeast(1f)
             val step = (itemH + itemGapPx).coerceAtLeast(1f)
@@ -112,7 +128,7 @@ fun Modifier.horizontalLazyStackCard(
             val placeable = measurable.measure(constraints)
             layout(placeable.width, placeable.height) {
                 val info = listState.layoutInfo
-                val itemInfo = info.visibleItemsInfo.firstOrNull { it.key == itemKey }
+                val itemInfo = findListItem(info.visibleItemsInfo, itemKey)
                 var dynamicZ = 100f
                 if (itemInfo != null) {
                     val itemX = itemInfo.offset.toFloat()
@@ -132,7 +148,7 @@ fun Modifier.horizontalLazyStackCard(
         }
         .graphicsLayer {
             val info = listState.layoutInfo
-            val itemInfo = info.visibleItemsInfo.firstOrNull { it.key == itemKey } ?: return@graphicsLayer
+            val itemInfo = findListItem(info.visibleItemsInfo, itemKey) ?: return@graphicsLayer
             val itemX = itemInfo.offset.toFloat()
             val itemW = itemInfo.size.toFloat().coerceAtLeast(1f)
             val step = (itemW + itemGapPx).coerceAtLeast(1f)
@@ -182,7 +198,7 @@ fun Modifier.gridEdgeDepthCard(
     if (!enabled) return this
     return graphicsLayer {
         val info = gridState.layoutInfo
-        val itemInfo = info.visibleItemsInfo.firstOrNull { it.key == itemKey } ?: return@graphicsLayer
+        val itemInfo = findGridItem(info.visibleItemsInfo, itemKey) ?: return@graphicsLayer
         val itemY = itemInfo.offset.y.toFloat()
         val itemH = itemInfo.size.height.toFloat().coerceAtLeast(1f)
         val bottomEdge = info.viewportEndOffset.toFloat() - bottomInsetPx
@@ -226,7 +242,7 @@ fun Modifier.bottomOnlyDropdownStack(
             val placeable = measurable.measure(constraints)
             layout(placeable.width, placeable.height) {
                 val info = listState.layoutInfo
-                val itemInfo = info.visibleItemsInfo.firstOrNull { it.key == itemKey }
+                val itemInfo = findListItem(info.visibleItemsInfo, itemKey)
                 var dynamicZ = 100f
                 if (itemInfo != null) {
                     val itemY = itemInfo.offset.toFloat()
@@ -243,7 +259,7 @@ fun Modifier.bottomOnlyDropdownStack(
         }
         .graphicsLayer {
             val info = listState.layoutInfo
-            val itemInfo = info.visibleItemsInfo.firstOrNull { it.key == itemKey } ?: return@graphicsLayer
+            val itemInfo = findListItem(info.visibleItemsInfo, itemKey) ?: return@graphicsLayer
             val itemY = itemInfo.offset.toFloat()
             val itemH = itemInfo.size.toFloat().coerceAtLeast(1f)
             val step = (itemH + itemGapPx).coerceAtLeast(1f)

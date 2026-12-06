@@ -91,21 +91,25 @@ class DragController {
 
 val LocalDragController = compositionLocalOf<DragController?> { null }
 
-private class OriginHolder(var value: Offset = Offset.Zero)
+private class OriginHolder(var coords: androidx.compose.ui.layout.LayoutCoordinates? = null)
 
 /** Long-press to pick this item up. */
 @Composable
 fun Modifier.libraryDragSource(payload: String, label: String = ""): Modifier {
     val ctrl = LocalDragController.current ?: return this
-    // Plain holder avoids recomposing every visible tile on every scroll frame when onGloballyPositioned fires.
+    // Plain holder avoids per-scroll-frame matrix traversal until drag-and-drop actually starts.
     val origin = remember { OriginHolder() }
     val lbl by rememberUpdatedState(label)
     return this
-        .onGloballyPositioned { origin.value = it.positionInRoot() }
+        .onGloballyPositioned { origin.coords = it }
         .pointerInput(payload) {
             var current = Offset.Zero
             detectDragGesturesAfterLongPress(
-                onDragStart = { local -> current = origin.value + local; ctrl.start(payload, lbl, current) },
+                onDragStart = { local ->
+                    val rootOrigin = origin.coords?.takeIf { it.isAttached }?.positionInRoot() ?: Offset.Zero
+                    current = rootOrigin + local
+                    ctrl.start(payload, lbl, current)
+                },
                 onDrag = { change, amount -> change.consume(); current += amount; ctrl.move(current) },
                 onDragEnd = { ctrl.end() },
                 onDragCancel = { ctrl.cancel() },

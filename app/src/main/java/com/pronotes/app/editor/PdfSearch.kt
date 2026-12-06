@@ -114,6 +114,55 @@ class PdfTextIndex private constructor(private val pages: Map<Int, PageText>) {
         return emptyList()
     }
 
+    /** Finds exact per-character and line bounding rectangles on [pdfPage] matching a Read Aloud [sentence]. */
+    fun sentenceLetterTrack(pdfPage: Int, sentence: String): ReadAloudLetterTrack? {
+        val pt = pages[pdfPage] ?: return null
+        val rawQuery = foldSearchString(sentence.trim()).first.trim()
+        if (rawQuery.length < 2) return null
+        val (folded, idxMap) = foldSearchString(pt.text)
+        if (folded.isEmpty()) return null
+
+        val words = rawQuery.split(' ').filter { it.isNotEmpty() }
+        val probes = ArrayList<String>(4)
+        probes += rawQuery
+        if (words.size > 7) probes += words.take(7).joinToString(" ")
+        if (words.size > 4) probes += words.take(4).joinToString(" ")
+        if (words.size > 2) probes += words.take(2).joinToString(" ")
+
+        for (probe in probes) {
+            if (probe.length < 3) continue
+            val at = folded.indexOf(probe)
+            if (at >= 0) {
+                val endIdx = (at + rawQuery.length - 1).coerceAtMost(folded.lastIndex)
+                val origStart = idxMap[at.coerceIn(0, idxMap.lastIndex)]
+                val origEnd = (idxMap[endIdx.coerceIn(0, idxMap.lastIndex)] + 1).coerceAtMost(pt.boxes.size)
+                val nonSpaceBoxes = ArrayList<RectF>(origEnd - origStart)
+                for (i in origStart until origEnd) {
+                    val ch = pt.text.getOrNull(i) ?: continue
+                    if (!ch.isWhitespace()) {
+                        pt.boxes.getOrNull(i)?.let { nonSpaceBoxes += RectF(it) }
+                    }
+                }
+                if (nonSpaceBoxes.isEmpty()) continue
+                val lineRects = mergeLine(nonSpaceBoxes)
+                val charRects = ArrayList<RectF?>(sentence.length)
+                var boxCursor = 0
+                val lastBoxIdx = nonSpaceBoxes.lastIndex
+                for (ch in sentence) {
+                    if (ch.isWhitespace()) {
+                        charRects += null
+                    } else {
+                        val b = nonSpaceBoxes[boxCursor.coerceIn(0, lastBoxIdx)]
+                        charRects += RectF(b)
+                        if (boxCursor < lastBoxIdx) boxCursor++
+                    }
+                }
+                return ReadAloudLetterTrack(charRects = charRects, lineRects = lineRects)
+            }
+        }
+        return null
+    }
+
     /** Character under (x, y) in page units, or the nearest one on that line. */
     fun charAt(pdfPage: Int, x: Float, y: Float): Int? {
         val pt = pages[pdfPage] ?: return null

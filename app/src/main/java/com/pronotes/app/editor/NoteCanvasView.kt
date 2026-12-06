@@ -49,7 +49,13 @@ enum class Tool { PEN, CRAYON, HIGHLIGHTER, ERASER, SHAPE, LASSO, MINDMAP, TEXT,
 
 enum class TapeMode { STRAIGHT, RECTANGLE, FREEHAND }
 
-/** Snapshot of active Read Aloud playback pushed to the canvas for on-screen line animation. */
+/** Per-letter page-coordinate rectangles for subtle letter-by-letter Read Aloud highlighting. */
+data class ReadAloudLetterTrack(
+    val charRects: List<RectF?>,
+    val lineRects: List<RectF>,
+)
+
+/** Snapshot of active Read Aloud playback pushed to the canvas for on-screen letter-by-letter animation. */
 data class ReadAloudCanvasState(
     val active: Boolean = false,
     val isPlaying: Boolean = false,
@@ -59,6 +65,8 @@ data class ReadAloudCanvasState(
     val totalSentences: Int = 0,
     val wordStart: Int = 0,
     val wordEnd: Int = 0,
+    val wordStartedAtMs: Long = 0L,
+    val speed: Float = 1.0f,
 )
 
 /** Snapshot of active Audio-Synced Ink Replay pushed to the canvas for highlighting written strokes. */
@@ -93,6 +101,8 @@ interface CanvasHost {
     fun onStickyAutoCollapseOutside(page: Int, x: Float, y: Float) {}
     fun onStickyTogglePin(page: Int, sticky: StickyItem) {}
     fun onStickyFlipPage(page: Int, sticky: StickyItem, delta: Int) {}
+    fun onStickyJumpNote(page: Int, sticky: StickyItem, delta: Int) {}
+    fun stickyNavStatus(stickyId: Long): Pair<Int, Int>? = null
     fun onStickyAddPage(page: Int, sticky: StickyItem) {}
     fun onStickyChecklistToggle(page: Int, sticky: StickyItem, lineIndex: Int) {}
     fun onWebLinkTap(page: Int, x: Float, y: Float, existing: WebLinkItem?) {}
@@ -156,6 +166,8 @@ interface CanvasHost {
     fun onSelectWriteBox(page: Int, boxId: Long?) {}
     /** Returns page-space line rectangles for the currently spoken Read Aloud sentence (e.g. from PDF text index). */
     fun readAloudLineRects(page: Int, sentence: String): List<RectF> = emptyList()
+    /** Returns page-space per-character rectangles + line bounds for letter-by-letter Read Aloud highlight. */
+    fun readAloudLetterTrack(page: Int, sentence: String): ReadAloudLetterTrack? = null
     /** Shows a brief non-blocking hint (e.g. 'Shape not recognised'). */
     fun onHint(message: String) {}
     /** Called when scribble-to-erase removed one or more items so an undo snackbar can appear. */
@@ -566,6 +578,7 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         val oldBaseDocY = if (oldPage != null && origins.size > oldIdx * 2 + 1) oy(oldIdx) + oldPage.extTop else Float.NaN
         val keepSel = selectionPage in newPages.indices && pages.getOrNull(selectionPage)?.id == newPages[selectionPage].id
         pages = newPages
+        hasPdfPages = newPages.any { it.pdfPage >= 0 }
         if (newPages.isNotEmpty()) {
             currentIndex = currentIndex.coerceIn(0, newPages.lastIndex)
             activePage = activePage.coerceIn(0, newPages.lastIndex)
@@ -833,7 +846,7 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         val toS = scale
         val toX = transX
         val toY = transY
-        if (!animate || settings.animationsRemoved()) {
+        if (!animate) {
             stopScrollAnimations()
             updateMatrix()
             return
@@ -846,7 +859,8 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         val distPx = hypot(toX - fromX, toY - fromY)
         val speedBoost = (abs(velocityX) / (2600f * density)).coerceIn(0f, 0.45f)
         val frac = (distPx / width.coerceAtLeast(1).toFloat()).coerceIn(0.22f, 1.15f)
-        val durMs = ((340f + 190f * frac) / (1f + speedBoost * 0.30f)).toLong().coerceIn(320L, 520L)
+        val rawDurMs = ((340f + 190f * frac) / (1f + speedBoost * 0.30f)).toLong().coerceIn(320L, 520L)
+        val durMs = if (settings.animationsRemoved()) minOf(rawDurMs, 210L) else rawDurMs
         if (abs(toS - fromS) < 0.002f && distPx < 1.5f) {
             scale = toS; transX = toX; transY = toY
             updateMatrix()
@@ -885,10 +899,48 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         transY = height / 2f - docCenterY * (scale * ry)
         if (!p.isWhiteboard) clamp()
         val toS = scale; val toX = transX; val toY = transY
-        if (!animate || settings.animationsRemoved()) { updateMatrix(); return }
+        if (!animate) { updateMatrix(); return }
         scale = fromS; transX = fromX; transY = fromY
         zoomAnim = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 320; interpolator = DecelerateInterpolator()
+            duration = if (settings.animationsRemoved()) 200L else 320L
+            interpolator = DecelerateInterpolator()
+            addUpdateListener {
+                val t = it.animatedValue as Float
+                scale = fromS + (toS - fromS) * t
+                transX = fromX + (toX - fromX) * t
+                transY = fromY + (toY - fromY) * t
+                updateMatrix()
+            }
+            start()
+        }
+    }
+
+    /** Pans smoothly to center [rect] on [pageIndex] while preserving a comfortable reading zoom level. */
+    fun focusStickyRect(pageIndex: Int, rect: RectF, animate: Boolean = true) {
+        val p = pages.getOrNull(pageIndex) ?: return
+        if (width == 0 || height == 0 || rect.width() <= 1f || rect.height() <= 1f) return
+        zoomAnim?.cancel()
+        scroller.forceFinished(true)
+        val fromS = scale; val fromX = transX; val fromY = transY
+        val padPx = 42f * density
+        val availW = (width - padPx * 2f).coerceAtLeast(120f)
+        val availH = (height - padPx * 2f).coerceAtLeast(120f)
+        val ry = scaleRatioY(pageIndex)
+        val fitS = fitScale(pageIndex)
+        val maxFitS = min(availW / rect.width(), availH / (rect.height() * ry)).coerceAtLeast(fitS * 0.6f)
+        val comfortableS = scale.coerceIn(fitS * 0.9f, minOf(maxFitS, maxOf(fitS * 1.65f, 1.5f)))
+        val docCenterX = ox(pageIndex) + rect.centerX()
+        val docCenterY = oy(pageIndex) + rect.centerY()
+        scale = comfortableS
+        transX = width / 2f - docCenterX * effScaleX
+        transY = height / 2f - docCenterY * (scale * ry)
+        if (!p.isWhiteboard) clamp()
+        val toS = scale; val toX = transX; val toY = transY
+        if (!animate) { updateMatrix(); return }
+        scale = fromS; transX = fromX; transY = fromY
+        zoomAnim = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = if (settings.animationsRemoved()) 190L else 280L
+            interpolator = DecelerateInterpolator()
             addUpdateListener {
                 val t = it.animatedValue as Float
                 scale = fromS + (toS - fromS) * t
@@ -924,6 +976,7 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         pull = if (!allowPull) 0f else if (vertical) max(0f, restY - transY) else max(0f, restX - transX)
     }
 
+    private var hasPdfPages = false
     private val detailRunnable = Runnable { askForDetailNow() }
 
     var onViewportChanged: (() -> Unit)? = null
@@ -941,9 +994,11 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         layer.invalidate()
         onViewportChanged?.invoke()
         if (selection.isNotEmpty()) reportSelection()
-        // Debounce PDF detail requests so scrolling/flinging never cancels & spawns coroutines every frame.
-        removeCallbacks(detailRunnable)
-        postDelayed(detailRunnable, 150L)
+        if (hasPdfPages) {
+            // Debounce PDF detail requests so scrolling/flinging never cancels & spawns coroutines every frame.
+            removeCallbacks(detailRunnable)
+            postDelayed(detailRunnable, 150L)
+        }
     }
 
     private val detailViewRect = RectF()
@@ -1933,6 +1988,24 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
             if (hitFooterNext != null) {
                 buzz(HapticFeedbackConstants.CLOCK_TICK)
                 host.onStickyFlipPage(activePage, hitFooterNext, 1)
+                mode = Mode.IGNORE
+                return
+            }
+            val hitFooterPrevNote = pageStickies.lastOrNull { s ->
+                !s.collapsed && StickyHitZones.prevNoteHitRect(s.raw)?.contains(wx, wy) == true
+            }
+            if (hitFooterPrevNote != null) {
+                buzz(HapticFeedbackConstants.CLOCK_TICK)
+                host.onStickyJumpNote(activePage, hitFooterPrevNote, -1)
+                mode = Mode.IGNORE
+                return
+            }
+            val hitFooterNextNote = pageStickies.lastOrNull { s ->
+                !s.collapsed && StickyHitZones.nextNoteHitRect(s.raw)?.contains(wx, wy) == true
+            }
+            if (hitFooterNextNote != null) {
+                buzz(HapticFeedbackConstants.CLOCK_TICK)
+                host.onStickyJumpNote(activePage, hitFooterNextNote, 1)
                 mode = Mode.IGNORE
                 return
             }
@@ -3778,15 +3851,9 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         val toS = fitScale(page)
         val toX = (width - p.width * toS) / 2f - ox(page) * toS
         val toY = (height - p.height * toS) / 2f - oy(page) * toS
-        if (settings.animationsRemoved()) {
-            scale = toS
-            transX = toX
-            transY = toY
-            updateMatrix()
-            return
-        }
         zoomAnim = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 280; interpolator = DecelerateInterpolator()
+            duration = if (settings.animationsRemoved()) 180L else 280L
+            interpolator = DecelerateInterpolator()
             addUpdateListener {
                 val t = it.animatedValue as Float
                 scale = fromS + (toS - fromS) * t

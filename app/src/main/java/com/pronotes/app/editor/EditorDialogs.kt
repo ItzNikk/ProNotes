@@ -1599,6 +1599,15 @@ internal fun InlineStickyNoteEditor(
         persistLive(nextPageIdx = pageIdx)
     }
 
+    val noteNav = remember(edit.item.id, vm.pages.size, edit.page) {
+        vm.stickyNavStatus(item.id)
+    }
+
+    fun jumpStickyPopup(delta: Int) {
+        persistLive()
+        vm.jumpToAdjacentSticky(edit.page, item.id, delta, openPopup = true)
+    }
+
     fun insertChecklistItem() {
         val et = editTextRef
         val cur = et?.text?.toString() ?: activeText
@@ -1799,6 +1808,39 @@ internal fun InlineStickyNoteEditor(
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
+                if (noteNav != null) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color.Black.copy(alpha = 0.08f))
+                            .padding(horizontal = 3.dp, vertical = 1.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Filled.ChevronLeft,
+                            contentDescription = "Previous sticky note",
+                            tint = fgColor,
+                            modifier = Modifier
+                                .size(17.dp)
+                                .clickable { jumpStickyPopup(-1) },
+                        )
+                        Text(
+                            "#${noteNav.first}/${noteNav.second}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = fgMuted,
+                            modifier = Modifier.padding(horizontal = 2.dp),
+                        )
+                        Icon(
+                            Icons.Filled.ChevronRight,
+                            contentDescription = "Next sticky note",
+                            tint = fgColor,
+                            modifier = Modifier
+                                .size(17.dp)
+                                .clickable { jumpStickyPopup(1) },
+                        )
+                    }
+                }
                 Icon(
                     if (pinned) Icons.Outlined.Lock else Icons.Outlined.LockOpen,
                     contentDescription = if (pinned) "Unlock sticky" else "Pin open",
@@ -1913,15 +1955,19 @@ internal fun InlineStickyNoteEditor(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
+                    val canStepBack = pageIdx > 0 || noteNav != null
+                    val canStepForward = pageIdx < pagesState.lastIndex || noteNav != null
                     IconButton(
-                        onClick = { switchStickyPage(pageIdx - 1) },
-                        enabled = pageIdx > 0,
+                        onClick = {
+                            if (pageIdx > 0) switchStickyPage(pageIdx - 1) else jumpStickyPopup(-1)
+                        },
+                        enabled = canStepBack,
                         modifier = Modifier.size(26.dp),
                     ) {
                         Icon(
                             Icons.Filled.ChevronLeft,
-                            contentDescription = "Previous sticky page",
-                            tint = if (pageIdx > 0) fgColor else fgMuted.copy(alpha = 0.35f),
+                            contentDescription = if (pageIdx > 0) "Previous sticky page" else "Previous sticky note",
+                            tint = if (canStepBack) fgColor else fgMuted.copy(alpha = 0.35f),
                             modifier = Modifier.size(16.dp),
                         )
                     }
@@ -1932,14 +1978,16 @@ internal fun InlineStickyNoteEditor(
                         color = fgColor,
                     )
                     IconButton(
-                        onClick = { switchStickyPage(pageIdx + 1) },
-                        enabled = pageIdx < pagesState.lastIndex,
+                        onClick = {
+                            if (pageIdx < pagesState.lastIndex) switchStickyPage(pageIdx + 1) else jumpStickyPopup(1)
+                        },
+                        enabled = canStepForward,
                         modifier = Modifier.size(26.dp),
                     ) {
                         Icon(
                             Icons.Filled.ChevronRight,
-                            contentDescription = "Next sticky page",
-                            tint = if (pageIdx < pagesState.lastIndex) fgColor else fgMuted.copy(alpha = 0.35f),
+                            contentDescription = if (pageIdx < pagesState.lastIndex) "Next sticky page" else "Next sticky note",
+                            tint = if (canStepForward) fgColor else fgMuted.copy(alpha = 0.35f),
                             modifier = Modifier.size(16.dp),
                         )
                     }

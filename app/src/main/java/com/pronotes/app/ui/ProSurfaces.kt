@@ -427,7 +427,7 @@ fun AppDialog(
     val perfMode = LocalPerformanceMode.current
     val motionStyle = LocalMotionStyle.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    val enterProgress = remember { androidx.compose.animation.core.Animatable(if (reduceMotion) 1f else 0f) }
+    val enterProgress = remember { androidx.compose.animation.core.Animatable(0f) }
     var dismissing by remember { mutableStateOf(false) }
 
     // Capture the tap coordinates at open time so the dialog springs out of & returns back into the trigger.
@@ -447,15 +447,14 @@ fun AppDialog(
 
     fun dismissAnimated() {
         if (dismissing) return
-        if (reduceMotion) {
-            onDismissRequest()
-            return
-        }
         dismissing = true
         scope.launch {
             enterProgress.animateTo(
                 targetValue = 0f,
-                animationSpec = tween(durationMillis = 155, easing = androidx.compose.animation.core.FastOutLinearInEasing),
+                animationSpec = tween(
+                    durationMillis = if (reduceMotion) 80 else 155,
+                    easing = androidx.compose.animation.core.FastOutLinearInEasing,
+                ),
             )
             onDismissRequest()
         }
@@ -467,7 +466,7 @@ fun AppDialog(
     ) {
         ForceHighRefreshDialogWindow()
         LaunchedEffect(reduceMotion) {
-            if (reduceMotion) enterProgress.snapTo(1f)
+            if (reduceMotion) enterProgress.animateTo(1f, tween(95, easing = androidx.compose.animation.core.FastOutSlowInEasing))
             else enterProgress.animateTo(1f, ProMotion.sheetSpring(false, perfMode, motionStyle))
         }
         CompositionLocalProvider(LocalInDialogWindow provides true) {
@@ -495,13 +494,21 @@ fun AppDialog(
                         .fillMaxWidth()
                         .graphicsLayer {
                             val p = enterProgress.value.coerceIn(0f, 1.04f)
-                            alpha = (p / 0.72f).coerceIn(0f, 1f)
-                            val s = 0.28f + 0.72f * p
-                            scaleX = s
-                            scaleY = s
-                            transformOrigin = anchorSnapshot.first
-                            translationX = (1f - p) * anchorSnapshot.second * 0.34f
-                            translationY = (1f - p) * anchorSnapshot.third * 0.34f
+                            if (reduceMotion) {
+                                alpha = p.coerceIn(0f, 1f)
+                                scaleX = 1f
+                                scaleY = 1f
+                                translationX = 0f
+                                translationY = 0f
+                            } else {
+                                alpha = (p / 0.72f).coerceIn(0f, 1f)
+                                val s = 0.28f + 0.72f * p
+                                scaleX = s
+                                scaleY = s
+                                transformOrigin = anchorSnapshot.first
+                                translationX = (1f - p) * anchorSnapshot.second * 0.34f
+                                translationY = (1f - p) * anchorSnapshot.third * 0.34f
+                            }
                         }
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
@@ -1164,12 +1171,13 @@ fun AppSlider(
 ) {
     val scheme = MaterialTheme.colorScheme
     val expressive = LocalMaterial3Expressive.current
+    val reduceMotion = LocalReduceMotion.current
     val interaction = remember { MutableInteractionSource() }
     val dragged by interaction.collectIsDraggedAsState()
     val pressed by interaction.collectIsPressedAsState()
     val wavePhase = remember { Animatable(0f) }
-    LaunchedEffect(expressive, dragged, pressed) {
-        if (expressive && (dragged || pressed)) {
+    LaunchedEffect(expressive, reduceMotion, dragged, pressed) {
+        if (expressive && !reduceMotion && (dragged || pressed)) {
             while (true) {
                 wavePhase.animateTo(
                     targetValue = wavePhase.value + (Math.PI * 2.0).toFloat(),
@@ -1210,7 +1218,7 @@ fun AppSlider(
             }
         },
         track = { sliderState ->
-            if (expressive) {
+            if (expressive && !reduceMotion) {
                 val span = (sliderState.valueRange.endInclusive - sliderState.valueRange.start).takeIf { it > 0f } ?: 1f
                 val fraction = ((sliderState.value - sliderState.valueRange.start) / span).coerceIn(0f, 1f)
                 androidx.compose.foundation.Canvas(
@@ -1466,6 +1474,7 @@ fun AppContextMenu(
     showCaret: Boolean = true,
     caretEndPadding: Dp = 14.dp,
     anchorBoundsInWindow: Rect? = null,
+    onClosed: (() -> Unit)? = null,
 ) {
     val menuOwner = remember { Any() }
     var mounted by remember { mutableStateOf(expanded) }
@@ -1485,7 +1494,7 @@ fun AppContextMenu(
             PopupMenuCoordinator.activate(menuOwner, onDismissRequest)
             mounted = true
             if (reduceMotion) {
-                progress.snapTo(1f)
+                progress.animateTo(1f, tween(90, easing = FastOutSlowInEasing))
             } else {
                 progress.animateTo(
                     targetValue = 1f,
@@ -1498,7 +1507,7 @@ fun AppContextMenu(
         } else if (mounted) {
             PopupMenuCoordinator.release(menuOwner)
             if (reduceMotion) {
-                progress.snapTo(0f)
+                progress.animateTo(0f, tween(75, easing = FastOutSlowInEasing))
             } else {
                 progress.animateTo(
                     targetValue = 0f,
@@ -1506,6 +1515,7 @@ fun AppContextMenu(
                 )
             }
             mounted = false
+            onClosed?.invoke()
         }
     }
 
@@ -1626,23 +1636,30 @@ fun AppContextMenu(
                 }
                 .graphicsLayer {
                     val p = progress.value.coerceIn(0f, 1.04f)
-                    alpha = (p / 0.55f).coerceIn(0f, 1f)
-                    val sc = 0.18f + 0.82f * p
-                    scaleX = sc
-                    scaleY = sc
-                    val a = anchorBoundsInWindow
-                    val m = menuBoundsHolder.rect
-                    val pivotX = if (a != null && m != null && m.width > 1f) {
-                        ((a.center.x - m.left) / m.width).coerceIn(0.06f, 0.94f)
-                    } else if (alignLeft) {
-                        0.08f
+                    if (reduceMotion) {
+                        alpha = p.coerceIn(0f, 1f)
+                        scaleX = 1f
+                        scaleY = 1f
+                        translationY = 0f
                     } else {
-                        0.92f
+                        alpha = (p / 0.55f).coerceIn(0f, 1f)
+                        val sc = 0.18f + 0.82f * p
+                        scaleX = sc
+                        scaleY = sc
+                        val a = anchorBoundsInWindow
+                        val m = menuBoundsHolder.rect
+                        val pivotX = if (a != null && m != null && m.width > 1f) {
+                            ((a.center.x - m.left) / m.width).coerceIn(0.06f, 0.94f)
+                        } else if (alignLeft) {
+                            0.08f
+                        } else {
+                            0.92f
+                        }
+                        val pivotY = if (openUpward) 1f else 0f
+                        val dy = if (openUpward) 18f else -18f
+                        translationY = (1f - p) * dy
+                        transformOrigin = TransformOrigin(pivotX, pivotY)
                     }
-                    val pivotY = if (openUpward) 1f else 0f
-                    val dy = if (openUpward) 18f else -18f
-                    translationY = (1f - p) * dy
-                    transformOrigin = TransformOrigin(pivotX, pivotY)
                     compositingStrategy = CompositingStrategy.Offscreen
                 },
         ) {
@@ -1869,20 +1886,33 @@ fun AppContextMenu(
     }
 }
 
-internal class AnchorBoundsHolder(var rect: Rect? = null)
+internal class AnchorBoundsHolder(
+    var coords: androidx.compose.ui.layout.LayoutCoordinates? = null,
+    var rect: Rect? = null,
+) {
+    fun resolve(): Rect? {
+        val c = coords
+        if (c != null && c.isAttached) {
+            rect = c.boundsInWindow()
+        }
+        return rect
+    }
+}
 
 @Composable
 fun AppMenuButton(
-    items: List<AppMenuItem>,
+    items: List<AppMenuItem> = emptyList(),
     modifier: Modifier = Modifier,
     contentDescription: String? = null,
     role: SurfaceRole = SurfaceRole.Control,
     shape: Shape = appPillShape(),
     containerColor: Color? = null,
     contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+    itemsProvider: (() -> List<AppMenuItem>)? = null,
     buttonContent: @Composable BoxScope.() -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    var menuMounted by remember { mutableStateOf(false) }
     var lastDismissMs by remember { mutableStateOf(0L) }
     val anchorHolder = remember { AnchorBoundsHolder() }
     val reduceMotion = LocalReduceMotion.current
@@ -1899,30 +1929,41 @@ fun AppMenuButton(
             borderColor = if (expanded) ProButtonPalette.ElectricBlue.copy(alpha = 0.65f) else null,
             contentPadding = contentPadding,
             modifier = Modifier
-                .onGloballyPositioned { if (it.isAttached) anchorHolder.rect = it.boundsInWindow() }
-                .graphicsLayer { scaleX = openScale; scaleY = openScale },
+                .onGloballyPositioned { anchorHolder.coords = it }
+                .then(
+                    if (expanded || openScale != 1f) Modifier.graphicsLayer { scaleX = openScale; scaleY = openScale }
+                    else Modifier,
+                ),
             onClick = {
                 val now = android.os.SystemClock.uptimeMillis()
                 if (expanded) {
                     expanded = false
                     lastDismissMs = now
                 } else if (now - lastDismissMs > 180L) {
+                    anchorHolder.resolve()
+                    menuMounted = true
                     expanded = true
                 }
             },
             onClickLabel = contentDescription,
             content = buttonContent,
         )
-        AppContextMenu(
-            expanded = expanded,
-            onDismissRequest = {
-                expanded = false
-                lastDismissMs = android.os.SystemClock.uptimeMillis()
-            },
-            items = items,
-            caretEndPadding = 12.dp,
-            anchorBoundsInWindow = anchorHolder.rect,
-        )
+        if (expanded || menuMounted) {
+            val resolvedItems = remember(expanded, items, itemsProvider) {
+                itemsProvider?.invoke() ?: items
+            }
+            AppContextMenu(
+                expanded = expanded,
+                onDismissRequest = {
+                    expanded = false
+                    lastDismissMs = android.os.SystemClock.uptimeMillis()
+                },
+                onClosed = { if (!expanded) menuMounted = false },
+                items = resolvedItems,
+                caretEndPadding = 12.dp,
+                anchorBoundsInWindow = anchorHolder.rect,
+            )
+        }
     }
 }
 
@@ -1936,6 +1977,7 @@ fun AppChoiceRow(
     subtitle: String? = null,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    var menuMounted by remember { mutableStateOf(false) }
     val anchorHolder = remember { AnchorBoundsHolder() }
     val reduceMotion = LocalReduceMotion.current
     val chevronRot by animateFloatAsState(
@@ -1953,14 +1995,22 @@ fun AppChoiceRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .onGloballyPositioned { if (it.isAttached) anchorHolder.rect = it.boundsInWindow() }
+                .onGloballyPositioned { anchorHolder.coords = it }
                 .tactilePressScale(rowInteraction, pressedScale = 0.98f)
                 .clip(RoundedCornerShape(12.dp))
                 .background(rowBg)
                 .clickable(
                     interactionSource = rowInteraction,
                     indication = androidx.compose.foundation.LocalIndication.current,
-                ) { expanded = !expanded }
+                ) {
+                    if (!expanded) {
+                        anchorHolder.resolve()
+                        menuMounted = true
+                        expanded = true
+                    } else {
+                        expanded = false
+                    }
+                }
                 .padding(horizontal = 6.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -2002,19 +2052,25 @@ fun AppChoiceRow(
                     .graphicsLayer { rotationZ = chevronRot },
             )
         }
-        AppContextMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-            caretEndPadding = 16.dp,
-            anchorBoundsInWindow = anchorHolder.rect,
-            items = options.mapIndexed { idx, opt ->
-                AppMenuItem(
-                    label = opt,
-                    selected = opt == value,
-                    onClick = { onPick(idx) },
-                )
-            },
-        )
+        if (expanded || menuMounted) {
+            val menuItems = remember(options, value, onPick) {
+                options.mapIndexed { idx, opt ->
+                    AppMenuItem(
+                        label = opt,
+                        selected = opt == value,
+                        onClick = { onPick(idx) },
+                    )
+                }
+            }
+            AppContextMenu(
+                expanded = expanded,
+                onDismissRequest = { expanded = false },
+                onClosed = { if (!expanded) menuMounted = false },
+                caretEndPadding = 16.dp,
+                anchorBoundsInWindow = anchorHolder.rect,
+                items = menuItems,
+            )
+        }
     }
 }
 
@@ -2027,6 +2083,7 @@ data class AppTabItem(
 @OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
 @Composable
 fun Modifier.sharedDockElement(key: String): Modifier {
+    if (LocalReduceMotion.current) return this
     val sharedScope = LocalSharedTransitionScope.current ?: return this
     val visScope = LocalAnimatedVisibilityScope.current ?: return this
     return with(sharedScope) {
@@ -2041,6 +2098,7 @@ fun Modifier.sharedDockElement(key: String): Modifier {
 @OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
 @Composable
 fun Modifier.sharedCardElement(key: String): Modifier {
+    if (LocalReduceMotion.current) return this
     val sharedScope = LocalSharedTransitionScope.current ?: return this
     val visScope = LocalAnimatedVisibilityScope.current ?: return this
     return with(sharedScope) {
@@ -2178,9 +2236,10 @@ fun FannedColorfulCardsDeck(
 ) {
     if (cards.isEmpty()) return
     var frontIndex by remember(cards.size) { mutableIntStateOf(0) }
+    val reduceMotion = LocalReduceMotion.current
 
-    LaunchedEffect(autoCycle, cards.size) {
-        if (!autoCycle || cards.size <= 1) return@LaunchedEffect
+    LaunchedEffect(autoCycle, reduceMotion, cards.size) {
+        if (!autoCycle || reduceMotion || cards.size <= 1) return@LaunchedEffect
         while (true) {
             delay(2600L)
             frontIndex = (frontIndex + 1) % cards.size
@@ -2223,7 +2282,6 @@ fun FannedColorfulCardsDeck(
                 else -> 0.82f
             }
 
-            val reduceMotion = LocalReduceMotion.current
             val reduceEffects = LocalReduceEffects.current
             val rot by animateFloatAsState(
                 targetValue = targetAngle,
