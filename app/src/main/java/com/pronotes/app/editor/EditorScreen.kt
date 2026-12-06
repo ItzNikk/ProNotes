@@ -323,9 +323,15 @@ fun EditorScreen(
                                 else -> null
                             }
                         } else null
-                        if (sticker != null) scope.launch {
-                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { StickerLibrary.bitmap(sticker) }?.let {
-                                vm.insertStickerBitmap(it, point.first, point.second, point.third) { pg, id -> target.selectItems(pg, setOf(id)) }
+                        if (sticker != null) {
+                            if (sticker is Sticker.Custom) {
+                                vm.insertStickerFile(sticker.file, point.first, point.second, point.third) { pg, id -> target.selectItems(pg, setOf(id)) }
+                            } else {
+                                scope.launch {
+                                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { StickerLibrary.bitmap(sticker, 1080) }?.let {
+                                        vm.insertStickerBitmap(it, point.first, point.second, point.third) { pg, id -> target.selectItems(pg, setOf(id)) }
+                                    }
+                                }
                             }
                         } else {
                             val grant = (context as? android.app.Activity)?.requestDragAndDropPermissions(event)
@@ -2263,15 +2269,27 @@ fun EditorScreen(
             pendingInsertCoords = null
             vm.tool = Tool.LASSO
         }) {
-            StickerSheet(onDragStarted = { showStickers = false; pendingInsertCoords = null }) { bmp ->
+            StickerSheet(onDragStarted = { showStickers = false; pendingInsertCoords = null }) { st ->
                 val coords = pendingInsertCoords
                 pendingInsertCoords = null
                 showStickers = false
                 vm.tool = Tool.LASSO
-                if (coords != null) {
-                    vm.insertStickerBitmap(bmp, coords.first, coords.second, coords.third) { pg, id -> canvas?.selectItems(pg, setOf(id)) }
+                if (st is Sticker.Custom) {
+                    if (coords != null) {
+                        vm.insertStickerFile(st.file, coords.first, coords.second, coords.third) { pg, id -> canvas?.selectItems(pg, setOf(id)) }
+                    } else {
+                        vm.insertStickerFile(st.file) { pg, id -> canvas?.selectItems(pg, setOf(id)) }
+                    }
                 } else {
-                    vm.insertStickerBitmap(bmp) { pg, id -> canvas?.selectItems(pg, setOf(id)) }
+                    scope.launch {
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { StickerLibrary.bitmap(st, 1080) }?.let { bmp ->
+                            if (coords != null) {
+                                vm.insertStickerBitmap(bmp, coords.first, coords.second, coords.third) { pg, id -> canvas?.selectItems(pg, setOf(id)) }
+                            } else {
+                                vm.insertStickerBitmap(bmp) { pg, id -> canvas?.selectItems(pg, setOf(id)) }
+                            }
+                        }
+                    }
                 }
             }
         }

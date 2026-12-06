@@ -163,6 +163,7 @@ sealed class ItemDoc {
         val title: String = "", val style: String = "classic",
         val pages: List<String> = emptyList(),
         val currentPage: Int = 0,
+        val attachedIndices: List<Int> = emptyList(),
     ) : ItemDoc()
 
     @Immutable

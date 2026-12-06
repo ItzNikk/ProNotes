@@ -546,23 +546,29 @@ class MainActivity : ComponentActivity() {
                                 },
                             )
                         } else if (showPostUpdateWelcome) {
-                            val waveTransition = androidx.compose.animation.core.rememberInfiniteTransition(label = "welcomeWave")
-                            val wavePhase by waveTransition.animateFloat(
-                                initialValue = 0f,
-                                targetValue = (Math.PI * 2.0).toFloat(),
-                                animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-                                    animation = androidx.compose.animation.core.tween(2400, easing = androidx.compose.animation.core.LinearEasing),
-                                ),
-                                label = "welcomeWavePhase",
-                            )
+                            val reduceWelcomeMotion = com.pronotes.app.ui.LocalReduceMotion.current
+                            val wavePhase = if (reduceWelcomeMotion) {
+                                0f
+                            } else {
+                                val waveTransition = androidx.compose.animation.core.rememberInfiniteTransition(label = "welcomeWave")
+                                val wp by waveTransition.animateFloat(
+                                    initialValue = 0f,
+                                    targetValue = (Math.PI * 2.0).toFloat(),
+                                    animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                                        animation = androidx.compose.animation.core.tween(2400, easing = androidx.compose.animation.core.LinearEasing),
+                                    ),
+                                    label = "welcomeWavePhase",
+                                )
+                                wp
+                            }
                             val overlayAlpha by androidx.compose.animation.core.animateFloatAsState(
                                 targetValue = if (dismissingWelcome) 0f else 1f,
-                                animationSpec = androidx.compose.animation.core.tween(420),
+                                animationSpec = if (reduceWelcomeMotion) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(420),
                                 label = "welcomeAlpha",
                             )
                             val overlayScale by androidx.compose.animation.core.animateFloatAsState(
                                 targetValue = if (dismissingWelcome) 1.08f else 1f,
-                                animationSpec = androidx.compose.animation.core.tween(420),
+                                animationSpec = if (reduceWelcomeMotion) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(420),
                                 label = "welcomeScale",
                             )
                             androidx.compose.foundation.layout.Box(

@@ -826,11 +826,15 @@ private fun rememberCraftWaveMotion(
 
     val reactSpring = remember { spring<Float>(dampingRatio = 0.56f, stiffness = 410f) }
     val scaleSpring = remember { spring<Float>(dampingRatio = 0.52f, stiffness = 450f) }
-    val animDx = animateFloatAsState(targetDx, reactSpring, label = "craftReactDx")
-    val animDy = animateFloatAsState(targetDy, reactSpring, label = "craftReactDy")
-    val animReactScale = animateFloatAsState(targetReactScale, scaleSpring, label = "craftReactScale")
-    val animReactRot = animateFloatAsState(targetReactRot, reactSpring, label = "craftReactRot")
-    val animReactAlpha = animateFloatAsState(targetReactAlpha, reactSpring, label = "craftReactAlpha")
+    val reactSpec: androidx.compose.animation.core.FiniteAnimationSpec<Float> =
+        if (reduceMotion) androidx.compose.animation.core.snap() else reactSpring
+    val scaleSpec: androidx.compose.animation.core.FiniteAnimationSpec<Float> =
+        if (reduceMotion) androidx.compose.animation.core.snap() else scaleSpring
+    val animDx = animateFloatAsState(targetDx, reactSpec, label = "craftReactDx")
+    val animDy = animateFloatAsState(targetDy, reactSpec, label = "craftReactDy")
+    val animReactScale = animateFloatAsState(targetReactScale, scaleSpec, label = "craftReactScale")
+    val animReactRot = animateFloatAsState(targetReactRot, reactSpec, label = "craftReactRot")
+    val animReactAlpha = animateFloatAsState(targetReactAlpha, reactSpec, label = "craftReactAlpha")
 
     holder.appliedDx = animDx.value
     holder.appliedDy = animDy.value

@@ -476,6 +476,7 @@ data class AppSettings(
     val scrollStacking: Boolean = true,
     val classicAppearance: Boolean = false,
     val reduceEffects: Boolean = false,
+    val removeAnimations: Boolean = false,
     val iosBottomNavBarExperimental: Boolean = true,
     val material3ExpressiveExperimental: Boolean = false,
     val scrollRevealExperimental: Boolean = false,
@@ -515,6 +516,9 @@ data class AppSettings(
     val lastScreenRoute: String = "library",
     val lastNotebookId: String = "",
 ) {
+    fun animationsRemoved(): Boolean =
+        removeAnimations || performanceMode == PerformanceMode.BATTERY_SAVER || motionStyle == MotionStyle.REDUCED
+
     fun toolbarState(): ToolbarState {
         val parts = toolbarPos.split(',')
         val fx = parts.getOrNull(0)?.toFloatOrNull()?.coerceIn(0f, 1f) ?: 0.5f
@@ -802,6 +806,7 @@ class SettingsStore private constructor(context: Context, file: String = "settin
             scrollStacking = b("scrollStacking", d.scrollStacking),
             classicAppearance = b("classicAppearance", d.classicAppearance),
             reduceEffects = b("reduceEffects", d.reduceEffects),
+            removeAnimations = b("removeAnimations", d.removeAnimations),
             iosBottomNavBarExperimental = b("iosBottomNavBarExperimental", d.iosBottomNavBarExperimental),
             material3ExpressiveExperimental = b("material3ExpressiveExperimental", d.material3ExpressiveExperimental),
             scrollRevealExperimental = b("scrollRevealExperimental", d.scrollRevealExperimental),
@@ -982,6 +987,7 @@ class SettingsStore private constructor(context: Context, file: String = "settin
         putB("scrollStacking", prev.scrollStacking, s.scrollStacking)
         putB("classicAppearance", prev.classicAppearance, s.classicAppearance)
         putB("reduceEffects", prev.reduceEffects, s.reduceEffects)
+        putB("removeAnimations", prev.removeAnimations, s.removeAnimations)
         putB("iosBottomNavBarExperimental", prev.iosBottomNavBarExperimental, s.iosBottomNavBarExperimental)
         putB("material3ExpressiveExperimental", prev.material3ExpressiveExperimental, s.material3ExpressiveExperimental)
         putB("scrollRevealExperimental", prev.scrollRevealExperimental, s.scrollRevealExperimental)

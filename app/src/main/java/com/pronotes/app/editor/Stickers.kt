@@ -116,9 +116,9 @@ object StickerLibrary {
     fun custom(context: Context): List<Sticker.Custom> =
         dir(context).listFiles()?.filter { it.isFile }?.sortedByDescending { it.lastModified() }?.map { Sticker.Custom(it) } ?: emptyList()
 
-    /** Saves an arbitrary transparent/rendered [bitmap] (e.g. from Lasso selection) into the Sticker Library. */
+    /** Saves an arbitrary transparent/rendered [bitmap] (e.g. from Lasso selection) into the Sticker Library at full crisp resolution. */
     fun saveCustomBitmap(context: Context, bitmap: Bitmap): File? = runCatching {
-        val maxSide = 800
+        val maxSide = 4096
         val s = (maxSide.toFloat() / maxOf(bitmap.width, bitmap.height).coerceAtLeast(1)).coerceAtMost(1f)
         val w = (bitmap.width * s).toInt().coerceAtLeast(1)
         val h = (bitmap.height * s).toInt().coerceAtLeast(1)
@@ -425,14 +425,40 @@ object StickerLibrary {
     @Volatile var lastImportCutout: Boolean = false
 
     /**
-     * Copies a picked picture into the sticker library at crisp high resolution (up to 1600 px)
-     * with EXIF orientation preserved.
-     * When a recognizable foreground subject is detected against its background, automatically
-     * removes the background with soft anti-aliased edges and crops cleanly around the subject.
+     * Copies a picked picture into the sticker library at full original quality (no unnecessary downscaling).
+     * When [autoRemoveBg] is enabled and an opaque background is cleanly separable, removes the background
+     * with soft anti-aliased edges; otherwise keeps the exact original image file untouched.
      */
     fun import(context: Context, uri: Uri, autoRemoveBg: Boolean = true): File? = runCatching {
         lastImportCutout = false
-        val maxSide = 1600
+        val mime = context.contentResolver.getType(uri)?.lowercase().orEmpty()
+        val ext = when {
+            "webp" in mime -> "webp"
+            "jpeg" in mime || "jpg" in mime -> "jpg"
+            else -> "png"
+        }
+        val orient = runCatching {
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                android.media.ExifInterface(stream).getAttributeInt(
+                    android.media.ExifInterface.TAG_ORIENTATION,
+                    android.media.ExifInterface.ORIENTATION_NORMAL,
+                )
+            }
+        }.getOrNull() ?: android.media.ExifInterface.ORIENTATION_NORMAL
+
+        fun copyOriginalBytes(): File {
+            val f = File(dir(context), "s_${UUID.randomUUID()}.$ext")
+            (context.contentResolver.openInputStream(uri) ?: error("Can't open file")).use { input ->
+                f.outputStream().use { out -> input.copyTo(out, bufferSize = 64 * 1024) }
+            }
+            return f
+        }
+
+        if (!autoRemoveBg) {
+            return@runCatching copyOriginalBytes()
+        }
+
+        val cutoutLimit = 4096
         val src: Bitmap = if (android.os.Build.VERSION.SDK_INT >= 28) {
             runCatching {
                 val imgSrc = android.graphics.ImageDecoder.createSource(context.contentResolver, uri)
@@ -442,8 +468,8 @@ object StickerLibrary {
                     val w = info.size.width
                     val h = info.size.height
                     val longest = maxOf(w, h)
-                    if (longest > maxSide) {
-                        val sc = maxSide.toFloat() / longest.toFloat()
+                    if (longest > cutoutLimit) {
+                        val sc = cutoutLimit.toFloat() / longest.toFloat()
                         decoder.setTargetSize(
                             (w * sc).toInt().coerceAtLeast(1),
                             (h * sc).toInt().coerceAtLeast(1),
@@ -460,8 +486,8 @@ object StickerLibrary {
             }
             var sample = 1
             val rawMax = maxOf(boundsOpts.outWidth, boundsOpts.outHeight)
-            if (rawMax > maxSide) {
-                while (rawMax / (sample * 2) >= maxSide) {
+            if (rawMax > cutoutLimit) {
+                while (rawMax / (sample * 2) >= cutoutLimit) {
                     sample *= 2
                 }
             }
@@ -472,14 +498,6 @@ object StickerLibrary {
             val decoded = (context.contentResolver.openInputStream(uri) ?: error("Can't open file")).use {
                 BitmapFactory.decodeStream(it, null, decodeOpts)
             } ?: return null
-            val orient = runCatching {
-                context.contentResolver.openInputStream(uri)?.use { stream ->
-                    android.media.ExifInterface(stream).getAttributeInt(
-                        android.media.ExifInterface.TAG_ORIENTATION,
-                        android.media.ExifInterface.ORIENTATION_NORMAL,
-                    )
-                }
-            }.getOrNull() ?: android.media.ExifInterface.ORIENTATION_NORMAL
             val matrix = android.graphics.Matrix()
             when (orient) {
                 android.media.ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
@@ -495,31 +513,21 @@ object StickerLibrary {
                     .getOrNull()?.also { if (it !== decoded) decoded.recycle() } ?: decoded
             } else decoded
         }
-        var scaled: Bitmap? = null
         var cutout: Bitmap? = null
         try {
-            val s = (maxSide.toFloat() / maxOf(src.width, src.height)).coerceAtMost(1f)
-            val targetW = (src.width * s).toInt().coerceAtLeast(1)
-            val targetH = (src.height * s).toInt().coerceAtLeast(1)
-            val baseBmp = if (targetW < src.width || targetH < src.height) {
-                Bitmap.createScaledBitmap(src, targetW, targetH, true).also { scaled = it }
+            val extracted = extractRecognizableSubject(src)
+            if (extracted != null) {
+                cutout = extracted
+                lastImportCutout = true
+                val f = File(dir(context), "s_${UUID.randomUUID()}.png")
+                f.outputStream().use { extracted.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                f
             } else {
-                src
+                // Keep exact original image file untouched (preserves 100% original resolution, metadata & transparency).
+                copyOriginalBytes()
             }
-            val finalBmp = if (autoRemoveBg) {
-                extractRecognizableSubject(baseBmp)?.also {
-                    cutout = it
-                    lastImportCutout = true
-                } ?: baseBmp
-            } else {
-                baseBmp
-            }
-            val f = File(dir(context), "s_${UUID.randomUUID()}.png")
-            f.outputStream().use { finalBmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
-            f
         } finally {
-            if (cutout != null && cutout !== scaled && cutout !== src) cutout?.recycle()
-            if (scaled != null && scaled !== src) scaled?.recycle()
+            if (cutout != null && cutout !== src) cutout?.recycle()
             src.recycle()
         }
     }.getOrNull()
@@ -826,10 +834,63 @@ object StickerLibrary {
         return best
     }
 
-    fun bitmap(sticker: Sticker, size: Int = 360): Bitmap? = when (sticker) {
-        is Sticker.Custom -> BitmapFactory.decodeFile(sticker.file.path)
+    fun bitmap(sticker: Sticker, size: Int = 1080): Bitmap? = when (sticker) {
+        is Sticker.Custom -> decodeCustomStickerBitmap(sticker.file, if (size <= 256) size else 8192)
         is Sticker.Emoji -> emoji(sticker.text, size)
         is Sticker.Builtin -> builtin(sticker.id, size)
+    }
+
+    private fun decodeCustomStickerBitmap(file: File, maxDim: Int): Bitmap? {
+        if (!file.exists()) return null
+        if (android.os.Build.VERSION.SDK_INT >= 28) {
+            val decoded = runCatching {
+                val src = android.graphics.ImageDecoder.createSource(file)
+                android.graphics.ImageDecoder.decodeBitmap(src) { decoder, info, _ ->
+                    decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                    decoder.isMutableRequired = false
+                    val longest = maxOf(info.size.width, info.size.height)
+                    if (longest > maxDim) {
+                        val sc = maxDim.toFloat() / longest.toFloat()
+                        decoder.setTargetSize(
+                            (info.size.width * sc).toInt().coerceAtLeast(1),
+                            (info.size.height * sc).toInt().coerceAtLeast(1),
+                        )
+                    }
+                }
+            }.getOrNull()
+            if (decoded != null) return decoded
+        }
+        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.path, opts)
+        if (opts.outWidth <= 0 || opts.outHeight <= 0) return null
+        var sample = 1
+        while (maxOf(opts.outWidth, opts.outHeight) / (sample * 2) >= maxDim) sample *= 2
+        val raw = BitmapFactory.decodeFile(
+            file.path,
+            BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            },
+        ) ?: return null
+        val orient = runCatching {
+            android.media.ExifInterface(file.path).getAttributeInt(
+                android.media.ExifInterface.TAG_ORIENTATION,
+                android.media.ExifInterface.ORIENTATION_NORMAL,
+            )
+        }.getOrDefault(android.media.ExifInterface.ORIENTATION_NORMAL)
+        val matrix = android.graphics.Matrix()
+        when (orient) {
+            android.media.ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+            android.media.ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+            android.media.ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+            android.media.ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+            android.media.ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+            android.media.ExifInterface.ORIENTATION_TRANSPOSE -> { matrix.postRotate(90f); matrix.postScale(-1f, 1f) }
+            android.media.ExifInterface.ORIENTATION_TRANSVERSE -> { matrix.postRotate(270f); matrix.postScale(-1f, 1f) }
+            else -> return raw
+        }
+        return runCatching { Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, matrix, true) }
+            .getOrNull()?.also { if (it !== raw) raw.recycle() } ?: raw
     }
 
     private fun emoji(text: String, size: Int): Bitmap {

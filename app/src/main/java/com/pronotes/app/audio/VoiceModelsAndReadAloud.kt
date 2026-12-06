@@ -678,31 +678,37 @@ object ReadAloudEngine {
 
 @Composable
 private fun LiveReadingEqualizer(isPlaying: Boolean, color: Color) {
-    val inf = rememberInfiniteTransition(label = "readEq")
-    val b1 by inf.animateFloat(
-        initialValue = 0.25f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(420, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "b1",
-    )
-    val b2 by inf.animateFloat(
-        initialValue = 0.9f,
-        targetValue = 0.22f,
-        animationSpec = infiniteRepeatable(tween(340, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "b2",
-    )
-    val b3 by inf.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 0.95f,
-        animationSpec = infiniteRepeatable(tween(480, easing = LinearEasing), RepeatMode.Reverse),
-        label = "b3",
-    )
+    val reduceMotion = com.pronotes.app.ui.LocalReduceMotion.current
+    val bars = if (reduceMotion || !isPlaying) {
+        if (isPlaying) listOf(0.55f, 0.85f, 0.45f) else listOf(0.3f, 0.5f, 0.3f)
+    } else {
+        val inf = rememberInfiniteTransition(label = "readEq")
+        val b1 by inf.animateFloat(
+            initialValue = 0.25f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(420, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+            label = "b1",
+        )
+        val b2 by inf.animateFloat(
+            initialValue = 0.9f,
+            targetValue = 0.22f,
+            animationSpec = infiniteRepeatable(tween(340, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+            label = "b2",
+        )
+        val b3 by inf.animateFloat(
+            initialValue = 0.35f,
+            targetValue = 0.95f,
+            animationSpec = infiniteRepeatable(tween(480, easing = LinearEasing), RepeatMode.Reverse),
+            label = "b3",
+        )
+        listOf(b1, b2, b3)
+    }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.5.dp),
         modifier = Modifier.height(16.dp),
     ) {
-        listOf(if (isPlaying) b1 else 0.3f, if (isPlaying) b2 else 0.5f, if (isPlaying) b3 else 0.3f).forEach { h ->
+        bars.forEach { h ->
             Box(
                 modifier = Modifier
                     .width(3.dp)

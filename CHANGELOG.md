@@ -2,6 +2,13 @@
 
 All notable changes to Pro Notes are documented here.
 
+## v21.4.5 - 2026-12-06
+
+- **Collapsible Sticky Note Handwriting Fix:** Handwriting and drawings near folded Notein sticky notes no longer disappear — collapsed stickies now hide only items explicitly attached inside them and no longer intercept pen/crayon/highlighter strokes outside the 48×48 pin icon.
+- **Full Original Quality for Pictures & Stickers:** Custom imported stickers now copy exact original bytes cleanly into notes (with lossless `ImageDecoder` / `ARGB_8888` EXIF-aware rendering up to `8192px`, cutout limit `4096px`, and zero bitmap-cache downsampling on media pages), while custom tapes render up to `2048px`.
+- **Multiple PDF & Folder-of-PDFs Direct Import:** Multi-select PDF import now imports every selected PDF cleanly instead of stopping after the first, and the new **Import folder of PDFs…** option (in Library `+` menu and PDF Station) recursively mirrors folder hierarchies and imports all PDFs directly.
+- **Remove Animations Toggle:** Added an app-wide **Remove animations** switch under **Settings -> Look & feel** (plus Settings search) that disables UI springs/transitions, shimmer/loader loops, and canvas page/zoom/overlay animators.
+
 ## v21.4.4 - 2026-12-05
 
 - **Interactive Table & Chart Studio (Rewritten):** Tables now evaluate live `=SUM`, `=AVG`, `=COUNT`, `=MIN`, and `=MAX` formulas, support directly tappable `[ ]`/`[x]` checklist cells on the canvas and in Studio, row/column insert/reorder/sort/transpose, direct bottom-right canvas resize handles, and 1-tap conversion from Table data into **Diagram & Chart Studio** (`Bar`, `Line`, `Pie`, `Flowchart`, `Venn`, `Timeline`) with live canvas preview and interactive value editing.

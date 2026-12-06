@@ -127,7 +127,11 @@ private fun transform(context: Context, inputs: List<Uri>, task: PdfTask, range:
 }
 
 @Composable
-internal fun PdfStation(close: () -> Unit, importFiles: () -> Unit) {
+internal fun PdfStation(
+    close: () -> Unit,
+    importFiles: () -> Unit,
+    importPdfFolder: () -> Unit = {},
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var task by rememberSaveable { mutableStateOf(PdfTask.MERGE) }
@@ -157,7 +161,8 @@ internal fun PdfStation(close: () -> Unit, importFiles: () -> Unit) {
     }
     AppDialog(onDismissRequest = { if (!busy) close() }, title = { Text("PDF Station") }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            TextButton(onClick = importFiles, enabled = !busy) { Text("Import documents or images into a notebook") }
+            TextButton(onClick = importFiles, enabled = !busy) { Text("Import multiple PDFs, documents, or images") }
+            TextButton(onClick = importPdfFolder, enabled = !busy) { Text("Import a folder of PDFs directly") }
             PdfTask.entries.forEach { item ->
                 FilterChip(selected = item == task, onClick = {
                     if ((task == PdfTask.IMAGES) != (item == PdfTask.IMAGES)) files = arrayListOf()

@@ -268,6 +268,7 @@ private val SettingsSearchIndex = listOf(
     SettingSearchEntry("Workbench (Experimental)", "Long-press pickaxe in top bar to customize UI elements", Category.LOOK, "procraft pickaxe layout"),
     SettingSearchEntry("Material 3 Expressive", "Playful spring physics, extra-rounded pill containers, expressive typography", Category.LOOK, "material3 expressive experimental rounded spring"),
     SettingSearchEntry("Live blur & corner roundness", "Glass blur effects and corner radius", Category.LOOK, "glass slider gradient"),
+    SettingSearchEntry("Remove animations", "Disable UI transitions, page-turn motion, and spring effects", Category.LOOK, "remove animations motion reduce instant disable transition"),
     SettingSearchEntry("Typography & performance", "App font, performance mode, reduced effects", Category.LOOK, "font animation speed"),
     SettingSearchEntry("App display language", "Switch interface language and RTL", Category.LANGUAGE, "locale translation"),
     SettingSearchEntry("Handwriting recognition packs", "Download offline language models", Category.LANGUAGE, "ocr convert text"),
@@ -1404,6 +1405,11 @@ private fun Detail(
                             stringResource(R.string.setting_reduce_effects_sub),
                             s.reduceEffects,
                         ) { v -> up { it.copy(reduceEffects = v) } }
+                        Toggle(
+                            "Remove animations",
+                            "Disable transitions, page-turn motion, and animated effects across the app",
+                            s.removeAnimations,
+                        ) { enabled -> up { it.copy(removeAnimations = enabled) } }
                         Toggle(
                             "Material 3 Expressive",
                             "Playful spring physics, extra-rounded pill containers, and emphasized typography",

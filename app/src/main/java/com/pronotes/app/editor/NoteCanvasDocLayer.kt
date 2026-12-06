@@ -244,7 +244,7 @@ internal class NoteCanvasDocLayer(
     private val m = Matrix()
 
     fun pulseTouch(sx: Float, sy: Float, color: Int = 0xFF3D6CF4.toInt()) {
-        if (owner.settings.reduceEffects) return
+        if (owner.settings.reduceEffects || owner.settings.animationsRemoved()) return
         touchPulseX = sx
         touchPulseY = sy
         touchPulseColor = color
@@ -253,6 +253,12 @@ internal class NoteCanvasDocLayer(
     }
 
     fun startAnts() {
+        if (owner.settings.animationsRemoved()) {
+            stopAnts()
+            antsPhase = 0f
+            invalidate()
+            return
+        }
         // Never restart from phase 0 if already smoothly flowing.
         if (antsAnim?.isRunning == true) return
         antsAnim?.cancel()
@@ -276,6 +282,11 @@ internal class NoteCanvasDocLayer(
     }
 
     fun popSelection() {
+        if (owner.settings.animationsRemoved()) {
+            selScale = 1f
+            invalidate()
+            return
+        }
         ValueAnimator.ofFloat(0.92f, 1f).apply {
             duration = 220
             interpolator = OvershootInterpolator(2f)
@@ -288,6 +299,11 @@ internal class NoteCanvasDocLayer(
     }
 
     fun flashErase() {
+        if (owner.settings.animationsRemoved()) {
+            flashAlpha = 0f
+            invalidate()
+            return
+        }
         ValueAnimator.ofFloat(1f, 0f).apply {
             duration = 350
             addUpdateListener {
@@ -319,7 +335,7 @@ internal class NoteCanvasDocLayer(
         items: List<PageItem>,
         words: List<FadingErasedWord>,
     ) {
-        if (items.isEmpty() && words.isEmpty()) return
+        if (owner.settings.animationsRemoved() || (items.isEmpty() && words.isEmpty())) return
         val union = RectF()
         var first = true
         items.forEach { item ->
@@ -426,7 +442,7 @@ internal class NoteCanvasDocLayer(
         strokeColors: List<Int> = emptyList(),
         themeAccent: Int = 0xFF6366F1.toInt(),
     ) {
-        if (rects.isEmpty()) return
+        if (owner.settings.animationsRemoved() || rects.isEmpty()) return
         puffs = rects
         activeParticleCount = 0
 
@@ -591,6 +607,15 @@ internal class NoteCanvasDocLayer(
         val r = owner.renderer ?: return false
         val page = owner.pages.firstOrNull { p -> p.items.any { it.id == itemId } } ?: return false
         textRevealAnimator?.cancel()
+        if (owner.settings.animationsRemoved()) {
+            revealPage = null
+            revealItemId = null
+            convertingInk = emptyList()
+            r.textRevealAlpha.remove(itemId)
+            r.textRevealProgress.remove(itemId)
+            invalidate()
+            return false
+        }
         convertingInk = convertedInk
         revealPage = page.id
         revealItemId = itemId
@@ -647,6 +672,13 @@ internal class NoteCanvasDocLayer(
 
     fun playLassoMorph(screen: List<Pt>, onDone: () -> Unit) {
         morphAnimator?.cancel()
+        if (owner.settings.animationsRemoved()) {
+            morph = null
+            morphAnimator = null
+            invalidate()
+            onDone()
+            return
+        }
         morph = screen
         morphT = 0f
         morphAnimator = ValueAnimator.ofFloat(0f, 1f).apply {

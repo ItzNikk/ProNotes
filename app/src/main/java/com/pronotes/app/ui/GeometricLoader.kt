@@ -1,6 +1,8 @@
 package com.pronotes.app.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -67,16 +69,21 @@ fun SquidGeometricLoader(
     colorful: Boolean = true,
 ) {
     val reduceMotion = LocalReduceMotion.current
-    val infinite = rememberInfiniteTransition(label = "squidGeoLoader")
-    val phase by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = (PI * 2.0).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1350, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "squidPhase",
-    )
+    val phase = if (reduceMotion) {
+        0f
+    } else {
+        val infinite = rememberInfiniteTransition(label = "squidGeoLoader")
+        val anim by infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = (PI * 2.0).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1350, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "squidPhase",
+        )
+        anim
+    }
 
     val circleColor = if (colorful) SquidCoral else MaterialTheme.colorScheme.primary
     val triColor = if (colorful) SquidMint else MaterialTheme.colorScheme.secondary
@@ -173,6 +180,7 @@ fun BottomGeometricLoaderOverlay(
     modifier: Modifier = Modifier,
     bottomPadding: Dp = 24.dp,
 ) {
+    val reduceMotion = LocalReduceMotion.current
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -183,10 +191,14 @@ fun BottomGeometricLoaderOverlay(
     ) {
         AnimatedVisibility(
             visible = visible,
-            enter = fadeIn(tween(180, easing = FastOutSlowInEasing)) +
-                slideInVertically(tween(240, easing = FastOutSlowInEasing)) { it / 2 },
-            exit = fadeOut(tween(150)) +
-                slideOutVertically(tween(180)) { it / 2 },
+            enter = if (reduceMotion) EnterTransition.None else (
+                fadeIn(tween(180, easing = FastOutSlowInEasing)) +
+                    slideInVertically(tween(240, easing = FastOutSlowInEasing)) { it / 2 }
+                ),
+            exit = if (reduceMotion) ExitTransition.None else (
+                fadeOut(tween(150)) +
+                    slideOutVertically(tween(180)) { it / 2 }
+                ),
         ) {
             val pillShape = RoundedCornerShape(999.dp)
             val borderBrush = Brush.horizontalGradient(

@@ -264,10 +264,11 @@ internal fun SliderRow(
 }
 
 @Composable
-internal fun StickerSheet(onDragStarted: () -> Unit, onPick: (Bitmap) -> Unit) {
+internal fun StickerSheet(onDragStarted: () -> Unit, onPick: (Sticker) -> Unit) {
     val view = androidx.compose.ui.platform.LocalView.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val categories = remember { listOf("All", "Study", "Planner", "Arrows", "Badges", "Icons", "Minimal", "My stickers") }
     var tab by remember { mutableIntStateOf(0) }
     var mine by remember { mutableStateOf(StickerLibrary.custom(context)) }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -278,16 +279,14 @@ internal fun StickerSheet(onDragStarted: () -> Unit, onPick: (Bitmap) -> Unit) {
                     Toast.makeText(context, "Could not import sticker image.", Toast.LENGTH_SHORT).show()
                 } else {
                     mine = StickerLibrary.custom(context)
-                    tab = 2
+                    tab = categories.lastIndex
                     val msg = if (StickerLibrary.lastImportCutout) "Subject detected — background removed!" else "Sticker imported!"
                     Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                 }
             }
         }
     }
-    fun pick(s: Sticker) = scope.launch {
-        withContext(Dispatchers.Default) { StickerLibrary.bitmap(s) }?.let(onPick)
-    }
+    fun pick(s: Sticker) = onPick(s)
     Column(Modifier.padding(horizontal = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ScaleInAnimatedText(
@@ -306,7 +305,6 @@ internal fun StickerSheet(onDragStarted: () -> Unit, onPick: (Bitmap) -> Unit) {
                 Text("Import", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Color.White)
             }
         }
-        val categories = listOf("All", "Study", "Planner", "Arrows", "Badges", "Icons", "Minimal", "My stickers")
         androidx.compose.foundation.lazy.LazyRow(
             modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),

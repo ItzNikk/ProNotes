@@ -198,6 +198,7 @@ data class StickyItem(
     val style: String = "classic",
     val pages: List<String> = emptyList(),
     val currentPage: Int = 0,
+    val attachedIds: Set<Long> = emptySet(),
 ) : PageItem {
     val paperBounds: RectF get() = RectF(x, y, x + w, y + h)
     val raw: RectF get() = if (collapsed) RectF(x, y, x + COLLAPSED_SIZE, y + COLLAPSED_SIZE) else paperBounds

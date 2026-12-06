@@ -8,6 +8,7 @@ import android.graphics.pdf.PdfDocument
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import com.pronotes.app.editor.InkCodec
 import com.pronotes.app.editor.Page
@@ -35,6 +36,12 @@ private data class PagesManifest(
     val version: Int = 2,
     val updatedAt: Long = 0L,
     val pageIds: List<String> = emptyList(),
+)
+
+data class BatchImportResult(
+    val createdNoteIds: List<String>,
+    val createdFoldersCount: Int = 0,
+    val skippedCount: Int = 0,
 )
 
 /**
@@ -300,8 +307,16 @@ class Repository private constructor(private val context: Context) {
 
     // ------------------------------------------------------------ folders
 
-    suspend fun createFolder(name: String, parentId: String?, color: Int, emoji: String = "") = updateIndex {
-        it.copy(folders = it.folders + Folder(UUID.randomUUID().toString(), name, parentId, color, System.currentTimeMillis(), emoji))
+    suspend fun createFolder(name: String, parentId: String?, color: Int, emoji: String = "") {
+        createFolderReturningId(name, parentId, color, emoji)
+    }
+
+    suspend fun createFolderReturningId(name: String, parentId: String?, color: Int, emoji: String = ""): String {
+        val fid = UUID.randomUUID().toString()
+        updateIndex {
+            it.copy(folders = it.folders + Folder(fid, name, parentId, color, System.currentTimeMillis(), emoji))
+        }
+        return fid
     }
 
     suspend fun updateFolder(id: String, name: String, color: Int, emoji: String) = updateIndex {
@@ -474,30 +489,75 @@ class Repository private constructor(private val context: Context) {
         }
     }
 
-    /** Imports PDFs, Word, PowerPoint, Excel/Sheets, EPUB, images, Markdown/TXT/HTML/CSV files, or JSON note exports into a new notebook. */
+    /** Imports PDFs, Word, PowerPoint, Excel/Sheets, EPUB, images, Markdown/TXT/HTML/CSV files, or JSON note exports. */
     suspend fun importFiles(
         uris: List<Uri>,
         folderId: String?,
         onProgress: ((title: String, page: Int, total: Int) -> Unit)? = null,
-    ): String? = withContext(Dispatchers.IO) {
-        if (uris.isEmpty()) return@withContext null
-        val first = uris.first()
-        val firstName = displayName(first) ?: "Imported Note"
-        val firstMime = context.contentResolver.getType(first)?.lowercase().orEmpty()
-        if (uris.size == 1 && (firstMime == "application/pdf" || firstName.endsWith(".pdf", true))) {
-            return@withContext importPdf(first, folderId, onProgress)
+    ): String? = importFilesBatch(uris, folderId, onProgress).createdNoteIds.firstOrNull()
+
+    /** Imports multiple PDFs individually as separate notebooks and bundles non-PDF files into a notebook. */
+    suspend fun importFilesBatch(
+        uris: List<Uri>,
+        folderId: String?,
+        onProgress: ((title: String, page: Int, total: Int) -> Unit)? = null,
+    ): BatchImportResult = withContext(Dispatchers.IO) {
+        if (uris.isEmpty()) return@withContext BatchImportResult(emptyList())
+
+        val pdfUris = ArrayList<Uri>()
+        val otherUris = ArrayList<Uri>()
+        for (u in uris) {
+            val name = displayName(u).orEmpty()
+            val mime = context.contentResolver.getType(u)?.lowercase().orEmpty()
+            if (mime == "application/pdf" || name.endsWith(".pdf", true)) {
+                pdfUris += u
+            } else {
+                otherUris += u
+            }
         }
+
+        val createdIds = ArrayList<String>()
+        var skipped = 0
+        var lastError: Throwable? = null
+
+        if (pdfUris.size == 1 && otherUris.isEmpty()) {
+            val id = importPdf(pdfUris.first(), folderId, onProgress)
+            return@withContext BatchImportResult(listOf(id))
+        }
+
+        for ((index, pdfUri) in pdfUris.withIndex()) {
+            val res = runCatching {
+                importPdf(pdfUri, folderId) { title, page, total ->
+                    val label = if (pdfUris.size > 1) "[${index + 1}/${pdfUris.size}] $title" else title
+                    onProgress?.invoke(label, page, total)
+                }
+            }
+            res.onSuccess { createdIds += it }
+                .onFailure { err ->
+                    if (err is kotlinx.coroutines.CancellationException) throw err
+                    skipped++
+                    lastError = err
+                }
+        }
+
+        if (otherUris.isEmpty()) {
+            if (createdIds.isEmpty() && lastError != null) throw lastError!!
+            return@withContext BatchImportResult(createdIds, skippedCount = skipped)
+        }
+
+        val first = otherUris.first()
+        val firstName = displayName(first) ?: "Imported Note"
         val id = UUID.randomUUID().toString()
         val pageDocs = ArrayList<PageDoc>()
-        var coverColor = CoverColors[0]
+        val coverColor = CoverColors[0]
         var importedTitle = firstName.substringBeforeLast('.').ifBlank { "Imported Notes" }
 
-        val imageUris = uris.filter { u ->
+        val imageUris = otherUris.filter { u ->
             val m = context.contentResolver.getType(u)?.lowercase().orEmpty()
             val n = displayName(u).orEmpty().lowercase()
             m.startsWith("image/") || n.endsWith(".png") || n.endsWith(".jpg") || n.endsWith(".jpeg") || n.endsWith(".webp")
         }
-        if (imageUris.size == uris.size) {
+        if (imageUris.size == otherUris.size) {
             for (u in imageUris) {
                 val imgName = runCatching { saveImage(id, u) }.getOrNull() ?: continue
                 val (bw, bh) = orientedImageBounds(File(noteDir(id), imgName))
@@ -518,22 +578,11 @@ class Repository private constructor(private val context: Context) {
             }
             if (imageUris.size > 1) importedTitle = "${firstName.substringBeforeLast('.')} (+${imageUris.size - 1})"
         } else {
-            for ((idx, u) in uris.withIndex()) {
+            for ((idx, u) in otherUris.withIndex()) {
                 val name = displayName(u) ?: "Imported"
                 val mime = context.contentResolver.getType(u)?.lowercase().orEmpty()
-                onProgress?.invoke(importedTitle, idx, uris.size)
+                onProgress?.invoke(importedTitle, idx, otherUris.size)
                 when {
-                    mime == "application/pdf" || name.endsWith(".pdf", true) -> {
-                        val subId = importPdf(u, folderId, onProgress)
-                        if (uris.size == 1) return@withContext subId
-                        val subPages = runCatching {
-                            json.decodeFromString(
-                                NoteDoc.serializer(),
-                                AtomicFiles.readTextAutoDecrypted(context, File(noteDir(subId), "note.json")),
-                            ).pages
-                        }.getOrDefault(emptyList())
-                        if (subPages.isNotEmpty()) return@withContext subId
-                    }
                     OfficeDocumentImporter.isSupportedFile(name, mime) -> {
                         val importedPages = OfficeDocumentImporter.importDocumentPages(
                             context = context,
@@ -594,7 +643,125 @@ class Repository private constructor(private val context: Context) {
         }
         onProgress?.invoke(importedTitle, pageDocs.size, pageDocs.size)
         appScope.launch { runCatching { writeThumbnail(id, decoded) } }
-        id
+        createdIds += id
+        BatchImportResult(createdIds, skippedCount = skipped)
+    }
+
+    /**
+     * Recursively scans a user-picked SAF folder tree ([treeUri]) for PDF files, mirrors its folder hierarchy
+     * inside [targetFolderId], and imports every PDF directly into its corresponding ProNotes folder.
+     */
+    suspend fun importPdfFolder(
+        treeUri: Uri,
+        targetFolderId: String?,
+        onProgress: ((title: String, item: Int, total: Int) -> Unit)? = null,
+    ): BatchImportResult = withContext(Dispatchers.IO) {
+        val resolver = context.contentResolver
+        val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
+        val rootDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, rootDocId)
+        val rootName = runCatching {
+            resolver.query(
+                rootDocUri,
+                arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME),
+                null,
+                null,
+                null,
+            )?.use { cursor ->
+                if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getString(0) else null
+            }
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: StorageFolderSync.friendlyFolderName(treeUri).ifBlank { "Imported PDFs" }
+
+        data class ScannedPdf(val name: String, val uri: Uri)
+        class ScannedDir(
+            val name: String,
+            val directPdfs: MutableList<ScannedPdf> = ArrayList(),
+            val children: MutableList<ScannedDir> = ArrayList(),
+        ) {
+            fun countPdfs(): Int = directPdfs.size + children.sumOf { it.countPdfs() }
+        }
+
+        val visitedDocIds = HashSet<String>()
+        fun scanDir(docId: String, dirName: String, depth: Int): ScannedDir? {
+            if (depth > 16 || !visitedDocIds.add(docId)) return null
+            val dir = ScannedDir(dirName)
+            val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, docId)
+            val cols = arrayOf(
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE,
+            )
+            val subNodes = ArrayList<Pair<String, String>>()
+            runCatching {
+                resolver.query(childrenUri, cols, null, null, null)?.use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val childId = cursor.getString(0) ?: continue
+                        val childName = cursor.getString(1).orEmpty().ifBlank { "Document" }
+                        val mime = cursor.getString(2).orEmpty().lowercase()
+                        when {
+                            mime == DocumentsContract.Document.MIME_TYPE_DIR -> {
+                                subNodes += childId to childName
+                            }
+                            mime == "application/pdf" || childName.endsWith(".pdf", true) -> {
+                                val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, childId)
+                                dir.directPdfs += ScannedPdf(childName, docUri)
+                            }
+                        }
+                    }
+                }
+            }
+            dir.directPdfs.sortWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+            subNodes.sortWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.second })
+            for ((childId, childName) in subNodes) {
+                val child = scanDir(childId, childName, depth + 1)
+                if (child != null && child.countPdfs() > 0) {
+                    dir.children += child
+                }
+            }
+            return dir
+        }
+
+        val rootDir = scanDir(rootDocId, rootName, 0) ?: return@withContext BatchImportResult(emptyList())
+        val totalPdfs = rootDir.countPdfs()
+        if (totalPdfs == 0) return@withContext BatchImportResult(emptyList())
+
+        val createdNotes = ArrayList<String>(totalPdfs)
+        var createdFolders = 0
+        var skipped = 0
+        var done = 0
+        var lastError: Throwable? = null
+
+        suspend fun importTree(dir: ScannedDir, parentProNotesFolderId: String?, depth: Int) {
+            val proFolderId = createFolderReturningId(
+                name = dir.name,
+                parentId = parentProNotesFolderId,
+                color = FolderColors[depth % FolderColors.size],
+            )
+            createdFolders++
+            for (pdf in dir.directPdfs) {
+                val label = pdf.name.removeSuffix(".pdf").removeSuffix(".PDF")
+                onProgress?.invoke(label, done, totalPdfs)
+                val res = runCatching { importPdf(pdf.uri, proFolderId) }
+                res.onSuccess { createdNotes += it }
+                    .onFailure { err ->
+                        if (err is kotlinx.coroutines.CancellationException) throw err
+                        skipped++
+                        lastError = err
+                    }
+                done++
+                onProgress?.invoke(label, done, totalPdfs)
+            }
+            for (sub in dir.children) {
+                importTree(sub, proFolderId, depth + 1)
+            }
+        }
+
+        importTree(rootDir, targetFolderId, 0)
+        if (createdNotes.isEmpty() && lastError != null) throw lastError!!
+        BatchImportResult(
+            createdNoteIds = createdNotes,
+            createdFoldersCount = createdFolders,
+            skippedCount = skipped,
+        )
     }
 
     /** Creates a paginated notebook from pasted notes, Markdown, HTML, or plain text. */
@@ -1271,11 +1438,11 @@ class Repository private constructor(private val context: Context) {
         }
     }
 
-    private fun orientedImageBounds(file: File): Pair<Float, Float> {
+    internal fun orientedImageBounds(file: File): Pair<Float, Float> {
         val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
         runCatching { file.inputStream().use { android.graphics.BitmapFactory.decodeStream(it, null, opts) } }
-        val rawW = opts.outWidth.coerceAtLeast(200).toFloat()
-        val rawH = opts.outHeight.coerceAtLeast(200).toFloat()
+        val rawW = opts.outWidth.coerceAtLeast(1).toFloat()
+        val rawH = opts.outHeight.coerceAtLeast(1).toFloat()
         val orient = runCatching {
             android.media.ExifInterface(file.absolutePath).getAttributeInt(
                 android.media.ExifInterface.TAG_ORIENTATION,

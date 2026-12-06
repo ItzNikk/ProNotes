@@ -221,26 +221,31 @@ fun FeatureGuideScreen(
         if (idx !in playedSlides) playedSlides.add(idx)
     }
 
-    val infinite = rememberInfiniteTransition(label = "guideAmbient")
-    val ambientPhase by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = (PI * 2.0).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 12000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "ambientPhase",
-    )
+    val ambientPhase = if (reduceMotion) {
+        0f
+    } else {
+        val infinite = rememberInfiniteTransition(label = "guideAmbient")
+        val p by infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = (PI * 2.0).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 12000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "ambientPhase",
+        )
+        p
+    }
 
     val currentSlide = GUIDE_SLIDES[pagerState.currentPage.coerceIn(0, GUIDE_SLIDES.lastIndex)]
     val activeAccentA by animateColorAsState(
         targetValue = currentSlide.accentA,
-        animationSpec = tween(420),
+        animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else tween(420),
         label = "accentA",
     )
     val activeAccentB by animateColorAsState(
         targetValue = currentSlide.accentB,
-        animationSpec = tween(420),
+        animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else tween(420),
         label = "accentB",
     )
 

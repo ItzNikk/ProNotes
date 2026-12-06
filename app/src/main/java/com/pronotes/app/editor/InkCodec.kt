@@ -410,6 +410,9 @@ object InkCodec {
                     item.x, item.y, item.w, item.h, item.color, item.activePageText(), item.rot,
                     item.fontSize, item.font, item.collapsed, item.pinned, item.title, item.style,
                     item.resolvedPages(), item.activePageIndex(),
+                    attachedIndices = item.attachedIds.mapNotNull { aid ->
+                        page.items.indexOfFirst { it.id == aid }.takeIf { it >= 0 }
+                    }.distinct(),
                 )
                 is MindNodeItem -> ItemDoc.MindNode(item.id, item.x, item.y, item.w, item.h, item.label, item.parentId, item.color, item.shape, item.collapsed, item.notes, item.tag, item.locked)
                 is WebLinkItem -> ItemDoc.WebLink(item.url, item.title, item.note, item.x, item.y, item.w, item.h, item.color, item.rot, item.embedded, item.locked)
@@ -441,7 +444,10 @@ object InkCodec {
         for (item in doc.items) {
             if (item is ItemDoc.MindNode) nodeIds[item.nodeId] = ItemIds.next()
         }
-        val inkIds = doc.items.map { if (it is ItemDoc.Ink) ItemIds.next() else null }
+        val resolvedIds = doc.items.map { item ->
+            if (item is ItemDoc.MindNode) nodeIds[item.nodeId] ?: ItemIds.next() else ItemIds.next()
+        }
+        val inkIds = doc.items.mapIndexed { i, it -> if (it is ItemDoc.Ink) resolvedIds[i] else null }
         return Page(
             id = doc.id,
             width = doc.width,
@@ -460,6 +466,7 @@ object InkCodec {
             extTop = doc.extTop,
             extBottom = doc.extBottom,
             items = doc.items.mapIndexedNotNull { index, item ->
+                val itemId = resolvedIds[index]
                 runCatching<PageItem> {
                     when (item) {
                         is ItemDoc.Ink -> {
@@ -468,7 +475,7 @@ object InkCodec {
                                 Brushes.family(item.brush.family), item.brush.color, item.brush.size, item.brush.epsilon,
                             )
                             InkItem(
-                                id = checkNotNull(inkIds[index]),
+                                id = itemId,
                                 stroke = Stroke(brush, decodeInputs(item.inputs)),
                                 dx = item.dx,
                                 dy = item.dy,
@@ -477,7 +484,7 @@ object InkCodec {
                             )
                         }
                         is ItemDoc.Text -> TextItem(
-                            ItemIds.next(), item.text, item.x, item.y, item.size,
+                            itemId, item.text, item.x, item.y, item.size,
                             if (item.equationInkIndices.isEmpty()) item.color else 0xFFFF9500.toInt(),
                             TextStyleSpec(
                                 font = runCatching { TextFont.valueOf(item.font) }.getOrDefault(TextFont.SANS),
@@ -489,10 +496,10 @@ object InkCodec {
                             item.equationInkIndices.map { inkIds.getOrNull(it) ?: -1L },
                             locked = item.locked,
                         )
-                        is ItemDoc.Fill -> FillItem(ItemIds.next(), item.points.toFloatArray(), item.color, item.dx, item.dy, locked = item.locked)
-                        is ItemDoc.Image -> ImageItem(ItemIds.next(), item.file, item.x, item.y, item.w, item.h, item.rot, locked = item.locked)
+                        is ItemDoc.Fill -> FillItem(itemId, item.points.toFloatArray(), item.color, item.dx, item.dy, locked = item.locked)
+                        is ItemDoc.Image -> ImageItem(itemId, item.file, item.x, item.y, item.w, item.h, item.rot, locked = item.locked)
                         is ItemDoc.Tape -> TapeItem(
-                            ItemIds.next(), item.x, item.y, item.w, item.h, item.color, rot = item.rot,
+                            itemId, item.x, item.y, item.w, item.h, item.color, rot = item.rot,
                             pts = item.pts.takeIf { it.size >= 4 }?.toFloatArray(), thick = item.thick, pattern = item.pattern,
                             locked = item.locked,
                         )
@@ -500,10 +507,11 @@ object InkCodec {
                             val resolvedPages = if (item.pages.isNotEmpty()) item.pages else listOf(item.text)
                             val clampedIdx = item.currentPage.coerceIn(0, (resolvedPages.size - 1).coerceAtLeast(0))
                             StickyItem(
-                                ItemIds.next(), item.x, item.y, item.w, item.h, item.color,
+                                itemId, item.x, item.y, item.w, item.h, item.color,
                                 resolvedPages.getOrElse(clampedIdx) { item.text }, item.rot,
                                 item.fontSize, item.font, item.collapsed, item.pinned, item.title, item.style,
                                 resolvedPages, clampedIdx,
+                                attachedIds = item.attachedIndices.mapNotNull { idx -> resolvedIds.getOrNull(idx) }.toSet(),
                             )
                         }
                         is ItemDoc.MindNode -> MindNodeItem(

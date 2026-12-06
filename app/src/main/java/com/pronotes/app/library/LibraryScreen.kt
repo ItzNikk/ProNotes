@@ -117,6 +117,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Draw
 import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.DriveFileMove
+import androidx.compose.material.icons.rounded.DriveFolderUpload
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Folder
@@ -674,11 +675,21 @@ fun LibraryScreen(
         if (uris.isNotEmpty()) scope.launch {
             try {
                 runCatching {
-                    repo.importFiles(uris, folderId) { title, page, total ->
+                    repo.importFilesBatch(uris, folderId) { title, page, total ->
                         pdfImportProgress = Triple(title, page, total)
                     }
-                }.onSuccess { id ->
-                    id?.let(onOpen)
+                }.onSuccess { result ->
+                    when {
+                        result.createdNoteIds.size == 1 && result.skippedCount == 0 -> onOpen(result.createdNoteIds.first())
+                        result.createdNoteIds.isNotEmpty() -> {
+                            val skippedNote = if (result.skippedCount > 0) " (${result.skippedCount} skipped)" else ""
+                            android.widget.Toast.makeText(
+                                context,
+                                "Imported ${result.createdNoteIds.size} document${if (result.createdNoteIds.size == 1) "" else "s"}$skippedNote",
+                                android.widget.Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    }
                 }.onFailure { err ->
                     val msg = if (err is SecurityException) {
                         "This PDF is password-protected or locked."
@@ -692,20 +703,58 @@ fun LibraryScreen(
             }
         }
     }
-    if (destination == "PDF Station") PdfStation({ destination = "" }) {
-        destination = ""
-        importFilesLauncher.launch(arrayOf("*/*"))
+    val importPdfFolderLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { treeUri ->
+        if (treeUri != null) scope.launch {
+            try {
+                runCatching {
+                    repo.importPdfFolder(treeUri, folderId) { title, item, total ->
+                        pdfImportProgress = Triple(title, item, total)
+                    }
+                }.onSuccess { result ->
+                    if (result.createdNoteIds.isEmpty()) {
+                        android.widget.Toast.makeText(context, "No PDFs found in that folder.", android.widget.Toast.LENGTH_SHORT).show()
+                    } else {
+                        val skippedNote = if (result.skippedCount > 0) " (${result.skippedCount} skipped)" else ""
+                        android.widget.Toast.makeText(
+                            context,
+                            "Imported ${result.createdNoteIds.size} PDF${if (result.createdNoteIds.size == 1) "" else "s"}$skippedNote",
+                            android.widget.Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                }.onFailure { err ->
+                    val msg = if (err is SecurityException) {
+                        "Could not read one or more protected PDFs in that folder."
+                    } else {
+                        "Could not import PDFs from that folder."
+                    }
+                    android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
+                }
+            } finally {
+                pdfImportProgress = null
+            }
+        }
     }
+    if (destination == "PDF Station") PdfStation(
+        close = { destination = "" },
+        importFiles = {
+            destination = ""
+            importFilesLauncher.launch(arrayOf("*/*"))
+        },
+        importPdfFolder = {
+            destination = ""
+            importPdfFolderLauncher.launch(null)
+        },
+    )
     if (pendingImport != null) {
         LaunchedEffect(pendingImport) {
-            val id = try {
+            val importedIds = try {
                 runCatching {
                     when {
-                        pendingImport.uris.isNotEmpty() -> repo.importFiles(pendingImport.uris, null) { title, page, total ->
+                        pendingImport.uris.isNotEmpty() -> repo.importFilesBatch(pendingImport.uris, null) { title, page, total ->
                             pdfImportProgress = Triple(title, page, total)
-                        }
-                        !pendingImport.text.isNullOrBlank() -> repo.importStructuredText(pendingImport.title ?: "", pendingImport.text, null)
-                        else -> null
+                        }.createdNoteIds
+                        !pendingImport.text.isNullOrBlank() -> listOf(repo.importStructuredText(pendingImport.title ?: "", pendingImport.text, null))
+                        else -> emptyList()
                     }
                 }.onFailure { err ->
                     val msg = if (err is SecurityException) {
@@ -714,12 +763,16 @@ fun LibraryScreen(
                         "Could not import shared file."
                     }
                     android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
-                }.getOrNull()
+                }.getOrDefault(emptyList())
             } finally {
                 pdfImportProgress = null
             }
             onImportConsumed()
-            if (id != null) onOpen(id)
+            if (importedIds.size == 1) {
+                onOpen(importedIds.first())
+            } else if (importedIds.size > 1) {
+                android.widget.Toast.makeText(context, "Imported ${importedIds.size} documents", android.widget.Toast.LENGTH_SHORT).show()
+            }
         }
     }
 
@@ -1008,6 +1061,9 @@ fun LibraryScreen(
                         ) { pickStorageFolder.launch(null) },
                         AppMenuItem(appStrings.importFiles, iconVector = Icons.Rounded.UploadFile) {
                             importFilesLauncher.launch(arrayOf("*/*"))
+                        },
+                        AppMenuItem("Import folder of PDFs…", iconVector = Icons.Rounded.DriveFolderUpload) {
+                            importPdfFolderLauncher.launch(null)
                         },
                         AppMenuItem("Paste notes from another app…", iconVector = Icons.Rounded.ContentPasteGo) { pasteImportOpen = true },
                     )

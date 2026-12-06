@@ -712,7 +712,9 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         val p = pages.getOrNull(selectionPage) ?: return@withContext null
         val r = selectionUnion() ?: return@withContext null
         r.inset(-16f, -16f)
-        val scale = (1600f / maxOf(r.width(), r.height())).coerceIn(0.5f, 2f)
+        val rawScale = (3200f / maxOf(r.width(), r.height()).coerceAtLeast(1f)).coerceIn(1f, 3f)
+        val areaScale = kotlin.math.sqrt(12_000_000.0 / (r.width() * r.height()).coerceAtLeast(1f)).toFloat()
+        val scale = minOf(rawScale, areaScale).coerceIn(0.5f, 3f)
         val bmp = Bitmap.createBitmap((r.width() * scale).toInt().coerceAtLeast(1), (r.height() * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
         val m = android.graphics.Matrix().apply { setTranslate(-r.left, -r.top); postScale(scale, scale) }
         val c = Canvas(bmp)
@@ -817,6 +819,57 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         }
         beginEdit(pageIndex)
         applyItems(pageIndex, p.items.filter { it !is InkItem || it.isLocked })
+    }
+
+    /** Places a custom sticker file onto [targetPage] preserving 100% original bytes/quality when opacity is full. */
+    fun insertStickerFile(
+        file: File,
+        targetPage: Int = pageIndex,
+        targetX: Float? = null,
+        targetY: Float? = null,
+        onPlaced: (Int, Long) -> Unit,
+    ) {
+        val td = settingsFlow.value.toolDefaults
+        viewModelScope.launch {
+            activeLoaderLabel = "Adding sticker…"
+            try {
+                val (name, bw, bh) = withContext(Dispatchers.IO) {
+                    val (w0, h0) = repo.orientedImageBounds(file)
+                    if (td.stickerOpacity >= 0.99f) {
+                        val ext = file.extension.lowercase().ifBlank { "png" }
+                        val n = "sticker_${UUID.randomUUID()}.$ext"
+                        AtomicFiles.writeBytesAtomic(File(repo.noteDir(noteId), n)) { out ->
+                            file.inputStream().use { input -> input.copyTo(out, bufferSize = 64 * 1024) }
+                        }
+                        Triple(n, w0, h0)
+                    } else {
+                        val src = StickerLibrary.bitmap(Sticker.Custom(file), 8192) ?: error("Could not decode sticker")
+                        val processed = applyBitmapEffects(src, td.stickerOpacity, drawBorder = false)
+                        val n = "sticker_${UUID.randomUUID()}.png"
+                        AtomicFiles.writeBytesAtomic(File(repo.noteDir(noteId), n)) { out ->
+                            processed.compress(Bitmap.CompressFormat.PNG, 100, out)
+                        }
+                        if (processed !== src) processed.recycle()
+                        val pw = src.width.toFloat().coerceAtLeast(1f)
+                        val ph = src.height.toFloat().coerceAtLeast(1f)
+                        src.recycle()
+                        Triple(n, pw, ph)
+                    }
+                }
+                val idx = targetPage.coerceIn(0, (pages.size - 1).coerceAtLeast(0))
+                val p = pages.getOrNull(idx) ?: return@launch
+                val w = (300f * td.stickerScale.coerceIn(0.4f, 2f)).coerceIn(90f, p.width * 0.85f)
+                val h = if (td.stickerLockAspect && bw > 0f) w * bh / bw else w
+                val ix = ((targetX ?: (p.width / 2f)) - w / 2f).coerceIn(16f, (p.width - w - 16f).coerceAtLeast(16f))
+                val iy = ((targetY ?: (p.height / 3f + h / 2f)) - h / 2f).coerceIn(16f, (p.height - h - 16f).coerceAtLeast(16f))
+                val item = ImageItem(ItemIds.next(), name, ix, iy, w, h)
+                beginEdit(idx)
+                applyItems(idx, p.items + item)
+                onPlaced(idx, item.id)
+            } finally {
+                if (activeLoaderLabel == "Adding sticker…") activeLoaderLabel = ""
+            }
+        }
     }
 
     /** Places a sticker picture onto [targetPage] near ([targetX], [targetY]) or page centre and returns it for selection. */
@@ -2078,13 +2131,35 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
             val target = if (existing.collapsed) {
                 val cx = existing.x.coerceIn(16f, (p.width - existing.w - 16f).coerceAtLeast(16f))
                 val cy = existing.y.coerceIn(16f, (p.height - existing.h - 16f).coerceAtLeast(16f))
-                val expanded = existing.copy(collapsed = false, x = cx, y = cy)
+                val expanded = existing.copy(collapsed = false, x = cx, y = cy, attachedIds = emptySet())
                 beginEdit(page)
                 applyItems(page, p.items.map { if (it.id == existing.id) expanded else it })
                 expanded
             } else existing
             stickyEdit = StickyEdit(page, target, isNew = false)
         }
+    }
+
+    private fun computeStickyAttachedIds(items: List<PageItem>, sticky: StickyItem): Set<Long> {
+        val stickyIdx = items.indexOfFirst { it.id == sticky.id }
+        val paper = sticky.paperBounds
+        val out = HashSet<Long>()
+        items.forEachIndexed { idx, item ->
+            if (idx <= stickyIdx || item.id == sticky.id) return@forEachIndexed
+            if (item !is InkItem && item !is TextItem && item !is FillItem) return@forEachIndexed
+            val b = item.bounds
+            if (!RectF.intersects(b, paper)) return@forEachIndexed
+            if (paper.contains(b.centerX(), b.centerY())) {
+                out += item.id
+            } else {
+                val inter = RectF(b)
+                if (inter.intersect(paper)) {
+                    val area = (b.width() * b.height()).coerceAtLeast(1f)
+                    if ((inter.width() * inter.height()) / area >= 0.55f) out += item.id
+                }
+            }
+        }
+        return out
     }
 
     /** Persists live sticky changes without closing the active editor (used for live color, style, or Write mode). */
@@ -2106,6 +2181,9 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         val idx = (currentPageIndex ?: 0).coerceIn(0, resolvedPages.lastIndex)
         val activeText = resolvedPages.getOrElse(idx) { text }
         val optSize = StickyPagination.optimalFontSize(activeText, edit.item.w, edit.item.h, font)
+        val attached = if (collapsed) {
+            if (edit.item.collapsed) edit.item.attachedIds else computeStickyAttachedIds(p.items, edit.item)
+        } else emptySet()
         val item = edit.item.copy(
             text = activeText,
             pages = resolvedPages,
@@ -2117,6 +2195,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
             pinned = pinned,
             title = title.trim(),
             style = style,
+            attachedIds = attached,
         )
         stickyEdit = edit.copy(item = item, isNew = false)
         val exists = p.items.any { it.id == item.id }
@@ -2129,7 +2208,8 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         // Keep expanded card comfortably within page bounds when unfolding from a margin pin
         val clampedX = if (!nextCollapsed) sticky.x.coerceIn(16f, (p.width - sticky.w - 16f).coerceAtLeast(16f)) else sticky.x
         val clampedY = if (!nextCollapsed) sticky.y.coerceIn(16f, (p.height - sticky.h - 16f).coerceAtLeast(16f)) else sticky.y
-        val updated = sticky.copy(collapsed = nextCollapsed, x = clampedX, y = clampedY)
+        val nextAttached = if (nextCollapsed) computeStickyAttachedIds(p.items, sticky) else emptySet()
+        val updated = sticky.copy(collapsed = nextCollapsed, x = clampedX, y = clampedY, attachedIds = nextAttached)
         beginEdit(page)
         applyItems(page, p.items.map { if (it.id == sticky.id) updated else it })
     }
@@ -2142,7 +2222,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         val updated = p.items.map { item ->
             if (item is StickyItem && !item.collapsed && !item.pinned && !item.bounds.contains(x, y)) {
                 changed = true
-                item.copy(collapsed = true)
+                item.copy(collapsed = true, attachedIds = computeStickyAttachedIds(p.items, item))
             } else item
         }
         if (changed) {
@@ -2160,7 +2240,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
                 if (item is StickyItem && !item.collapsed) {
                     changed = true
                     foldedCount++
-                    item.copy(collapsed = true)
+                    item.copy(collapsed = true, attachedIds = computeStickyAttachedIds(pg.items, item))
                 } else item
             }
             if (changed) {
@@ -2182,7 +2262,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
                     expandedCount++
                     val cx = item.x.coerceIn(16f, (pg.width - item.w - 16f).coerceAtLeast(16f))
                     val cy = item.y.coerceIn(16f, (pg.height - item.h - 16f).coerceAtLeast(16f))
-                    item.copy(collapsed = false, x = cx, y = cy)
+                    item.copy(collapsed = false, x = cx, y = cy, attachedIds = emptySet())
                 } else item
             }
             if (changed) {
@@ -2270,6 +2350,9 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         val optSize = StickyPagination.optimalFontSize(activeText, edit.item.w, edit.item.h, font)
         val clampedX = if (!collapsed) edit.item.x.coerceIn(16f, (p.width - edit.item.w - 16f).coerceAtLeast(16f)) else edit.item.x
         val clampedY = if (!collapsed) edit.item.y.coerceIn(16f, (p.height - edit.item.h - 16f).coerceAtLeast(16f)) else edit.item.y
+        val nextAttached = if (collapsed) {
+            if (edit.item.collapsed) edit.item.attachedIds else computeStickyAttachedIds(p.items, edit.item)
+        } else emptySet()
         val item = edit.item.copy(
             x = clampedX,
             y = clampedY,
@@ -2283,6 +2366,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
             pinned = pinned,
             title = title.trim(),
             style = style,
+            attachedIds = nextAttached,
         )
         beginEdit(edit.page)
         val exists = p.items.any { it.id == item.id }
@@ -2703,12 +2787,18 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
                     say("Could not read image.")
                     return@launch
                 }
-                val rawBmp = withContext(Dispatchers.IO) { renderer().image(savedName, 4096) }
-                if (rawBmp == null) {
+                val savedFile = File(repo.noteDir(noteId), savedName)
+                val (bw, bh) = withContext(Dispatchers.IO) { repo.orientedImageBounds(savedFile) }
+                if (bw <= 1f || bh <= 1f) {
                     say("Could not decode image.")
                     return@launch
                 }
                 val finalName = if (td.imageOpacity < 0.99f || td.imageBorder) {
+                    val rawBmp = withContext(Dispatchers.IO) { renderer().image(savedName, 8192) }
+                    if (rawBmp == null) {
+                        say("Could not decode image.")
+                        return@launch
+                    }
                     val processed = withContext(Dispatchers.Default) {
                         applyBitmapEffects(rawBmp, td.imageOpacity, td.imageBorder)
                     }
@@ -2723,8 +2813,8 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
                 val idx = pages.indexOfFirst { it.id == destination }
                 val p = pages.getOrNull(idx) ?: return@launch
                 val w = (p.width * td.imageWidthRatio.coerceIn(0.2f, 0.95f))
-                    .coerceAtMost(rawBmp.width.toFloat().coerceAtLeast(220f))
-                val h = if (td.imageLockAspect && rawBmp.width > 0) w * rawBmp.height / rawBmp.width else w * 0.75f
+                    .coerceAtMost(bw.coerceAtLeast(220f))
+                val h = if (td.imageLockAspect && bw > 0f) w * bh / bw else w * 0.75f
                 val ix = ((targetX ?: (p.width / 2f)) - w / 2f).coerceIn(16f, (p.width - w - 16f).coerceAtLeast(16f))
                 val iy = ((targetY ?: ((p.height - h) / 3f + h / 2f)) - h / 2f).coerceIn(16f, (p.height - h - 16f).coerceAtLeast(16f))
                 val item = ImageItem(ItemIds.next(), finalName, ix, iy, w, h)
@@ -3833,13 +3923,17 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
 
     private fun pageHandwritingInkItems(p: Page): List<InkItem> {
         val convertedBoxes = p.items.filterIsInstance<WriteBoxItem>().filter { it.convertedText.isNotBlank() }
-        val collapsedStickies = p.items.filterIsInstance<StickyItem>().filter { it.collapsed }
+        val hiddenStickyInkIds = p.items.asSequence()
+            .filterIsInstance<StickyItem>()
+            .filter { it.collapsed && it.attachedIds.isNotEmpty() }
+            .flatMap { it.attachedIds.asSequence() }
+            .toHashSet()
         return p.items.filterIsInstance<InkItem>().filter { ink ->
             if (ink.isHighlighter) return@filter false
+            if (ink.id in hiddenStickyInkIds) return@filter false
             val cx = ink.bounds.centerX()
             val cy = ink.bounds.centerY()
             if (convertedBoxes.any { it.bounds.contains(cx, cy) }) return@filter false
-            if (collapsedStickies.any { it.bounds.contains(cx, cy) }) return@filter false
             true
         }
     }

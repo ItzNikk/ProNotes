@@ -175,20 +175,20 @@ class PageRenderer(
     private val cacheMatrixVals = FloatArray(9)
 
     private val cacheLock = Any()
-    private val visibilityCache = java.util.IdentityHashMap<List<PageItem>, Pair<Set<Long>, List<RectF>>>()
+    private val visibilityCache = java.util.IdentityHashMap<List<PageItem>, Pair<Set<Long>, Set<Long>>>()
 
-    private fun visibilityMetadata(items: List<PageItem>): Pair<Set<Long>, List<RectF>> {
+    private fun visibilityMetadata(items: List<PageItem>): Pair<Set<Long>, Set<Long>> {
         synchronized(cacheLock) {
             visibilityCache[items]?.let { return it }
         }
         val converted = HashSet<Long>()
-        val collapsed = ArrayList<RectF>()
+        val collapsedAttached = HashSet<Long>()
         for (item in items) when (item) {
             is WriteBoxItem -> if (item.isConverted) converted.addAll(item.inkItemIds)
-            is StickyItem -> if (item.collapsed) collapsed.add(item.paperBounds)
+            is StickyItem -> if (item.collapsed && item.attachedIds.isNotEmpty()) collapsedAttached.addAll(item.attachedIds)
             else -> Unit
         }
-        val res = converted to collapsed
+        val res = converted to collapsedAttached
         synchronized(cacheLock) {
             if (visibilityCache.size >= 8) visibilityCache.clear()
             visibilityCache[items] = res
@@ -350,11 +350,10 @@ class PageRenderer(
             val t = when {
                 pat.startsWith("apptape:") -> {
                     val fileName = pat.removePrefix("apptape:")
-                    com.pronotes.app.data.CustomTapeStore.loadBitmapForRenderer(noteDir, fileName, maxDim = 768) ?: return null
+                    com.pronotes.app.data.CustomTapeStore.loadBitmapForRenderer(noteDir, fileName, maxDim = 2048) ?: return null
                 }
                 pat.startsWith("image:") -> {
-                    // Decode at high resolution (up to 768px) instead of downscaling to 92px so custom tapes stay sharp!
-                    image(pat.removePrefix("image:"), maxDimPx = 768) ?: return null
+                    image(pat.removePrefix("image:"), maxDimPx = 2048) ?: return null
                 }
                 else -> TapePatterns.tile(pat, item.color)
             }
@@ -559,10 +558,10 @@ class PageRenderer(
         }
     }
 
-    fun image(name: String, maxDimPx: Int = 4096): Bitmap? {
+    fun image(name: String, maxDimPx: Int = 8192): Bitmap? {
         val dir = noteDir ?: return null
-        val targetMax = maxDimPx.coerceIn(128, 4096)
-        val cacheKey = if (targetMax >= 4096) name else "$name@$targetMax"
+        val targetMax = maxDimPx.coerceIn(128, 8192)
+        val cacheKey = if (targetMax >= 8192) name else "$name@$targetMax"
         images.get(cacheKey)?.takeUnless { it.isRecycled }?.let { return it }
         images.get(name)?.takeUnless { it.isRecycled }?.let { return it }
         val f = File(dir, name)
@@ -1380,7 +1379,7 @@ class PageRenderer(
             cacheItems.size >= 16 &&
             hiddenTextItemId == null &&
             hiddenStickyItemId == null &&
-            !(hasSharpMedia && zoom > 1.05f) &&
+            !hasSharpMedia &&
             zoom <= 2.25f &&
             page.width > 1f &&
             page.height > 1f
@@ -1738,15 +1737,11 @@ class PageRenderer(
         allItems: List<PageItem>,
         dimmedIds: Set<Long> = emptySet(),
     ) {
-        val (convertedInkIds, collapsedStickyRects) = visibilityMetadata(allItems)
+        val (convertedInkIds, collapsedAttachedIds) = visibilityMetadata(allItems)
         for (item in ordered) {
             if (item is MindNodeItem && item.id in hiddenNodes) continue
             if (item is InkItem && item.id in convertedInkIds) continue
-            if ((item is InkItem || item is TextItem) && collapsedStickyRects.isNotEmpty()) {
-                val cx = item.bounds.centerX()
-                val cy = item.bounds.centerY()
-                if (collapsedStickyRects.any { it.contains(cx, cy) }) continue
-            }
+            if (item.id in collapsedAttachedIds) continue
             if (item is TextItem && item.id == hiddenTextItemId) continue
             if (item is StickyItem && item.id == hiddenStickyItemId) continue
             val activeTransform = transform
@@ -1783,7 +1778,7 @@ class PageRenderer(
                     canvas.save(); canvas.translate(item.dx, item.dy); canvas.drawPath(item.path, fillPaint); canvas.restore()
                 }
                 is ImageItem -> {
-                    val bmp = image(item.file, if (isBackgroundRenderer) 1600 else 4096)
+                    val bmp = image(item.file, if (isBackgroundRenderer) 4096 else 8192)
                     if (bmp != null && !bmp.isRecycled) rotated(canvas, item.raw, item.rot) { canvas.drawBitmap(bmp, null, item.raw, bitmapPaint) }
                 }
                 is TapeItem -> {

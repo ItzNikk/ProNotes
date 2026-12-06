@@ -833,7 +833,7 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         val toS = scale
         val toX = transX
         val toY = transY
-        if (!animate) {
+        if (!animate || settings.animationsRemoved()) {
             stopScrollAnimations()
             updateMatrix()
             return
@@ -885,7 +885,7 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         transY = height / 2f - docCenterY * (scale * ry)
         if (!p.isWhiteboard) clamp()
         val toS = scale; val toX = transX; val toY = transY
-        if (!animate) { updateMatrix(); return }
+        if (!animate || settings.animationsRemoved()) { updateMatrix(); return }
         scale = fromS; transX = fromX; transY = fromY
         zoomAnim = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 320; interpolator = DecelerateInterpolator()
@@ -1148,10 +1148,15 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
     private fun captureStickyAttachments() {
         val page = pages.getOrNull(dragStickyPage) ?: return
         val sticky = draggedSticky() ?: return
+        if (sticky.collapsed) {
+            dragStickyAttachedIds = sticky.attachedIds
+            return
+        }
         val paper = sticky.paperBounds
-        dragStickyAttachedIds = page.items
-            .filter { isItemAttachedToSticky(it, sticky.id, paper) }
-            .map { it.id }
+        val stickyIdx = page.items.indexOfFirst { it.id == sticky.id }
+        dragStickyAttachedIds = page.items.withIndex()
+            .filter { (idx, item) -> idx > stickyIdx && isItemAttachedToSticky(item, sticky.id, paper) }
+            .map { it.value.id }
             .toSet()
     }
 
@@ -1941,9 +1946,14 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                 return
             }
 
+            val isDrawingTool = t in setOf(Tool.PEN, Tool.CRAYON, Tool.HIGHLIGHTER, Tool.AUTO_TEXT)
             val hitSticky = pageStickies.lastOrNull { s ->
-                if (s.collapsed) StickyHitZones.collapsedHitRect(s.raw, scale).contains(wx, wy)
-                else s.raw.contains(wx, wy) && wy <= s.raw.top + StickyHitZones.HEADER_HIT_HEIGHT
+                if (s.collapsed) {
+                    if (isDrawingTool) s.raw.contains(wx, wy)
+                    else StickyHitZones.collapsedHitRect(s.raw, scale).contains(wx, wy)
+                } else {
+                    s.raw.contains(wx, wy) && wy <= s.raw.top + StickyHitZones.HEADER_HIT_HEIGHT
+                }
             }
             if (hitSticky != null) {
                 if (hitSticky.collapsed) {
@@ -3768,6 +3778,13 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         val toS = fitScale(page)
         val toX = (width - p.width * toS) / 2f - ox(page) * toS
         val toY = (height - p.height * toS) / 2f - oy(page) * toS
+        if (settings.animationsRemoved()) {
+            scale = toS
+            transX = toX
+            transY = toY
+            updateMatrix()
+            return
+        }
         zoomAnim = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 280; interpolator = DecelerateInterpolator()
             addUpdateListener {

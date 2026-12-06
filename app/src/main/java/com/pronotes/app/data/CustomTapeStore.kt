@@ -16,7 +16,7 @@ import java.util.UUID
  */
 object CustomTapeStore {
     private const val DIR_NAME = "custom_tapes"
-    private const val MAX_IMPORT_DIM = 2048
+    private const val MAX_IMPORT_DIM = 4096
     private const val MAX_TAPE_COUNT = 48
 
     @Volatile
@@ -166,10 +166,10 @@ object CustomTapeStore {
         return fileName
     }
 
-    fun loadBitmap(context: Context, fileName: String, maxDim: Int = 2048): Bitmap? =
+    fun loadBitmap(context: Context, fileName: String, maxDim: Int = 4096): Bitmap? =
         loadBitmapFromDir(baseDir(context), fileName, maxDim)
 
-    fun loadBitmapForRenderer(noteDir: File?, fileName: String, maxDim: Int = 2048): Bitmap? {
+    fun loadBitmapForRenderer(noteDir: File?, fileName: String, maxDim: Int = 4096): Bitmap? {
         val dir = resolveBaseDir(noteDir) ?: return null
         return loadBitmapFromDir(dir, fileName, maxDim)
     }

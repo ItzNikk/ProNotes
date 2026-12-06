@@ -135,6 +135,7 @@ private data class ThemeSlice(
     val scrollStacking: Boolean,
     val classicAppearance: Boolean,
     val reduceEffects: Boolean,
+    val removeAnimations: Boolean,
     val iosBottomNavBarExperimental: Boolean,
     val material3ExpressiveExperimental: Boolean,
     val scrollRevealExperimental: Boolean,
@@ -155,6 +156,7 @@ private fun com.pronotes.app.data.AppSettings.toThemeSlice() = ThemeSlice(
     scrollStacking = scrollStacking,
     classicAppearance = classicAppearance,
     reduceEffects = reduceEffects,
+    removeAnimations = removeAnimations,
     iosBottomNavBarExperimental = iosBottomNavBarExperimental,
     material3ExpressiveExperimental = material3ExpressiveExperimental,
     scrollRevealExperimental = scrollRevealExperimental,
@@ -384,7 +386,7 @@ fun ProNotesTheme(content: @Composable () -> Unit) {
             ) == 0f
         }.getOrDefault(false)
     }
-    val reduceMotion = systemRemoveAnimations || perf == PerformanceMode.BATTERY_SAVER || settings.motionStyle == MotionStyle.REDUCED
+    val reduceMotion = settings.removeAnimations || systemRemoveAnimations || perf == PerformanceMode.BATTERY_SAVER || settings.motionStyle == MotionStyle.REDUCED
     val effectiveMotion = if (reduceMotion) MotionStyle.REDUCED else settings.motionStyle
     val packVersion by com.pronotes.app.data.LanguagePackManager.packVersion.collectAsStateWithLifecycle()
     androidx.compose.runtime.LaunchedEffect(context) {

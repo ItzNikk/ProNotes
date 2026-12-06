@@ -467,6 +467,36 @@ class InputGestureUnitTest {
             ),
         )
     }
+
+    @Test
+    fun animationsRemoved_respectsToggleBatterySaverAndMotionStyle() {
+        assertFalse(AppSettings().animationsRemoved())
+        assertTrue(AppSettings(removeAnimations = true).animationsRemoved())
+        assertTrue(AppSettings(performanceMode = com.pronotes.app.data.PerformanceMode.BATTERY_SAVER).animationsRemoved())
+        assertTrue(AppSettings(motionStyle = com.pronotes.app.data.MotionStyle.REDUCED).animationsRemoved())
+    }
+
+    @Test
+    fun stickyDoc_preservesAttachedIndicesAndDefaultsSafely() {
+        val doc = com.pronotes.app.data.ItemDoc.Sticky(
+            x = 100f,
+            y = 120f,
+            w = 240f,
+            h = 180f,
+            color = 0xFFFFF3A3.toInt(),
+            text = "Pinned note",
+            collapsed = true,
+            attachedIndices = listOf(1, 2),
+        )
+        val encoded = kotlinx.serialization.json.Json.encodeToString(com.pronotes.app.data.ItemDoc.serializer(), doc)
+        val decoded = kotlinx.serialization.json.Json.decodeFromString(com.pronotes.app.data.ItemDoc.serializer(), encoded)
+            as com.pronotes.app.data.ItemDoc.Sticky
+        assertEquals(listOf(1, 2), decoded.attachedIndices)
+
+        val legacyJson = """{"type":"sticky","x":40.0,"y":50.0,"w":200.0,"h":160.0,"color":-3165,"text":"Legacy","collapsed":true}"""
+        val legacy = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+            .decodeFromString(com.pronotes.app.data.ItemDoc.serializer(), legacyJson)
+            as com.pronotes.app.data.ItemDoc.Sticky
+        assertTrue(legacy.attachedIndices.isEmpty())
+    }
 }
-
-

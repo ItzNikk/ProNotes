@@ -16,8 +16,19 @@ import kotlin.math.sin
 private val WORD_TOKEN_REGEX = Regex("\\S+")
 private val eraserTextPaint = TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG)
 
-internal fun NoteCanvasView.eraserAllows(item: PageItem): Boolean {
-    if (item.isLocked) return false
+internal fun hiddenStickyAttachedIds(items: List<PageItem>): Set<Long> {
+    var out: HashSet<Long>? = null
+    for (item in items) {
+        if (item is StickyItem && item.collapsed && item.attachedIds.isNotEmpty()) {
+            if (out == null) out = HashSet()
+            out.addAll(item.attachedIds)
+        }
+    }
+    return out ?: emptySet()
+}
+
+internal fun NoteCanvasView.eraserAllows(item: PageItem, hiddenStickyIds: Set<Long> = emptySet()): Boolean {
+    if (item.isLocked || item.id in hiddenStickyIds) return false
     if (settings.eraseHighlighterOnly) {
         return item is InkItem && item.isHighlighter
     }
@@ -318,13 +329,14 @@ internal fun NoteCanvasView.scribbleEraseTextWords(page: Int, pts: List<Pt>): Sc
         return true to if (joined.isNotBlank()) item.copy(text = joined) else null
     }
 
+    val hiddenStickyIds = hiddenStickyAttachedIds(sheet.items)
     for (item in sheet.items) {
-        if (item.isLocked) {
+        if (item.isLocked || item.id in hiddenStickyIds) {
             nextItems += item
             continue
         }
         when {
-            item is TextItem && eraserAllows(item) && RectF.intersects(envelope, item.bounds) -> {
+            item is TextItem && eraserAllows(item, hiddenStickyIds) && RectF.intersects(envelope, item.bounds) -> {
                 val (changed, updated) = scrubTextItem(item)
                 if (!changed) {
                     nextItems += item
@@ -332,7 +344,7 @@ internal fun NoteCanvasView.scribbleEraseTextWords(page: Int, pts: List<Pt>): Sc
                     nextItems += updated
                 }
             }
-            item is WriteBoxItem && eraserAllows(item) && item.convertedText.isNotBlank() && RectF.intersects(envelope, item.bounds) -> {
+            item is WriteBoxItem && eraserAllows(item, hiddenStickyIds) && item.convertedText.isNotBlank() && RectF.intersects(envelope, item.bounds) -> {
                 val synthetic = TextItem(
                     id = item.id,
                     x = item.x + 14f,
@@ -377,8 +389,9 @@ internal fun NoteCanvasView.scribbleHitIds(page: Int, pts: List<Pt>): Set<Long> 
 
     val sweep = MutableParallelogram()
     val step = max(1, pts.size / 96)
+    val hiddenStickyIds = hiddenStickyAttachedIds(sheet.items)
     return sheet.items.asSequence().filterIsInstance<InkItem>()
-        .filter { eraserAllows(it) && RectF.intersects(envelope, it.bounds) }
+        .filter { eraserAllows(it, hiddenStickyIds) && RectF.intersects(envelope, it.bounds) }
         .filter { item ->
             val b = item.bounds
             val insideX = (min(envelope.right, b.right) - max(envelope.left, b.left)).coerceAtLeast(0f)
@@ -449,11 +462,12 @@ internal fun NoteCanvasView.eraseAt(wx: Float, wy: Float) {
         pixelErase(p, prev, wx, wy, r)
         return
     }
+    val hiddenStickyIds = hiddenStickyAttachedIds(p.items)
     val next = ArrayList<PageItem>(p.items.size)
     var changed = false
     val para = MutableParallelogram()
     for (item in p.items) {
-        if (!eraserAllows(item)) {
+        if (!eraserAllows(item, hiddenStickyIds)) {
             next += item
             continue
         }
@@ -503,11 +517,12 @@ internal fun NoteCanvasView.pixelErase(p: Page, prev: Pt, wx: Float, wy: Float, 
     var items = p.items
     var changed = false
 
+    val hiddenStickyIds = hiddenStickyAttachedIds(items)
     // 1. Word-level erasing for TextItems and converted WriteBoxItems over the full segment (prev -> (wx, wy))
     val afterText = ArrayList<PageItem>(items.size)
     for (item in items) {
         when {
-            item is TextItem && eraserAllows(item) -> {
+            item is TextItem && eraserAllows(item, hiddenStickyIds) -> {
                 val (wordErased, updated) = eraseWordsFromTextItem(item, prev, wx to wy, r)
                 if (wordErased) {
                     changed = true
@@ -516,7 +531,7 @@ internal fun NoteCanvasView.pixelErase(p: Page, prev: Pt, wx: Float, wy: Float, 
                     afterText += item
                 }
             }
-            item is WriteBoxItem && item.isConverted && eraserAllows(item) -> {
+            item is WriteBoxItem && item.isConverted && eraserAllows(item, hiddenStickyIds) -> {
                 val (wordErased, updated) = eraseWordsFromWriteBox(item, prev, wx to wy, r)
                 if (wordErased) {
                     changed = true
@@ -538,7 +553,7 @@ internal fun NoteCanvasView.pixelErase(p: Page, prev: Pt, wx: Float, wy: Float, 
         val cy = prev.second + (wy - prev.second) * t
         val next = ArrayList<PageItem>(items.size)
         for (item in items) {
-            if (!eraserAllows(item) || item is TextItem || (item is WriteBoxItem && item.isConverted)) {
+            if (!eraserAllows(item, hiddenStickyIds) || item is TextItem || (item is WriteBoxItem && item.isConverted)) {
                 next += item
                 continue
             }

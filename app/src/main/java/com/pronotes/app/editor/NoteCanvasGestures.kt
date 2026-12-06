@@ -603,10 +603,14 @@ internal fun NoteCanvasView.settleAfterPinch() {
     val toS = scale
     val toX = transX
     val toY = transY
+    zoomAnim?.cancel()
+    if (settings.animationsRemoved()) {
+        updateMatrix()
+        return
+    }
     scale = fromS
     transX = fromX
     transY = fromY
-    zoomAnim?.cancel()
     zoomAnim = ValueAnimator.ofFloat(0f, 1f).apply {
         duration = 240
         interpolator = DecelerateInterpolator()
@@ -655,6 +659,10 @@ internal fun NoteCanvasView.toggleZoom(x: Float, y: Float) {
     val toS = scale
     val toX = transX
     val toY = transY
+    if (settings.animationsRemoved()) {
+        updateMatrix()
+        return
+    }
     scale = fromS
     transX = fromX
     transY = fromY
