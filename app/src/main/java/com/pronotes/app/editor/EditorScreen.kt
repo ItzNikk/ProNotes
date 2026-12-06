@@ -842,11 +842,18 @@ fun EditorScreen(
                     }
                     com.pronotes.app.ui.AppSurface(
                         role = com.pronotes.app.ui.SurfaceRole.Chrome,
-                        shape = RoundedCornerShape(0.dp),
+                        shape = if (studioPrism) RoundedCornerShape(26.dp) else RoundedCornerShape(0.dp),
                         containerColor = topBarBg,
                         contentColor = topBarFg,
-                        borderColor = if (studioPrism) Color.Transparent else null,
-                        modifier = Modifier.craftElement("Editor header", isContainer = true).fillMaxWidth(),
+                        borderColor = null,
+                        shadowElevation = if (studioPrism && !reduceEffects) 8.dp else 0.dp,
+                        modifier = Modifier
+                            .craftElement("Editor header", isContainer = true)
+                            .fillMaxWidth()
+                            .then(
+                                if (studioPrism) Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                else Modifier,
+                            ),
                     ) {
                         CompositionLocalProvider(LocalContentColor provides topBarFg) {
                             TopBar(
@@ -904,14 +911,6 @@ fun EditorScreen(
                                 onReadAloud = { startReadAloudAt(vm.pageIndex) },
                             )
                         }
-                    }
-                    if (studioPrism) {
-                        Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .height(1.5.dp)
-                                .background(com.pronotes.app.ui.StudioPrism.chromeSheenBrush(darkUi)),
-                        )
                     }
                     if (!hideTools && isFixedBar && settings.toolbarDock == ToolbarDock.TOP) {
                         AdaptiveFixedToolbar(
@@ -1836,10 +1835,10 @@ fun EditorScreen(
                         }
                         AppSurface(
                             role = SurfaceRole.Chrome,
-                            shape = RoundedCornerShape(28.dp),
+                            shape = if (studioPrism) CircleShape else RoundedCornerShape(28.dp),
                             containerColor = readerScheme.surfaceContainerHigh.copy(alpha = 0.95f),
-                            borderColor = readerScheme.outlineVariant.copy(alpha = 0.55f),
-                            shadowElevation = 10.dp,
+                            borderColor = if (studioPrism) null else readerScheme.outlineVariant.copy(alpha = 0.55f),
+                            shadowElevation = if (studioPrism) 12.dp else 10.dp,
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                         ) {
                             Row(
@@ -1865,8 +1864,19 @@ fun EditorScreen(
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                                 ) {
                                     Text(
-                                        "$curPageNum / $totalPageNum",
-                                        style = MaterialTheme.typography.labelLarge,
+                                        if (studioPrism) {
+                                            "${curPageNum.toString().padStart(2, '0')} / ${totalPageNum.toString().padStart(2, '0')}"
+                                        } else {
+                                            "$curPageNum / $totalPageNum"
+                                        },
+                                        style = if (studioPrism) {
+                                            MaterialTheme.typography.labelLarge.copy(
+                                                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                                fontFeatureSettings = "tnum",
+                                            )
+                                        } else {
+                                            MaterialTheme.typography.labelLarge
+                                        },
                                         fontWeight = FontWeight.Bold,
                                     )
                                 }
@@ -1895,9 +1905,16 @@ fun EditorScreen(
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
                                 ) {
                                     Text(
-                                        tintLabel,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.SemiBold,
+                                        if (studioPrism) tintLabel.uppercase() else tintLabel,
+                                        style = if (studioPrism) {
+                                            MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                                letterSpacing = 0.7.sp,
+                                            )
+                                        } else {
+                                            MaterialTheme.typography.labelMedium
+                                        },
+                                        fontWeight = FontWeight.Bold,
                                     )
                                 }
                                 AppPill(

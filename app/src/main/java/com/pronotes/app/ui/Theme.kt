@@ -87,22 +87,22 @@ private fun typographyFor(
     studioPrism: Boolean = false,
 ): Typography {
     if (studioPrism) {
-        // Playful yet professional mixed typography: refined editorial serif display + crisp humanist sans UI/body + tabular numerals.
+        // Mixed-font Fold + Nothing studio voice: Editorial Serif display headlines + friendly Sans body + crisp technical Monospace micro-labels & counters.
         val headBrush = headingGradient?.let { Brush.linearGradient(it) }
         return Typography(
-            displaySmall = TextStyle(fontFamily = FontFamily.Serif, fontSize = 36.sp, lineHeight = 43.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp, brush = headBrush),
-            headlineLarge = TextStyle(fontFamily = FontFamily.Serif, fontSize = 31.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp, brush = headBrush),
-            headlineMedium = TextStyle(fontFamily = FontFamily.Serif, fontSize = 25.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp, brush = headBrush),
-            headlineSmall = TextStyle(fontFamily = FontFamily.Serif, fontSize = 21.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.2).sp),
-            titleLarge = TextStyle(fontFamily = FontFamily.Serif, fontSize = 20.sp, lineHeight = 27.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.15).sp),
-            titleMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp),
-            titleSmall = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.08.sp),
+            displaySmall = TextStyle(fontFamily = FontFamily.Serif, fontSize = 37.sp, lineHeight = 44.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp, brush = headBrush),
+            headlineLarge = TextStyle(fontFamily = FontFamily.Serif, fontSize = 32.sp, lineHeight = 39.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.45).sp, brush = headBrush),
+            headlineMedium = TextStyle(fontFamily = FontFamily.Serif, fontSize = 26.sp, lineHeight = 33.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp, brush = headBrush),
+            headlineSmall = TextStyle(fontFamily = FontFamily.Serif, fontSize = 22.sp, lineHeight = 29.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.2).sp),
+            titleLarge = TextStyle(fontFamily = FontFamily.Serif, fontSize = 20.5.sp, lineHeight = 27.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.15).sp),
+            titleMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.sp),
+            titleSmall = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 14.5.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.08.sp),
             bodyLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 15.5.sp, lineHeight = 23.sp, fontWeight = FontWeight.Normal),
             bodyMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Normal),
             bodySmall = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 12.5.sp, lineHeight = 18.sp, fontWeight = FontWeight.Normal, fontFeatureSettings = "tnum"),
-            labelLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 13.5.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.08.sp, fontFeatureSettings = "tnum"),
-            labelMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.12.sp, fontFeatureSettings = "tnum"),
-            labelSmall = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.15.sp, fontFeatureSettings = "tnum"),
+            labelLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 13.5.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.1.sp, fontFeatureSettings = "tnum"),
+            labelMedium = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 11.5.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.35.sp, fontFeatureSettings = "tnum"),
+            labelSmall = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 10.5.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.55.sp, fontFeatureSettings = "tnum"),
         )
     }
     val bodyFamily = when (font) {
@@ -394,18 +394,18 @@ fun ProNotesTheme(content: @Composable () -> Unit) {
         typographyFor(settings.appFont, gradient, subGradient, expressive, studioPrism)
     }
     val roundnessValue = when {
-        studioPrism -> (settings.cornerRoundnessDp + 2f).coerceIn(16f, 28f)
+        studioPrism -> (settings.cornerRoundnessDp + 8f).coerceIn(22f, 34f)
         expressive -> (settings.cornerRoundnessDp + 8f).coerceIn(18f, 36f)
         else -> settings.cornerRoundnessDp.coerceIn(8f, 32f)
     }
     val cornerDp = roundnessValue.dp
     val shapes = remember(roundnessValue, expressive, studioPrism) {
         Shapes(
-            extraSmall = RoundedCornerShape(if (studioPrism) 10.dp else if (expressive) 10.dp else 6.dp),
-            small = RoundedCornerShape((roundnessValue * (if (expressive || studioPrism) 0.65f else 0.55f)).coerceIn(10f, 22f).dp),
-            medium = RoundedCornerShape((roundnessValue * (if (expressive || studioPrism) 0.85f else 0.75f)).coerceIn(14f, 28f).dp),
+            extraSmall = RoundedCornerShape(if (studioPrism) 14.dp else if (expressive) 10.dp else 6.dp),
+            small = RoundedCornerShape((roundnessValue * (if (studioPrism) 0.72f else if (expressive) 0.65f else 0.55f)).coerceIn(12f, 24f).dp),
+            medium = RoundedCornerShape((roundnessValue * (if (studioPrism) 0.90f else if (expressive) 0.85f else 0.75f)).coerceIn(16f, 30f).dp),
             large = RoundedCornerShape(cornerDp),
-            extraLarge = RoundedCornerShape((roundnessValue + (if (expressive || studioPrism) 6f else 2f)).coerceIn(20f, 36f).dp),
+            extraLarge = RoundedCornerShape((roundnessValue + (if (studioPrism) 8f else if (expressive) 6f else 2f)).coerceIn(22f, 38f).dp),
         )
     }
     val perf = settings.performanceMode

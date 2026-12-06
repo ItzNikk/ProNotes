@@ -72,22 +72,31 @@ object StudioPrism {
     val CoralLight = Color(0xFFE11D48)
     val CoralDark = Color(0xFFFB7185)
 
-    // 60% Neutral Canvas + 30% Structural Surfaces
-    val LightCanvas = Color(0xFFF6F8FC)
-    val LightSurface = Color(0xFFFFFFFF)
-    val LightContainer = Color(0xFFEEF2FA)
-    val LightContainerHigh = Color(0xFFF9FAFE)
-    val LightOutline = Color(0xFFD9E1F0)
-    val LightInk = Color(0xFF121726)
-    val LightInkMuted = Color(0xFF566076)
+    val TangerineLight = Color(0xFFEA580C)
+    val TangerineDark = Color(0xFFFB923C)
 
-    val DarkCanvas = Color(0xFF0B0D14)
-    val DarkSurface = Color(0xFF131722)
-    val DarkContainer = Color(0xFF1A1F2E)
-    val DarkContainerHigh = Color(0xFF21273A)
-    val DarkOutline = Color(0xFF2B334A)
-    val DarkInk = Color(0xFFF3F6FC)
-    val DarkInkMuted = Color(0xFFA4AFC7)
+    val BerryLight = Color(0xFFC026D3)
+    val BerryDark = Color(0xFFE879F9)
+
+    val MintLight = Color(0xFF0D9488)
+    val MintDark = Color(0xFF2DD4BF)
+
+    // 60% Neutral Canvas + 30% Structural Surfaces
+    val LightCanvas = Color(0xFFF7F6FB)
+    val LightSurface = Color(0xFFFFFFFF)
+    val LightContainer = Color(0xFFF0EEF8)
+    val LightContainerHigh = Color(0xFFFAF9FE)
+    val LightOutline = Color(0xFFDCD8EC)
+    val LightInk = Color(0xFF151624)
+    val LightInkMuted = Color(0xFF5A5E75)
+
+    val DarkCanvas = Color(0xFF0B0C14)
+    val DarkSurface = Color(0xFF141624)
+    val DarkContainer = Color(0xFF1C1F32)
+    val DarkContainerHigh = Color(0xFF23273E)
+    val DarkOutline = Color(0xFF303654)
+    val DarkInk = Color(0xFFF5F5FC)
+    val DarkInkMuted = Color(0xFFA7AEC8)
 
     fun cobalt(dark: Boolean): Color = if (dark) CobaltDark else CobaltLight
     fun periwinkle(dark: Boolean): Color = if (dark) PeriwinkleDark else PeriwinkleLight
@@ -95,31 +104,61 @@ object StudioPrism {
     fun amber(dark: Boolean): Color = if (dark) AmberDark else AmberLight
     fun emerald(dark: Boolean): Color = if (dark) EmeraldDark else EmeraldLight
     fun coral(dark: Boolean): Color = if (dark) CoralDark else CoralLight
+    fun tangerine(dark: Boolean): Color = if (dark) TangerineDark else TangerineLight
+    fun berry(dark: Boolean): Color = if (dark) BerryDark else BerryLight
+    fun mint(dark: Boolean): Color = if (dark) MintDark else MintLight
 
-    /** Signature Google-AI-era luminous spectral strip used sparingly on active borders & highlights. */
+    /** Signature multi-spectrum jewel strip (not just blue!) used across borders, docks, and highlights. */
     fun energyColors(dark: Boolean): List<Color> = if (dark) {
-        listOf(CobaltDark, PeriwinkleDark, CoralDark, AmberDark, EmeraldDark)
+        listOf(CoralDark, TangerineDark, AmberDark, EmeraldDark, SkyDark, PeriwinkleDark)
     } else {
-        listOf(CobaltLight, PeriwinkleLight, CoralLight, AmberLight, EmeraldLight)
+        listOf(CoralLight, TangerineLight, AmberLight, EmeraldLight, SkyLight, PeriwinkleLight)
     }
 
-    /** Crisp editorial title gradient: high-contrast indigo-to-periwinkle (never washed-out rainbow). */
+    /** Playful 6-color cycle for dropdown icon badges, tags, and interactive cards. */
+    fun paletteCycle(dark: Boolean): List<Color> = if (dark) {
+        listOf(TangerineDark, BerryDark, MintDark, PeriwinkleDark, AmberDark, CoralDark)
+    } else {
+        listOf(TangerineLight, BerryLight, MintLight, PeriwinkleLight, AmberLight, CoralLight)
+    }
+
+    fun accentAt(index: Int, dark: Boolean): Color {
+        val list = paletteCycle(dark)
+        return list[Math.floorMod(index, list.size)]
+    }
+
+    /** Luminous multi-hue horizontal spectral gradient for Studio Prism borders & accent handles. */
+    fun spectralBorderBrush(dark: Boolean, alpha: Float = 0.5f): Brush =
+        Brush.horizontalGradient(energyColors(dark).map { it.copy(alpha = alpha) })
+
+    /** Playful multi-hue editorial title gradient: warm plum-berry through periwinkle to tangerine/sky. */
     fun titleGradient(dark: Boolean, primary: Color): List<Color> = if (dark) {
         listOf(
-            Color(0xFFF1F5FF),
-            lerp(primary, Color(0xFF93C5FD), 0.55f),
+            Color(0xFFFFD6E7),
             Color(0xFFC4B5FD),
+            Color(0xFF7DD3FC),
+            Color(0xFFFDE68A),
         )
     } else {
         listOf(
-            Color(0xFF14213D),
-            lerp(primary, CobaltLight, 0.45f),
-            Color(0xFF5B4BDB),
+            Color(0xFFBE185D),
+            Color(0xFF6D28D9),
+            lerp(primary, SkyLight, 0.35f),
+            Color(0xFFD97706),
         )
     }
 
+    /** Vibrant multi-color gradient brush for primary floating create FABs. */
+    fun fabGradientBrush(dark: Boolean): Brush = Brush.linearGradient(
+        colors = if (dark) {
+            listOf(CoralDark, BerryDark, PeriwinkleDark)
+        } else {
+            listOf(CoralLight, BerryLight, PeriwinkleLight)
+        },
+    )
+
     /** Subtle translucent spectral border brush for floating chrome & active containers. */
-    fun energyBorderBrush(dark: Boolean, alpha: Float = if (dark) 0.42f else 0.34f): Brush =
+    fun energyBorderBrush(dark: Boolean, alpha: Float = if (dark) 0.52f else 0.44f): Brush =
         Brush.linearGradient(
             colors = energyColors(dark).map { it.copy(alpha = alpha) },
         )
@@ -127,10 +166,11 @@ object StudioPrism {
     /** Soft top-edge sheen for floating frosted glass docks and sheets. */
     fun chromeSheenBrush(dark: Boolean): Brush = Brush.horizontalGradient(
         colors = listOf(
-            cobalt(dark).copy(alpha = if (dark) 0.14f else 0.10f),
-            periwinkle(dark).copy(alpha = if (dark) 0.12f else 0.08f),
-            sky(dark).copy(alpha = if (dark) 0.12f else 0.08f),
-            emerald(dark).copy(alpha = if (dark) 0.10f else 0.06f),
+            coral(dark).copy(alpha = if (dark) 0.22f else 0.16f),
+            tangerine(dark).copy(alpha = if (dark) 0.18f else 0.13f),
+            berry(dark).copy(alpha = if (dark) 0.20f else 0.14f),
+            mint(dark).copy(alpha = if (dark) 0.18f else 0.13f),
+            sky(dark).copy(alpha = if (dark) 0.18f else 0.13f),
         ),
     )
 
@@ -200,6 +240,31 @@ object StudioPrism {
 }
 
 /**
+ * Subtle Nothing-style micro dot-matrix pattern for Studio Prism hero cards and banners.
+ */
+@Composable
+fun StudioPrismDotMatrix(
+    color: Color,
+    modifier: Modifier = Modifier,
+    spacingDp: Float = 9f,
+    radiusDp: Float = 1.15f,
+) {
+    Canvas(modifier = modifier) {
+        val step = spacingDp.dp.toPx().coerceAtLeast(4f)
+        val r = radiusDp.dp.toPx().coerceAtLeast(0.8f)
+        var y = step * 0.5f
+        while (y < size.height) {
+            var x = step * 0.5f
+            while (x < size.width) {
+                drawCircle(color = color, radius = r, center = Offset(x, y))
+                x += step
+            }
+            y += step
+        }
+    }
+}
+
+/**
  * Interactive preview card for Settings -> Look & Feel allowing users to toggle
  * the experimental Studio Prism UI refresh with an immediate miniature visual preview.
  */
@@ -212,12 +277,12 @@ fun StudioPrismPreviewCard(
     val scheme = MaterialTheme.colorScheme
     val dark = scheme.background.luminance() < 0.5f
     val borderBrush = if (enabled) {
-        StudioPrism.energyBorderBrush(dark, alpha = if (dark) 0.72f else 0.58f)
+        StudioPrism.energyBorderBrush(dark, alpha = if (dark) 0.78f else 0.65f)
     } else {
         Brush.linearGradient(listOf(scheme.outlineVariant, scheme.outlineVariant))
     }
     val cardFill = if (enabled) {
-        if (dark) Color(0xFF151A28) else Color(0xFFFFFFFF)
+        if (dark) Color(0xFF161828) else Color(0xFFFFFFFF)
     } else {
         scheme.surfaceContainerLow
     }
@@ -225,80 +290,86 @@ fun StudioPrismPreviewCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(28.dp))
             .background(cardFill)
-            .border(width = if (enabled) 1.5.dp else 1.dp, brush = borderBrush, shape = RoundedCornerShape(22.dp))
+            .border(width = if (enabled) 1.5.dp else 1.dp, brush = borderBrush, shape = RoundedCornerShape(28.dp))
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // Miniature luminous energy strip preview
+        // Miniature luminous energy strip preview with subtle Nothing-style dot matrix
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(62.dp)
-                .clip(RoundedCornerShape(14.dp))
+                .height(68.dp)
+                .clip(RoundedCornerShape(20.dp))
                 .background(
                     Brush.linearGradient(
                         colors = if (dark) {
-                            listOf(Color(0xFF13192B), Color(0xFF1D1B36), Color(0xFF13222B))
+                            listOf(Color(0xFF23162D), Color(0xFF1B1936), Color(0xFF14242C))
                         } else {
-                            listOf(Color(0xFFEEF4FF), Color(0xFFF5F0FF), Color(0xFFECFAF5))
+                            listOf(Color(0xFFFFF0F5), Color(0xFFF5EEFF), Color(0xFFECFDF7))
                         },
                     ),
                 )
-                .border(1.dp, StudioPrism.energyBorderBrush(dark, alpha = 0.35f), RoundedCornerShape(14.dp))
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .border(1.dp, StudioPrism.energyBorderBrush(dark, alpha = 0.42f), RoundedCornerShape(20.dp)),
         ) {
+            StudioPrismDotMatrix(
+                color = (if (dark) Color.White else StudioPrism.BerryLight).copy(alpha = if (dark) 0.08f else 0.07f),
+                modifier = Modifier.matchParentSize(),
+            )
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.Center)
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(
                         text = "Studio Prism",
-                        style = MaterialTheme.typography.titleMedium.copy(
+                        style = MaterialTheme.typography.titleLarge.copy(
                             fontFamily = FontFamily.Serif,
                             fontWeight = FontWeight.Bold,
-                            brush = Brush.linearGradient(StudioPrism.titleGradient(dark, StudioPrism.cobalt(dark))),
+                            brush = Brush.linearGradient(StudioPrism.titleGradient(dark, StudioPrism.berry(dark))),
                         ),
                         maxLines = 1,
                     )
                     Text(
-                        text = "Luminous glass · Mixed fonts · Calm motion",
-                        style = MaterialTheme.typography.labelSmall,
+                        text = "MIXED FONTS · PLAYFUL COLOR · PLUSH GLASS",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = FontFamily.Monospace,
+                        ),
                         color = if (dark) StudioPrism.DarkInkMuted else StudioPrism.LightInkMuted,
                         maxLines = 1,
                     )
                 }
-                // Playful spectral color dots echoing Google AI-era color rhythm
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     StudioPrism.energyColors(dark).forEach { dotColor ->
                         Box(
                             Modifier
-                                .size(9.dp)
+                                .size(8.dp)
                                 .clip(CircleShape)
                                 .background(dotColor),
                         )
                     }
                 }
             }
-            // Subtle bottom spectral hairline
             Canvas(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .height(2.5.dp),
+                    .height(3.dp),
             ) {
                 drawRoundRect(
                     brush = Brush.horizontalGradient(StudioPrism.energyColors(dark)),
                     topLeft = Offset.Zero,
                     size = Size(size.width, size.height),
                     cornerRadius = CornerRadius(size.height * 0.5f),
-                    alpha = if (enabled) 0.92f else 0.55f,
+                    alpha = if (enabled) 0.94f else 0.58f,
                 )
             }
         }
@@ -318,7 +389,7 @@ fun StudioPrismPreviewCard(
                     color = scheme.onSurface,
                 )
                 Text(
-                    text = "Try the playful, modern, connected redesign across every screen — editorial serif headings, luminous glass chrome, colorful accents, and no neighbor bounce.",
+                    text = "Playful multi-color studio with mixed Serif + Nothing-style Mono fonts, plush rounded chrome, refreshed icons, and calm motion.",
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
                 )
@@ -329,7 +400,7 @@ fun StudioPrismPreviewCard(
                 onCheckedChange = onToggle,
                 colors = SwitchDefaults.colors(
                     checkedThumbColor = Color.White,
-                    checkedTrackColor = StudioPrism.cobalt(dark),
+                    checkedTrackColor = StudioPrism.berry(dark),
                 ),
             )
         }

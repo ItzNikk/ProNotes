@@ -341,13 +341,21 @@ fun AppCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val dark = scheme.surface.luminance() < 0.45f
     val reduceEffects = LocalReduceEffects.current
     val expressive = LocalMaterial3Expressive.current
+    val studioPrism = LocalStudioPrismUi.current
     val minimalMono = LocalUiColorScheme.current == com.pronotes.app.data.UiColorScheme.MINIMAL_DARK
-    val resolvedShape = if (expressive && shape == appCardShape()) RoundedCornerShape(28.dp) else shape
+    val resolvedShape = when {
+        studioPrism && shape == appCardShape() -> RoundedCornerShape(26.dp)
+        expressive && shape == appCardShape() -> RoundedCornerShape(28.dp)
+        else -> shape
+    }
     val bg = containerColor ?: when {
         minimalMono && hero -> Color(0xFF141418)
         minimalMono -> scheme.surfaceContainerLow
+        studioPrism && hero -> lerp(scheme.surface, StudioPrism.berry(dark), if (dark) 0.14f else 0.06f)
+        studioPrism -> scheme.surface.copy(alpha = if (dark) 0.92f else 0.98f)
         expressive && hero -> lerp(scheme.primaryContainer, scheme.tertiaryContainer, 0.35f)
         expressive -> lerp(scheme.surfaceContainerHigh, scheme.primaryContainer, 0.22f)
         hero -> scheme.surfaceContainerHigh
@@ -357,8 +365,8 @@ fun AppCard(
 
     val interactionSource = remember { MutableInteractionSource() }
     val cardMod = modifier
-        .then(if (onClick != null) Modifier.tactilePressScale(interactionSource, pressedScale = if (expressive) 0.94f else 0.98f) else Modifier)
-        .then(if (!reduceEffects) Modifier.shadow(if (hero) 6.dp else if (expressive) 4.dp else 1.dp, resolvedShape, clip = false) else Modifier)
+        .then(if (onClick != null) Modifier.tactilePressScale(interactionSource, pressedScale = if (expressive) 0.94f else 0.975f) else Modifier)
+        .then(if (!reduceEffects) Modifier.shadow(if (hero) 6.dp else if (expressive || studioPrism) 4.dp else 1.dp, resolvedShape, clip = false) else Modifier)
         .clip(resolvedShape)
         .then(
             if (onClick != null) {
@@ -376,15 +384,19 @@ fun AppCard(
         shape = resolvedShape,
         color = bg,
         contentColor = fg,
-        border = BorderStroke(
-            if (expressive) 1.5.dp else 1.dp,
-            when {
-                minimalMono && hero -> scheme.primary.copy(alpha = 0.42f)
-                minimalMono -> scheme.outlineVariant
-                expressive -> scheme.primary.copy(alpha = if (hero) 0.48f else 0.24f)
-                else -> scheme.outlineVariant
-            },
-        ),
+        border = when {
+            studioPrism && hero -> BorderStroke(1.25.dp, StudioPrism.spectralBorderBrush(dark, alpha = if (dark) 0.50f else 0.38f))
+            studioPrism -> BorderStroke(1.1.dp, StudioPrism.spectralBorderBrush(dark, alpha = if (dark) 0.28f else 0.20f))
+            else -> BorderStroke(
+                if (expressive) 1.5.dp else 1.dp,
+                when {
+                    minimalMono && hero -> scheme.primary.copy(alpha = 0.42f)
+                    minimalMono -> scheme.outlineVariant
+                    expressive -> scheme.primary.copy(alpha = if (hero) 0.48f else 0.24f)
+                    else -> scheme.outlineVariant
+                },
+            )
+        },
     ) {
         CompositionLocalProvider(LocalContentColor provides fg) {
             Column(Modifier.padding(contentPadding), content = content)
@@ -399,12 +411,14 @@ fun AppDialogSurface(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val reduceEffects = LocalReduceEffects.current
+    val studioPrism = LocalStudioPrismUi.current
+    val resolvedShape = if (studioPrism) RoundedCornerShape(30.dp) else shape
     AppSurface(
         modifier = modifier,
         role = SurfaceRole.Popover,
-        shape = shape,
-        shadowElevation = if (reduceEffects) 0.dp else 18.dp,
-        borderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = if (reduceEffects) 0.18f else 0.08f),
+        shape = resolvedShape,
+        shadowElevation = if (reduceEffects) 0.dp else if (studioPrism) 22.dp else 18.dp,
+        borderColor = if (studioPrism) null else MaterialTheme.colorScheme.onSurface.copy(alpha = if (reduceEffects) 0.18f else 0.08f),
         content = content,
     )
 }
@@ -526,15 +540,38 @@ fun AppDialog(
                             onClick = {},
                         ),
                 ) {
+                    val studioPrismDialog = LocalStudioPrismUi.current
+                    val dialogDark = MaterialTheme.colorScheme.surface.luminance() < 0.45f
                     Column(
-                        modifier = Modifier.padding(horizontal = 22.dp, vertical = 20.dp),
+                        modifier = Modifier.padding(horizontal = if (studioPrismDialog) 24.dp else 22.dp, vertical = if (studioPrismDialog) 22.dp else 20.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
+                        if (studioPrismDialog) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.CenterHorizontally)
+                                    .width(42.dp)
+                                    .height(4.dp)
+                                    .clip(CircleShape)
+                                    .background(StudioPrism.spectralBorderBrush(dialogDark, alpha = 0.88f)),
+                            )
+                        }
                         if (title != null) {
                             CompositionLocalProvider(
                                 LocalContentColor provides MaterialTheme.colorScheme.onSurface,
                             ) {
-                                Box(Modifier.fillMaxWidth()) { title() }
+                                if (studioPrismDialog) {
+                                    androidx.compose.material3.ProvideTextStyle(
+                                        MaterialTheme.typography.titleLarge.copy(
+                                            fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+                                            fontWeight = FontWeight.Bold,
+                                        ),
+                                    ) {
+                                        Box(Modifier.fillMaxWidth()) { title() }
+                                    }
+                                } else {
+                                    Box(Modifier.fillMaxWidth()) { title() }
+                                }
                             }
                         }
                         if (text != null) {
@@ -669,13 +706,19 @@ fun AppActionButton(
     content: @Composable RowScope.() -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val dark = scheme.surface.luminance() < 0.45f
     val expressive = LocalMaterial3Expressive.current
+    val studioPrism = LocalStudioPrismUi.current
     val waveKey = remember { Any() }
     val interactionSource = remember { MutableInteractionSource() }
     val pressMod = modifier
         .craftTouchWave(waveKey)
         .tactilePressScale(interactionSource, enabled = enabled, pressedScale = 0.94f)
-    val btnShape = if (expressive) RoundedCornerShape(18.dp) else CircleShape
+    val btnShape = when {
+        studioPrism -> CircleShape
+        expressive -> RoundedCornerShape(18.dp)
+        else -> CircleShape
+    }
     if (outlined) {
         OutlinedButton(
             onClick = onClick,
@@ -685,13 +728,15 @@ fun AppActionButton(
             interactionSource = interactionSource,
             colors = if (destructive) {
                 ButtonDefaults.outlinedButtonColors(contentColor = scheme.error)
+            } else if (studioPrism) {
+                ButtonDefaults.outlinedButtonColors(contentColor = StudioPrism.berry(dark))
             } else {
                 ButtonDefaults.outlinedButtonColors()
             },
-            border = if (destructive) {
-                BorderStroke(1.dp, scheme.error.copy(alpha = if (enabled) 0.7f else 0.3f))
-            } else {
-                ButtonDefaults.outlinedButtonBorder(enabled)
+            border = when {
+                destructive -> BorderStroke(1.dp, scheme.error.copy(alpha = if (enabled) 0.7f else 0.3f))
+                studioPrism -> BorderStroke(1.15.dp, StudioPrism.berry(dark).copy(alpha = if (enabled) 0.45f else 0.2f))
+                else -> ButtonDefaults.outlinedButtonBorder(enabled)
             },
             content = content,
         )
@@ -702,13 +747,16 @@ fun AppActionButton(
             enabled = enabled,
             shape = btnShape,
             interactionSource = interactionSource,
-            colors = if (destructive) {
-                ButtonDefaults.buttonColors(
-                    containerColor = scheme.error,
-                    contentColor = scheme.onError,
+            colors = when {
+                destructive -> ButtonDefaults.buttonColors(
+                    containerColor = if (studioPrism) StudioPrism.coral(dark) else scheme.error,
+                    contentColor = Color.White,
                 )
-            } else {
-                ButtonDefaults.buttonColors()
+                studioPrism -> ButtonDefaults.buttonColors(
+                    containerColor = StudioPrism.berry(dark),
+                    contentColor = Color.White,
+                )
+                else -> ButtonDefaults.buttonColors()
             },
             content = content,
         )
@@ -1063,9 +1111,11 @@ fun AppChip(
     tint: Color? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val dark = scheme.surface.luminance() < 0.45f
     val expressive = LocalMaterial3Expressive.current
+    val studioPrism = LocalStudioPrismUi.current
     val reduceMotion = LocalReduceMotion.current
-    val activeTint = tint ?: scheme.primary
+    val activeTint = tint ?: if (studioPrism) StudioPrism.berry(dark) else scheme.primary
     val waveKey = remember { Any() }
     val interactionSource = remember { MutableInteractionSource() }
     val selectedContent = if (contrastRatio(activeTint, Color(0xFF0F172A)) > contrastRatio(activeTint, Color.White)) {
@@ -1073,9 +1123,14 @@ fun AppChip(
     } else {
         Color.White
     }
-    // Material 3 Expressive shape morph: squircle when unselected -> full capsule when selected
+    // Material 3 Expressive shape morph; Studio Prism uses plush rounded pill capsules
     val morphCorner by androidx.compose.animation.core.animateDpAsState(
-        targetValue = if (selected) 28.dp else if (expressive) 12.dp else 16.dp,
+        targetValue = when {
+            studioPrism -> 999.dp
+            selected -> 28.dp
+            expressive -> 12.dp
+            else -> 16.dp
+        },
         animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.56f, stiffness = 460f),
         label = "chipMorph",
     )
@@ -1110,9 +1165,13 @@ fun AppChip(
         },
         shape = RoundedCornerShape(morphCorner),
         colors = FilterChipDefaults.filterChipColors(
-            containerColor = if (expressive) scheme.primaryContainer.copy(alpha = 0.42f) else scheme.surfaceContainerHigh,
+            containerColor = when {
+                studioPrism -> activeTint.copy(alpha = if (dark) 0.14f else 0.08f)
+                expressive -> scheme.primaryContainer.copy(alpha = 0.42f)
+                else -> scheme.surfaceContainerHigh
+            },
             labelColor = scheme.onSurface,
-            iconColor = scheme.onSurfaceVariant,
+            iconColor = if (studioPrism) activeTint else scheme.onSurfaceVariant,
             selectedContainerColor = activeTint,
             selectedLabelColor = selectedContent,
             selectedLeadingIconColor = selectedContent,
@@ -1120,7 +1179,7 @@ fun AppChip(
         border = FilterChipDefaults.filterChipBorder(
             enabled = true,
             selected = selected,
-            borderColor = scheme.outlineVariant.copy(alpha = 0.65f),
+            borderColor = if (studioPrism) activeTint.copy(alpha = if (dark) 0.34f else 0.24f) else scheme.outlineVariant.copy(alpha = 0.65f),
             selectedBorderColor = activeTint,
         ),
     )
@@ -1134,10 +1193,13 @@ fun AppToggle(
     enabled: Boolean = true,
 ) {
     val expressive = LocalMaterial3Expressive.current
+    val studioPrism = LocalStudioPrismUi.current
     val reduceMotion = LocalReduceMotion.current
     val scheme = MaterialTheme.colorScheme
+    val dark = scheme.surface.luminance() < 0.45f
+    val prismAccent = StudioPrism.berry(dark)
     val thumbScale by animateFloatAsState(
-        targetValue = if (expressive && checked) 1.08f else 1f,
+        targetValue = if ((expressive || studioPrism) && checked) 1.06f else 1f,
         animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.52f, stiffness = 420f),
         label = "toggleScale",
     )
@@ -1146,15 +1208,22 @@ fun AppToggle(
         onCheckedChange = onCheckedChange,
         modifier = modifier.graphicsLayer { scaleX = thumbScale; scaleY = thumbScale },
         enabled = enabled,
-        colors = if (expressive) {
-            SwitchDefaults.colors(
+        colors = when {
+            studioPrism -> SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = prismAccent,
+                checkedIconColor = prismAccent,
+                uncheckedThumbColor = scheme.onSurfaceVariant,
+                uncheckedTrackColor = prismAccent.copy(alpha = if (dark) 0.18f else 0.10f),
+                uncheckedBorderColor = prismAccent.copy(alpha = if (dark) 0.42f else 0.30f),
+            )
+            expressive -> SwitchDefaults.colors(
                 checkedThumbColor = scheme.onPrimary,
                 checkedTrackColor = scheme.primary,
                 uncheckedTrackColor = scheme.primaryContainer.copy(alpha = 0.35f),
                 uncheckedBorderColor = scheme.primary.copy(alpha = 0.45f),
             )
-        } else {
-            SwitchDefaults.colors()
+            else -> SwitchDefaults.colors()
         },
         thumbContent = if (checked) {
             {
@@ -1293,6 +1362,9 @@ fun AppSliderRow(
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val dark = scheme.surface.luminance() < 0.45f
+    val studioPrism = LocalStudioPrismUi.current
+    val prismAccent = StudioPrism.tangerine(dark)
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1308,14 +1380,21 @@ fun AppSliderRow(
             )
             Surface(
                 shape = CircleShape,
-                color = scheme.primary.copy(alpha = 0.12f),
-                border = BorderStroke(0.75.dp, scheme.primary.copy(alpha = 0.25f)),
+                color = (if (studioPrism) prismAccent else scheme.primary).copy(alpha = if (dark) 0.20f else 0.12f),
+                border = BorderStroke(0.9.dp, (if (studioPrism) prismAccent else scheme.primary).copy(alpha = if (dark) 0.40f else 0.28f)),
             ) {
                 Text(
                     valueText,
-                    style = MaterialTheme.typography.labelMedium,
+                    style = if (studioPrism) {
+                        MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                            fontFeatureSettings = "tnum",
+                        )
+                    } else {
+                        MaterialTheme.typography.labelMedium
+                    },
                     fontWeight = FontWeight.Bold,
-                    color = scheme.primary,
+                    color = if (studioPrism) prismAccent else scheme.primary,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
                 )
             }
@@ -1336,15 +1415,18 @@ fun AppSegmentedControl(
     if (options.isEmpty()) return
     val clampedIndex = selectedIndex.coerceIn(0, options.lastIndex)
     val scheme = MaterialTheme.colorScheme
+    val dark = scheme.surface.luminance() < 0.45f
     val expressive = LocalMaterial3Expressive.current
+    val studioPrism = LocalStudioPrismUi.current
     val reduceMotion = LocalReduceMotion.current
     SingleChoiceSegmentedButtonRow(
         modifier = modifier.fillMaxWidth(),
     ) {
         options.forEachIndexed { i, label ->
             val sel = i == clampedIndex
+            val prismAccent = StudioPrism.accentAt(i, dark)
             val segScale by animateFloatAsState(
-                targetValue = if (sel && expressive) 1.02f else 1f,
+                targetValue = if (sel && (expressive || studioPrism)) 1.02f else 1f,
                 animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.62f, stiffness = 460f),
                 label = "segScale",
             )
@@ -1355,18 +1437,34 @@ fun AppSegmentedControl(
                 shape = SegmentedButtonDefaults.itemShape(
                     index = i,
                     count = options.size,
-                    baseShape = if (expressive) RoundedCornerShape(24.dp) else SegmentedButtonDefaults.baseShape,
+                    baseShape = when {
+                        studioPrism -> CircleShape
+                        expressive -> RoundedCornerShape(24.dp)
+                        else -> SegmentedButtonDefaults.baseShape
+                    },
                 ),
                 colors = SegmentedButtonDefaults.colors(
-                    activeContainerColor = if (expressive) scheme.primaryContainer else scheme.secondaryContainer,
-                    activeContentColor = if (expressive) scheme.onPrimaryContainer else scheme.onSecondaryContainer,
-                    inactiveContainerColor = scheme.surfaceContainerLow,
+                    activeContainerColor = when {
+                        studioPrism -> prismAccent.copy(alpha = if (dark) 0.28f else 0.16f)
+                        expressive -> scheme.primaryContainer
+                        else -> scheme.secondaryContainer
+                    },
+                    activeContentColor = when {
+                        studioPrism -> if (dark) Color.White else prismAccent
+                        expressive -> scheme.onPrimaryContainer
+                        else -> scheme.onSecondaryContainer
+                    },
+                    inactiveContainerColor = if (studioPrism) scheme.surface.copy(alpha = if (dark) 0.65f else 0.88f) else scheme.surfaceContainerLow,
                     inactiveContentColor = scheme.onSurfaceVariant,
-                    activeBorderColor = if (expressive) scheme.primary.copy(alpha = 0.45f) else scheme.outlineVariant,
-                    inactiveBorderColor = scheme.outlineVariant.copy(alpha = 0.65f),
+                    activeBorderColor = when {
+                        studioPrism -> prismAccent.copy(alpha = 0.55f)
+                        expressive -> scheme.primary.copy(alpha = 0.45f)
+                        else -> scheme.outlineVariant
+                    },
+                    inactiveBorderColor = scheme.outlineVariant.copy(alpha = 0.55f),
                 ),
                 icon = {
-                    if (sel && expressive) {
+                    if (sel && (expressive || studioPrism)) {
                         Icon(
                             Icons.Outlined.Check,
                             contentDescription = null,
@@ -1565,21 +1663,34 @@ fun AppContextMenu(
     val itemGapPx = remember(density) { with(density) { 3.dp.toPx() } }
     val peekStepPx = remember(density) { with(density) { 5.dp.toPx() } }
     val liveBlurActive = LocalLiveBlur.current && !reduceEffects && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    val menuShape = if (expressive) RoundedCornerShape(26.dp) else ContextMenuShape
-    val rowShape = if (expressive) RoundedCornerShape(16.dp) else ContextMenuRowShape
+    val studioPrismMenu = LocalStudioPrismUi.current
+    val menuShape = when {
+        studioPrismMenu -> RoundedCornerShape(30.dp)
+        expressive -> RoundedCornerShape(26.dp)
+        else -> ContextMenuShape
+    }
+    val rowShape = when {
+        studioPrismMenu -> RoundedCornerShape(18.dp)
+        expressive -> RoundedCornerShape(16.dp)
+        else -> ContextMenuRowShape
+    }
 
     // High-opacity frosted live-blur surface (never transparent/washed out; rich frosted scrim over live blur)
-    val glassBg = remember(isDark, liveBlurActive, reduceEffects, minimalMonoDark, scheme.surfaceContainerHigh) {
-        val alpha = if (liveBlurActive) 0.92f else 1.0f
+    val glassBg = remember(isDark, liveBlurActive, reduceEffects, minimalMonoDark, studioPrismMenu, scheme.surfaceContainerHigh) {
+        val alpha = if (liveBlurActive) 0.94f else 1.0f
         when {
             reduceEffects -> scheme.surfaceContainerHigh.copy(alpha = 1.0f)
+            studioPrismMenu && isDark -> Color(0xFF151726).copy(alpha = alpha)
+            studioPrismMenu -> Color(0xFFFFFFFF).copy(alpha = alpha)
             minimalMonoDark -> Color(0xFF0E0E12).copy(alpha = alpha)
             isDark -> Color(0xFF141720).copy(alpha = alpha)
             else -> Color(0xFFF6F8FC).copy(alpha = alpha)
         }
     }
-    val rowBg = remember(isDark, minimalMonoDark) {
+    val rowBg = remember(isDark, minimalMonoDark, studioPrismMenu) {
         when {
+            studioPrismMenu && isDark -> Color(0xFF1E2236).copy(alpha = 0.72f)
+            studioPrismMenu -> Color(0xFFF6F5FC).copy(alpha = 0.85f)
             minimalMonoDark -> Color(0xFF16161C).copy(alpha = 0.96f)
             isDark -> Color(0xFF1B202E).copy(alpha = 0.95f)
             else -> Color.White.copy(alpha = 0.96f)
@@ -1600,8 +1711,12 @@ fun AppContextMenu(
             else -> Color.White.copy(alpha = 0.94f)
         }
     }
-    val selectedColor = if (minimalMonoDark) scheme.primary else ProButtonPalette.ElectricBlue
-    val selectedRowBg = remember(selectedColor) { selectedColor.copy(alpha = 0.16f) }
+    val selectedColor = when {
+        studioPrismMenu -> StudioPrism.berry(isDark)
+        minimalMonoDark -> scheme.primary
+        else -> ProButtonPalette.ElectricBlue
+    }
+    val selectedRowBg = remember(selectedColor) { selectedColor.copy(alpha = 0.15f) }
     val disabledColor = scheme.onSurface.copy(alpha = 0.38f)
 
     Popup(
@@ -1614,7 +1729,7 @@ fun AppContextMenu(
         val listState = rememberLazyListState()
         val canScrollDown by remember(listState) { derivedStateOf { listState.canScrollForward } }
         var actionFired by remember(expanded) { mutableStateOf(false) }
-        val stackEnabled = scrollStacking && items.size >= 3
+        val stackEnabled = scrollStacking && !studioPrismMenu && items.size >= 3
         val menuBoundsHolder = remember { AnchorBoundsHolder() }
 
         val dynamicCaretPadDp = remember(anchorBoundsInWindow, menuBoundsHolder.rect, alignLeft, density) {
@@ -1725,42 +1840,76 @@ fun AppContextMenu(
                         .fillMaxWidth()
                         .heightIn(max = maxMenuHeightDp)
                         .shadow(
-                            elevation = if (reduceEffects) 2.dp else 16.dp,
+                            elevation = if (reduceEffects) 2.dp else if (studioPrismMenu) 20.dp else 16.dp,
                             shape = menuShape,
-                            ambientColor = Color.Black.copy(alpha = if (isDark) 0.65f else 0.16f),
-                            spotColor = Color.Black.copy(alpha = if (isDark) 0.72f else 0.22f),
+                            ambientColor = Color.Black.copy(alpha = if (isDark) 0.65f else 0.14f),
+                            spotColor = Color.Black.copy(alpha = if (isDark) 0.72f else 0.20f),
                         )
                         .clip(menuShape)
                         .background(glassBg)
                         .background(
-                            remember(topHighlight, isDark) {
-                                Brush.verticalGradient(
-                                    colorStops = arrayOf(
-                                        0f to topHighlight,
-                                        0.16f to Color.Transparent,
-                                        1f to Color.Black.copy(alpha = if (isDark) 0.18f else 0.03f),
-                                    ),
-                                )
+                            remember(topHighlight, isDark, studioPrismMenu) {
+                                if (studioPrismMenu) {
+                                    StudioPrism.chromeSheenBrush(isDark)
+                                } else {
+                                    Brush.verticalGradient(
+                                        colorStops = arrayOf(
+                                            0f to topHighlight,
+                                            0.16f to Color.Transparent,
+                                            1f to Color.Black.copy(alpha = if (isDark) 0.18f else 0.03f),
+                                        ),
+                                    )
+                                }
                             },
                         )
-                        .border(BorderStroke(1.dp, borderCol), menuShape),
+                        .then(
+                            if (studioPrismMenu) {
+                                Modifier.border(
+                                    BorderStroke(1.35.dp, StudioPrism.energyBorderBrush(isDark, alpha = if (isDark) 0.64f else 0.56f)),
+                                    menuShape,
+                                )
+                            } else {
+                                Modifier.border(BorderStroke(1.dp, borderCol), menuShape)
+                            },
+                        ),
                 ) {
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxWidth(),
                         contentPadding = PaddingValues(
-                            top = 8.dp,
-                            bottom = if (canScrollDown) 16.dp else 8.dp,
-                            start = 7.dp,
-                            end = 7.dp,
+                            top = if (studioPrismMenu) 12.dp else 8.dp,
+                            bottom = if (canScrollDown) 16.dp else if (studioPrismMenu) 10.dp else 8.dp,
+                            start = if (studioPrismMenu) 9.dp else 7.dp,
+                            end = if (studioPrismMenu) 9.dp else 7.dp,
                         ),
-                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (studioPrismMenu) 5.dp else 3.dp),
                     ) {
+                        if (studioPrismMenu) {
+                            item(key = "prism-menu-cap") {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(bottom = 4.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(width = 36.dp, height = 3.5.dp)
+                                            .clip(CircleShape)
+                                            .background(Brush.horizontalGradient(StudioPrism.energyColors(isDark))),
+                                    )
+                                }
+                            }
+                        }
                         itemsIndexed(items, key = { idx, it -> "${idx}_${it.label}" }) { idx, item ->
+                            val rowAccent = when {
+                                item.destructive -> StudioPrism.coral(isDark)
+                                else -> StudioPrism.accentAt(idx, isDark)
+                            }
                             val color = when {
                                 !item.enabled -> disabledColor
-                                item.destructive -> scheme.error
-                                item.selected -> selectedColor
+                                item.destructive -> if (studioPrismMenu) StudioPrism.coral(isDark) else scheme.error
+                                item.selected -> if (studioPrismMenu) rowAccent else selectedColor
                                 else -> scheme.onSurface
                             }
                             if (item.dividerBefore && idx > 0) {
@@ -1773,7 +1922,7 @@ fun AppContextMenu(
                                 Text(
                                     text = item.sectionLabel.uppercase(),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = scheme.onSurfaceVariant.copy(alpha = 0.75f),
+                                    color = if (studioPrismMenu) rowAccent else scheme.onSurfaceVariant.copy(alpha = 0.75f),
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(start = 10.dp, top = if (idx == 0) 2.dp else 6.dp, bottom = 2.dp),
                                 )
@@ -1791,13 +1940,22 @@ fun AppContextMenu(
                                         peekStepPx = peekStepPx,
                                     )
                                     .tactilePressScale(rowInteraction, enabled = item.enabled, pressedScale = 0.965f)
-                                    .heightIn(min = 44.dp)
+                                    .heightIn(min = if (studioPrismMenu) 48.dp else 44.dp)
                                     .clip(rowShape)
                                     .background(
                                         when {
+                                            item.selected && studioPrismMenu -> rowAccent.copy(alpha = if (isDark) 0.22f else 0.14f)
                                             item.selected -> selectedRowBg
+                                            studioPrismMenu -> rowBg
                                             stackEnabled -> rowBg
                                             else -> Color.Transparent
+                                        },
+                                    )
+                                    .then(
+                                        if (studioPrismMenu && item.selected) {
+                                            Modifier.border(1.dp, rowAccent.copy(alpha = 0.48f), rowShape)
+                                        } else {
+                                            Modifier
                                         },
                                     )
                                     .clickable(
@@ -1811,41 +1969,81 @@ fun AppContextMenu(
                                             item.onClick()
                                         }
                                     }
-                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                    .padding(horizontal = 12.dp, vertical = if (studioPrismMenu) 8.dp else 9.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(11.dp),
                             ) {
-                                when {
-                                    item.iconVector != null -> {
-                                        Icon(
-                                            imageVector = item.iconVector,
-                                            contentDescription = null,
-                                            tint = color,
-                                            modifier = Modifier.size(19.dp),
-                                        )
+                                if (studioPrismMenu && (item.iconVector != null || item.icon != null)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(32.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(rowAccent.copy(alpha = if (isDark) 0.24f else 0.15f)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        if (item.iconVector != null) {
+                                            Icon(
+                                                imageVector = item.iconVector,
+                                                contentDescription = null,
+                                                tint = rowAccent,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        } else if (item.icon != null) {
+                                            CompositionLocalProvider(LocalContentColor provides rowAccent) {
+                                                item.icon.invoke()
+                                            }
+                                        }
                                     }
-                                    item.icon != null -> {
-                                        CompositionLocalProvider(LocalContentColor provides color) {
-                                            item.icon.invoke()
+                                } else {
+                                    when {
+                                        item.iconVector != null -> {
+                                            Icon(
+                                                imageVector = item.iconVector,
+                                                contentDescription = null,
+                                                tint = color,
+                                                modifier = Modifier.size(19.dp),
+                                            )
+                                        }
+                                        item.icon != null -> {
+                                            CompositionLocalProvider(LocalContentColor provides color) {
+                                                item.icon.invoke()
+                                            }
                                         }
                                     }
                                 }
                                 Text(
                                     item.label,
                                     style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = if (item.selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    fontWeight = if (item.selected || studioPrismMenu) FontWeight.SemiBold else FontWeight.Medium,
                                     color = color,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f),
                                 )
                                 if (item.selected) {
-                                    Icon(
-                                        Icons.Outlined.Check,
-                                        contentDescription = null,
-                                        tint = selectedColor,
-                                        modifier = Modifier.size(17.dp),
-                                    )
+                                    if (studioPrismMenu) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(22.dp)
+                                                .clip(CircleShape)
+                                                .background(rowAccent),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                Icons.Outlined.Check,
+                                                contentDescription = null,
+                                                tint = if (isDark) Color(0xFF0B0C14) else Color.White,
+                                                modifier = Modifier.size(14.dp),
+                                            )
+                                        }
+                                    } else {
+                                        Icon(
+                                            Icons.Outlined.Check,
+                                            contentDescription = null,
+                                            tint = selectedColor,
+                                            modifier = Modifier.size(17.dp),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -2037,16 +2235,19 @@ fun AppChoiceRow(
                 }
             }
             Spacer(Modifier.width(8.dp))
+            val choicePrism = LocalStudioPrismUi.current
+            val choiceDark = MaterialTheme.colorScheme.surface.luminance() < 0.45f
+            val choiceAccent = if (choicePrism) StudioPrism.berry(choiceDark) else MaterialTheme.colorScheme.primary
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = if (expanded) 0.16f else 0.09f))
-                    .padding(horizontal = 9.dp, vertical = 4.dp),
+                    .clip(if (choicePrism) CircleShape else RoundedCornerShape(8.dp))
+                    .background(choiceAccent.copy(alpha = if (expanded) 0.20f else 0.12f))
+                    .padding(horizontal = if (choicePrism) 12.dp else 9.dp, vertical = if (choicePrism) 5.dp else 4.dp),
             ) {
                 Text(
                     value,
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = choiceAccent,
                     fontWeight = FontWeight.SemiBold,
                 )
             }
@@ -2054,7 +2255,7 @@ fun AppChoiceRow(
             Icon(
                 Icons.Outlined.ChevronRight,
                 contentDescription = null,
-                tint = if (expanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = if (expanded) choiceAccent else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier
                     .size(18.dp)
                     .graphicsLayer { rotationZ = chevronRot },
@@ -2143,8 +2344,10 @@ fun AppNavigationBar(
 ) {
     val navPad = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val expressive = LocalMaterial3Expressive.current
+    val studioPrism = LocalStudioPrismUi.current
     val minimalMono = LocalUiColorScheme.current == com.pronotes.app.data.UiColorScheme.MINIMAL_DARK
     val scheme = MaterialTheme.colorScheme
+    val dark = scheme.surface.luminance() < 0.45f
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -2155,29 +2358,29 @@ fun AppNavigationBar(
         AppSurface(
             role = SurfaceRole.Chrome,
             shape = appPillShape(),
-            containerColor = if (expressive && !minimalMono) lerp(scheme.surfaceContainerHigh, scheme.primaryContainer, 0.32f) else null,
-            borderColor = if (expressive && !minimalMono) scheme.primary.copy(alpha = 0.42f) else null,
-            shadowElevation = if (expressive) 14.dp else 10.dp,
-            contentPadding = PaddingValues(if (expressive) 8.dp else 6.dp),
+            containerColor = if (expressive && !minimalMono && !studioPrism) lerp(scheme.surfaceContainerHigh, scheme.primaryContainer, 0.32f) else null,
+            borderColor = if (expressive && !minimalMono && !studioPrism) scheme.primary.copy(alpha = 0.42f) else null,
+            shadowElevation = if (expressive || studioPrism) 14.dp else 10.dp,
+            contentPadding = PaddingValues(if (expressive || studioPrism) 8.dp else 6.dp),
         ) {
-            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(if (expressive) 6.dp else 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(if (expressive || studioPrism) 6.dp else 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 tabs.forEachIndexed { idx, tab ->
-                    val accent = if (minimalMono) {
-                        scheme.primary
-                    } else {
-                        listOf(ProButtonPalette.ElectricBlue, ProButtonPalette.MintTeal, ProButtonPalette.Violet, ProButtonPalette.WarmAmber, scheme.error)[idx % 5]
+                    val accent = when {
+                        minimalMono -> scheme.primary
+                        studioPrism -> StudioPrism.accentAt(idx, dark)
+                        else -> listOf(ProButtonPalette.ElectricBlue, ProButtonPalette.MintTeal, ProButtonPalette.Violet, ProButtonPalette.WarmAmber, scheme.error)[idx % 5]
                     }
                     AppPill(
                         selected = idx == selectedIndex,
                         tint = accent,
                         onClick = { onSelect(idx) },
-                        contentPadding = PaddingValues(horizontal = if (expressive) 18.dp else 16.dp, vertical = if (expressive) 11.dp else 10.dp),
+                        contentPadding = PaddingValues(horizontal = if (expressive || studioPrism) 18.dp else 16.dp, vertical = if (expressive || studioPrism) 11.dp else 10.dp),
                         modifier = Modifier,
                     ) {
                         if (tab.icon != null) {
                             tab.icon.invoke()
                         } else {
-                            Text(tab.label, style = MaterialTheme.typography.labelLarge, fontWeight = if (expressive) FontWeight.Bold else FontWeight.SemiBold, maxLines = 1)
+                            Text(tab.label, style = MaterialTheme.typography.labelLarge, fontWeight = if (expressive || studioPrism) FontWeight.Bold else FontWeight.SemiBold, maxLines = 1)
                         }
                     }
                 }
@@ -2194,12 +2397,29 @@ fun AppSheet(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val dark = scheme.surface.luminance() < 0.45f
+    val studioPrism = LocalStudioPrismUi.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         sheetState = sheetState,
-        containerColor = scheme.surfaceContainerLow,
+        shape = if (studioPrism) RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp) else androidx.compose.material3.BottomSheetDefaults.ExpandedShape,
+        containerColor = if (studioPrism) scheme.surface.copy(alpha = if (dark) 0.96f else 0.98f) else scheme.surfaceContainerLow,
         contentColor = scheme.onSurface,
+        dragHandle = if (studioPrism) {
+            {
+                Box(
+                    modifier = Modifier
+                        .padding(top = 12.dp, bottom = 10.dp)
+                        .width(46.dp)
+                        .height(4.5.dp)
+                        .clip(CircleShape)
+                        .background(StudioPrism.spectralBorderBrush(dark, alpha = 0.88f)),
+                )
+            }
+        } else {
+            { androidx.compose.material3.BottomSheetDefaults.DragHandle() }
+        },
         modifier = modifier,
         content = content,
     )

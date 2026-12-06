@@ -19,6 +19,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -163,15 +165,16 @@ internal fun TabStrip(
     onSelect: (String) -> Unit,
     onClose: (String) -> Unit,
 ) {
+    val studioPrism = com.pronotes.app.ui.LocalStudioPrismUi.current
     val mutedFg = if (darkUi) Color(0xFFB4BCD0) else Color(0xFF475569)
     val closeFg = if (darkUi) Color(0xFF94A3B8) else Color(0xFF64748B)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(44.dp)
-            .background(tabStripBg)
-            .padding(start = 10.dp, end = 10.dp, top = 4.dp),
-        verticalAlignment = Alignment.Bottom,
+            .height(if (studioPrism) 46.dp else 44.dp)
+            .background(if (studioPrism) Color.Transparent else tabStripBg)
+            .padding(start = 10.dp, end = 10.dp, top = 4.dp, bottom = if (studioPrism) 2.dp else 0.dp),
+        verticalAlignment = if (studioPrism) Alignment.CenterVertically else Alignment.Bottom,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         val homeInteraction = remember { MutableInteractionSource() }
@@ -181,6 +184,7 @@ internal fun TabStrip(
                 .defaultMinSize(minWidth = 42.dp, minHeight = 42.dp)
                 .tactilePressScale(homeInteraction, pressedScale = 0.90f)
                 .clip(CircleShape)
+                .background(if (studioPrism) com.pronotes.app.ui.StudioPrism.berry(darkUi).copy(alpha = if (darkUi) 0.20f else 0.12f) else Color.Transparent)
                 .focusable()
                 .semantics { contentDescription = "Library" }
                 .clickable(
@@ -192,32 +196,47 @@ internal fun TabStrip(
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            ProIconView(ProIcon.HOME, mutedFg, Modifier.size(18.dp))
+            if (studioPrism) {
+                com.pronotes.app.ui.WorkspaceIcon(ProIcon.HOME, com.pronotes.app.ui.StudioPrism.berry(darkUi), Modifier.size(18.dp))
+            } else {
+                ProIconView(ProIcon.HOME, mutedFg, Modifier.size(18.dp))
+            }
         }
 
         Row(
             modifier = Modifier
                 .weight(1f)
                 .horizontalScroll(rememberScrollState()),
-            verticalAlignment = Alignment.Bottom,
+            verticalAlignment = if (studioPrism) Alignment.CenterVertically else Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            tabs.forEach { (id, tabTitle) ->
+            tabs.forEachIndexed { idx, (id, tabTitle) ->
                 val sel = id == current
-                val shape = if (sel) {
-                    RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp, bottomStart = 0.dp, bottomEnd = 0.dp)
-                } else {
-                    RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp, bottomStart = 4.dp, bottomEnd = 4.dp)
+                val prismAccent = com.pronotes.app.ui.StudioPrism.accentAt(idx, darkUi)
+                val shape = when {
+                    studioPrism -> CircleShape
+                    sel -> RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp, bottomStart = 0.dp, bottomEnd = 0.dp)
+                    else -> RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp, bottomStart = 4.dp, bottomEnd = 4.dp)
                 }
-                val bg = if (sel) activeTabBg else if (darkUi) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f)
-                val labelColor = if (sel) fgColor else mutedFg
+                val bg = when {
+                    studioPrism && sel -> prismAccent.copy(alpha = if (darkUi) 0.26f else 0.16f)
+                    studioPrism -> if (darkUi) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.05f)
+                    sel -> activeTabBg
+                    darkUi -> Color.White.copy(alpha = 0.08f)
+                    else -> Color.Black.copy(alpha = 0.06f)
+                }
+                val labelColor = if (sel) (if (studioPrism && !darkUi) prismAccent else fgColor) else mutedFg
                 Row(
                     modifier = Modifier
                         .craftTouchWave("tab_$id")
-                        .height(if (sel) 38.dp else 34.dp)
+                        .height(if (sel) 36.dp else 33.dp)
                         .widthIn(min = 126.dp, max = 240.dp)
                         .clip(shape)
                         .background(bg)
+                        .then(
+                            if (studioPrism && sel) Modifier.border(1.dp, prismAccent.copy(alpha = 0.45f), shape)
+                            else Modifier,
+                        )
                         .focusable()
                         .then(
                             if (!sel) Modifier.clickable { onSelect(id) } else Modifier,
@@ -231,7 +250,8 @@ internal fun TabStrip(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.labelLarge.copy(
-                            fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium,
+                            fontFamily = if (studioPrism && sel) androidx.compose.ui.text.font.FontFamily.Serif else androidx.compose.ui.text.font.FontFamily.Default,
+                            fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
                         ),
                         color = labelColor,
                     )
@@ -244,7 +264,11 @@ internal fun TabStrip(
                             .clickable(role = Role.Button, onClickLabel = "Close tab") { onClose(id) },
                         contentAlignment = Alignment.Center,
                     ) {
-                        ProIconView(ProIcon.CLOSE, if (sel) closeFg else mutedFg, Modifier.size(10.dp))
+                        if (studioPrism) {
+                            com.pronotes.app.ui.WorkspaceIcon(ProIcon.CLOSE, if (sel) labelColor else mutedFg, Modifier.size(11.dp))
+                        } else {
+                            ProIconView(ProIcon.CLOSE, if (sel) closeFg else mutedFg, Modifier.size(10.dp))
+                        }
                     }
                 }
             }
@@ -257,6 +281,7 @@ internal fun TabStrip(
                 .defaultMinSize(minWidth = 42.dp, minHeight = 42.dp)
                 .tactilePressScale(addInteraction, pressedScale = 0.90f)
                 .clip(CircleShape)
+                .background(if (studioPrism) com.pronotes.app.ui.StudioPrism.mint(darkUi).copy(alpha = if (darkUi) 0.20f else 0.14f) else Color.Transparent)
                 .focusable()
                 .semantics { contentDescription = "Add page" }
                 .clickable(
@@ -268,7 +293,11 @@ internal fun TabStrip(
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            ProIconView(ProIcon.ADD, mutedFg, Modifier.size(17.dp))
+            if (studioPrism) {
+                com.pronotes.app.ui.WorkspaceIcon(ProIcon.ADD, com.pronotes.app.ui.StudioPrism.mint(darkUi), Modifier.size(18.dp))
+            } else {
+                ProIconView(ProIcon.ADD, mutedFg, Modifier.size(17.dp))
+            }
         }
     }
 }
@@ -284,18 +313,32 @@ internal fun BarIcon(
     activeFg: Color = Color.White,
     onClick: () -> Unit,
 ) {
+    val studioPrism = com.pronotes.app.ui.LocalStudioPrismUi.current
+    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.45f
+    val prismActiveBg = if (studioPrism && activeBg == ProButtonPalette.ElectricBlue) {
+        when (icon) {
+            ProIcon.SIDEBAR, ProIcon.PAGES -> com.pronotes.app.ui.StudioPrism.tangerine(dark)
+            ProIcon.SEARCH -> com.pronotes.app.ui.StudioPrism.sky(dark)
+            ProIcon.BOOKMARK -> com.pronotes.app.ui.StudioPrism.coral(dark)
+            ProIcon.FOCUS -> com.pronotes.app.ui.StudioPrism.mint(dark)
+            else -> com.pronotes.app.ui.StudioPrism.berry(dark)
+        }
+    } else {
+        activeBg
+    }
     val tint = when {
         !enabled -> fgColor.copy(alpha = 0.32f)
         active -> activeFg
         else -> fgColor
     }
     val interaction = remember { MutableInteractionSource() }
+    val shape = if (studioPrism) CircleShape else RoundedCornerShape(11.dp)
     Box(
         modifier = Modifier.craftElement(label)
-            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .defaultMinSize(minWidth = if (studioPrism) 42.dp else 48.dp, minHeight = if (studioPrism) 42.dp else 48.dp)
             .tactilePressScale(interaction, enabled = enabled, pressedScale = 0.90f)
-            .clip(RoundedCornerShape(11.dp))
-            .background(if (active) activeBg else Color.Transparent)
+            .clip(shape)
+            .background(if (active) prismActiveBg else Color.Transparent)
             .focusable()
             .semantics { contentDescription = label }
             .clickable(
@@ -308,7 +351,11 @@ internal fun BarIcon(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        ProIconView(icon, tint, Modifier.size(20.dp))
+        if (studioPrism && com.pronotes.app.ui.supportsStudioPrismDuotone(icon)) {
+            com.pronotes.app.ui.WorkspaceIcon(icon, tint, Modifier.size(20.dp))
+        } else {
+            ProIconView(icon, tint, Modifier.size(20.dp))
+        }
     }
 }
 
@@ -356,8 +403,15 @@ internal fun TopBar(
             onDelete = { vm.deletePage(pageId) },
         )
     }
+    val studioPrism = com.pronotes.app.ui.LocalStudioPrismUi.current
     val fgColor = LocalContentColor.current
     val dividerColor = fgColor.copy(alpha = 0.20f)
+    val pillShape = if (studioPrism) CircleShape else RoundedCornerShape(10.dp)
+    val pillIdleBg = if (studioPrism) {
+        if (darkUi) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.05f)
+    } else {
+        Color.White.copy(alpha = 0.08f)
+    }
     val compact = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 540
     val automaticHandwriting = vm.settingsFlow.collectAsStateWithLifecycle().value.toolDefaults.autoHandwriting
     Row(
@@ -379,8 +433,15 @@ internal fun TopBar(
 
         Text(
             vm.title,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
+            style = if (studioPrism) {
+                MaterialTheme.typography.titleMedium.copy(
+                    fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+                    fontWeight = FontWeight.Bold,
+                )
+            } else {
+                MaterialTheme.typography.titleMedium
+            },
+            fontWeight = if (studioPrism) FontWeight.Bold else FontWeight.SemiBold,
             color = fgColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -388,7 +449,7 @@ internal fun TopBar(
                 .weight(1f)
                 .craftElement("Notebook title")
                 .defaultMinSize(minHeight = 48.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .clip(pillShape)
                 .focusable()
                 .clickable(role = Role.Button, onClickLabel = "Rename notebook", onClick = onRename)
                 .padding(horizontal = 10.dp, vertical = 12.dp),
@@ -397,13 +458,14 @@ internal fun TopBar(
         val recState by vm.voiceRecorder.state.collectAsStateWithLifecycle()
         val readAloudState by com.pronotes.app.audio.ReadAloudEngine.state.collectAsStateWithLifecycle()
         val voiceInteraction = remember { MutableInteractionSource() }
+        val voiceCoral = com.pronotes.app.ui.StudioPrism.coral(darkUi)
         Box(
             modifier = Modifier
                 .craftElement("Voice record")
                 .size(34.dp)
                 .tactilePressScale(voiceInteraction, pressedScale = 0.88f)
-                .clip(RoundedCornerShape(10.dp))
-                .background(if (recState.isRecording) Color(0xFFDC2626).copy(alpha = 0.24f) else Color.White.copy(alpha = 0.08f))
+                .clip(pillShape)
+                .background(if (recState.isRecording) voiceCoral.copy(alpha = 0.24f) else pillIdleBg)
                 .clickable(
                     interactionSource = voiceInteraction,
                     indication = androidx.compose.foundation.LocalIndication.current,
@@ -417,20 +479,21 @@ internal fun TopBar(
             Icon(
                 Icons.Outlined.Mic,
                 contentDescription = if (recState.isRecording) "Stop voice recording" else "Record voice note while writing",
-                tint = if (recState.isRecording) Color(0xFFF87171) else fgColor,
+                tint = if (recState.isRecording) voiceCoral else fgColor,
                 modifier = Modifier.size(18.dp),
             )
         }
         Spacer(Modifier.width(3.dp))
         if (!compact) {
             val readInteraction = remember { MutableInteractionSource() }
+            val readAccent = if (studioPrism) com.pronotes.app.ui.StudioPrism.berry(darkUi) else MaterialTheme.colorScheme.primary
             Box(
                 modifier = Modifier
                     .craftElement("Read aloud")
                     .size(34.dp)
                     .tactilePressScale(readInteraction, pressedScale = 0.88f)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(if (readAloudState.isActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.26f) else Color.White.copy(alpha = 0.08f))
+                    .clip(pillShape)
+                    .background(if (readAloudState.isActive) readAccent.copy(alpha = 0.24f) else pillIdleBg)
                     .clickable(
                         interactionSource = readInteraction,
                         indication = androidx.compose.foundation.LocalIndication.current,
@@ -442,7 +505,7 @@ internal fun TopBar(
                 Icon(
                     Icons.Outlined.RecordVoiceOver,
                     contentDescription = "Read page aloud",
-                    tint = if (readAloudState.isActive) MaterialTheme.colorScheme.primary else fgColor,
+                    tint = if (readAloudState.isActive) readAccent else fgColor,
                     modifier = Modifier.size(18.dp),
                 )
             }
@@ -461,12 +524,12 @@ internal fun TopBar(
                 PdfDisplayMode.DARK -> Icons.Outlined.DarkMode
             }
             val pdfModeBg = when (pdfMode) {
-                PdfDisplayMode.LIGHT -> Color.White.copy(alpha = 0.08f)
-                PdfDisplayMode.WARM -> Color(0xFFF59E0B).copy(alpha = 0.24f)
-                PdfDisplayMode.DARK -> Color(0xFF6366F1).copy(alpha = 0.28f)
+                PdfDisplayMode.LIGHT -> if (studioPrism) com.pronotes.app.ui.StudioPrism.mint(darkUi).copy(alpha = if (darkUi) 0.20f else 0.14f) else pillIdleBg
+                PdfDisplayMode.WARM -> com.pronotes.app.ui.StudioPrism.tangerine(darkUi).copy(alpha = 0.24f)
+                PdfDisplayMode.DARK -> com.pronotes.app.ui.StudioPrism.periwinkle(darkUi).copy(alpha = 0.26f)
             }
             val pdfModeTint = when (pdfMode) {
-                PdfDisplayMode.LIGHT -> fgColor
+                PdfDisplayMode.LIGHT -> if (studioPrism) com.pronotes.app.ui.StudioPrism.mint(darkUi) else fgColor
                 PdfDisplayMode.WARM -> if (darkUi) Color(0xFFFCD34D) else Color(0xFFB45309)
                 PdfDisplayMode.DARK -> if (darkUi) Color(0xFFA5B4FC) else Color(0xFF3730A3)
             }
@@ -487,7 +550,7 @@ internal fun TopBar(
                         .height(34.dp)
                         .then(if (compact) Modifier.width(34.dp) else Modifier)
                         .tactilePressScale(pdfModeInteraction, pressedScale = 0.90f)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(pillShape)
                         .background(pdfModeBg)
                         .combinedClickable(
                             interactionSource = pdfModeInteraction,
@@ -503,7 +566,7 @@ internal fun TopBar(
                                 pdfModeMenuOpen = true
                             },
                         )
-                        .padding(horizontal = if (compact) 0.dp else 9.dp),
+                        .padding(horizontal = if (compact) 0.dp else 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
                 ) {
@@ -515,9 +578,16 @@ internal fun TopBar(
                     )
                     if (!compact) {
                         Text(
-                            pdfMode.label,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
+                            if (studioPrism) pdfMode.label.uppercase() else pdfMode.label,
+                            style = if (studioPrism) {
+                                MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                    letterSpacing = 0.6.sp,
+                                )
+                            } else {
+                                MaterialTheme.typography.labelMedium
+                            },
+                            fontWeight = FontWeight.Bold,
                             color = pdfModeTint,
                             maxLines = 1,
                         )
@@ -551,15 +621,16 @@ internal fun TopBar(
 
             if (!vm.readOnly && vm.currentPage?.isWhiteboard != true) {
                 val extendInteraction = remember { MutableInteractionSource() }
+                val extendAccent = if (studioPrism) com.pronotes.app.ui.StudioPrism.mint(darkUi) else MaterialTheme.colorScheme.primary
                 Box(
                     modifier = Modifier
                         .craftElement("Extend page")
                         .size(34.dp)
                         .tactilePressScale(extendInteraction, pressedScale = 0.88f)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(pillShape)
                         .background(
-                            if (vm.manualExtendMode) MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
-                            else Color.White.copy(alpha = 0.08f),
+                            if (vm.manualExtendMode) extendAccent.copy(alpha = 0.26f)
+                            else pillIdleBg,
                         )
                         .clickable(
                             interactionSource = extendInteraction,
@@ -572,7 +643,7 @@ internal fun TopBar(
                     Icon(
                         if (vm.manualExtendMode) Icons.Filled.Check else Icons.Outlined.AspectRatio,
                         contentDescription = if (vm.manualExtendMode) "Done extending page" else "Extend page",
-                        tint = if (vm.manualExtendMode) MaterialTheme.colorScheme.primary else fgColor,
+                        tint = if (vm.manualExtendMode) extendAccent else fgColor,
                         modifier = Modifier.size(18.dp),
                     )
                 }
@@ -592,14 +663,15 @@ internal fun TopBar(
         )
         var renameCurrentBookmarkOpen by remember { mutableStateOf(false) }
         var renameCurrentBookmarkText by remember { mutableStateOf("") }
+        val bmCoral = com.pronotes.app.ui.StudioPrism.coral(darkUi)
         Box(
             modifier = Modifier
                 .craftElement("Bookmark")
                 .size(34.dp)
                 .tactilePressScale(bmInteraction, pressedScale = 0.88f)
                 .graphicsLayer { scaleX = bmScale; scaleY = bmScale }
-                .clip(RoundedCornerShape(10.dp))
-                .background(if (isBookmarked) Color(0xFFE34948).copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f))
+                .clip(pillShape)
+                .background(if (isBookmarked) bmCoral.copy(alpha = 0.22f) else pillIdleBg)
                 .combinedClickable(
                     interactionSource = bmInteraction,
                     indication = androidx.compose.foundation.LocalIndication.current,
@@ -619,12 +691,20 @@ internal fun TopBar(
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            ProIconView(
-                ProIcon.BOOKMARK,
-                if (isBookmarked) Color(0xFFFF6B6B) else fgColor,
-                Modifier.size(19.dp),
-                ink = if (isBookmarked) Color(0xFFE34948) else null,
-            )
+            if (studioPrism) {
+                com.pronotes.app.ui.WorkspaceIcon(
+                    ProIcon.BOOKMARK,
+                    if (isBookmarked) bmCoral else fgColor,
+                    Modifier.size(19.dp),
+                )
+            } else {
+                ProIconView(
+                    ProIcon.BOOKMARK,
+                    if (isBookmarked) Color(0xFFFF6B6B) else fgColor,
+                    Modifier.size(19.dp),
+                    ink = if (isBookmarked) Color(0xFFE34948) else null,
+                )
+            }
         }
         if (renameCurrentBookmarkOpen) {
             AppDialog(
@@ -938,18 +1018,23 @@ internal fun SearchBar(vm: EditorViewModel, onClose: () -> Unit) {
     }
     val hasNavHits = if (showingHighlighted) highlightedHits.isNotEmpty() else vm.searchHits.isNotEmpty()
 
+    val studioPrismSearch = com.pronotes.app.ui.LocalStudioPrismUi.current
+    val searchDark = MaterialTheme.colorScheme.surface.luminance() < 0.45f
+    val searchBerry = com.pronotes.app.ui.StudioPrism.berry(searchDark)
+    val resolvedFg = if (studioPrismSearch) MaterialTheme.colorScheme.onSurface else barFg
+    val resolvedMuted = if (studioPrismSearch) MaterialTheme.colorScheme.onSurfaceVariant else barMuted
     AppSurface(
         role = SurfaceRole.Chrome,
-        containerColor = Color.Black,
-        contentColor = barFg,
-        borderColor = Color.White.copy(alpha = 0.14f),
-        shape = appCardShape(),
+        containerColor = if (studioPrismSearch) MaterialTheme.colorScheme.surface.copy(alpha = if (searchDark) 0.94f else 0.98f) else Color.Black,
+        contentColor = resolvedFg,
+        borderColor = if (studioPrismSearch) null else Color.White.copy(alpha = 0.14f),
+        shape = if (studioPrismSearch) RoundedCornerShape(26.dp) else appCardShape(),
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
-        CompositionLocalProvider(LocalContentColor provides barFg) {
+        CompositionLocalProvider(LocalContentColor provides resolvedFg) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
@@ -964,17 +1049,35 @@ internal fun SearchBar(vm: EditorViewModel, onClose: () -> Unit) {
                         placeholder = {
                             com.pronotes.app.ui.AnimatedGradientSearchPlaceholder("Search text, PDF, ink & highlights…")
                         },
-                        leadingIcon = { ProIconView(ProIcon.SEARCH, barMuted, Modifier.size(20.dp)) },
-                        colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
-                            cursorColor = ProButtonPalette.ElectricBlue,
-                            focusedBorderColor = ProButtonPalette.ElectricBlue,
-                            unfocusedBorderColor = Color.White.copy(alpha = 0.22f),
-                            focusedContainerColor = Color(0xFF14161C),
-                            unfocusedContainerColor = Color(0xFF14161C),
-                        ),
-                        shape = RoundedCornerShape(12.dp),
+                        leadingIcon = {
+                            if (studioPrismSearch) {
+                                com.pronotes.app.ui.WorkspaceIcon(ProIcon.SEARCH, searchBerry, Modifier.size(20.dp))
+                            } else {
+                                ProIconView(ProIcon.SEARCH, barMuted, Modifier.size(20.dp))
+                            }
+                        },
+                        colors = if (studioPrismSearch) {
+                            androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = resolvedFg,
+                                unfocusedTextColor = resolvedFg,
+                                cursorColor = searchBerry,
+                                focusedBorderColor = searchBerry,
+                                unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            )
+                        } else {
+                            androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = Color.White,
+                                unfocusedTextColor = Color.White,
+                                cursorColor = ProButtonPalette.ElectricBlue,
+                                focusedBorderColor = ProButtonPalette.ElectricBlue,
+                                unfocusedBorderColor = Color.White.copy(alpha = 0.22f),
+                                focusedContainerColor = Color(0xFF14161C),
+                                unfocusedContainerColor = Color(0xFF14161C),
+                            )
+                        },
+                        shape = if (studioPrismSearch) CircleShape else RoundedCornerShape(12.dp),
                         modifier = Modifier.weight(1f),
                     )
                     Spacer(Modifier.width(8.dp))
@@ -986,8 +1089,15 @@ internal fun SearchBar(vm: EditorViewModel, onClose: () -> Unit) {
                             vm.searchHits.isEmpty() -> "No results"
                             else -> "${vm.activeHit + 1} of ${vm.searchHits.size}"
                         },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = barMuted,
+                        style = if (studioPrismSearch) {
+                            MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                fontFeatureSettings = "tnum",
+                            )
+                        } else {
+                            MaterialTheme.typography.labelSmall
+                        },
+                        color = resolvedMuted,
                     )
                     IconButton(
                         onClick = {

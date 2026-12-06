@@ -387,8 +387,14 @@ class StickyNavAndMotionUnitTest {
             assertTrue(contrastRatio(dark.onSurface, dark.surface) >= 4.5f)
         }
 
-        assertEquals(5, com.pronotes.app.ui.StudioPrism.energyColors(dark = false).distinct().size)
-        assertEquals(5, com.pronotes.app.ui.StudioPrism.energyColors(dark = true).distinct().size)
+        assertEquals(6, com.pronotes.app.ui.StudioPrism.energyColors(dark = false).distinct().size)
+        assertEquals(6, com.pronotes.app.ui.StudioPrism.energyColors(dark = true).distinct().size)
+        assertEquals(6, com.pronotes.app.ui.StudioPrism.paletteCycle(dark = false).distinct().size)
+        assertEquals(6, com.pronotes.app.ui.StudioPrism.paletteCycle(dark = true).distinct().size)
+        assertNotEquals(
+            com.pronotes.app.ui.StudioPrism.accentAt(0, dark = false),
+            com.pronotes.app.ui.StudioPrism.accentAt(1, dark = false),
+        )
 
         assertEquals("Good morning", com.pronotes.app.library.studioPrismGreeting(9))
         assertEquals("Good afternoon", com.pronotes.app.library.studioPrismGreeting(14))

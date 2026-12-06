@@ -65,12 +65,14 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -869,10 +871,16 @@ fun ReadAloudMiniPlayer(
                             }
                         }
                     }
+                    val prismPlayer = com.pronotes.app.ui.LocalStudioPrismUi.current
+                    val prismDark = scheme.surface.luminance() < 0.45f
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = scheme.surfaceContainerHigh.copy(alpha = 0.94f),
-                        border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.35f)),
+                        shape = RoundedCornerShape(if (prismPlayer) 22.dp else 14.dp),
+                        color = scheme.surfaceContainerHigh.copy(alpha = 0.96f),
+                        border = if (prismPlayer) {
+                            BorderStroke(1.1.dp, com.pronotes.app.ui.StudioPrism.spectralBorderBrush(prismDark, alpha = 0.42f))
+                        } else {
+                            BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.35f))
+                        },
                         shadowElevation = 6.dp,
                         modifier = Modifier.widthIn(max = 360.dp),
                     ) {
@@ -881,18 +889,28 @@ fun ReadAloudMiniPlayer(
                             style = MaterialTheme.typography.bodySmall,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
                         )
                     }
                 }
             }
+
+            val studioPrismPill = com.pronotes.app.ui.LocalStudioPrismUi.current
+            val pillDark = scheme.surface.luminance() < 0.45f
+            val berryAccent = com.pronotes.app.ui.StudioPrism.berry(pillDark)
+            val tangerineAccent = com.pronotes.app.ui.StudioPrism.tangerine(pillDark)
+            val mintAccent = com.pronotes.app.ui.StudioPrism.mint(pillDark)
 
             // Optional compact options drawer directly anchored above the small pill
             AnimatedVisibility(visible = optionsExpanded) {
                 Surface(
                     shape = CircleShape,
                     color = scheme.surfaceContainerHigh.copy(alpha = 0.96f),
-                    border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.32f)),
+                    border = if (studioPrismPill) {
+                        BorderStroke(1.1.dp, com.pronotes.app.ui.StudioPrism.spectralBorderBrush(pillDark, alpha = 0.45f))
+                    } else {
+                        BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.32f))
+                    },
                     shadowElevation = 8.dp,
                 ) {
                     Row(
@@ -903,24 +921,34 @@ fun ReadAloudMiniPlayer(
                         if (st.totalSentences > 0) {
                             Text(
                                 "${st.sentenceIndex + 1}/${st.totalSentences}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = scheme.primary,
-                                fontWeight = FontWeight.SemiBold,
+                                style = if (studioPrismPill) {
+                                    MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                        fontFeatureSettings = "tnum",
+                                    )
+                                } else {
+                                    MaterialTheme.typography.labelSmall
+                                },
+                                color = if (studioPrismPill) mintAccent else scheme.primary,
+                                fontWeight = FontWeight.Bold,
                             )
                         }
                         AppChip(
                             selected = st.showCaptions,
                             label = "Captions",
+                            tint = if (studioPrismPill) berryAccent else null,
                             onClick = { ReadAloudEngine.toggleCaptions(ctx) },
                         )
                         AppChip(
                             selected = st.autoAdvance,
                             label = "Auto page",
+                            tint = if (studioPrismPill) mintAccent else null,
                             onClick = { ReadAloudEngine.toggleAutoAdvance() },
                         )
                         AppChip(
                             selected = st.activeModelId != "system",
                             label = VoiceModelManager.resolvePack(ctx, st.activeModelId).name.substringBefore(" ("),
+                            tint = if (studioPrismPill) tangerineAccent else null,
                             onClick = onOpenVoiceModels,
                         )
                     }
@@ -930,10 +958,14 @@ fun ReadAloudMiniPlayer(
             // Sleek compact capsule pill (swipe down or tap v to remove from screen cleanly)
             Surface(
                 shape = CircleShape,
-                color = scheme.surfaceContainerHigh.copy(alpha = 0.95f),
-                border = BorderStroke(1.dp, scheme.primary.copy(alpha = 0.24f)),
+                color = scheme.surfaceContainerHigh.copy(alpha = 0.96f),
+                border = if (studioPrismPill) {
+                    BorderStroke(1.25.dp, com.pronotes.app.ui.StudioPrism.spectralBorderBrush(pillDark, alpha = 0.55f))
+                } else {
+                    BorderStroke(1.dp, scheme.primary.copy(alpha = 0.24f))
+                },
                 tonalElevation = 4.dp,
-                shadowElevation = 10.dp,
+                shadowElevation = if (studioPrismPill) 12.dp else 10.dp,
                 modifier = Modifier
                     .wrapContentWidth()
                     .pointerInput(Unit) {
@@ -954,7 +986,7 @@ fun ReadAloudMiniPlayer(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Box(Modifier.padding(start = 2.dp, end = 2.dp)) {
-                        LiveReadingEqualizer(isPlaying = st.isPlaying, color = scheme.primary)
+                        LiveReadingEqualizer(isPlaying = st.isPlaying, color = if (studioPrismPill) berryAccent else scheme.primary)
                     }
                     IconButton(
                         onClick = { ReadAloudEngine.previousSentence() },
@@ -966,6 +998,14 @@ fun ReadAloudMiniPlayer(
                     FilledTonalIconButton(
                         onClick = { ReadAloudEngine.togglePlayPause() },
                         enabled = st.totalSentences > 0,
+                        colors = if (studioPrismPill) {
+                            IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = berryAccent,
+                                contentColor = Color.White,
+                            )
+                        } else {
+                            IconButtonDefaults.filledTonalIconButtonColors()
+                        },
                         modifier = Modifier.size(34.dp),
                     ) {
                         Icon(
@@ -992,7 +1032,15 @@ fun ReadAloudMiniPlayer(
                     ) {
                         Text(
                             "${String.format(Locale.US, "%.2g", st.speed)}x",
-                            style = MaterialTheme.typography.labelMedium,
+                            style = if (studioPrismPill) {
+                                MaterialTheme.typography.labelMedium.copy(
+                                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                    fontFeatureSettings = "tnum",
+                                )
+                            } else {
+                                MaterialTheme.typography.labelMedium
+                            },
+                            color = if (studioPrismPill) tangerineAccent else scheme.primary,
                             fontWeight = FontWeight.Bold,
                         )
                     }
@@ -1003,7 +1051,7 @@ fun ReadAloudMiniPlayer(
                         Icon(
                             Icons.Outlined.Tune,
                             contentDescription = "Read Aloud options",
-                            tint = if (optionsExpanded || st.showCaptions) scheme.primary else scheme.onSurfaceVariant,
+                            tint = if (optionsExpanded || st.showCaptions) (if (studioPrismPill) mintAccent else scheme.primary) else scheme.onSurfaceVariant,
                             modifier = Modifier.size(17.dp),
                         )
                     }

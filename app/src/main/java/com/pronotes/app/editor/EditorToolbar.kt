@@ -172,8 +172,14 @@ fun AdaptiveFixedToolbar(
     modifier: Modifier = Modifier,
 ) {
     val isVertical = settings.toolbarDock == ToolbarDock.LEFT || settings.toolbarDock == ToolbarDock.RIGHT
-    val barBg = if (darkUi) Color(0xDE131720) else Color(0xECF8FAFC)
-    val barFg = if (darkUi) Color(0xFFF1F5F9) else Color(0xFF0F172A)
+    val studioPrism = com.pronotes.app.ui.LocalStudioPrismUi.current
+    val barBg = when {
+        studioPrism && darkUi -> Color(0xEB151726)
+        studioPrism -> Color(0xF5FFFFFF)
+        darkUi -> Color(0xDE131720)
+        else -> Color(0xECF8FAFC)
+    }
+    val barFg = if (darkUi) Color(0xFFF5F5FC) else Color(0xFF151624)
     val rimColor = if (darkUi) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f)
     val hairlineColor = if (darkUi) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.10f)
     val reduceEffects = LocalReduceEffects.current
@@ -187,19 +193,29 @@ fun AdaptiveFixedToolbar(
         }
     }
 
+    val barShape = if (studioPrism) RoundedCornerShape(28.dp) else RoundedCornerShape(0.dp)
+    val barMarginMod = if (studioPrism) {
+        if (isVertical) Modifier.padding(vertical = 8.dp, horizontal = 6.dp)
+        else Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+    } else {
+        Modifier
+    }
+
     AppSurface(
         role = SurfaceRole.Chrome,
         containerColor = barBg,
         contentColor = barFg,
-        shape = RoundedCornerShape(0.dp),
-        shadowElevation = if (reduceEffects) 0.dp else 5.dp,
-        borderColor = rimColor,
+        shape = barShape,
+        shadowElevation = if (reduceEffects) 0.dp else if (studioPrism) 10.dp else 5.dp,
+        borderColor = if (studioPrism) null else rimColor,
         contentPadding = PaddingValues(
-            horizontal = if (isVertical) 6.dp else 12.dp,
-            vertical = if (isVertical) 8.dp else 5.dp,
+            horizontal = if (isVertical) 6.dp else if (studioPrism) 14.dp else 12.dp,
+            vertical = if (isVertical) 8.dp else if (studioPrism) 6.dp else 5.dp,
         ),
-        modifier = modifier.craftElement("Drawing toolbar", isContainer = true)
-            .then(if (isVertical) Modifier.fillMaxHeight().width(68.dp) else Modifier.fillMaxWidth()),
+        modifier = modifier
+            .then(barMarginMod)
+            .craftElement("Drawing toolbar", isContainer = true)
+            .then(if (isVertical) Modifier.fillMaxHeight().width(if (studioPrism) 70.dp else 68.dp) else Modifier.fillMaxWidth()),
     ) {
         BoxWithConstraints(
             modifier = if (isVertical) Modifier.fillMaxHeight() else Modifier.fillMaxWidth(),
@@ -496,20 +512,30 @@ fun FloatingToolbarPill(
             )
         }
 
+    val studioPrismPill = com.pronotes.app.ui.LocalStudioPrismUi.current
+    val pillBg = when {
+        studioPrismPill && darkUi -> Color(0xEB151726)
+        studioPrismPill -> Color(0xF6FFFFFF)
+        else -> dockBg
+    }
     AppSurface(
         role = SurfaceRole.Chrome,
-        containerColor = dockBg,
+        containerColor = pillBg,
         contentColor = dockFg,
-        shape = if (isVertical) RoundedCornerShape(24.dp) else RoundedCornerShape(22.dp),
-        shadowElevation = if (reduceEffects) 0.dp else 14.dp,
-        borderColor = Color.White.copy(alpha = 0.16f),
+        shape = when {
+            studioPrismPill -> RoundedCornerShape(32.dp)
+            isVertical -> RoundedCornerShape(24.dp)
+            else -> RoundedCornerShape(22.dp)
+        },
+        shadowElevation = if (reduceEffects) 0.dp else if (studioPrismPill) 16.dp else 14.dp,
+        borderColor = if (studioPrismPill) null else Color.White.copy(alpha = 0.16f),
         contentPadding = PaddingValues(
-            horizontal = if (isVertical) 5.dp else 8.dp,
-            vertical = if (isVertical) 6.dp else 5.dp,
+            horizontal = if (isVertical) 6.dp else if (studioPrismPill) 11.dp else 8.dp,
+            vertical = if (isVertical) 8.dp else if (studioPrismPill) 6.dp else 5.dp,
         ),
         modifier = modifier.craftElement("Drawing toolbar", isContainer = true)
-            .then(if (isVertical) Modifier.width(66.dp) else Modifier.widthIn(max = maxDockW))
-            .then(if (isVertical) Modifier.heightIn(max = maxDockH) else Modifier.heightIn(min = 56.dp, max = 68.dp))
+            .then(if (isVertical) Modifier.width(if (studioPrismPill) 70.dp else 66.dp) else Modifier.widthIn(max = maxDockW))
+            .then(if (isVertical) Modifier.heightIn(max = maxDockH) else Modifier.heightIn(min = if (studioPrismPill) 60.dp else 56.dp, max = 72.dp))
             .graphicsLayer { alpha = overlayFade() },
     ) {
         val reorderTool = { toolToMove: Tool, step: Int ->
@@ -1130,24 +1156,24 @@ fun ToolButton(
     val scheme = MaterialTheme.colorScheme
     val pedestalBg = WorkbenchDarkElevated
     val prismToolAccent = when (t) {
-        Tool.PEN, Tool.CRAYON, Tool.AUTO_TEXT -> com.pronotes.app.ui.StudioPrism.CobaltDark
-        Tool.HIGHLIGHTER -> com.pronotes.app.ui.StudioPrism.AmberDark
-        Tool.ERASER -> com.pronotes.app.ui.StudioPrism.CoralDark
-        Tool.SHAPE, Tool.TABLE -> com.pronotes.app.ui.StudioPrism.EmeraldDark
-        Tool.LASSO, Tool.DIAGRAM, Tool.MINDMAP -> com.pronotes.app.ui.StudioPrism.PeriwinkleDark
-        Tool.TEXT, Tool.WEBLINK -> com.pronotes.app.ui.StudioPrism.SkyDark
-        Tool.STICKY -> Color(0xFFFCD34D)
-        Tool.TAPE, Tool.STICKER, Tool.IMAGE -> com.pronotes.app.ui.StudioPrism.CoralDark
-        Tool.LASER -> Color(0xFFFB7185)
+        Tool.PEN, Tool.CRAYON, Tool.AUTO_TEXT -> com.pronotes.app.ui.StudioPrism.berry(darkUi)
+        Tool.HIGHLIGHTER -> com.pronotes.app.ui.StudioPrism.amber(darkUi)
+        Tool.ERASER -> com.pronotes.app.ui.StudioPrism.coral(darkUi)
+        Tool.SHAPE, Tool.TABLE -> com.pronotes.app.ui.StudioPrism.mint(darkUi)
+        Tool.LASSO, Tool.DIAGRAM, Tool.MINDMAP -> com.pronotes.app.ui.StudioPrism.periwinkle(darkUi)
+        Tool.TEXT, Tool.WEBLINK -> com.pronotes.app.ui.StudioPrism.sky(darkUi)
+        Tool.STICKY -> com.pronotes.app.ui.StudioPrism.tangerine(darkUi)
+        Tool.TAPE, Tool.STICKER, Tool.IMAGE -> com.pronotes.app.ui.StudioPrism.coral(darkUi)
+        Tool.LASER -> com.pronotes.app.ui.StudioPrism.berry(darkUi)
     }
     val activeAccent = when {
         minimalMono -> scheme.primary
-        studioPrism && !hasColorBar -> prismToolAccent
+        studioPrism -> prismToolAccent
         else -> accent
     }
     val targetSlotBg = when {
         dragging -> activeAccent.copy(alpha = 0.28f)
-        selected && studioPrism -> activeAccent.copy(alpha = 0.24f)
+        selected && studioPrism -> activeAccent.copy(alpha = if (darkUi) 0.28f else 0.18f)
         selected && expressive -> activeAccent.copy(alpha = 0.30f)
         selected -> androidx.compose.ui.graphics.lerp(pedestalBg, activeAccent, 0.18f)
         hovered -> barFg.copy(alpha = 0.06f)
@@ -1159,11 +1185,11 @@ fun ToolButton(
         label = "slotBg",
     )
     val selectedScale by animateFloatAsState(
-        targetValue = if (expressive && selected) 1.07f else if (studioPrism && selected) 1.03f else 1f,
+        targetValue = if (expressive && selected) 1.07f else if (studioPrism && selected) 1.06f else 1f,
         animationSpec = if (reduceMotion) snap() else spring(dampingRatio = if (studioPrism) 0.82f else 0.54f, stiffness = 460f),
         label = "toolExpressiveScale",
     )
-    val pedestalShape = if (expressive) CircleShape else RoundedCornerShape(if (studioPrism) 13.dp else 14.dp)
+    val pedestalShape = if (expressive || studioPrism) CircleShape else RoundedCornerShape(14.dp)
     val buttonInteraction = remember { MutableInteractionSource() }
     val toolAnchorRegistry = LocalToolAnchorRegistry.current
 
