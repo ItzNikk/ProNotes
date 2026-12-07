@@ -58,6 +58,9 @@ val NotebookShape = RoundedCornerShape(topStart = 4.dp, bottomStart = 4.dp, topE
 
 private val coverDrawPaint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG or android.graphics.Paint.ANTI_ALIAS_FLAG)
 private val coverDestRect = android.graphics.RectF()
+private val CoverSpineCreaseBrush: Brush = Brush.horizontalGradient(
+    listOf(Color.Black.copy(alpha = 0.24f), Color.White.copy(alpha = 0.08f), Color.Transparent),
+)
 
 private fun quantizeThumbSize(rawW: Int, rawH: Int, maxW: Int): Pair<Int, Int> {
     if (rawW <= 0 || rawH <= 0) return 0 to 0
@@ -209,7 +212,7 @@ fun CoverArt(
         // OpenLeaf spine crease & shading.
         Box(
             Modifier.fillMaxHeight().fillMaxWidth(0.09f)
-                .background(Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.24f), Color.White.copy(alpha = 0.08f), Color.Transparent))),
+                .background(CoverSpineCreaseBrush),
         )
     }
 }

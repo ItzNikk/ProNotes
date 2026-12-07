@@ -69,6 +69,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -1093,19 +1094,18 @@ fun ToolButton(
         MotionStyle.MINIMAL_CRISP -> Spring.DampingRatioNoBouncy
         MotionStyle.REDUCED -> 1f
     }
-    val offsetX by animateFloatAsState(
+    val offsetXState = animateFloatAsState(
         targetValue = if (dragging) stretchDx.coerceIn(-22f * density, 22f * density) else 0f,
         animationSpec = if (reduceMotion) snap() else spring(dampingRatio = springDamping, stiffness = Spring.StiffnessMedium),
         label = "ox",
     )
-    val offsetY by animateFloatAsState(
+    val offsetYState = animateFloatAsState(
         targetValue = if (dragging) stretchDy.coerceIn(-22f * density, 22f * density) else 0f,
         animationSpec = if (reduceMotion) snap() else spring(dampingRatio = springDamping, stiffness = Spring.StiffnessMedium),
         label = "oy",
     )
-    val liftDp by animateDpAsState(
+    val liftDpState = animateDpAsState(
         targetValue = when {
-            popoverOpen -> (-16).dp
             dragging -> (-5).dp
             selected && !verticalBar -> (-2).dp
             hovered && !verticalBar -> (-1).dp
@@ -1190,12 +1190,7 @@ fun ToolButton(
         studioPrism -> prismToolAccent
         else -> accent
     }
-    val isSelectTool = t == Tool.LASSO
-    val selectBrightYellow = Color(0xFFFFE14D)
-    val selectGoldBorder = Color(0xFFF59E0B)
     val targetSlotBg = when {
-        isSelectTool && (selected || dragging || popoverOpen) -> selectBrightYellow
-        isSelectTool -> selectBrightYellow.copy(alpha = if (darkUi) 0.24f else 0.34f)
         dragging -> activeAccent.copy(alpha = 0.28f)
         selected && studioPrism -> activeAccent.copy(alpha = if (darkUi) 0.28f else 0.18f)
         selected && expressive -> activeAccent.copy(alpha = 0.30f)
@@ -1203,14 +1198,13 @@ fun ToolButton(
         hovered -> barFg.copy(alpha = 0.06f)
         else -> Color.Transparent
     }
-    val animatedSlotBg by animateColorAsState(
+    val animatedSlotBgState = animateColorAsState(
         targetValue = targetSlotBg,
         animationSpec = if (reduceMotion) snap() else spring(dampingRatio = if (studioPrism) 0.82f else if (expressive) 0.58f else 0.78f, stiffness = Spring.StiffnessMediumLow),
         label = "slotBg",
     )
-    val selectedScale by animateFloatAsState(
+    val selectedScaleState = animateFloatAsState(
         targetValue = when {
-            popoverOpen -> 1.15f
             expressive && selected -> 1.07f
             studioPrism && selected -> 1.06f
             else -> 1f
@@ -1218,13 +1212,15 @@ fun ToolButton(
         animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.58f, stiffness = 460f),
         label = "toolExpressiveScale",
     )
+    val prismBorderBrush = remember(darkUi) {
+        StudioPrism.aiEnergyAuraBrush(darkUi, alpha = if (darkUi) 0.78f else 0.62f)
+    }
     val prismCornerDp by animateDpAsState(
-        targetValue = StudioPrism.morphingCornerDp(selected || dragging || popoverOpen, idleDp = 22.dp, activeDp = 13.dp),
+        targetValue = StudioPrism.morphingCornerDp(selected || dragging, idleDp = 22.dp, activeDp = 13.dp),
         animationSpec = if (reduceMotion) snap() else StudioPrism.expressiveDpSpring(),
         label = "prismToolMorph",
     )
     val pedestalShape = when {
-        isSelectTool -> CircleShape
         studioPrism -> RoundedCornerShape(prismCornerDp)
         expressive -> CircleShape
         else -> RoundedCornerShape(14.dp)
@@ -1266,9 +1262,9 @@ fun ToolButton(
             modifier = Modifier
                 .size(width = tileW, height = tileH)
                 .graphicsLayer {
-                    translationX = offsetX
-                    translationY = offsetY + liftDp.toPx()
-                    val sc = if (dragging && !reduceMotion) 1.09f else selectedScale
+                    translationX = offsetXState.value
+                    translationY = offsetYState.value + liftDpState.value.toPx()
+                    val sc = if (dragging && !reduceMotion) 1.09f else selectedScaleState.value
                     scaleX = sc
                     scaleY = sc
                 }
@@ -1283,18 +1279,16 @@ fun ToolButton(
                     } else Modifier,
                 )
                 .clip(pedestalShape)
-                .background(animatedSlotBg)
+                .drawBehind {
+                    val fill = animatedSlotBgState.value
+                    if (fill.alpha > 0.001f) drawRect(color = fill)
+                }
                 .then(
                     when {
-                        isSelectTool -> Modifier.border(
-                            width = if (selected || popoverOpen) 1.6.dp else 1.1.dp,
-                            color = selectGoldBorder,
-                            shape = pedestalShape,
-                        )
                         selected || dragging || popoverOpen -> if (studioPrism) {
                             Modifier.border(
                                 width = 1.4.dp,
-                                brush = StudioPrism.aiEnergyAuraBrush(darkUi, alpha = if (darkUi) 0.78f else 0.62f),
+                                brush = prismBorderBrush,
                                 shape = pedestalShape,
                             )
                         } else {
@@ -1322,8 +1316,6 @@ fun ToolButton(
             contentAlignment = Alignment.Center,
         ) {
             val glyphTint = when {
-                isSelectTool && (selected || dragging || popoverOpen) -> Color(0xFF151624)
-                isSelectTool -> if (darkUi) selectBrightYellow else Color(0xFF92400E)
                 selected && !hasColorBar -> ProButtonPalette.ElectricBlue
                 selected -> Color.White
                 else -> barFg.copy(alpha = 0.84f)
@@ -1340,7 +1332,7 @@ fun ToolButton(
                 Icon(
                     if (popoverOpen) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
                     contentDescription = null,
-                    tint = if (isSelectTool) Color(0xFF151624) else accent.copy(alpha = 0.9f),
+                    tint = accent.copy(alpha = 0.9f),
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(top = 2.dp, end = 2.dp)
@@ -1396,26 +1388,13 @@ fun ToolOptions(
             when {
                 t == Tool.PEN && style != null -> {
                     if (!vertical) {
-                        val nibShort = when (vm.penType) {
-                            PenType.FOUNTAIN -> "Fountain"
-                            PenType.BALL -> "Ball"
-                            PenType.FINELINER -> "Fine"
-                            PenType.CALLIGRAPHY -> "Calligraphy"
-                            PenType.PENCIL -> "Pencil"
-                            PenType.LETTERING -> "Lettering"
-                            PenType.BRUSH -> "Brush"
-                            PenType.DASHED -> "Dashed"
-                        }
-                        StudioQuickChip(
-                            label = nibShort,
-                            active = true,
-                            accent = Color(style.color),
+                        PenTypeDropdownChip(
+                            penType = vm.penType,
+                            inkColor = Color(style.color),
                             fg = dockFg,
                             darkDock = darkDock,
-                        ) {
-                            val list = PenType.entries
-                            vm.penType = list[(list.indexOf(vm.penType) + 1) % list.size]
-                        }
+                            onSelect = { vm.penType = it },
+                        )
                     }
                     StyleOptions(vm, t, style, dockFg, darkDock, vertical)
                 }
@@ -1701,6 +1680,144 @@ fun ToolOptions(
         }
         if (vertical) Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) { content() }
         else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) { content() }
+    }
+}
+
+@Composable
+private fun PenTypeDropdownChip(
+    penType: PenType,
+    inkColor: Color,
+    fg: Color,
+    darkDock: Boolean,
+    onSelect: (PenType) -> Unit,
+) {
+    val studioPrism = LocalStudioPrismUi.current
+    var expanded by remember { mutableStateOf(false) }
+    var lastDismissMs by remember { mutableStateOf(0L) }
+    var anchorBounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+
+    fun penLabel(type: PenType): String = when (type) {
+        PenType.FOUNTAIN -> "Fountain"
+        PenType.BALL -> "Ball"
+        PenType.FINELINER -> "Fineliner"
+        PenType.CALLIGRAPHY -> "Calligraphy"
+        PenType.PENCIL -> "Pencil"
+        PenType.LETTERING -> "Lettering"
+        PenType.BRUSH -> "Brush"
+        PenType.DASHED -> "Dashed"
+    }
+
+    val safeAccent = when {
+        darkDock && inkColor.luminance() < 0.08f -> if (studioPrism) StudioPrism.sky(true) else Color(0xFF93C5FD)
+        !darkDock && inkColor.luminance() > 0.85f -> if (studioPrism) StudioPrism.berry(false) else ProButtonPalette.ElectricBlue
+        else -> inkColor
+    }
+    val chipShape = if (studioPrism) CircleShape else RoundedCornerShape(10.dp)
+    val bg = when {
+        studioPrism -> StudioPrism.sculpturalFabContainer(darkDock)
+        darkDock -> safeAccent.copy(alpha = 0.20f)
+        else -> safeAccent.copy(alpha = 0.12f)
+    }
+    val border = when {
+        studioPrism -> StudioPrism.sculpturalFabBorder(darkDock)
+        else -> safeAccent.copy(alpha = if (darkDock) 0.55f else 0.42f)
+    }
+    val textColor = when {
+        studioPrism -> StudioPrism.sculpturalFabContent(darkDock)
+        darkDock -> Color.White
+        else -> safeAccent
+    }
+    val interaction = remember { MutableInteractionSource() }
+    val waveKey = remember { Any() }
+    val activeLabel = penLabel(penType)
+
+    val menuItems = remember(penType, inkColor) {
+        PenType.entries.map { type ->
+            AppMenuItem(
+                label = penLabel(type),
+                selected = type == penType,
+                icon = {
+                    com.pronotes.app.ui.PenGlyph(
+                        type = type,
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        ink = inkColor,
+                        modifier = Modifier.size(18.dp),
+                    )
+                },
+                onClick = { onSelect(type) },
+            )
+        }
+    }
+
+    Box {
+        Box(
+            modifier = Modifier
+                .craftTouchWave(waveKey)
+                .defaultMinSize(minHeight = 36.dp)
+                .onGloballyPositioned { if (it.isAttached) anchorBounds = it.boundsInWindow() }
+                .tactilePressScale(interaction, pressedScale = 0.93f)
+                .clip(chipShape)
+                .background(bg)
+                .border(if (studioPrism) 0.9.dp else 1.dp, border, chipShape)
+                .clickable(
+                    interactionSource = interaction,
+                    indication = androidx.compose.foundation.LocalIndication.current,
+                    role = Role.Button,
+                    onClickLabel = "Pen style: $activeLabel",
+                ) {
+                    val now = android.os.SystemClock.uptimeMillis()
+                    if (expanded) {
+                        expanded = false
+                        lastDismissMs = now
+                    } else if (now - lastDismissMs > 180L) {
+                        expanded = true
+                    }
+                }
+                .padding(start = if (studioPrism) 10.dp else 9.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                com.pronotes.app.ui.PenGlyph(
+                    type = penType,
+                    tint = textColor,
+                    ink = safeAccent,
+                    modifier = Modifier.size(15.dp),
+                )
+                Text(
+                    text = if (studioPrism) activeLabel.uppercase() else activeLabel,
+                    style = if (studioPrism) {
+                        MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.5.sp,
+                            letterSpacing = 0.45.sp,
+                        )
+                    } else {
+                        MaterialTheme.typography.labelSmall
+                    },
+                    fontWeight = FontWeight.Bold,
+                    color = textColor,
+                    maxLines = 1,
+                )
+                Icon(
+                    imageVector = if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                    contentDescription = null,
+                    tint = textColor.copy(alpha = 0.85f),
+                    modifier = Modifier.size(15.dp),
+                )
+            }
+        }
+        AppContextMenu(
+            expanded = expanded,
+            onDismissRequest = {
+                expanded = false
+                lastDismissMs = android.os.SystemClock.uptimeMillis()
+            },
+            items = menuItems,
+            anchorBoundsInWindow = anchorBounds,
+        )
     }
 }
 

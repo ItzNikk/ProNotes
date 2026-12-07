@@ -286,39 +286,6 @@ fun ToolPopoverCard(
                 drawPath(outline, borderTint, style = Stroke(width = 1.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
             }
         }
-        // Floating icon crest that physically rises up to the top of the popover when opened
-        val crestDensity = androidx.compose.ui.platform.LocalDensity.current
-        val crestOffsetPx = (1f - progress) * with(crestDensity) { 42.dp.toPx() }
-        val crestScale = 0.72f + 0.28f * progress
-        Box(
-            modifier = Modifier
-                .padding(bottom = 8.dp)
-                .graphicsLayer {
-                    translationY = crestOffsetPx
-                    scaleX = crestScale
-                    scaleY = crestScale
-                }
-                .size(48.dp)
-                .clip(CircleShape)
-                .background(
-                    androidx.compose.ui.graphics.Brush.linearGradient(
-                        listOf(
-                            accentTint.copy(alpha = if (darkUi) 0.34f else 0.22f),
-                            cardBg,
-                        ),
-                    ),
-                )
-                .border(1.6.dp, accentTint.copy(alpha = 0.65f), CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            com.pronotes.app.ui.ToolGlyph(
-                tool = tool,
-                tint = if (studioPrism) cardFg else accentTint,
-                inkColor = Color(vm.styleFor(tool)?.color ?: vm.penStyle.color),
-                modifier = Modifier.size(23.dp),
-                active = true,
-            )
-        }
         AppSurface(
             role = SurfaceRole.Popover,
             containerColor = cardBg,

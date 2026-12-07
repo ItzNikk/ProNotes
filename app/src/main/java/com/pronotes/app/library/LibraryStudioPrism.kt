@@ -1,6 +1,7 @@
 package com.pronotes.app.library
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -26,9 +28,11 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CreateNewFolder
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Gesture
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.UploadFile
+import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -39,8 +43,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
@@ -105,7 +114,14 @@ internal fun StudioPrismHeroDesk(
 ) {
     val scheme = MaterialTheme.colorScheme
     val dark = scheme.surface.luminance() < 0.45f
-    val greeting = remember { studioPrismGreeting(Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) }
+    val currentHour = remember { Calendar.getInstance().get(Calendar.HOUR_OF_DAY) }
+    val greeting = remember(currentHour) { studioPrismGreeting(currentHour) }
+    val isDaytime = currentHour in 5..17
+    val dayOfWeek = remember(wide) {
+        SimpleDateFormat(if (wide) "EEEE" else "EEE", Locale.getDefault())
+            .format(Date())
+            .uppercase(Locale.getDefault())
+    }
 
     val summary = remember(totalNotebooks, totalFolders) {
         buildList {
@@ -118,7 +134,7 @@ internal fun StudioPrismHeroDesk(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        // Editorial Serif Greeting with underline + Nothing-style Monospace Counter + Orange-Pink Gradient Folder Button
+        // Editorial Serif Greeting with monochrome sun/moon, small day of week & underline + Monospace Counter + Folder Button
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.Bottom,
@@ -129,13 +145,35 @@ internal fun StudioPrismHeroDesk(
                 verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    GradientTitle(
-                        text = greeting,
-                        style = MaterialTheme.typography.displaySmall.copy(
-                            fontFamily = FontFamily.Serif,
-                            fontWeight = FontWeight.ExtraBold,
-                        ),
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (isDaytime) Icons.Rounded.WbSunny else Icons.Rounded.DarkMode,
+                            contentDescription = if (isDaytime) "Daytime" else "Evening",
+                            tint = scheme.onSurface.copy(alpha = 0.80f),
+                            modifier = Modifier.size(21.dp),
+                        )
+                        GradientTitle(
+                            text = greeting,
+                            style = MaterialTheme.typography.displaySmall.copy(
+                                fontFamily = FontFamily.Serif,
+                                fontWeight = FontWeight.ExtraBold,
+                            ),
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        Text(
+                            text = "· $dayOfWeek",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            color = scheme.onSurfaceVariant.copy(alpha = 0.85f),
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
                     // Stylish orange-pink-violet gradient underline directly beneath the greeting
                     Box(
                         modifier = Modifier
@@ -214,13 +252,49 @@ internal fun StudioPrismHeroDesk(
             )
         }
 
-        // Playful Multi-Color 4-Action Quick Create Strip (Coral, Berry, Mint, Tangerine — never monochrome blue!)
+        // Colorful Sticky-Note Quick Create Boxes (Sunny Yellow, Blush Pink, Fresh Mint, Sky Blue)
         val actions = remember(dark) {
             listOf(
-                QuickStudioAction("Notebook", "CUSTOM COVER", Icons.Rounded.AutoStories, StudioPrism.coral(dark)),
-                QuickStudioAction("Quick Note", "INSTANT PAGE", Icons.Rounded.Bolt, StudioPrism.berry(dark)),
-                QuickStudioAction("Whiteboard", "INFINITE", Icons.Rounded.Gesture, StudioPrism.mint(dark)),
-                QuickStudioAction("Import PDF", "DOCS & BOOKS", Icons.Rounded.UploadFile, StudioPrism.tangerine(dark)),
+                QuickStudioAction(
+                    title = "Notebook",
+                    subtitle = "CUSTOM COVER",
+                    icon = Icons.Rounded.AutoStories,
+                    paperColor = if (dark) Color(0xFF3E3415) else Color(0xFFFFF3A8),
+                    tapeColor = if (dark) Color(0xFF56471B) else Color(0xFFFDE067),
+                    foldColor = if (dark) Color(0xFF6B5921) else Color(0xFFF3C63F),
+                    inkColor = if (dark) Color(0xFFFDE68A) else Color(0xFF6B4200),
+                    borderColor = if (dark) Color(0xFF856B24) else Color(0xFFE7BD3F),
+                ),
+                QuickStudioAction(
+                    title = "Quick Note",
+                    subtitle = "INSTANT PAGE",
+                    icon = Icons.Rounded.Bolt,
+                    paperColor = if (dark) Color(0xFF421C2F) else Color(0xFFFFD8E8),
+                    tapeColor = if (dark) Color(0xFF5E2542) else Color(0xFFFDB5D4),
+                    foldColor = if (dark) Color(0xFF773054) else Color(0xFFF48FB9),
+                    inkColor = if (dark) Color(0xFFFBCFE8) else Color(0xFF831843),
+                    borderColor = if (dark) Color(0xFF8E3965) else Color(0xFFEA84B0),
+                ),
+                QuickStudioAction(
+                    title = "Whiteboard",
+                    subtitle = "INFINITE",
+                    icon = Icons.Rounded.Gesture,
+                    paperColor = if (dark) Color(0xFF133629) else Color(0xFFCCFBE4),
+                    tapeColor = if (dark) Color(0xFF1A4B38) else Color(0xFF9DF2CA),
+                    foldColor = if (dark) Color(0xFF23644B) else Color(0xFF62DFA9),
+                    inkColor = if (dark) Color(0xFFA7F3D0) else Color(0xFF065F46),
+                    borderColor = if (dark) Color(0xFF2C7A5C) else Color(0xFF52CE98),
+                ),
+                QuickStudioAction(
+                    title = "Import PDF",
+                    subtitle = "DOCS & BOOKS",
+                    icon = Icons.Rounded.UploadFile,
+                    paperColor = if (dark) Color(0xFF192B4A) else Color(0xFFD6E9FF),
+                    tapeColor = if (dark) Color(0xFF223C69) else Color(0xFFB3D5FF),
+                    foldColor = if (dark) Color(0xFF2E508B) else Color(0xFF84BBFF),
+                    inkColor = if (dark) Color(0xFFBFDBFE) else Color(0xFF1E3A8A),
+                    borderColor = if (dark) Color(0xFF3A64AD) else Color(0xFF74AEF7),
+                ),
             )
         }
         val callbacks = listOf(onNewNotebook, onQuickNote, onWhiteboard, onImportPdf)
@@ -263,7 +337,11 @@ private data class QuickStudioAction(
     val title: String,
     val subtitle: String,
     val icon: ImageVector,
-    val accent: Color,
+    val paperColor: Color,
+    val tapeColor: Color,
+    val foldColor: Color,
+    val inkColor: Color,
+    val borderColor: Color,
 )
 
 @Composable
@@ -403,56 +481,115 @@ private fun QuickStudioTile(
 ) {
     val scheme = MaterialTheme.colorScheme
     val src = remember { MutableInteractionSource() }
+    val stickyShape = RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp, bottomStart = 10.dp, bottomEnd = 3.dp)
+    val pageMaskColor = scheme.background
+
     Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = scheme.surface.copy(alpha = if (dark) 0.88f else 0.96f),
-        border = BorderStroke(1.15.dp, action.accent.copy(alpha = if (dark) 0.36f else 0.28f)),
+        shape = stickyShape,
+        color = action.paperColor,
+        border = BorderStroke(1.2.dp, action.borderColor.copy(alpha = if (dark) 0.72f else 0.78f)),
+        shadowElevation = if (dark) 2.dp else 4.dp,
         modifier = modifier
-            .tactilePressScale(src, pressedScale = 0.965f)
-            .clip(RoundedCornerShape(24.dp))
+            .tactilePressScale(src, pressedScale = 0.96f)
+            .clip(stickyShape)
             .clickable(interactionSource = src, indication = null, onClick = onClick),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(action.accent.copy(alpha = if (dark) 0.13f else 0.08f))
-                .padding(horizontal = 14.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Box(
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                // Sticky-note top adhesive header strip
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(10.dp)
+                        .background(action.tapeColor),
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 13.dp, end = 16.dp, top = 11.dp, bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(action.tapeColor.copy(alpha = if (dark) 0.90f else 0.78f))
+                            .border(1.dp, action.borderColor.copy(alpha = 0.55f), RoundedCornerShape(10.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = action.icon,
+                            contentDescription = null,
+                            tint = action.inkColor,
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = action.title,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = action.inkColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = action.subtitle,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            color = action.inkColor.copy(alpha = 0.74f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+
+            // Bottom-right folded sticky-note dog-ear corner (Paths cached once per size for 120Hz scroll)
+            Spacer(
                 modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(action.accent.copy(alpha = if (dark) 0.26f else 0.15f))
-                    .border(1.dp, action.accent.copy(alpha = if (dark) 0.34f else 0.22f), RoundedCornerShape(14.dp)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = action.icon,
-                    contentDescription = null,
-                    tint = action.accent,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = action.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = scheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = action.subtitle,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontFamily = FontFamily.Monospace,
-                    ),
-                    color = action.accent.copy(alpha = if (dark) 0.88f else 0.82f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+                    .align(Alignment.BottomEnd)
+                    .size(20.dp)
+                    .drawWithCache {
+                        val w = size.width
+                        val h = size.height
+                        val cutCorner = Path().apply {
+                            moveTo(w, 0f)
+                            lineTo(w, h)
+                            lineTo(0f, h)
+                            close()
+                        }
+                        val flapShadow = Path().apply {
+                            moveTo(0f, h)
+                            lineTo(0f, 3f)
+                            lineTo(w - 3f, 0f)
+                            close()
+                        }
+                        val foldFlap = Path().apply {
+                            moveTo(0f, h)
+                            lineTo(0f, 0f)
+                            lineTo(w, 0f)
+                            close()
+                        }
+                        val shadowColor = Color.Black.copy(alpha = if (dark) 0.24f else 0.10f)
+                        val creaseColor = action.borderColor.copy(alpha = 0.85f)
+                        val creaseWidth = 1.dp.toPx()
+                        onDrawBehind {
+                            drawPath(cutCorner, color = pageMaskColor)
+                            drawPath(flapShadow, color = shadowColor)
+                            drawPath(foldFlap, color = action.foldColor)
+                            drawLine(
+                                color = creaseColor,
+                                start = Offset(0f, h),
+                                end = Offset(w, 0f),
+                                strokeWidth = creaseWidth,
+                                cap = StrokeCap.Round,
+                            )
+                        }
+                    },
+            )
         }
     }
 }

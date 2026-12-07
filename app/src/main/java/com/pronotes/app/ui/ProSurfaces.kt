@@ -984,7 +984,7 @@ fun SoftEdgeBackdrop(
     extraHeight: Dp = 74.dp,
 ) {
     val classic = LocalClassicAppearance.current
-    val reduceEffects = LocalReduceEffects.current
+    val reduceEffects = LocalReduceEffects.current || LocalPerformanceMode.current == com.pronotes.app.data.PerformanceMode.MAXIMUM
     val isRobolectric = remember { Build.FINGERPRINT.equals("robolectric", ignoreCase = true) }
     val liveBlur = LocalLiveBlur.current && !classic && !reduceEffects && hazeState != null && !isRobolectric
     val insetPadding = if (top) {
@@ -997,7 +997,7 @@ fun SoftEdgeBackdrop(
         HazeStyle(
             backgroundColor = surfaceColor.copy(alpha = 0.01f),
             tints = emptyList(),
-            blurRadius = 12.dp,
+            blurRadius = 10.dp,
             noiseFactor = 0f,
         )
     }
@@ -2284,16 +2284,16 @@ fun Modifier.scrollRevealItem(key: Any = Unit): Modifier {
         reveal.snapTo(0f)
         reveal.animateTo(
             targetValue = 1f,
-            animationSpec = spring(dampingRatio = 0.78f, stiffness = 460f),
+            animationSpec = spring(dampingRatio = 0.86f, stiffness = 620f),
         )
     }
     return this.graphicsLayer {
         val p = reveal.value.coerceIn(0f, 1f)
-        alpha = 0.15f + 0.85f * p
-        val s = 0.92f + 0.08f * p
+        alpha = 0.25f + 0.75f * p
+        val s = 0.95f + 0.05f * p
         scaleX = s
         scaleY = s
-        translationY = (1f - p) * 28f
+        translationY = (1f - p) * 18f
     }
 }
 

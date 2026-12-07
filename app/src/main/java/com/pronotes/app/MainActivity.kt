@@ -223,14 +223,40 @@ class MainActivity : ComponentActivity() {
                                 widgetAction = ""
                             }
                         }
-                        val currentSettings by androidx.compose.runtime.remember {
-                            settingsStore.settings
-                        }.collectAsStateWithLifecycle(initialValue = settingsStore.settings.value)
-                        androidx.compose.runtime.LaunchedEffect(currentSettings.screenRefreshRate) {
-                            enableHighRefreshRate(currentSettings.screenRefreshRate)
+                        val rootSettingsSlice by androidx.compose.runtime.remember(settingsStore) {
+                            settingsStore.select { s ->
+                                listOf(
+                                    s.screenRefreshRate,
+                                    s.proCraftEnabled,
+                                    s.onboardingDone,
+                                    s.featureGuideSeen,
+                                    s.lastSeenVersionCode,
+                                )
+                            }
+                        }.collectAsStateWithLifecycle(
+                            initialValue = androidx.compose.runtime.remember(settingsStore) {
+                                val s = settingsStore.settings.value
+                                listOf(
+                                    s.screenRefreshRate,
+                                    s.proCraftEnabled,
+                                    s.onboardingDone,
+                                    s.featureGuideSeen,
+                                    s.lastSeenVersionCode,
+                                )
+                            },
+                        )
+                        val refreshRatePref = rootSettingsSlice[0] as com.pronotes.app.data.ScreenRefreshRate
+                        val proCraftEnabled = rootSettingsSlice[1] as Boolean
+                        val onboardingDone = rootSettingsSlice[2] as Boolean
+                        val featureGuideSeen = rootSettingsSlice[3] as Boolean
+                        val lastSeenVersionCode = rootSettingsSlice[4] as Int
+                        val composeRootView = androidx.compose.ui.platform.LocalView.current
+                        androidx.compose.runtime.LaunchedEffect(refreshRatePref, composeRootView) {
+                            enableHighRefreshRate(refreshRatePref)
+                            com.pronotes.app.ui.DisplayRefreshController.boostView(composeRootView, refreshRatePref)
                         }
                         var dismissingWelcome by androidx.compose.runtime.remember { mutableStateOf(false) }
-                        val showPostUpdateWelcome = currentSettings.lastSeenVersionCode < BuildConfig.VERSION_CODE || dismissingWelcome
+                        val showPostUpdateWelcome = lastSeenVersionCode < BuildConfig.VERSION_CODE || dismissingWelcome
                         val welcomeBlur by androidx.compose.animation.core.animateDpAsState(
                             targetValue = if (showPostUpdateWelcome && !dismissingWelcome) 28.dp else 0.dp,
                             animationSpec = androidx.compose.animation.core.tween(420),
@@ -252,7 +278,7 @@ class MainActivity : ComponentActivity() {
                                 ),
                         ) {
                             val craftRoute by nav.currentBackStackEntryAsState()
-                            com.pronotes.app.ui.ProCraftWorkspace(craftRoute?.destination?.route.orEmpty(), currentSettings.proCraftEnabled) {
+                            com.pronotes.app.ui.ProCraftWorkspace(craftRoute?.destination?.route.orEmpty(), proCraftEnabled) {
                             @OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
                             androidx.compose.animation.SharedTransitionLayout {
                             androidx.compose.runtime.CompositionLocalProvider(
@@ -430,7 +456,10 @@ class MainActivity : ComponentActivity() {
                         }
                         }
 
-                        if (!currentSettings.onboardingDone && !showPostUpdateWelcome) {
+                        if (!onboardingDone && !showPostUpdateWelcome) {
+                            val onboardingSettings by androidx.compose.runtime.remember(settingsStore) {
+                                settingsStore.settings
+                            }.collectAsStateWithLifecycle(initialValue = settingsStore.settings.value)
                             com.pronotes.app.ui.AppDialog(
                                 onDismissRequest = {
                                     settingsStore.update {
@@ -468,7 +497,7 @@ class MainActivity : ComponentActivity() {
                                                 style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
                                             )
                                             com.pronotes.app.ui.AppToggle(
-                                                checked = currentSettings.material3ExpressiveExperimental,
+                                                checked = onboardingSettings.material3ExpressiveExperimental,
                                                 onCheckedChange = { v -> settingsStore.update { it.copy(material3ExpressiveExperimental = v) } },
                                             )
                                         }
@@ -482,7 +511,7 @@ class MainActivity : ComponentActivity() {
                                                 style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
                                             )
                                             com.pronotes.app.ui.AppToggle(
-                                                checked = currentSettings.uiColorScheme == com.pronotes.app.data.UiColorScheme.MINIMAL_DARK,
+                                                checked = onboardingSettings.uiColorScheme == com.pronotes.app.data.UiColorScheme.MINIMAL_DARK,
                                                 onCheckedChange = { v ->
                                                     settingsStore.update {
                                                         it.copy(
@@ -502,14 +531,14 @@ class MainActivity : ComponentActivity() {
                                                 style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
                                             )
                                             com.pronotes.app.ui.AppToggle(
-                                                checked = currentSettings.stylusOnly,
+                                                checked = onboardingSettings.stylusOnly,
                                                 onCheckedChange = { v -> settingsStore.update { it.copy(stylusOnly = v) } },
                                             )
                                         }
                                     }
                                 },
                             )
-                        } else if (currentSettings.onboardingDone && !currentSettings.featureGuideSeen && !showPostUpdateWelcome) {
+                        } else if (onboardingDone && !featureGuideSeen && !showPostUpdateWelcome) {
                             com.pronotes.app.ui.FeatureGuideScreen(
                                 isBeginnerFlow = true,
                                 onFinish = {
@@ -518,11 +547,11 @@ class MainActivity : ComponentActivity() {
                             )
                         } else if (showPostUpdateWelcome) {
                             val reduceWelcomeMotion = com.pronotes.app.ui.LocalReduceMotion.current
-                            val wavePhase = if (reduceWelcomeMotion) {
-                                0f
+                            val wavePhaseState = if (reduceWelcomeMotion) {
+                                null
                             } else {
                                 val waveTransition = androidx.compose.animation.core.rememberInfiniteTransition(label = "welcomeWave")
-                                val wp by waveTransition.animateFloat(
+                                waveTransition.animateFloat(
                                     initialValue = 0f,
                                     targetValue = (Math.PI * 2.0).toFloat(),
                                     animationSpec = androidx.compose.animation.core.infiniteRepeatable(
@@ -530,14 +559,13 @@ class MainActivity : ComponentActivity() {
                                     ),
                                     label = "welcomeWavePhase",
                                 )
-                                wp
                             }
-                            val overlayAlpha by androidx.compose.animation.core.animateFloatAsState(
+                            val overlayAlphaState = androidx.compose.animation.core.animateFloatAsState(
                                 targetValue = if (dismissingWelcome) 0f else 1f,
                                 animationSpec = if (reduceWelcomeMotion) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(420),
                                 label = "welcomeAlpha",
                             )
-                            val overlayScale by androidx.compose.animation.core.animateFloatAsState(
+                            val overlayScaleState = androidx.compose.animation.core.animateFloatAsState(
                                 targetValue = if (dismissingWelcome) 1.08f else 1f,
                                 animationSpec = if (reduceWelcomeMotion) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(420),
                                 label = "welcomeScale",
@@ -546,7 +574,7 @@ class MainActivity : ComponentActivity() {
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .graphicsLayer {
-                                        alpha = overlayAlpha
+                                        alpha = overlayAlphaState.value
                                     }
                                     .background(
                                         androidx.compose.material3.MaterialTheme.colorScheme.background.copy(alpha = 0.36f),
@@ -556,7 +584,7 @@ class MainActivity : ComponentActivity() {
                             ) {
                                 com.pronotes.app.ui.AiParticlesOverlay(
                                     modifier = Modifier.fillMaxSize(),
-                                    intensity = 0.65f * overlayAlpha,
+                                    intensity = 0.65f,
                                 )
                                 androidx.compose.foundation.layout.Column(
                                     horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
@@ -565,8 +593,9 @@ class MainActivity : ComponentActivity() {
                                         .fillMaxWidth()
                                         .padding(horizontal = 24.dp)
                                         .graphicsLayer {
-                                            scaleX = overlayScale
-                                            scaleY = overlayScale
+                                            val sc = overlayScaleState.value
+                                            scaleX = sc
+                                            scaleY = sc
                                         },
                                 ) {
                                     val welcomeWord = "Welcome"
@@ -575,7 +604,6 @@ class MainActivity : ComponentActivity() {
                                         modifier = Modifier.fillMaxWidth(),
                                     ) {
                                         welcomeWord.forEachIndexed { idx, ch ->
-                                            val dy = kotlin.math.sin(wavePhase + idx * 0.55f).toFloat() * 8f
                                             androidx.compose.material3.Text(
                                                 text = ch.toString(),
                                                 style = androidx.compose.material3.MaterialTheme.typography.displayLarge.copy(
@@ -583,7 +611,8 @@ class MainActivity : ComponentActivity() {
                                                 ),
                                                 color = androidx.compose.material3.MaterialTheme.colorScheme.onBackground,
                                                 modifier = Modifier.graphicsLayer {
-                                                    translationY = dy
+                                                    val phase = wavePhaseState?.value ?: 0f
+                                                    translationY = kotlin.math.sin(phase + idx * 0.55f).toFloat() * 8f
                                                 },
                                             )
                                         }

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const PORT = 3000;
-const ROOT = '/app/applet';
+const ROOT = process.cwd() || '/app/applet';
 
 function findApkPath() {
   const candidates = [

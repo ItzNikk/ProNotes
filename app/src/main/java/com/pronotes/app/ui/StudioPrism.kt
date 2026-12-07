@@ -30,11 +30,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontFamily
@@ -44,6 +47,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.spring
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pronotes.app.data.AccentColor
 
 /**
@@ -319,6 +323,7 @@ object StudioPrism {
 
 /**
  * Subtle Nothing-style micro dot-matrix pattern for Studio Prism hero cards and banners.
+ * Uses drawWithCache + a single batched drawPoints GPU call for zero per-frame allocations at 120Hz+.
  */
 @Composable
 fun StudioPrismDotMatrix(
@@ -327,19 +332,35 @@ fun StudioPrismDotMatrix(
     spacingDp: Float = 9f,
     radiusDp: Float = 1.15f,
 ) {
-    Canvas(modifier = modifier) {
-        val step = spacingDp.dp.toPx().coerceAtLeast(4f)
-        val r = radiusDp.dp.toPx().coerceAtLeast(0.8f)
-        var y = step * 0.5f
-        while (y < size.height) {
-            var x = step * 0.5f
-            while (x < size.width) {
-                drawCircle(color = color, radius = r, center = Offset(x, y))
-                x += step
+    Spacer(
+        modifier = modifier.drawWithCache {
+            val step = spacingDp.dp.toPx().coerceAtLeast(4f)
+            val diameter = (radiusDp.dp.toPx().coerceAtLeast(0.8f)) * 2f
+            val cols = ((size.width / step).toInt() + 1).coerceAtLeast(0)
+            val rows = ((size.height / step).toInt() + 1).coerceAtLeast(0)
+            val pts = ArrayList<Offset>(cols * rows)
+            var y = step * 0.5f
+            while (y < size.height) {
+                var x = step * 0.5f
+                while (x < size.width) {
+                    pts.add(Offset(x, y))
+                    x += step
+                }
+                y += step
             }
-            y += step
-        }
-    }
+            onDrawBehind {
+                if (pts.isNotEmpty()) {
+                    drawPoints(
+                        points = pts,
+                        pointMode = androidx.compose.ui.graphics.PointMode.Points,
+                        color = color,
+                        strokeWidth = diameter,
+                        cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                    )
+                }
+            }
+        },
+    )
 }
 
 /**
@@ -486,20 +507,35 @@ fun StudioPrismPreviewCard(
     }
 }
 
-/** Vibrant orange-to-pink gradient brush for the Library Folder button border and Studio accents. */
-fun orangePinkGradientBrush(alpha: Float = 1f): Brush = Brush.linearGradient(
+private val DefaultOrangePinkGradientBrush: Brush = Brush.linearGradient(
     colors = listOf(
-        Color(0xFFFF7A18).copy(alpha = alpha),
-        Color(0xFFFF5E3A).copy(alpha = alpha),
-        Color(0xFFFF3D8B).copy(alpha = alpha),
-        Color(0xFFEC4899).copy(alpha = alpha),
+        Color(0xFFFF7A18),
+        Color(0xFFFF5E3A),
+        Color(0xFFFF3D8B),
+        Color(0xFFEC4899),
     ),
 )
 
+/** Vibrant orange-to-pink gradient brush for the Library Folder button border and Studio accents. */
+fun orangePinkGradientBrush(alpha: Float = 1f): Brush =
+    if (alpha >= 0.999f) DefaultOrangePinkGradientBrush else Brush.linearGradient(
+        colors = listOf(
+            Color(0xFFFF7A18).copy(alpha = alpha),
+            Color(0xFFFF5E3A).copy(alpha = alpha),
+            Color(0xFFFF3D8B).copy(alpha = alpha),
+            Color(0xFFEC4899).copy(alpha = alpha),
+        ),
+    )
+
 /**
  * Subtle thin looping spectral horizon aurora wave backdrop inspired by the luminous
- * cobalt + rainbow horizon crest pattern. Gently drifts along the bottom edge of default
- * backgrounds without affecting page ink or text legibility.
+ * cobalt + rainbow horizon crest pattern.
+ *
+ * High-refresh-rate (120Hz/144Hz) optimized:
+ * - Zero Compose recompositions per frame (State<Float> values are read strictly in onDrawBehind)
+ * - Zero per-frame Shader/Brush/Path allocations (all gradients & reusable Path cached in drawWithCache)
+ * - Horizon clipRect avoids shading the upper ~65% of the screen, eliminating full-screen GPU overdraw
+ * - Automatically pauses off-screen / when lifecycle is not RESUMED or in Maximum Performance mode
  */
 @Composable
 fun SpectralHorizonAuroraBackdrop(
@@ -509,121 +545,147 @@ fun SpectralHorizonAuroraBackdrop(
     val scheme = MaterialTheme.colorScheme
     val dark = scheme.background.luminance() < 0.5f
     val reduceMotion = LocalReduceMotion.current
+    val maxPerf = LocalPerformanceMode.current == com.pronotes.app.data.PerformanceMode.MAXIMUM
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val lifecycleState = lifecycleOwner.lifecycle.currentStateFlow.collectAsStateWithLifecycle()
+    val animate = !reduceMotion && !maxPerf && lifecycleState.value == androidx.lifecycle.Lifecycle.State.RESUMED
 
-    val phase = if (reduceMotion) {
-        0.25f
-    } else {
-        val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "auroraWave")
-        val p by transition.animateFloat(
-            initialValue = 0f,
-            targetValue = (Math.PI * 2.0).toFloat(),
-            animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-                animation = androidx.compose.animation.core.tween(
-                    durationMillis = 12000,
-                    easing = androidx.compose.animation.core.LinearEasing,
-                ),
-                repeatMode = androidx.compose.animation.core.RepeatMode.Restart,
+    val transition = if (animate) {
+        androidx.compose.animation.core.rememberInfiniteTransition(label = "auroraWave")
+    } else null
+
+    val phaseState = transition?.animateFloat(
+        initialValue = 0f,
+        targetValue = (Math.PI * 2.0).toFloat(),
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            animation = androidx.compose.animation.core.tween(
+                durationMillis = 12000,
+                easing = androidx.compose.animation.core.LinearEasing,
             ),
-            label = "auroraPhase",
-        )
-        p
-    }
+            repeatMode = androidx.compose.animation.core.RepeatMode.Restart,
+        ),
+        label = "auroraPhase",
+    )
 
-    val drift = if (reduceMotion) {
-        0.5f
-    } else {
-        val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "auroraDrift")
-        val d by transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-                animation = androidx.compose.animation.core.tween(
-                    durationMillis = 16000,
-                    easing = androidx.compose.animation.core.FastOutSlowInEasing,
-                ),
-                repeatMode = androidx.compose.animation.core.RepeatMode.Reverse,
+    val driftState = transition?.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            animation = androidx.compose.animation.core.tween(
+                durationMillis = 16000,
+                easing = androidx.compose.animation.core.FastOutSlowInEasing,
             ),
-            label = "auroraDriftVal",
-        )
-        d
-    }
+            repeatMode = androidx.compose.animation.core.RepeatMode.Reverse,
+        ),
+        label = "auroraDriftVal",
+    )
 
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        if (w <= 1f || h <= 1f) return@Canvas
+    Spacer(
+        modifier = modifier.drawWithCache {
+            val w = size.width
+            val h = size.height
+            if (w <= 1f || h <= 1f) {
+                return@drawWithCache onDrawBehind {}
+            }
 
-        val bandH = (h * 0.24f).coerceIn(110f, 340f)
-        val baseY = h - bandH * 0.22f
-        val gain = intensity.coerceIn(0.25f, 1.8f) * (if (dark) 0.42f else 0.22f)
+            val bandH = (h * 0.24f).coerceIn(110f, 340f)
+            val baseY = h - bandH * 0.22f
+            val clipTop = (h - bandH * 1.85f).coerceAtLeast(0f)
+            val gain = intensity.coerceIn(0.25f, 1.8f) * (if (dark) 0.42f else 0.22f)
+            val rad = (w * 0.36f).coerceAtLeast(bandH * 1.35f)
 
-        // 1. Soft atmospheric radial glows along the lower horizon (Cobalt -> Violet -> Pink -> Gold -> Emerald -> Cyan)
-        val glowStops = listOf(
-            Triple(0.16f + 0.08f * kotlin.math.sin(phase), Color(0xFF3B82F6), 1.0f),
-            Triple(0.36f + 0.06f * kotlin.math.cos(phase * 0.8f), Color(0xFFA855F7), 0.90f),
-            Triple(0.54f + 0.07f * kotlin.math.sin(phase + 1.3f), Color(0xFFEC4899), 0.82f),
-            Triple(0.70f + 0.06f * kotlin.math.cos(phase + 2.1f), Color(0xFFFACC15), 0.84f),
-            Triple(0.86f + 0.05f * kotlin.math.sin(phase + 3.0f), Color(0xFF22C55E), 0.88f),
-        )
-        for ((xFrac, col, weight) in glowStops) {
-            val cx = (w * xFrac).coerceIn(0f, w)
-            val cy = h - bandH * (0.14f + 0.14f * drift)
-            val rad = (w * 0.42f).coerceAtLeast(bandH * 1.45f)
-            drawCircle(
-                brush = Brush.radialGradient(
+            // Pre-build radial glow brushes ONCE centered at Offset.Zero (moved on GPU via translate).
+            val glowColors = listOf(
+                Color(0xFF3B82F6) to 1.0f,
+                Color(0xFFA855F7) to 0.90f,
+                Color(0xFFEC4899) to 0.82f,
+                Color(0xFFFACC15) to 0.84f,
+                Color(0xFF22C55E) to 0.88f,
+            )
+            val glowBrushes = glowColors.map { (col, weight) ->
+                Brush.radialGradient(
                     colors = listOf(
-                        col.copy(alpha = (gain * weight * 0.72f).coerceIn(0f, 0.85f)),
-                        col.copy(alpha = (gain * weight * 0.22f).coerceIn(0f, 0.45f)),
+                        col.copy(alpha = (gain * weight * 0.70f).coerceIn(0f, 0.85f)),
+                        col.copy(alpha = (gain * weight * 0.20f).coerceIn(0f, 0.42f)),
                         Color.Transparent,
                     ),
-                    center = Offset(cx, cy),
+                    center = Offset.Zero,
                     radius = rad,
-                ),
-                radius = rad,
-                center = Offset(cx, cy),
+                )
+            }
+
+            val ribbonColors = listOf(
+                Color(0xFF3B82F6).copy(alpha = (gain * 1.35f).coerceIn(0f, 0.92f)),
+                Color(0xFF8B5CF6).copy(alpha = (gain * 1.30f).coerceIn(0f, 0.90f)),
+                Color(0xFFEC4899).copy(alpha = (gain * 1.25f).coerceIn(0f, 0.88f)),
+                Color(0xFFFACC15).copy(alpha = (gain * 1.28f).coerceIn(0f, 0.90f)),
+                Color(0xFF10B981).copy(alpha = (gain * 1.25f).coerceIn(0f, 0.88f)),
+                Color(0xFF06B6D4).copy(alpha = (gain * 1.20f).coerceIn(0f, 0.85f)),
             )
-        }
-
-        // 2. Silky luminous wave ribbon crest echoing the uploaded horizon-wave artwork
-        val wavePath = androidx.compose.ui.graphics.Path()
-        val steps = 40
-        val amp = bandH * 0.14f
-        for (i in 0..steps) {
-            val frac = i.toFloat() / steps
-            val x = frac * w
-            val y = baseY -
-                kotlin.math.sin(frac * 5.2f + phase) * amp -
-                kotlin.math.cos(frac * 2.8f - phase * 0.7f) * (amp * 0.55f)
-            if (i == 0) wavePath.moveTo(x, y) else wavePath.lineTo(x, y)
-        }
-
-        val ribbonColors = listOf(
-            Color(0xFF3B82F6).copy(alpha = (gain * 1.35f).coerceIn(0f, 0.92f)),
-            Color(0xFF8B5CF6).copy(alpha = (gain * 1.30f).coerceIn(0f, 0.90f)),
-            Color(0xFFEC4899).copy(alpha = (gain * 1.25f).coerceIn(0f, 0.88f)),
-            Color(0xFFFACC15).copy(alpha = (gain * 1.28f).coerceIn(0f, 0.90f)),
-            Color(0xFF10B981).copy(alpha = (gain * 1.25f).coerceIn(0f, 0.88f)),
-            Color(0xFF06B6D4).copy(alpha = (gain * 1.20f).coerceIn(0f, 0.85f)),
-        )
-        // Soft outer bloom stroke
-        drawPath(
-            path = wavePath,
-            brush = Brush.horizontalGradient(ribbonColors.map { it.copy(alpha = it.alpha * 0.42f) }),
-            style = androidx.compose.ui.graphics.drawscope.Stroke(
+            val bloomBrush = Brush.horizontalGradient(
+                colors = ribbonColors.map { it.copy(alpha = it.alpha * 0.42f) },
+                startX = 0f,
+                endX = w,
+            )
+            val crestBrush = Brush.horizontalGradient(
+                colors = ribbonColors,
+                startX = 0f,
+                endX = w,
+            )
+            val bloomStroke = androidx.compose.ui.graphics.drawscope.Stroke(
                 width = 16.dp.toPx(),
                 cap = androidx.compose.ui.graphics.StrokeCap.Round,
-            ),
-        )
-        // Crisp thin luminous crest line
-        drawPath(
-            path = wavePath,
-            brush = Brush.horizontalGradient(ribbonColors),
-            style = androidx.compose.ui.graphics.drawscope.Stroke(
+            )
+            val crestStroke = androidx.compose.ui.graphics.drawscope.Stroke(
                 width = 2.4.dp.toPx(),
                 cap = androidx.compose.ui.graphics.StrokeCap.Round,
-            ),
-        )
-    }
+            )
+            val wavePath = androidx.compose.ui.graphics.Path()
+            val steps = 24
+            val amp = bandH * 0.14f
+
+            onDrawBehind {
+                val phase = phaseState?.value ?: 0.25f
+                val drift = driftState?.value ?: 0.5f
+                val cy = h - bandH * (0.14f + 0.14f * drift)
+
+                clipRect(top = clipTop) {
+                    val xFracs = floatArrayOf(
+                        0.16f + 0.08f * kotlin.math.sin(phase),
+                        0.36f + 0.06f * kotlin.math.cos(phase * 0.8f),
+                        0.54f + 0.07f * kotlin.math.sin(phase + 1.3f),
+                        0.70f + 0.06f * kotlin.math.cos(phase + 2.1f),
+                        0.86f + 0.05f * kotlin.math.sin(phase + 3.0f),
+                    )
+                    for (idx in glowBrushes.indices) {
+                        val cx = (w * xFracs[idx]).coerceIn(0f, w)
+                        withTransform({
+                            translate(left = cx, top = cy)
+                        }) {
+                            drawCircle(
+                                brush = glowBrushes[idx],
+                                radius = rad,
+                                center = Offset.Zero,
+                            )
+                        }
+                    }
+
+                    wavePath.rewind()
+                    for (i in 0..steps) {
+                        val frac = i.toFloat() / steps
+                        val x = frac * w
+                        val y = baseY -
+                            kotlin.math.sin(frac * 5.2f + phase) * amp -
+                            kotlin.math.cos(frac * 2.8f - phase * 0.7f) * (amp * 0.55f)
+                        if (i == 0) wavePath.moveTo(x, y) else wavePath.lineTo(x, y)
+                    }
+
+                    drawPath(path = wavePath, brush = bloomBrush, style = bloomStroke)
+                    drawPath(path = wavePath, brush = crestBrush, style = crestStroke)
+                }
+            }
+        },
+    )
 }
 
 /**
