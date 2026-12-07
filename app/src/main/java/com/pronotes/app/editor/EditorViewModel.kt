@@ -1722,8 +1722,13 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         pendingInk.getOrPut(sheet.id) { mutableListOf() }.addAll(ink)
         writingPause?.cancel()
         writingPause = viewModelScope.launch {
-            delay(700)
-            while (penActive || handwritingBusy) delay(50)
+            // Give natural writing cadence (~1.05s) so crossing 't's, dotting 'i's, and short word pauses never split mid-word.
+            delay(1050)
+            while (penActive || handwritingBusy) {
+                delay(60)
+                // If user just finished another stroke, wait an extra quiet settle window before converting.
+                if (!penActive && !handwritingBusy) delay(360)
+            }
             val options = settingsFlow.value.toolDefaults
             if ((!options.autoHandwriting && tool != Tool.AUTO_TEXT) || readOnly) {
                 pendingInk.clear()
@@ -1735,7 +1740,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
                 val surviving = strokes.filter { current?.items?.contains(it) == true }
                 if (options.autoHandwriting || tool == Tool.AUTO_TEXT) {
                     for (line in handwritingLines(surviving)) {
-                        while (penActive) delay(150)
+                        while (penActive) delay(180)
                         recognizeInk(id, line, font, automatic = true) {}
                         pendingInk[id]?.removeAll(line.toSet())
                     }
@@ -1779,12 +1784,19 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         if (handwritingBusy || readOnly || selectedInk.isEmpty()) return
         val union = RectF(selectedInk.first().bounds)
         selectedInk.forEach { union.union(it.bounds) }
+        // Ignore microscopic accidental stylus taps/dots during automatic conversion so stray touches don't create random text boxes.
+        if (automatic && selectedInk.size == 1 && union.width() < 7f && union.height() < 7f) return
         val timedStrokes = extractTimedStrokes(selectedInk)
         if (timedStrokes.isEmpty()) {
             if (!automatic) say("Could not read handwritten ink")
             return
         }
         val estimatedSize = HandwritingRecognizer.estimateFontSize(timedStrokes, fallback = textSize)
+        val preIds = selectedInk.map { it.id }.toSet()
+        val prePage = pages.firstOrNull { it.id == pageId }
+        val preContextText = if (prePage != null) {
+            findSameLineTextTarget(prePage, union, preIds)?.text?.takeLast(24).orEmpty()
+        } else ""
         handwritingBusy = true
         val showGlow = animateHandwritingConversion
         val started = android.os.SystemClock.uptimeMillis()
@@ -1794,6 +1806,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
                     strokes = timedStrokes,
                     writingWidth = union.width().coerceAtLeast(64f),
                     writingHeight = union.height().coerceAtLeast(48f),
+                    preContext = preContextText,
                     languageTag = settingsFlow.value.toolDefaults.handwritingLanguage,
                     allowFallback = true,
                 )
@@ -1898,10 +1911,10 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
             val baselineSize = sameLineTarget?.size ?: aboveTargetPreview?.size ?: medianPageSize
             val lettersOnly = cleanedForBold.filter { it.isLetter() }
             val isAllCapsHeading = isShortHeading && lettersOnly.length >= 2 && lettersOnly.all { it.isUpperCase() }
-            val firmPressure = avgPressure >= 0.64f
-            val thickBrush = avgBrushSize >= (penStyle.size * 1.14f).coerceAtLeast(5.2f)
-            val largeHeading = estimatedSize >= (baselineSize * 1.14f) ||
-                (isShortHeading && (union.height() >= (baselineSize * 1.60f).coerceAtLeast(46f) || medianStrokeH >= (baselineSize * 1.22f).coerceAtLeast(35f)))
+            val firmPressure = avgPressure >= 0.78f
+            val thickBrush = avgBrushSize >= (penStyle.size * 1.18f).coerceAtLeast(5.4f)
+            val largeHeading = estimatedSize >= (baselineSize * 1.16f) ||
+                (isShortHeading && (union.height() >= (baselineSize * 1.62f).coerceAtLeast(48f) || medianStrokeH >= (baselineSize * 1.24f).coerceAtLeast(36f)))
             val shouldDynamicBold = options.dynamicBoldHandwriting && (largeHeading || thickBrush || firmPressure || isAllCapsHeading)
             val customFont = overrideCustomFontPath ?: options.customHandwritingFontPath
             val baseStyle = if (automatic) {
@@ -1917,9 +1930,11 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
                 )
             }
 
-            // 2. Inline line continuation: merge onto the same baseline AND preserve inline Dynamic Bold
-            //    for bold words written after regular text (or regular words written after bold text)!
-            if (sameLineTarget != null && (automatic || union.left - sameLineTarget.raw.right <= sameLineTarget.size * 4.5f)) {
+            // 2. Inline line continuation: merge onto the same baseline (measuring actual last line right edge)
+            //    and preserve inline Dynamic Bold & seamless mid-word stitching!
+            val inlineRightEdge = sameLineTarget?.let { lastLineRightEdge(it) } ?: 0f
+            val inlineHorizGap = if (sameLineTarget != null) union.left - inlineRightEdge else Float.MAX_VALUE
+            if (sameLineTarget != null && (automatic || inlineHorizGap <= sameLineTarget.size * 4.5f)) {
                 val (baseLeftText, targetStyle, addedText) = when {
                     sameLineTarget.text.isBlank() -> Triple(
                         "",
@@ -1938,7 +1953,8 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
                     )
                     else -> Triple(sameLineTarget.text, sameLineTarget.style, cleanedText)
                 }
-                val mergedRaw = smartJoinInlineText(baseLeftText, addedText)
+                val stitchTight = automatic && inlineHorizGap in (-sameLineTarget.size * 0.4f)..(sameLineTarget.size * 0.24f)
+                val mergedRaw = smartJoinInlineText(baseLeftText, addedText, stitchWithoutSpace = stitchTight)
                 val maxW = (page.width - sameLineTarget.x - 32f).coerceAtLeast(180f)
                 val wrapped = wrapPastedText(mergedRaw, sameLineTarget.size, targetStyle, maxW)
                 val updated = sameLineTarget.copy(text = wrapped, style = targetStyle)
@@ -1953,7 +1969,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
                         .filter { it.isNotBlank() && it != cleanedText }.distinct().take(4)
                         .map { alt ->
                             val formattedAlt = if (shouldDynamicBold && !targetStyle.bold) formatInlineBoldTokens(alt) else alt
-                            wrapPastedText(smartJoinInlineText(baseLeftText, formattedAlt), sameLineTarget.size, targetStyle, maxW)
+                            wrapPastedText(smartJoinInlineText(baseLeftText, formattedAlt, stitchWithoutSpace = stitchTight), sameLineTarget.size, targetStyle, maxW)
                         }
                     handwritingReview = HandwritingReview(page.id, updated, selectedInk, alternatives)
                 }
@@ -1962,7 +1978,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
             }
 
             // 3. Paragraph / line alignment: snap to left margin & font size of the line directly above
-            // (if writing consecutive lines), or snap neatly onto paper lines so text sits in crisp straight lines.
+            // (if writing consecutive lines), or harmonize smoothly with the page's median handwriting rhythm.
             val aboveTarget = aboveTargetPreview ?: findParagraphAboveTarget(page, union, ids)
             val baseX = when {
                 aboveTarget != null -> aboveTarget.x
@@ -1972,6 +1988,8 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
 
             val uniformSize = when {
                 aboveTarget != null && !shouldDynamicBold -> aboveTarget.size
+                !shouldDynamicBold && pageTextSizes.isNotEmpty() &&
+                    kotlin.math.abs(estimatedSize - medianPageSize) <= medianPageSize * 0.32f -> medianPageSize
                 else -> estimatedSize.coerceIn(22f, 52f)
             }
             val maxW = (page.width - baseX - 32f).coerceAtLeast(160f)
@@ -2990,12 +3008,12 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
 
     private fun newPage(): Page {
         val cur = currentPage
-        // New pages copy size, template and colour from a nearby writing page (not the cover or a PDF page).
+        // New pages copy base paper size (never another page's Extend Page margins), template and colour.
         val ref = pages.getOrNull(pageIndex)?.takeIf { it.cover == null && it.pdfPage < 0 }
             ?: pages.lastOrNull { it.cover == null && it.pdfPage < 0 }
         val paper = ref?.paper ?: repo.meta(noteId)?.paper ?: settingsFlow.value.defaultPaper
-        val w = ref?.width ?: cur?.takeIf { it.pdfPage < 0 }?.width ?: PageSize.WIDTH
-        val h = ref?.height ?: cur?.takeIf { it.pdfPage < 0 }?.height ?: PageSize.HEIGHT
+        val w = ref?.baseWidth ?: cur?.takeIf { it.pdfPage < 0 }?.baseWidth ?: PageSize.WIDTH
+        val h = ref?.baseHeight ?: cur?.takeIf { it.pdfPage < 0 }?.baseHeight ?: PageSize.HEIGHT
         return Page(UUID.randomUUID().toString(), w, h, paper, paperColor = ref?.paperColor, lineScale = ref?.lineScale ?: 1f, lineColor = ref?.lineColor, isWhiteboard = ref?.isWhiteboard ?: false)
     }
 

@@ -40,6 +40,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Redo
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Autorenew
 import androidx.compose.material.icons.outlined.Bookmark
@@ -47,6 +49,17 @@ import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.ColorLens
 import androidx.compose.material.icons.outlined.Create
 import androidx.compose.material.icons.outlined.Keyboard
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Autorenew
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.Brush
+import androidx.compose.material.icons.rounded.ColorLens
+import androidx.compose.material.icons.rounded.Keyboard
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.TableChart
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ContentCut
 import androidx.compose.material.icons.outlined.ContentPaste
@@ -140,6 +153,9 @@ import com.pronotes.app.ui.ToolGlyph
 import com.pronotes.app.ui.appPillShape
 import com.pronotes.app.ui.craftTouchWave
 import kotlin.math.roundToInt
+
+/** Launches the radial Quick Colour Wheel overlay anchored at a screen/canvas [Offset]. */
+val LocalQuickColorWheelLauncher = androidx.compose.runtime.staticCompositionLocalOf<((Offset) -> Unit)?> { null }
 
 /** Target page/screen location for the empty-page Quick Insert popover. */
 @Immutable
@@ -641,20 +657,7 @@ fun QuickActionsOverlay(
     onAddWebPage: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
-    if (LocalStudioPrismUi.current) {
-        StudioPrismQuickActionsOverlay(
-            vm = vm,
-            at = at,
-            areaSize = areaSize,
-            visible = visible,
-            onOpenToolSettings = onOpenToolSettings,
-            onAddTable = onAddTable,
-            onAddDiagram = onAddDiagram,
-            onAddWebPage = onAddWebPage,
-            onDismiss = onDismiss,
-        )
-        return
-    }
+    val studioPrism = LocalStudioPrismUi.current
     val density = LocalDensity.current.density
     val reduceMotion = LocalReduceMotion.current
     val reduceEffects = LocalReduceEffects.current
@@ -782,11 +785,37 @@ fun QuickActionsOverlay(
     val (outerDrawStart, outerDrawEnd) = arcRange(outerAngles.first(), outerAngles.last())
 
     val scheme = MaterialTheme.colorScheme
-    val arcSurface = if (darkTheme) Color(0xF6131722) else Color(0xFAFFFFFF)
-    val arcBorder = if (darkTheme) Color.Black else scheme.outlineVariant.copy(alpha = 0.72f)
-    val arcFg = scheme.onSurface
-    val arcMuted = arcFg.copy(alpha = 0.30f)
-    val activeHalo = scheme.primary.copy(alpha = if (darkTheme) 0.30f else 0.18f)
+    val arcSurface = when {
+        studioPrism && darkTheme -> StudioPrism.DarkSurface.copy(alpha = 0.96f)
+        studioPrism -> StudioPrism.LightSurface.copy(alpha = 0.98f)
+        darkTheme -> Color(0xF6131722)
+        else -> Color(0xFAFFFFFF)
+    }
+    val arcBorder = when {
+        studioPrism && darkTheme -> StudioPrism.DarkOutline.copy(alpha = 0.85f)
+        studioPrism -> StudioPrism.LightOutline.copy(alpha = 0.85f)
+        darkTheme -> Color.Black
+        else -> scheme.outlineVariant.copy(alpha = 0.72f)
+    }
+    val arcFg = if (studioPrism) {
+        if (darkTheme) StudioPrism.DarkInk else StudioPrism.LightInk
+    } else {
+        scheme.onSurface
+    }
+    val arcMuted = arcFg.copy(alpha = 0.32f)
+    val prismBerry = StudioPrism.berry(darkTheme)
+    val prismCoral = StudioPrism.coral(darkTheme)
+    val prismAmber = StudioPrism.amber(darkTheme)
+    val prismPeriwinkle = StudioPrism.periwinkle(darkTheme)
+    val prismSky = StudioPrism.sky(darkTheme)
+    val prismMint = StudioPrism.mint(darkTheme)
+    val prismTangerine = StudioPrism.tangerine(darkTheme)
+    val activeHalo = if (studioPrism) {
+        prismBerry.copy(alpha = if (darkTheme) 0.28f else 0.16f)
+    } else {
+        scheme.primary.copy(alpha = if (darkTheme) 0.30f else 0.18f)
+    }
+    val primaryAccent = if (studioPrism) prismBerry else ProButtonPalette.ElectricBlue
 
     val undoDesc = stringResource(R.string.toolbar_undo)
     val redoDesc = stringResource(R.string.toolbar_redo)
@@ -891,10 +920,17 @@ fun QuickActionsOverlay(
                 drawPath(outerPath, color = arcSurface)
                 drawPath(innerPath, color = arcSurface)
 
-                // Crisp hairline contour borders
-                val strokeStyle = androidx.compose.ui.graphics.drawscope.Stroke(width = 1f * density)
-                drawPath(outerPath, color = arcBorder, style = strokeStyle)
-                drawPath(innerPath, color = arcBorder, style = strokeStyle)
+                // Crisp contour borders — luminous Google AI-era energy rim in Studio Prism mode
+                if (studioPrism) {
+                    val auraBrush = StudioPrism.aiEnergyAuraBrush(darkTheme, alpha = if (darkTheme) 0.76f else 0.58f)
+                    val prismStroke = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.45f * density)
+                    drawPath(outerPath, brush = auraBrush, style = prismStroke)
+                    drawPath(innerPath, brush = auraBrush, style = prismStroke)
+                } else {
+                    val strokeStyle = androidx.compose.ui.graphics.drawscope.Stroke(width = 1f * density)
+                    drawPath(outerPath, color = arcBorder, style = strokeStyle)
+                    drawPath(innerPath, color = arcBorder, style = strokeStyle)
+                }
 
                 // Radial divider separating Tools from Thickness & Colour on the inner arc
                 val divRad = Math.toRadians(mapAngle(270.5f).toDouble())
@@ -903,10 +939,10 @@ fun QuickActionsOverlay(
                 val divInner = innerRadiusPx - innerBandPx * 0.30f
                 val divOuter = innerRadiusPx + innerBandPx * 0.30f
                 drawLine(
-                    color = arcFg.copy(alpha = 0.14f),
+                    color = if (studioPrism) prismPeriwinkle.copy(alpha = 0.32f) else arcFg.copy(alpha = 0.14f),
                     start = Offset(pivotX + divInner * cosD, pivotY + divInner * sinD),
                     end = Offset(pivotX + divOuter * cosD, pivotY + divOuter * sinD),
-                    strokeWidth = 1.2f * density,
+                    strokeWidth = 1.25f * density,
                     cap = androidx.compose.ui.graphics.StrokeCap.Round,
                 )
             }
@@ -916,19 +952,33 @@ fun QuickActionsOverlay(
             Box(
                 modifier = Modifier
                     .offset {
-                        val wPx = (126f * density).roundToInt()
-                        val hPx = (34f * density).roundToInt()
+                        val wPx = (132f * density).roundToInt()
+                        val hPx = (36f * density).roundToInt()
                         IntOffset(
                             x = (pivotX - wPx / 2f).roundToInt().coerceIn(4, (canvasWPx - wPx - 4).coerceAtLeast(4)),
                             y = (pivotY - hPx / 2f).roundToInt().coerceIn(4, (canvasHPx - hPx - 4).coerceAtLeast(4)),
                         )
                     }
-                    .width(126.dp)
-                    .height(34.dp)
+                    .width(132.dp)
+                    .height(36.dp)
                     .tactilePressScale(hubInteraction, pressedScale = 0.92f)
                     .clip(CircleShape)
                     .background(arcSurface)
-                    .border(1.2.dp, if (outerMode != QuickArcMode.ACTIONS) ProButtonPalette.ElectricBlue.copy(alpha = 0.65f) else arcBorder, CircleShape)
+                    .then(
+                        if (studioPrism) {
+                            Modifier.border(
+                                1.35.dp,
+                                StudioPrism.aiEnergyAuraBrush(darkTheme, alpha = if (outerMode != QuickArcMode.ACTIONS) 0.90f else 0.64f),
+                                CircleShape,
+                            )
+                        } else {
+                            Modifier.border(
+                                1.2.dp,
+                                if (outerMode != QuickArcMode.ACTIONS) ProButtonPalette.ElectricBlue.copy(alpha = 0.65f) else arcBorder,
+                                CircleShape,
+                            )
+                        },
+                    )
                     .clickable(interactionSource = hubInteraction, indication = null, role = Role.Button, onClickLabel = "Close quick actions") {
                         haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                         if (outerMode != QuickArcMode.ACTIONS) outerMode = QuickArcMode.ACTIONS else onDismiss()
@@ -937,20 +987,30 @@ fun QuickActionsOverlay(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.padding(horizontal = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    modifier = Modifier.padding(horizontal = 11.dp),
                 ) {
                     Box(
                         Modifier
-                            .size(10.dp)
+                            .size(11.dp)
                             .clip(CircleShape)
                             .background(activeColor)
-                            .border(1.dp, arcFg.copy(alpha = 0.25f), CircleShape),
+                            .border(
+                                1.2.dp,
+                                if (activeColor.luminance() > 0.78f) arcFg.copy(alpha = 0.4f) else Color.White.copy(alpha = 0.85f),
+                                CircleShape,
+                            ),
                     )
                     Text(
                         text = hubText,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
+                        style = if (studioPrism) {
+                            MaterialTheme.typography.labelMedium.copy(
+                                fontFamily = FontFamily.Serif,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        } else {
+                            MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+                        },
                         color = arcFg,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -966,12 +1026,22 @@ fun QuickActionsOverlay(
                 enabled = vm.canUndo,
                 selected = false,
                 selectedBg = activeHalo,
+                studioPrism = studioPrism,
                 onClick = {
                     haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                     vm.undo()
                 },
             ) {
-                ProIconView(ProIcon.UNDO, if (vm.canUndo) arcFg else arcMuted, Modifier.size(20.dp))
+                if (studioPrism) {
+                    Icon(
+                        Icons.AutoMirrored.Rounded.Undo,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                        tint = if (vm.canUndo) arcFg else arcMuted,
+                    )
+                } else {
+                    ProIconView(ProIcon.UNDO, if (vm.canUndo) arcFg else arcMuted, Modifier.size(20.dp))
+                }
             }
 
             // 2. Redo (stays open for multi-step redo)
@@ -981,15 +1051,25 @@ fun QuickActionsOverlay(
                 enabled = vm.canRedo,
                 selected = false,
                 selectedBg = activeHalo,
+                studioPrism = studioPrism,
                 onClick = {
                     haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                     vm.redo()
                 },
             ) {
-                ProIconView(ProIcon.REDO, if (vm.canRedo) arcFg else arcMuted, Modifier.size(20.dp))
+                if (studioPrism) {
+                    Icon(
+                        Icons.AutoMirrored.Rounded.Redo,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                        tint = if (vm.canRedo) arcFg else arcMuted,
+                    )
+                } else {
+                    ProIconView(ProIcon.REDO, if (vm.canRedo) arcFg else arcMuted, Modifier.size(20.dp))
+                }
             }
 
-            // 3-6. Primary Pro Notes tools: Pen, Eraser, Highlighter, Selection (Lasso)
+            // 3-6. Primary Pro Notes tools: Pen, Eraser, Highlighter, Selection (Lasso) — preserve original ToolGlyph icons!
             val coreTools = remember {
                 listOf(
                     Tool.PEN to 198.5f,
@@ -1002,12 +1082,25 @@ fun QuickActionsOverlay(
                 val isSelected = vm.tool == toolItem
                 val toolLabel = toolDisplayName(toolItem)
                 val ink = Color(vm.styleFor(toolItem)?.color ?: vm.penStyle.color)
+                val toolAccent = if (studioPrism) {
+                    when (toolItem) {
+                        Tool.PEN -> prismBerry
+                        Tool.ERASER -> prismCoral
+                        Tool.HIGHLIGHTER -> prismAmber
+                        Tool.LASSO -> prismPeriwinkle
+                        else -> prismSky
+                    }
+                } else {
+                    ProButtonPalette.ElectricBlue
+                }
                 ArcSlotButton(
                     center = polarPos(innerRadiusPx, deg),
                     label = toolLabel,
                     enabled = true,
                     selected = isSelected,
-                    selectedBg = activeHalo,
+                    selectedBg = if (studioPrism) toolAccent.copy(alpha = if (darkTheme) 0.28f else 0.16f) else activeHalo,
+                    studioPrism = studioPrism,
+                    selectedBorderColor = if (studioPrism) toolAccent.copy(alpha = 0.62f) else null,
                     onClick = {
                         haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                         vm.tool = toolItem
@@ -1016,7 +1109,7 @@ fun QuickActionsOverlay(
                 ) {
                     ToolGlyph(
                         tool = toolItem,
-                        tint = if (isSelected) ProButtonPalette.ElectricBlue else arcFg,
+                        tint = if (isSelected) toolAccent else arcFg,
                         inkColor = ink,
                         modifier = Modifier.size(22.dp),
                         active = isSelected,
@@ -1030,19 +1123,23 @@ fun QuickActionsOverlay(
                 label = thicknessDesc,
                 enabled = true,
                 selected = outerMode == QuickArcMode.SIZES,
-                selectedBg = activeHalo,
+                selectedBg = if (studioPrism) prismPeriwinkle.copy(alpha = if (darkTheme) 0.28f else 0.16f) else activeHalo,
+                studioPrism = studioPrism,
+                selectedBorderColor = if (studioPrism) prismPeriwinkle.copy(alpha = 0.60f) else null,
                 onClick = {
                     outerMode = if (outerMode == QuickArcMode.SIZES) QuickArcMode.ACTIONS else QuickArcMode.SIZES
                 },
             ) {
-                val lineTint = if (outerMode == QuickArcMode.SIZES) ProButtonPalette.ElectricBlue else arcFg
+                val lineTint = if (outerMode == QuickArcMode.SIZES) {
+                    if (studioPrism) prismPeriwinkle else ProButtonPalette.ElectricBlue
+                } else arcFg
                 Column(
                     verticalArrangement = Arrangement.spacedBy(3.5.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Box(Modifier.width(18.dp).height(1.8.dp).clip(CircleShape).background(lineTint))
-                    Box(Modifier.width(18.dp).height(3.2.dp).clip(CircleShape).background(lineTint.copy(alpha = 0.65f)))
-                    Box(Modifier.width(18.dp).height(4.8.dp).clip(CircleShape).background(lineTint.copy(alpha = 0.35f)))
+                    Box(Modifier.width(18.dp).height(3.2.dp).clip(CircleShape).background(lineTint.copy(alpha = 0.68f)))
+                    Box(Modifier.width(18.dp).height(4.8.dp).clip(CircleShape).background(lineTint.copy(alpha = 0.38f)))
                 }
             }
 
@@ -1052,19 +1149,26 @@ fun QuickActionsOverlay(
                 label = colourDesc,
                 enabled = true,
                 selected = outerMode == QuickArcMode.COLORS,
-                selectedBg = activeHalo,
+                selectedBg = if (studioPrism) prismCoral.copy(alpha = if (darkTheme) 0.26f else 0.16f) else activeHalo,
+                studioPrism = studioPrism,
+                selectedBorderColor = if (studioPrism) prismCoral.copy(alpha = 0.58f) else null,
                 onClick = {
                     outerMode = if (outerMode == QuickArcMode.COLORS) QuickArcMode.ACTIONS else QuickArcMode.COLORS
                 },
             ) {
-                val ringColor = if (outerMode == QuickArcMode.COLORS) ProButtonPalette.ElectricBlue else arcBorder
+                val ringColor = when {
+                    outerMode == QuickArcMode.COLORS -> if (studioPrism) prismCoral else ProButtonPalette.ElectricBlue
+                    studioPrism && activeColor.luminance() > 0.78f -> arcFg.copy(alpha = 0.45f)
+                    studioPrism -> Color.White.copy(alpha = 0.85f)
+                    else -> arcBorder
+                }
                 Box(
                     modifier = Modifier
                         .size(26.dp)
                         .clip(CircleShape)
                         .background(activeColor)
                         .border(
-                            width = if (outerMode == QuickArcMode.COLORS) 2.dp else 1.2.dp,
+                            width = if (outerMode == QuickArcMode.COLORS) 2.2.dp else 1.4.dp,
                             color = ringColor,
                             shape = CircleShape,
                         ),
@@ -1074,36 +1178,38 @@ fun QuickActionsOverlay(
             // -------- Outer Concentric Arc Controls --------
             when (outerMode) {
                 QuickArcMode.ACTIONS -> {
-                    // 1. More Pro Notes tools & Insert (Shapes, Text, Sticky, Tape, Table, Live Web)
+                    // 1. More Pro Notes tools & Insert
                     ArcSlotButton(
                         center = polarPos(outerRadiusPx, outerAngles[0]),
                         label = moreToolsDesc,
                         enabled = true,
                         selected = false,
                         selectedBg = activeHalo,
+                        studioPrism = studioPrism,
                         onClick = { outerMode = QuickArcMode.MORE_TOOLS },
                     ) {
                         Icon(
-                            Icons.Outlined.FormatListBulleted,
+                            if (studioPrism) Icons.Rounded.Widgets else Icons.Outlined.FormatListBulleted,
                             contentDescription = null,
                             modifier = Modifier.size(20.dp),
-                            tint = arcFg,
+                            tint = if (studioPrism) prismSky else arcFg,
                         )
                     }
-                    // 2. Pen Nib Switcher (Fountain, Ball, Fine, Brush, Pencil, Calligraphy)
+                    // 2. Pen Nib Switcher
                     ArcSlotButton(
                         center = polarPos(outerRadiusPx, outerAngles[1]),
                         label = "Pen nib",
                         enabled = true,
                         selected = false,
                         selectedBg = activeHalo,
+                        studioPrism = studioPrism,
                         onClick = { outerMode = QuickArcMode.NIBS },
                     ) {
                         Icon(
-                            Icons.Outlined.Create,
+                            if (studioPrism) Icons.Rounded.Brush else Icons.Outlined.Create,
                             contentDescription = null,
                             modifier = Modifier.size(20.dp),
-                            tint = ProButtonPalette.ElectricBlue,
+                            tint = primaryAccent,
                         )
                     }
                     // 3. Tool settings sheet
@@ -1113,6 +1219,7 @@ fun QuickActionsOverlay(
                         enabled = true,
                         selected = false,
                         selectedBg = activeHalo,
+                        studioPrism = studioPrism,
                         onClick = {
                             val current = vm.tool
                             onDismiss()
@@ -1120,10 +1227,10 @@ fun QuickActionsOverlay(
                         },
                     ) {
                         Icon(
-                            Icons.Outlined.Tune,
+                            if (studioPrism) Icons.Rounded.Tune else Icons.Outlined.Tune,
                             contentDescription = null,
                             modifier = Modifier.size(20.dp),
-                            tint = arcFg,
+                            tint = if (studioPrism) prismMint else arcFg,
                         )
                     }
                     // 4. Auto-Text / Handwriting-to-Text
@@ -1132,7 +1239,9 @@ fun QuickActionsOverlay(
                         label = "Auto-Text",
                         enabled = true,
                         selected = vm.tool == Tool.AUTO_TEXT,
-                        selectedBg = activeHalo,
+                        selectedBg = if (studioPrism) prismPeriwinkle.copy(alpha = if (darkTheme) 0.28f else 0.16f) else activeHalo,
+                        studioPrism = studioPrism,
+                        selectedBorderColor = if (studioPrism) prismPeriwinkle.copy(alpha = 0.60f) else null,
                         onClick = {
                             if (vm.selection.isNotEmpty()) {
                                 vm.convertSelectionToText()
@@ -1143,10 +1252,10 @@ fun QuickActionsOverlay(
                         },
                     ) {
                         Icon(
-                            Icons.Outlined.AutoAwesome,
+                            if (studioPrism) Icons.Rounded.AutoAwesome else Icons.Outlined.AutoAwesome,
                             contentDescription = null,
                             modifier = Modifier.size(20.dp),
-                            tint = if (vm.tool == Tool.AUTO_TEXT) scheme.primary else arcFg,
+                            tint = if (studioPrism) prismPeriwinkle else if (vm.tool == Tool.AUTO_TEXT) scheme.primary else arcFg,
                         )
                     }
                     // 5. Bookmark current page (stays open with haptic feedback)
@@ -1155,17 +1264,23 @@ fun QuickActionsOverlay(
                         label = if (isBookmarked) "Remove bookmark" else "Bookmark page",
                         enabled = true,
                         selected = isBookmarked,
-                        selectedBg = Color(0xFFE34948).copy(alpha = 0.22f),
+                        selectedBg = (if (studioPrism) prismCoral else Color(0xFFE34948)).copy(alpha = if (darkTheme) 0.26f else 0.18f),
+                        studioPrism = studioPrism,
+                        selectedBorderColor = if (studioPrism && isBookmarked) prismCoral.copy(alpha = 0.62f) else null,
                         onClick = {
                             haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                             vm.toggleBookmark()
                         },
                     ) {
                         Icon(
-                            if (isBookmarked) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder,
+                            if (studioPrism) {
+                                if (isBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder
+                            } else {
+                                if (isBookmarked) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder
+                            },
                             contentDescription = null,
                             modifier = Modifier.size(20.dp),
-                            tint = if (isBookmarked) Color(0xFFE34948) else arcFg,
+                            tint = if (isBookmarked) (if (studioPrism) prismCoral else Color(0xFFE34948)) else if (studioPrism) prismTangerine else arcFg,
                         )
                     }
                 }
@@ -1179,6 +1294,8 @@ fun QuickActionsOverlay(
                             enabled = true,
                             selected = isPicked,
                             selectedBg = activeHalo,
+                            studioPrism = studioPrism,
+                            selectedBorderColor = if (studioPrism && isPicked) prismBerry.copy(alpha = 0.60f) else null,
                             onClick = {
                                 haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                                 vm.tool = Tool.PEN
@@ -1188,9 +1305,16 @@ fun QuickActionsOverlay(
                         ) {
                             Text(
                                 text = shortName,
-                                style = MaterialTheme.typography.labelSmall,
+                                style = if (studioPrism) {
+                                    MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 10.5.sp,
+                                    )
+                                } else {
+                                    MaterialTheme.typography.labelSmall
+                                },
                                 fontWeight = if (isPicked) FontWeight.Bold else FontWeight.Medium,
-                                color = if (isPicked) ProButtonPalette.ElectricBlue else arcFg,
+                                color = if (isPicked) primaryAccent else arcFg,
                                 maxLines = 1,
                             )
                         }
@@ -1200,27 +1324,32 @@ fun QuickActionsOverlay(
                 QuickArcMode.COLORS -> {
                     paletteColors.forEachIndexed { idx, argb ->
                         val isPicked = argb == activeStyle.color
+                        val swCol = Color(argb)
                         ArcSlotButton(
                             center = polarPos(outerRadiusPx, outerAngles[idx]),
                             label = colourDesc,
                             enabled = true,
                             selected = isPicked,
                             selectedBg = activeHalo,
+                            studioPrism = studioPrism,
                             onClick = {
                                 haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                                 val targetTool = if (vm.styleFor(vm.tool) != null) vm.tool else Tool.PEN
+                                if (vm.tool != targetTool) vm.tool = targetTool
                                 vm.updateStyle(targetTool, activeStyle.copy(color = argb))
                                 onDismiss()
                             },
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(if (isPicked) 24.dp else 21.dp)
+                                    .size(if (isPicked) 25.dp else 21.dp)
                                     .clip(CircleShape)
-                                    .background(Color(argb))
+                                    .background(swCol)
                                     .border(
-                                        width = if (isPicked) 2.2.dp else 1.dp,
-                                        color = if (isPicked) ProButtonPalette.ElectricBlue else arcBorder,
+                                        width = if (isPicked) 2.3.dp else 1.dp,
+                                        color = if (isPicked) {
+                                            if (studioPrism && swCol.luminance() < 0.78f) Color.White else primaryAccent
+                                        } else arcBorder,
                                         shape = CircleShape,
                                     ),
                             )
@@ -1233,14 +1362,46 @@ fun QuickActionsOverlay(
                         enabled = true,
                         selected = false,
                         selectedBg = activeHalo,
+                        studioPrism = studioPrism,
                         onClick = { openCustomColor = true },
                     ) {
-                        Icon(
-                            Icons.Outlined.ColorLens,
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp),
-                            tint = ProButtonPalette.MagentaPink,
-                        )
+                        if (studioPrism) {
+                            Box(
+                                modifier = Modifier
+                                    .size(26.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        Brush.sweepGradient(
+                                            listOf(
+                                                Color(0xFFFF4D6D),
+                                                Color(0xFFFF9F1C),
+                                                Color(0xFF2EC4B6),
+                                                Color(0xFF38BDF8),
+                                                Color(0xFF8B5CF6),
+                                                Color(0xFFFF4D6D),
+                                            ),
+                                        ),
+                                    )
+                                    .padding(2.5.dp)
+                                    .clip(CircleShape)
+                                    .background(arcSurface),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    Icons.Rounded.ColorLens,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(14.dp),
+                                    tint = arcFg,
+                                )
+                            }
+                        } else {
+                            Icon(
+                                Icons.Outlined.ColorLens,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                                tint = ProButtonPalette.MagentaPink,
+                            )
+                        }
                     }
                 }
 
@@ -1253,7 +1414,9 @@ fun QuickActionsOverlay(
                             label = thicknessDesc,
                             enabled = true,
                             selected = isPicked,
-                            selectedBg = activeHalo,
+                            selectedBg = if (studioPrism) prismPeriwinkle.copy(alpha = if (darkTheme) 0.28f else 0.16f) else activeHalo,
+                            studioPrism = studioPrism,
+                            selectedBorderColor = if (studioPrism && isPicked) prismPeriwinkle.copy(alpha = 0.60f) else null,
                             onClick = {
                                 haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                                 val targetTool = if (vm.styleFor(vm.tool) != null) vm.tool else Tool.PEN
@@ -1265,7 +1428,7 @@ fun QuickActionsOverlay(
                                 modifier = Modifier
                                     .size(dotDp)
                                     .clip(CircleShape)
-                                    .background(if (isPicked) ProButtonPalette.ElectricBlue else arcFg),
+                                    .background(if (isPicked) (if (studioPrism) prismPeriwinkle else ProButtonPalette.ElectricBlue) else arcFg),
                             )
                         }
                     }
@@ -1282,6 +1445,8 @@ fun QuickActionsOverlay(
                             enabled = true,
                             selected = isSelected,
                             selectedBg = activeHalo,
+                            studioPrism = studioPrism,
+                            selectedBorderColor = if (studioPrism && isSelected) prismBerry.copy(alpha = 0.60f) else null,
                             onClick = {
                                 vm.tool = toolItem
                                 onDismiss()
@@ -1289,7 +1454,7 @@ fun QuickActionsOverlay(
                         ) {
                             ToolGlyph(
                                 tool = toolItem,
-                                tint = if (isSelected) ProButtonPalette.ElectricBlue else arcFg,
+                                tint = if (isSelected) primaryAccent else arcFg,
                                 inkColor = ink,
                                 modifier = Modifier.size(20.dp),
                                 active = isSelected,
@@ -1303,6 +1468,7 @@ fun QuickActionsOverlay(
                         enabled = true,
                         selected = false,
                         selectedBg = activeHalo,
+                        studioPrism = studioPrism,
                         onClick = {
                             haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                             onDismiss()
@@ -1310,10 +1476,10 @@ fun QuickActionsOverlay(
                         },
                     ) {
                         Icon(
-                            Icons.Outlined.TableChart,
+                            if (studioPrism) Icons.Rounded.TableChart else Icons.Outlined.TableChart,
                             contentDescription = null,
                             modifier = Modifier.size(20.dp),
-                            tint = ProButtonPalette.Emerald,
+                            tint = if (studioPrism) prismMint else ProButtonPalette.Emerald,
                         )
                     }
                     // Diagram & Chart shortcut
@@ -1323,6 +1489,7 @@ fun QuickActionsOverlay(
                         enabled = true,
                         selected = false,
                         selectedBg = activeHalo,
+                        studioPrism = studioPrism,
                         onClick = {
                             haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                             onDismiss()
@@ -1331,7 +1498,7 @@ fun QuickActionsOverlay(
                     ) {
                         ProIconView(
                             icon = ProIcon.DIAGRAM,
-                            tint = Color(0xFF8B5CF6),
+                            tint = if (studioPrism) prismPeriwinkle else Color(0xFF8B5CF6),
                             modifier = Modifier.size(20.dp),
                         )
                     }
@@ -1342,6 +1509,7 @@ fun QuickActionsOverlay(
                         enabled = true,
                         selected = false,
                         selectedBg = activeHalo,
+                        studioPrism = studioPrism,
                         onClick = {
                             haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                             onDismiss()
@@ -1349,10 +1517,10 @@ fun QuickActionsOverlay(
                         },
                     ) {
                         Icon(
-                            Icons.Outlined.Public,
+                            if (studioPrism) Icons.Rounded.Public else Icons.Outlined.Public,
                             contentDescription = null,
                             modifier = Modifier.size(20.dp),
-                            tint = ProButtonPalette.ElectricBlue,
+                            tint = if (studioPrism) prismSky else ProButtonPalette.ElectricBlue,
                         )
                     }
                     // Keyboard Mode shortcut
@@ -1361,7 +1529,9 @@ fun QuickActionsOverlay(
                         label = "Keyboard mode",
                         enabled = true,
                         selected = vm.keyboardMode,
-                        selectedBg = activeHalo,
+                        selectedBg = if (studioPrism) prismTangerine.copy(alpha = if (darkTheme) 0.28f else 0.16f) else activeHalo,
+                        studioPrism = studioPrism,
+                        selectedBorderColor = if (studioPrism && vm.keyboardMode) prismTangerine.copy(alpha = 0.62f) else null,
                         onClick = {
                             haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                             vm.toggleKeyboardMode()
@@ -1369,10 +1539,10 @@ fun QuickActionsOverlay(
                         },
                     ) {
                         Icon(
-                            Icons.Outlined.Keyboard,
+                            if (studioPrism) Icons.Rounded.Keyboard else Icons.Outlined.Keyboard,
                             contentDescription = null,
                             modifier = Modifier.size(20.dp),
-                            tint = if (vm.keyboardMode) scheme.primary else arcFg,
+                            tint = if (vm.keyboardMode) (if (studioPrism) prismTangerine else scheme.primary) else if (studioPrism) prismTangerine.copy(alpha = 0.85f) else arcFg,
                         )
                     }
                 }
@@ -1395,75 +1565,52 @@ fun QuickActionsOverlay(
     }
 }
 
-private enum class PrismQuickDrawerTab(val label: String) {
-    SIZES("Weight"),
-    NIBS("Nibs"),
-    INSERT("Insert"),
-}
-
 /**
- * Redesigned Studio Prism Pen Quick Actions overlay inspired by Google Material 3 Expressive
- * and Google's AI-era visual identity:
- * - Calm frosted porcelain/obsidian floating studio card framed by a delicate luminous energy rim.
- * - M3 Expressive shape-morphing core tools (idle circles morph smoothly into sculptural squircles when selected)
- *   while preserving every original drawing tool glyph.
- * - Direct 1-tap Ink Colour rail + instant Next-Colour Cycle action right on the main face (no submenu needed).
- * - Clean unboxed editorial Serif + Monospace typography and a compact animated Weight / Nibs / Insert drawer.
+ * Radial Circle Colour Wheel anchored right at the stylus tip (or toolbar button).
+ * Lets the user switch immediately between active tool palette colours & recently used colours
+ * arranged in a 360° ring, cycle through colours by tapping the center ink hub, or tap the rainbow
+ * custom-wheel orb to open the full HSV colour picker.
  */
 @Composable
-private fun StudioPrismQuickActionsOverlay(
+fun QuickColorWheelOverlay(
     vm: EditorViewModel,
     at: Offset,
     areaSize: IntSize,
-    visible: Boolean,
-    onOpenToolSettings: (Tool) -> Unit,
-    onAddTable: () -> Unit,
-    onAddDiagram: () -> Unit,
-    onAddWebPage: () -> Unit,
+    visible: Boolean = true,
     onDismiss: () -> Unit,
 ) {
+    val studioPrism = LocalStudioPrismUi.current
     val density = LocalDensity.current.density
     val reduceMotion = LocalReduceMotion.current
+    val reduceEffects = LocalReduceEffects.current
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     val darkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
 
-    var activeTab by remember { mutableStateOf(PrismQuickDrawerTab.SIZES) }
     var openCustomColor by remember { mutableStateOf(false) }
 
     var entered by remember(at) { mutableStateOf(false) }
     LaunchedEffect(at) { entered = true }
     val showing = entered && visible
-    val appear = remember { Animatable(if (reduceMotion) 1f else 0.72f) }
+    val appear = remember { Animatable(if (reduceMotion) 1f else 0.35f) }
     LaunchedEffect(showing, reduceMotion) {
         if (reduceMotion) {
             appear.snapTo(if (showing) 1f else 0f)
         } else if (showing) {
             appear.animateTo(1f, StudioPrism.expressiveFloatSpring())
         } else {
-            appear.animateTo(0.76f, tween(durationMillis = 140, easing = FastOutSlowInEasing))
+            appear.animateTo(0.35f, tween(durationMillis = 140, easing = FastOutSlowInEasing))
         }
     }
-    val cardAlpha = ((appear.value - 0.74f) / 0.26f).coerceIn(0f, 1f)
+    val wheelAlpha = ((appear.value - 0.35f) / 0.65f).coerceIn(0f, 1f)
 
-    val cardWidthDp = 330.dp
-    val cardEstHeightDp = 304.dp
-    val cardWPx = (330f * density).roundToInt()
-    val cardHPx = (304f * density).roundToInt()
+    val wheelSizeDp = 246.dp
+    val wheelPx = (246f * density).roundToInt()
     val marginPx = (12f * density).roundToInt()
-
-    // Anchor smartly near the stylus tip without hiding the writing stroke directly under the nib
-    val preferAbove = areaSize.height <= 0 || at.y > cardHPx + 28f * density
-    val desiredX = (at.x - cardWPx / 2f).roundToInt()
-    val desiredY = if (preferAbove) {
-        (at.y - cardHPx - 20f * density).roundToInt()
-    } else {
-        (at.y + 22f * density).roundToInt()
-    }
-    val cardOffset = remember(at, areaSize, cardWPx, cardHPx, marginPx, preferAbove) {
+    val popupOffset = remember(at, areaSize, wheelPx, marginPx) {
         ToolbarGeometry.clampFloatingOffset(
-            desiredX = desiredX,
-            desiredY = desiredY,
-            pillSize = IntSize(cardWPx, cardHPx),
+            desiredX = (at.x - wheelPx / 2f).roundToInt(),
+            desiredY = (at.y - wheelPx / 2f).roundToInt(),
+            pillSize = IntSize(wheelPx, wheelPx),
             areaSize = areaSize,
             marginPx = marginPx,
         )
@@ -1471,570 +1618,305 @@ private fun StudioPrismQuickActionsOverlay(
 
     val activeStyle = vm.styleFor(vm.tool) ?: vm.penStyle
     val activeColor = Color(activeStyle.color)
-    val paletteColors = remember(activeStyle.colors) { activeStyle.colors.distinct().take(6) }
-    val sizePresets = remember(activeStyle.sizes) {
-        val base = activeStyle.sizes.distinct().sorted()
-        if (base.size >= 4) base.take(5) else listOf(1.5f, 3f, 5f, 8f, 12f)
+    val paletteList = remember(activeStyle.colors) { activeStyle.colors.distinct() }
+    val recentOnly = remember(vm.recentColors(), paletteList) {
+        vm.recentColors().distinct().filter { it !in paletteList }
     }
-    val quickNibs = remember {
-        listOf(
-            PenType.FOUNTAIN to "Fountain",
-            PenType.BALL to "Ball",
-            PenType.FINELINER to "Fine",
-            PenType.BRUSH to "Brush",
-            PenType.PENCIL to "Pencil",
-            PenType.CALLIGRAPHY to "Callig",
-        )
-    }
-    val isBookmarked = vm.currentPage?.bookmarked == true
-    val inkFg = if (darkTheme) StudioPrism.DarkInk else StudioPrism.LightInk
-    val inkMuted = if (darkTheme) StudioPrism.DarkInkMuted else StudioPrism.LightInkMuted
-    val tileSurface = if (darkTheme) StudioPrism.DarkContainer.copy(alpha = 0.90f) else StudioPrism.LightContainer.copy(alpha = 0.92f)
-    val coral = StudioPrism.coral(darkTheme)
-    val periwinkle = StudioPrism.periwinkle(darkTheme)
-    val sky = StudioPrism.sky(darkTheme)
-    val mint = StudioPrism.mint(darkTheme)
-    val sculpturalBg = StudioPrism.sculpturalFabContainer(darkTheme)
-    val sculpturalFg = StudioPrism.sculpturalFabContent(darkTheme)
-
-    val activeToolTitle = toolDisplayName(vm.tool)
-    val activeMeta = remember(vm.tool, vm.penType, activeStyle.size, activeToolTitle) {
-        val sizeStr = if (activeStyle.size >= 10f) "${activeStyle.size.roundToInt()}pt" else String.format(java.util.Locale.US, "%.1fpt", activeStyle.size)
-        when (vm.tool) {
-            Tool.PEN -> "${vm.penType.name.lowercase().replaceFirstChar { it.uppercase() }} · $sizeStr"
-            Tool.HIGHLIGHTER, Tool.CRAYON, Tool.SHAPE -> sizeStr
-            Tool.ERASER -> "Eraser"
-            Tool.LASSO -> "Selection"
-            else -> activeToolTitle
+    // Combine palette + recently used colours up to 9 radial slots (+ 1 rainbow custom wheel slot = up to 10 slots)
+    val wheelColors: List<Pair<Int, Boolean>> = remember(paletteList, recentOnly) {
+        val base = paletteList.take(6).map { it to false }
+        val recents = recentOnly.take((9 - base.size).coerceAtLeast(0)).map { it to true }
+        val combined = base + recents
+        if (combined.size < 6) {
+            val extras = PenPalette.filter { p -> combined.none { it.first == p } }
+                .take(6 - combined.size)
+                .map { it to false }
+            combined + extras
+        } else {
+            combined
         }
     }
 
-    val pivotFracX = ((at.x - cardOffset.x) / cardWPx.toFloat()).coerceIn(0.15f, 0.85f)
-    val pivotFracY = if (preferAbove) 0.96f else 0.04f
+    val ringBg = when {
+        studioPrism && darkTheme -> StudioPrism.DarkSurface.copy(alpha = 0.96f)
+        studioPrism -> StudioPrism.LightSurface.copy(alpha = 0.98f)
+        darkTheme -> Color(0xF6141824)
+        else -> Color(0xFAFFFFFF)
+    }
+    val inkFg = if (studioPrism) {
+        if (darkTheme) StudioPrism.DarkInk else StudioPrism.LightInk
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+    val ringBorderColor = if (darkTheme) Color.White.copy(alpha = 0.14f) else Color(0xFF0F172A).copy(alpha = 0.12f)
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyDown && ev.key == Key.Escape) {
-                    onDismiss()
-                    true
-                } else false
-            }
-            .pointerInput(Unit) { detectTapGestures { onDismiss() } },
+    val centerPx = wheelPx / 2f
+    val orbitRadiusPx = 80f * density
+    val outerRadiusPx = 113f * density
+    val innerHolePx = 46f * density
+
+    Popup(
+        alignment = Alignment.TopStart,
+        offset = popupOffset,
+        onDismissRequest = onDismiss,
+        properties = PopupProperties(
+            focusable = true,
+            dismissOnBackPress = true,
+            dismissOnClickOutside = true,
+        ),
     ) {
-        // Luminous stylus-tip anchor beacon so the floating studio feels physically connected to the pen nib
-        val beaconPx = (14f * density).roundToInt()
         Box(
             modifier = Modifier
-                .offset { IntOffset((at.x - beaconPx / 2f).roundToInt(), (at.y - beaconPx / 2f).roundToInt()) }
-                .size(14.dp)
+                .size(wheelSizeDp)
                 .graphicsLayer {
-                    scaleX = appear.value
-                    scaleY = appear.value
-                    alpha = cardAlpha * 0.92f
+                    scaleX = if (reduceMotion) 1f else appear.value
+                    scaleY = if (reduceMotion) 1f else appear.value
+                    alpha = if (reduceMotion) appear.value.coerceIn(0f, 1f) else wheelAlpha
                 }
-                .clip(CircleShape)
-                .background(activeColor.copy(alpha = 0.28f))
-                .border(1.5.dp, StudioPrism.aiEnergyAuraBrush(darkTheme, alpha = 0.88f), CircleShape),
+                .onPreviewKeyEvent { ev ->
+                    if (ev.type == KeyEventType.KeyDown && ev.key == Key.Escape) {
+                        onDismiss()
+                        true
+                    } else false
+                }
+                .pointerInput(onDismiss) {
+                    detectTapGestures { onDismiss() }
+                },
             contentAlignment = Alignment.Center,
         ) {
-            Box(
-                modifier = Modifier
-                    .size(5.dp)
-                    .clip(CircleShape)
-                    .background(activeColor),
-            )
-        }
+            // Frosted circular wheel donut ring with luminous AI-era rim
+            androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
+                val c = Offset(centerPx, centerPx)
+                val ringWidth = outerRadiusPx - innerHolePx
+                val midRadius = (outerRadiusPx + innerHolePx) / 2f
 
-        // Main M3 Expressive + Google AI-Era floating Quick Actions card
-        val cardShape = RoundedCornerShape(30.dp)
-        Column(
-            modifier = Modifier
-                .offset { cardOffset }
-                .width(cardWidthDp)
-                .graphicsLayer {
-                    scaleX = appear.value
-                    scaleY = appear.value
-                    alpha = cardAlpha
-                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(pivotFracX, pivotFracY)
+                if (!reduceEffects) {
+                    val shadowColor = if (darkTheme) Color.Black else Color(0xFF0F172A)
+                    drawCircle(
+                        color = shadowColor.copy(alpha = if (darkTheme) 0.34f else 0.12f),
+                        radius = outerRadiusPx + 3f * density,
+                        center = Offset(centerPx, centerPx + 4f * density),
+                    )
                 }
-                .shadow(
-                    elevation = if (darkTheme) 22.dp else 18.dp,
-                    shape = cardShape,
-                    ambientColor = periwinkle.copy(alpha = 0.22f),
-                    spotColor = Color.Black.copy(alpha = if (darkTheme) 0.45f else 0.16f),
+
+                // Soft frosted donut body
+                drawCircle(
+                    color = ringBg,
+                    radius = midRadius,
+                    center = c,
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = ringWidth),
                 )
-                .clip(cardShape)
-                .background(StudioPrism.aiAmbientSurfaceWash(darkTheme, activeColor))
-                .border(1.45.dp, StudioPrism.aiEnergyAuraBrush(darkTheme, alpha = if (darkTheme) 0.72f else 0.56f), cardShape)
-                .pointerInput(Unit) { detectTapGestures { /* absorb taps inside card */ } }
-                .padding(horizontal = 14.dp, vertical = 13.dp),
-            verticalArrangement = Arrangement.spacedBy(11.dp),
-        ) {
-            // ── Row 1: Editorial Tool Title + Unboxed Mono Spec + Rapid Undo / Redo / Bookmark / Tune ──
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f),
+
+                // Outer & inner luminous borders
+                if (studioPrism) {
+                    val aura = StudioPrism.aiEnergyAuraBrush(darkTheme, alpha = if (darkTheme) 0.78f else 0.62f)
+                    drawCircle(
+                        brush = aura,
+                        radius = outerRadiusPx,
+                        center = c,
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.6f * density),
+                    )
+                    drawCircle(
+                        color = ringBorderColor,
+                        radius = innerHolePx,
+                        center = c,
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1f * density),
+                    )
+                } else {
+                    drawCircle(
+                        color = ringBorderColor,
+                        radius = outerRadiusPx,
+                        center = c,
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.2f * density),
+                    )
+                    drawCircle(
+                        color = ringBorderColor,
+                        radius = innerHolePx,
+                        center = c,
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1f * density),
+                    )
+                }
+            }
+
+            // Radial slots around 360°: palette + recently used colours + custom rainbow wheel
+            val totalSlots = wheelColors.size + 1
+            val startDeg = -90.0
+            val stepDeg = 360.0 / totalSlots.coerceAtLeast(1)
+
+            wheelColors.forEachIndexed { idx, (argb, isRecent) ->
+                val rad = Math.toRadians(startDeg + idx * stepDeg)
+                val sx = centerPx + (orbitRadiusPx * kotlin.math.cos(rad)).toFloat()
+                val sy = centerPx + (orbitRadiusPx * kotlin.math.sin(rad)).toFloat()
+                val swatchColor = Color(argb)
+                val isSelected = argb == activeStyle.color && vm.styleFor(vm.tool) != null
+                val orbDp by animateDpAsState(
+                    targetValue = if (isSelected) 31.dp else 25.dp,
+                    animationSpec = StudioPrism.expressiveDpSpring(),
+                    label = "wheelOrbSize",
+                )
+                val slotPx = (44f * density).roundToInt()
+
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .offset {
+                            IntOffset(
+                                x = (sx - slotPx / 2f).roundToInt(),
+                                y = (sy - slotPx / 2f).roundToInt(),
+                            )
+                        }
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .semantics { contentDescription = if (isRecent) "Recent ink colour" else "Palette ink colour" }
+                        .clickable(role = Role.Button) {
+                            haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                            val targetTool = if (vm.styleFor(vm.tool) != null) vm.tool else Tool.PEN
+                            if (vm.tool != targetTool) vm.tool = targetTool
+                            val st = vm.styleFor(targetTool) ?: activeStyle
+                            vm.updateStyle(targetTool, st.copy(color = argb))
+                            vm.pushRecent(argb)
+                            onDismiss()
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    // Delicate subtle halo on recently-used colours so users can visually distinguish recents vs palette
+                    Box(
+                        modifier = Modifier
+                            .size(if (isSelected) 36.dp else if (isRecent) 31.dp else 28.dp)
+                            .clip(CircleShape)
+                            .then(
+                                when {
+                                    isSelected -> Modifier.border(
+                                        2.dp,
+                                        if (studioPrism) StudioPrism.orangeFabContainer(darkTheme) else MaterialTheme.colorScheme.primary,
+                                        CircleShape,
+                                    )
+                                    isRecent -> Modifier.border(
+                                        1.dp,
+                                        inkFg.copy(alpha = 0.24f),
+                                        CircleShape,
+                                    )
+                                    else -> Modifier
+                                },
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(orbDp)
+                                .clip(CircleShape)
+                                .background(swatchColor)
+                                .border(
+                                    width = if (isSelected) 2.dp else 1.dp,
+                                    color = if (swatchColor.luminance() > 0.78f) inkFg.copy(alpha = 0.40f) else Color.White.copy(alpha = 0.85f),
+                                    shape = CircleShape,
+                                ),
+                        )
+                    }
+                }
+            }
+
+            // Final radial slot: Custom HSV Rainbow Colour Wheel picker
+            run {
+                val rad = Math.toRadians(startDeg + wheelColors.size * stepDeg)
+                val sx = centerPx + (orbitRadiusPx * kotlin.math.cos(rad)).toFloat()
+                val sy = centerPx + (orbitRadiusPx * kotlin.math.sin(rad)).toFloat()
+                val slotPx = (44f * density).roundToInt()
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .offset {
+                            IntOffset(
+                                x = (sx - slotPx / 2f).roundToInt(),
+                                y = (sy - slotPx / 2f).roundToInt(),
+                            )
+                        }
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .semantics { contentDescription = "Open full colour wheel" }
+                        .clickable(role = Role.Button) {
+                            haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                            openCustomColor = true
+                        },
+                    contentAlignment = Alignment.Center,
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(12.dp)
+                            .size(30.dp)
                             .clip(CircleShape)
-                            .background(activeColor)
-                            .border(
-                                1.5.dp,
-                                if (activeColor.luminance() > 0.78f) inkFg.copy(alpha = 0.4f) else Color.White.copy(alpha = 0.85f),
-                                CircleShape,
-                            ),
-                    )
-                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                        Text(
-                            text = toolDisplayName(vm.tool),
-                            style = MaterialTheme.typography.titleSmall.copy(
-                                fontFamily = FontFamily.Serif,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 16.sp,
-                            ),
-                            color = inkFg,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = activeMeta,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 10.5.sp,
-                            ),
-                            color = inkMuted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-
-                // Rapid utility buttons (Undo & Redo stay open for multi-step taps)
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    PrismQuickMiniButton(
-                        label = "Undo",
-                        enabled = vm.canUndo,
-                        active = false,
-                        tileSurface = tileSurface,
-                        activeBg = sculpturalBg,
-                        onClick = {
-                            haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
-                            vm.undo()
-                        },
-                    ) {
-                        ProIconView(ProIcon.UNDO, if (vm.canUndo) inkFg else inkMuted.copy(alpha = 0.36f), Modifier.size(17.dp))
-                    }
-                    PrismQuickMiniButton(
-                        label = "Redo",
-                        enabled = vm.canRedo,
-                        active = false,
-                        tileSurface = tileSurface,
-                        activeBg = sculpturalBg,
-                        onClick = {
-                            haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
-                            vm.redo()
-                        },
-                    ) {
-                        ProIconView(ProIcon.REDO, if (vm.canRedo) inkFg else inkMuted.copy(alpha = 0.36f), Modifier.size(17.dp))
-                    }
-                    PrismQuickMiniButton(
-                        label = if (isBookmarked) "Remove bookmark" else "Bookmark page",
-                        enabled = true,
-                        active = isBookmarked,
-                        tileSurface = tileSurface,
-                        activeBg = coral.copy(alpha = if (darkTheme) 0.24f else 0.16f),
-                        onClick = {
-                            haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
-                            vm.toggleBookmark()
-                        },
+                            .background(
+                                Brush.sweepGradient(
+                                    listOf(
+                                        Color(0xFFFF4D6D),
+                                        Color(0xFFFF9F1C),
+                                        Color(0xFFFACC15),
+                                        Color(0xFF2EC4B6),
+                                        Color(0xFF38BDF8),
+                                        Color(0xFF8B5CF6),
+                                        Color(0xFFFF4D6D),
+                                    ),
+                                ),
+                            )
+                            .padding(3.dp)
+                            .clip(CircleShape)
+                            .background(ringBg),
+                        contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            if (isBookmarked) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder,
+                            Icons.Rounded.ColorLens,
                             contentDescription = null,
-                            modifier = Modifier.size(17.dp),
-                            tint = if (isBookmarked) coral else inkFg,
-                        )
-                    }
-                    PrismQuickMiniButton(
-                        label = "Tool settings",
-                        enabled = true,
-                        active = false,
-                        tileSurface = tileSurface,
-                        activeBg = sculpturalBg,
-                        onClick = {
-                            val current = vm.tool
-                            onDismiss()
-                            onOpenToolSettings(current)
-                        },
-                    ) {
-                        Icon(
-                            Icons.Outlined.Tune,
-                            contentDescription = null,
-                            modifier = Modifier.size(17.dp),
+                            modifier = Modifier.size(15.dp),
                             tint = inkFg,
                         )
                     }
                 }
             }
 
-            // ── Row 2: Core Tools Dock (M3 Expressive shape-morphing: idle Circle -> active Squircle) ──
-            val coreTools = remember {
-                listOf(Tool.PEN, Tool.ERASER, Tool.HIGHLIGHTER, Tool.LASSO, Tool.SHAPE)
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                coreTools.forEach { toolItem ->
-                    val isSelected = vm.tool == toolItem
-                    val cornerDp by animateDpAsState(
-                        targetValue = StudioPrism.morphingCornerDp(isSelected, idleDp = 24.dp, activeDp = 15.dp),
-                        animationSpec = StudioPrism.expressiveDpSpring(),
-                        label = "quickToolCorner",
-                    )
-                    val shape = RoundedCornerShape(cornerDp)
-                    val toolInk = Color(vm.styleFor(toolItem)?.color ?: vm.penStyle.color)
-                    val toolLabel = toolDisplayName(toolItem)
-                    Box(
-                        modifier = Modifier
-                            .size(52.dp)
-                            .clip(shape)
-                            .background(if (isSelected) sculpturalBg else tileSurface)
-                            .then(
-                                if (isSelected) {
-                                    Modifier.border(1.4.dp, StudioPrism.aiEnergyAuraBrush(darkTheme, alpha = 0.85f), shape)
-                                } else {
-                                    Modifier.border(1.dp, inkFg.copy(alpha = 0.06f), shape)
-                                },
-                            )
-                            .semantics { contentDescription = toolLabel }
-                            .clickable(role = Role.Button, onClickLabel = toolLabel) {
-                                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
-                                vm.tool = toolItem
-                                onDismiss()
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        ToolGlyph(
-                            tool = toolItem,
-                            tint = if (isSelected) sculpturalFg else inkFg,
-                            inkColor = toolInk,
-                            modifier = Modifier.size(22.dp),
-                            active = isSelected,
-                        )
-                    }
-                }
-            }
-
-            // ── Row 3: Instant 1-Tap Ink Colour Rail + Rapid Next-Color Cycle Button + Custom Wheel ──
-            Row(
+            // Interactive Center Hub: active ink orb — tap to cycle rapidly to the next colour!
+            val centerInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+            val centerFg = if (activeColor.luminance() > 0.56f) Color(0xFF101320) else Color.White
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(tileSurface)
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                    .size(72.dp)
+                    .tactilePressScale(centerInteraction, pressedScale = 0.90f)
+                    .shadow(
+                        elevation = 8.dp,
+                        shape = CircleShape,
+                        ambientColor = activeColor.copy(alpha = 0.35f),
+                        spotColor = Color.Black.copy(alpha = 0.25f),
+                    )
+                    .clip(CircleShape)
+                    .background(activeColor)
+                    .border(
+                        width = 2.4.dp,
+                        color = if (activeColor.luminance() > 0.78f) inkFg.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.92f),
+                        shape = CircleShape,
+                    )
+                    .semantics { contentDescription = "Cycle to next ink colour" }
+                    .clickable(interactionSource = centerInteraction, indication = null, role = Role.Button) {
+                        haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                        vm.cycleQuickColor()
+                    },
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    paletteColors.forEach { argb ->
-                        val isPicked = argb == activeStyle.color && vm.styleFor(vm.tool) != null
-                        val swatchColor = Color(argb)
-                        val orbSize by animateDpAsState(
-                            targetValue = if (isPicked) 26.dp else 21.dp,
-                            animationSpec = StudioPrism.expressiveDpSpring(),
-                            label = "quickInkOrb",
-                        )
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .clickable(role = Role.Button, onClickLabel = "Ink colour") {
-                                    haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
-                                    val targetTool = if (vm.styleFor(vm.tool) != null) vm.tool else Tool.PEN
-                                    if (vm.tool != targetTool) vm.tool = targetTool
-                                    val st = vm.styleFor(targetTool) ?: activeStyle
-                                    vm.updateStyle(targetTool, st.copy(color = argb))
-                                    onDismiss()
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(orbSize)
-                                    .clip(CircleShape)
-                                    .background(swatchColor)
-                                    .border(
-                                        width = if (isPicked) 2.3.dp else 1.dp,
-                                        color = if (isPicked) {
-                                            if (swatchColor.luminance() > 0.78f) inkFg.copy(alpha = 0.65f) else Color.White
-                                        } else {
-                                            inkFg.copy(alpha = 0.16f)
-                                        },
-                                        shape = CircleShape,
-                                    ),
-                            )
-                        }
-                    }
-                }
-
-                // Instant Cycle Next Ink Colour button (stays open for rapid cycling!) + Custom Colour Wheel
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(periwinkle.copy(alpha = if (darkTheme) 0.22f else 0.14f))
-                            .border(1.dp, periwinkle.copy(alpha = 0.40f), CircleShape)
-                            .semantics { contentDescription = "Cycle next ink colour" }
-                            .clickable(role = Role.Button, onClickLabel = "Cycle next ink colour") {
-                                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
-                                vm.cycleQuickColor()
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            Icons.Outlined.Autorenew,
-                            contentDescription = null,
-                            modifier = Modifier.size(17.dp),
-                            tint = periwinkle,
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(coral.copy(alpha = if (darkTheme) 0.18f else 0.12f))
-                            .semantics { contentDescription = "Custom ink colour" }
-                            .clickable(role = Role.Button, onClickLabel = "Custom ink colour") {
-                                openCustomColor = true
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            Icons.Outlined.ColorLens,
-                            contentDescription = null,
-                            modifier = Modifier.size(17.dp),
-                            tint = coral,
-                        )
-                    }
-                }
-            }
-
-            // ── Row 4: Compact Segmented Drawer (Weight · Nibs · Insert) ──
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(tileSurface)
-                        .padding(3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    PrismQuickDrawerTab.entries.forEach { tab ->
-                        val selected = activeTab == tab
-                        val tabBg = if (selected) {
-                            if (darkTheme) StudioPrism.DarkSurface else Color.White
-                        } else {
-                            Color.Transparent
-                        }
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(32.dp)
-                                .clip(RoundedCornerShape(13.dp))
-                                .background(tabBg)
-                                .clickable(role = Role.Tab) { activeTab = tab },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = tab.label,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontFamily = if (selected) FontFamily.Serif else FontFamily.SansSerif,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                ),
-                                color = if (selected) inkFg else inkMuted,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                }
-
-                AnimatedContent(
-                    targetState = activeTab,
-                    transitionSpec = { fadeIn(tween(140)) togetherWith fadeOut(tween(110)) },
-                    label = "prismQuickDrawer",
-                ) { tab ->
-                    when (tab) {
-                        PrismQuickDrawerTab.SIZES -> {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                sizePresets.forEachIndexed { idx, sizeVal ->
-                                    val isPicked = kotlin.math.abs(activeStyle.size - sizeVal) < 0.25f
-                                    val dotDp = (6f + idx * 3.8f).coerceIn(6f, 20.dp.value).dp
-                                    val corner by animateDpAsState(
-                                        targetValue = StudioPrism.morphingCornerDp(isPicked, idleDp = 20.dp, activeDp = 13.dp),
-                                        animationSpec = StudioPrism.expressiveDpSpring(),
-                                        label = "sizeTileCorner",
-                                    )
-                                    val tileShape = RoundedCornerShape(corner)
-                                    val sizeLabel = if (sizeVal >= 10f) "${sizeVal.roundToInt()}" else String.format(java.util.Locale.US, "%.1f", sizeVal)
-                                    Column(
-                                        modifier = Modifier
-                                            .width(54.dp)
-                                            .height(52.dp)
-                                            .clip(tileShape)
-                                            .background(if (isPicked) sculpturalBg else tileSurface)
-                                            .clickable(role = Role.Button, onClickLabel = "$sizeLabel pt") {
-                                                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
-                                                val targetTool = if (vm.styleFor(vm.tool) != null) vm.tool else Tool.PEN
-                                                vm.updateStyle(targetTool, activeStyle.copy(size = sizeVal))
-                                                onDismiss()
-                                            },
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.Center,
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(dotDp)
-                                                .clip(CircleShape)
-                                                .background(if (isPicked) activeColor.takeIf { it.luminance() in 0.12f..0.88f } ?: sculpturalFg else inkFg),
-                                        )
-                                        Spacer(Modifier.height(4.dp))
-                                        Text(
-                                            text = sizeLabel,
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontFamily = FontFamily.Monospace,
-                                                fontSize = 10.sp,
-                                            ),
-                                            color = if (isPicked) sculpturalFg else inkMuted,
-                                            maxLines = 1,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        PrismQuickDrawerTab.NIBS -> {
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                quickNibs.chunked(3).forEach { rowNibs ->
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        rowNibs.forEach { (nib, shortName) ->
-                                            val isPicked = vm.tool == Tool.PEN && vm.penType == nib
-                                            val nibShape = RoundedCornerShape(if (isPicked) 14.dp else 18.dp)
-                                            Box(
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .height(40.dp)
-                                                    .clip(nibShape)
-                                                    .background(if (isPicked) sculpturalBg else tileSurface)
-                                                    .clickable(role = Role.Button, onClickLabel = shortName) {
-                                                        haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
-                                                        vm.tool = Tool.PEN
-                                                        vm.penType = nib
-                                                        onDismiss()
-                                                    },
-                                                contentAlignment = Alignment.Center,
-                                            ) {
-                                                Text(
-                                                    text = shortName,
-                                                    style = MaterialTheme.typography.labelMedium.copy(
-                                                        fontFamily = if (isPicked) FontFamily.Serif else FontFamily.SansSerif,
-                                                        fontWeight = if (isPicked) FontWeight.Bold else FontWeight.Medium,
-                                                    ),
-                                                    color = if (isPicked) sculpturalFg else inkFg,
-                                                    maxLines = 1,
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        PrismQuickDrawerTab.INSERT -> {
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    PrismQuickInsertTile("Text", vm.tool == Tool.TEXT, tileSurface, sculpturalBg, inkFg, sculpturalFg, Modifier.weight(1f), {
-                                        vm.tool = Tool.TEXT; onDismiss()
-                                    }) {
-                                        Icon(Icons.Outlined.TextFields, null, Modifier.size(16.dp), tint = if (vm.tool == Tool.TEXT) sculpturalFg else sky)
-                                    }
-                                    PrismQuickInsertTile("Sticky", vm.tool == Tool.STICKY, tileSurface, sculpturalBg, inkFg, sculpturalFg, Modifier.weight(1f), {
-                                        vm.tool = Tool.STICKY; onDismiss()
-                                    }) {
-                                        Icon(Icons.Outlined.StickyNote2, null, Modifier.size(16.dp), tint = if (vm.tool == Tool.STICKY) sculpturalFg else StudioPrism.tangerine(darkTheme))
-                                    }
-                                    PrismQuickInsertTile("Tape", vm.tool == Tool.TAPE, tileSurface, sculpturalBg, inkFg, sculpturalFg, Modifier.weight(1f), {
-                                        vm.tool = Tool.TAPE; onDismiss()
-                                    }) {
-                                        Icon(Icons.Outlined.Style, null, Modifier.size(16.dp), tint = if (vm.tool == Tool.TAPE) sculpturalFg else coral)
-                                    }
-                                    PrismQuickInsertTile("Table", false, tileSurface, sculpturalBg, inkFg, sculpturalFg, Modifier.weight(1f), {
-                                        onDismiss(); onAddTable()
-                                    }) {
-                                        Icon(Icons.Outlined.TableChart, null, Modifier.size(16.dp), tint = mint)
-                                    }
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    PrismQuickInsertTile("Diagram", false, tileSurface, sculpturalBg, inkFg, sculpturalFg, Modifier.weight(1f), {
-                                        onDismiss(); onAddDiagram()
-                                    }) {
-                                        ProIconView(ProIcon.DIAGRAM, periwinkle, Modifier.size(16.dp))
-                                    }
-                                    PrismQuickInsertTile("Web", false, tileSurface, sculpturalBg, inkFg, sculpturalFg, Modifier.weight(1f), {
-                                        onDismiss(); onAddWebPage()
-                                    }) {
-                                        Icon(Icons.Outlined.Public, null, Modifier.size(16.dp), tint = sky)
-                                    }
-                                    PrismQuickInsertTile("Auto-Text", vm.tool == Tool.AUTO_TEXT, tileSurface, sculpturalBg, inkFg, sculpturalFg, Modifier.weight(1f), {
-                                        if (vm.selection.isNotEmpty()) vm.convertSelectionToText() else vm.tool = Tool.AUTO_TEXT
-                                        onDismiss()
-                                    }) {
-                                        Icon(Icons.Outlined.AutoAwesome, null, Modifier.size(16.dp), tint = if (vm.tool == Tool.AUTO_TEXT) sculpturalFg else periwinkle)
-                                    }
-                                    PrismQuickInsertTile("Type", vm.keyboardMode, tileSurface, sculpturalBg, inkFg, sculpturalFg, Modifier.weight(1f), {
-                                        vm.toggleKeyboardMode(); onDismiss()
-                                    }) {
-                                        Icon(Icons.Outlined.Keyboard, null, Modifier.size(16.dp), tint = if (vm.keyboardMode) sculpturalFg else inkFg)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+                Icon(
+                    Icons.Rounded.Autorenew,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                    tint = centerFg,
+                )
+                Text(
+                    text = "NEXT",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 8.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.7.sp,
+                    ),
+                    color = centerFg.copy(alpha = 0.92f),
+                    maxLines = 1,
+                )
             }
         }
     }
@@ -2047,68 +1929,13 @@ private fun StudioPrismQuickActionsOverlay(
             onDismiss = { openCustomColor = false },
         ) { picked ->
             val targetTool = if (vm.styleFor(vm.tool) != null) vm.tool else Tool.PEN
-            vm.updateStyle(targetTool, activeStyle.copy(color = picked))
+            if (vm.tool != targetTool) vm.tool = targetTool
+            val st = vm.styleFor(targetTool) ?: activeStyle
+            vm.updateStyle(targetTool, st.copy(color = picked))
+            vm.pushRecent(picked)
             openCustomColor = false
             onDismiss()
         }
-    }
-}
-
-@Composable
-private fun PrismQuickMiniButton(
-    label: String,
-    enabled: Boolean,
-    active: Boolean,
-    tileSurface: Color,
-    activeBg: Color,
-    onClick: () -> Unit,
-    content: @Composable () -> Unit,
-) {
-    Box(
-        modifier = Modifier
-            .size(36.dp)
-            .clip(CircleShape)
-            .background(if (active) activeBg else tileSurface)
-            .semantics { contentDescription = label }
-            .clickable(enabled = enabled, role = Role.Button, onClickLabel = label, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        content()
-    }
-}
-
-@Composable
-private fun PrismQuickInsertTile(
-    label: String,
-    active: Boolean,
-    tileSurface: Color,
-    activeBg: Color,
-    fg: Color,
-    activeFg: Color,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-    icon: @Composable () -> Unit,
-) {
-    val shape = RoundedCornerShape(if (active) 13.dp else 16.dp)
-    Column(
-        modifier = modifier
-            .height(46.dp)
-            .clip(shape)
-            .background(if (active) activeBg else tileSurface)
-            .semantics { contentDescription = label }
-            .clickable(role = Role.Button, onClickLabel = label, onClick = onClick),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        icon()
-        Spacer(Modifier.height(2.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Medium),
-            color = if (active) activeFg else fg,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }
 
@@ -2177,11 +2004,14 @@ private fun ArcSlotButton(
     enabled: Boolean,
     selected: Boolean,
     selectedBg: Color,
+    studioPrism: Boolean = false,
+    selectedBorderColor: Color? = null,
     onClick: () -> Unit,
     content: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current.density
     val slotPx = (44f * density).roundToInt()
+    val slotShape = if (studioPrism && selected) RoundedCornerShape(14.dp) else CircleShape
     Box(
         modifier = Modifier
             .offset {
@@ -2191,8 +2021,13 @@ private fun ArcSlotButton(
                 )
             }
             .size(44.dp)
-            .clip(CircleShape)
+            .clip(slotShape)
             .background(if (selected) selectedBg else Color.Transparent)
+            .then(
+                if (selected && selectedBorderColor != null) {
+                    Modifier.border(1.2.dp, selectedBorderColor, slotShape)
+                } else Modifier,
+            )
             .semantics { contentDescription = label }
             .focusable()
             .clickable(enabled = enabled, role = Role.Button, onClickLabel = label, onClick = onClick),

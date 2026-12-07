@@ -118,7 +118,7 @@ internal fun StudioPrismHeroDesk(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        // Editorial Serif Greeting + Nothing-style Monospace Counter + Colorful Quick Links
+        // Editorial Serif Greeting with underline + Nothing-style Monospace Counter + Orange-Pink Gradient Folder Button
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.Bottom,
@@ -126,19 +126,39 @@ internal fun StudioPrismHeroDesk(
         ) {
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                GradientTitle(
-                    text = greeting,
-                    style = MaterialTheme.typography.displaySmall.copy(
-                        fontFamily = FontFamily.Serif,
-                        fontWeight = FontWeight.Bold,
-                    ),
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    GradientTitle(
+                        text = greeting,
+                        style = MaterialTheme.typography.displaySmall.copy(
+                            fontFamily = FontFamily.Serif,
+                            fontWeight = FontWeight.ExtraBold,
+                        ),
+                    )
+                    // Stylish orange-pink-violet gradient underline directly beneath the greeting
+                    Box(
+                        modifier = Modifier
+                            .width(126.dp)
+                            .padding(start = 1.dp)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(
+                                        Color(0xFFFF7A18),
+                                        Color(0xFFFF3D8B),
+                                        StudioPrism.periwinkle(dark),
+                                    ),
+                                ),
+                            )
+                            .size(width = 126.dp, height = 3.5.dp),
+                    )
+                }
                 Text(
                     text = summary,
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
                         fontFeatureSettings = "tnum",
                     ),
                     color = scheme.onSurfaceVariant,
@@ -146,34 +166,41 @@ internal fun StudioPrismHeroDesk(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            val folderSrc = remember { MutableInteractionSource() }
             Row(
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier
+                    .tactilePressScale(folderSrc, pressedScale = 0.94f)
+                    .clip(CircleShape)
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(
+                                Color(0xFFFF7A18).copy(alpha = if (dark) 0.20f else 0.12f),
+                                Color(0xFFFF3D8B).copy(alpha = if (dark) 0.20f else 0.12f),
+                            ),
+                        ),
+                    )
+                    .border(
+                        width = 1.8.dp,
+                        brush = com.pronotes.app.ui.orangePinkGradientBrush(),
+                        shape = CircleShape,
+                    )
+                    .clickable(interactionSource = folderSrc, indication = null, onClick = onNewFolder)
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                TextButton(
-                    onClick = onNewFolder,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                ) {
-                    Icon(Icons.Rounded.CreateNewFolder, null, Modifier.size(16.dp), tint = StudioPrism.tangerine(dark))
-                    Spacer(Modifier.width(5.dp))
-                    Text(
-                        text = "Folder",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = StudioPrism.tangerine(dark),
-                    )
-                }
-                TextButton(
-                    onClick = onOpenTemplates,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                ) {
-                    Text(
-                        text = "Templates",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = StudioPrism.berry(dark),
-                    )
-                }
+                Icon(
+                    Icons.Rounded.CreateNewFolder,
+                    contentDescription = "New folder",
+                    modifier = Modifier.size(17.dp),
+                    tint = Color(0xFFFF6B2B),
+                )
+                Text(
+                    text = "Folder",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = scheme.onSurface,
+                )
             }
         }
 
@@ -482,15 +509,24 @@ internal fun StudioPrismGalleryHeader(
         }
 
         if (showSelect) {
-            TextButton(
-                onClick = onToggleSelection,
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+            val selectYellow = Color(0xFFFFE14D)
+            val selectBorder = Color(0xFFF59E0B)
+            val selectSrc = remember { MutableInteractionSource() }
+            Box(
+                modifier = Modifier
+                    .tactilePressScale(selectSrc, pressedScale = 0.94f)
+                    .clip(CircleShape)
+                    .background(if (selectionMode) Color(0xFFFFC300) else selectYellow)
+                    .border(1.2.dp, selectBorder.copy(alpha = 0.75f), CircleShape)
+                    .clickable(interactionSource = selectSrc, indication = null, onClick = onToggleSelection)
+                    .padding(horizontal = 13.dp, vertical = 7.dp),
+                contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = if (selectionMode) "Done ($selectedCount)" else "Select",
                     style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = if (selectionMode) StudioPrism.coral(dark) else scheme.onSurfaceVariant,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color(0xFF151624),
                 )
             }
         }

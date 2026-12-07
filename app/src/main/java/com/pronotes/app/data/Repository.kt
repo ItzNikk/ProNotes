@@ -460,21 +460,23 @@ class Repository private constructor(private val context: Context) {
                 }
             }
             if (pages.isEmpty()) error("PDF has no readable pages")
+            // Promote PDF bookmarks/outlines & editable Ink/Highlight/Sticky annotations into native ProNotes items!
+            val (enrichedPages, _) = ExternalNoteImporter.enrichPdfPagesWithAnnotationsAndBookmarks(context, target, pages)
             // Single atomic snapshot write instead of N per-page temp files: 10x-20x faster for multi-page PDFs!
             val noteFile = File(noteDir(id), "note.json")
             AtomicFiles.writeTextAutoEncrypted(
                 context,
                 noteFile,
-                json.encodeToString(NoteDoc.serializer(), NoteDoc(pages = pages)),
+                json.encodeToString(NoteDoc.serializer(), NoteDoc(pages = enrichedPages)),
                 encrypt = shouldEncryptLocal(),
             )
-            val decoded = pages.map { InkCodec.fromDoc(it) }
+            val decoded = enrichedPages.map { InkCodec.fromDoc(it) }
             pagesCache.put(id, decoded)
             val now = System.currentTimeMillis()
             updateIndex {
-                it.copy(notebooks = it.notebooks + NotebookMeta(id, title, folderId, CoverColors[0], PaperStyle.BLANK, now, now, pages.size, fromPdf = true))
+                it.copy(notebooks = it.notebooks + NotebookMeta(id, title, folderId, CoverColors[0], PaperStyle.BLANK, now, now, enrichedPages.size, fromPdf = true))
             }
-            onProgress?.invoke(title, pages.size, pages.size)
+            onProgress?.invoke(title, enrichedPages.size, enrichedPages.size)
             // Render page-1 thumbnail off the navigation path so the PDF opens right away.
             appScope.launch { runCatching { writeThumbnail(id, decoded) } }
             id
@@ -496,7 +498,68 @@ class Repository private constructor(private val context: Context) {
         onProgress: ((title: String, page: Int, total: Int) -> Unit)? = null,
     ): String? = importFilesBatch(uris, folderId, onProgress).createdNoteIds.firstOrNull()
 
-    /** Imports multiple PDFs individually as separate notebooks and bundles non-PDF files into a notebook. */
+    /** Imports a single external note-app archive (.flx, .flex, .goodnotes, .xopp, .xoj, .note, .sdocx, .zip) as a notebook. */
+    suspend fun importExternalNoteArchive(
+        uri: Uri,
+        folderId: String?,
+        onProgress: ((title: String, page: Int, total: Int) -> Unit)? = null,
+    ): String = withContext(Dispatchers.IO) {
+        val id = UUID.randomUUID().toString()
+        val targetPdf = pdfFile(id)
+        val name = displayName(uri) ?: "Imported Notebook"
+        try {
+            val result = ExternalNoteImporter.importExternalArchive(
+                context = context,
+                uri = uri,
+                displayName = name,
+                targetPdfFile = targetPdf,
+                saveAssetBytes = { bytes, ext -> saveAssetBytesToNote(id, bytes, ext) },
+                onProgress = onProgress,
+            )
+            val finalPages = result.pages.ifEmpty {
+                listOf(PageDoc(UUID.randomUUID().toString(), PageSize.WIDTH, PageSize.HEIGHT, PaperStyle.RULED))
+            }
+            val noteFile = File(noteDir(id), "note.json")
+            AtomicFiles.writeTextAutoEncrypted(
+                context,
+                noteFile,
+                json.encodeToString(NoteDoc.serializer(), NoteDoc(pages = finalPages)),
+                encrypt = shouldEncryptLocal(),
+            )
+            val decoded = finalPages.map { InkCodec.fromDoc(it) }
+            pagesCache.put(id, decoded)
+            val now = System.currentTimeMillis()
+            val primaryPaper = finalPages.firstOrNull()?.paper ?: PaperStyle.BLANK
+            updateIndex {
+                it.copy(
+                    notebooks = it.notebooks + NotebookMeta(
+                        id = id,
+                        title = result.title,
+                        folderId = folderId,
+                        coverColor = CoverColors[0],
+                        paper = primaryPaper,
+                        created = now,
+                        modified = now,
+                        pageCount = finalPages.size,
+                        fromPdf = result.hasPdfBackground,
+                    ),
+                )
+            }
+            onProgress?.invoke(result.title, finalPages.size, finalPages.size)
+            appScope.launch { runCatching { writeThumbnail(id, decoded) } }
+            id
+        } catch (t: Throwable) {
+            pagesCache.remove(id)
+            runCatching { targetPdf.delete() }
+            runCatching {
+                val dir = noteDir(id)
+                if (dir.exists()) dir.deleteRecursively()
+            }
+            throw t
+        }
+    }
+
+    /** Imports multiple PDFs and external note archives individually, and bundles other files into a notebook. */
     suspend fun importFilesBatch(
         uris: List<Uri>,
         folderId: String?,
@@ -505,14 +568,16 @@ class Repository private constructor(private val context: Context) {
         if (uris.isEmpty()) return@withContext BatchImportResult(emptyList())
 
         val pdfUris = ArrayList<Uri>()
+        val archiveUris = ArrayList<Uri>()
         val otherUris = ArrayList<Uri>()
         for (u in uris) {
             val name = displayName(u).orEmpty()
             val mime = context.contentResolver.getType(u)?.lowercase().orEmpty()
-            if (mime == "application/pdf" || name.endsWith(".pdf", true)) {
-                pdfUris += u
-            } else {
-                otherUris += u
+            when {
+                mime == "application/pdf" || name.endsWith(".pdf", true) -> pdfUris += u
+                !OfficeDocumentImporter.isSupportedFile(name, mime) &&
+                    ExternalNoteImporter.isExternalNoteArchive(name, mime) -> archiveUris += u
+                else -> otherUris += u
             }
         }
 
@@ -520,8 +585,13 @@ class Repository private constructor(private val context: Context) {
         var skipped = 0
         var lastError: Throwable? = null
 
-        if (pdfUris.size == 1 && otherUris.isEmpty()) {
+        if (pdfUris.size == 1 && archiveUris.isEmpty() && otherUris.isEmpty()) {
             val id = importPdf(pdfUris.first(), folderId, onProgress)
+            return@withContext BatchImportResult(listOf(id))
+        }
+
+        if (archiveUris.size == 1 && pdfUris.isEmpty() && otherUris.isEmpty()) {
+            val id = importExternalNoteArchive(archiveUris.first(), folderId, onProgress)
             return@withContext BatchImportResult(listOf(id))
         }
 
@@ -529,6 +599,21 @@ class Repository private constructor(private val context: Context) {
             val res = runCatching {
                 importPdf(pdfUri, folderId) { title, page, total ->
                     val label = if (pdfUris.size > 1) "[${index + 1}/${pdfUris.size}] $title" else title
+                    onProgress?.invoke(label, page, total)
+                }
+            }
+            res.onSuccess { createdIds += it }
+                .onFailure { err ->
+                    if (err is kotlinx.coroutines.CancellationException) throw err
+                    skipped++
+                    lastError = err
+                }
+        }
+
+        for ((index, archiveUri) in archiveUris.withIndex()) {
+            val res = runCatching {
+                importExternalNoteArchive(archiveUri, folderId) { title, page, total ->
+                    val label = if (archiveUris.size > 1) "[${index + 1}/${archiveUris.size}] $title" else title
                     onProgress?.invoke(label, page, total)
                 }
             }

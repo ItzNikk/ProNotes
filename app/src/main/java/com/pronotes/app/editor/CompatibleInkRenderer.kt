@@ -99,7 +99,7 @@ internal object CompatibleDryInkRenderer {
             val pr = 0.10f + t * 0.21f
             when {
                 isConstant -> baseW
-                isBall -> baseW * (0.64f + 0.56f * pr)
+                isBall -> baseW * (0.42f + 1.02f * pr)
                 isBrush -> baseW * (0.24f + 1.48f * pr)
                 isCalligraphy -> baseW * (0.56f + 0.88f * pr)
                 else -> baseW * (0.34f + 1.18f * pr) // Fountain / Lettering / Pen

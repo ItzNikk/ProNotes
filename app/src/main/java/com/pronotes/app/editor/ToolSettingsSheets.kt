@@ -286,6 +286,39 @@ fun ToolPopoverCard(
                 drawPath(outline, borderTint, style = Stroke(width = 1.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
             }
         }
+        // Floating icon crest that physically rises up to the top of the popover when opened
+        val crestDensity = androidx.compose.ui.platform.LocalDensity.current
+        val crestOffsetPx = (1f - progress) * with(crestDensity) { 42.dp.toPx() }
+        val crestScale = 0.72f + 0.28f * progress
+        Box(
+            modifier = Modifier
+                .padding(bottom = 8.dp)
+                .graphicsLayer {
+                    translationY = crestOffsetPx
+                    scaleX = crestScale
+                    scaleY = crestScale
+                }
+                .size(48.dp)
+                .clip(CircleShape)
+                .background(
+                    androidx.compose.ui.graphics.Brush.linearGradient(
+                        listOf(
+                            accentTint.copy(alpha = if (darkUi) 0.34f else 0.22f),
+                            cardBg,
+                        ),
+                    ),
+                )
+                .border(1.6.dp, accentTint.copy(alpha = 0.65f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            com.pronotes.app.ui.ToolGlyph(
+                tool = tool,
+                tint = if (studioPrism) cardFg else accentTint,
+                inkColor = Color(vm.styleFor(tool)?.color ?: vm.penStyle.color),
+                modifier = Modifier.size(23.dp),
+                active = true,
+            )
+        }
         AppSurface(
             role = SurfaceRole.Popover,
             containerColor = cardBg,
@@ -335,11 +368,12 @@ fun ToolPopoverCard(
                                 ),
                             contentAlignment = Alignment.Center,
                         ) {
-                            ProIconView(
-                                com.pronotes.app.ui.iconFor(tool),
-                                if (studioPrism) cardFg else accentTint,
-                                Modifier.size(if (studioPrism) 20.dp else 19.dp),
-                                ink = Color(vm.styleFor(tool)?.color ?: vm.penStyle.color),
+                            com.pronotes.app.ui.ToolGlyph(
+                                tool = tool,
+                                tint = if (studioPrism) cardFg else accentTint,
+                                inkColor = Color(vm.styleFor(tool)?.color ?: vm.penStyle.color),
+                                modifier = Modifier.size(if (studioPrism) 21.dp else 20.dp),
+                                active = true,
                             )
                         }
                         Spacer(Modifier.width(11.dp))
@@ -901,10 +935,11 @@ private fun PenCardContent(vm: EditorViewModel, darkUi: Boolean, fgColor: Color)
         }
     }
     if (section == 0) {
+    val supportsPressure = vm.penType != PenType.FINELINER && vm.penType != PenType.DASHED
     StrokePreview(
         Color(style.color).copy(alpha = s.toolDefaults.penOpacity),
         style.size * vm.penType.sizeFactor * 2.2f,
-        vm.penType != PenType.BALL,
+        supportsPressure && s.toolDefaults.pressureEnabled,
         darkUi,
     )
 
@@ -974,6 +1009,21 @@ private fun PenCardContent(vm: EditorViewModel, darkUi: Boolean, fgColor: Color)
     }
     SheetSliderRow(strings.opacity, "%.0f%%".format(s.toolDefaults.penOpacity * 100), s.toolDefaults.penOpacity, 0.15f..1f) { v ->
         store.update { it.copy(toolDefaults = it.toolDefaults.copy(penOpacity = v)) }
+    }
+    if (supportsPressure) {
+        SheetToggleLine("Pressure sensitivity", s.toolDefaults.pressureEnabled, fgColor) { enabled ->
+            store.update { it.copy(toolDefaults = it.toolDefaults.copy(pressureEnabled = enabled)) }
+        }
+        if (s.toolDefaults.pressureEnabled) {
+            SheetSliderRow(
+                "PRESSURE RESPONSE",
+                "${(s.toolDefaults.pressureSensitivity * 100).roundToInt()}%",
+                s.toolDefaults.pressureSensitivity,
+                0.3f..2.0f,
+            ) { v ->
+                store.update { it.copy(toolDefaults = it.toolDefaults.copy(pressureSensitivity = v)) }
+            }
+        }
     }
     Text("STROKE STYLE", style = eyebrowStyle, color = mutedFg)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1298,27 +1348,48 @@ private fun EraserCardContent(vm: EditorViewModel) {
                 )
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                AppChip(ef.ink && !s.eraseHighlighterOnly, {
-                    store.update { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(ink = !ef.ink)) }
-                }, label = strings.toolPen)
-                AppChip(ef.highlighter || s.eraseHighlighterOnly, {
-                    store.update { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(highlighter = !ef.highlighter)) }
-                }, label = strings.toolHighlighter)
-                AppChip(ef.shapes && !s.eraseHighlighterOnly, {
-                    store.update { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(shapes = !ef.shapes)) }
-                }, label = strings.toolShape)
-                AppChip(ef.text && !s.eraseHighlighterOnly, {
-                    store.update { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(text = !ef.text)) }
-                }, label = strings.toolText)
-                AppChip(ef.stickyAndTape && !s.eraseHighlighterOnly, {
-                    store.update { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(stickyAndTape = !ef.stickyAndTape)) }
-                }, label = "${strings.toolSticky} & ${strings.toolTape}")
-                AppChip(ef.tablesAndCharts && !s.eraseHighlighterOnly, {
-                    store.update { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(tablesAndCharts = !ef.tablesAndCharts)) }
-                }, label = "Tables & Charts")
-                AppChip(ef.images && !s.eraseHighlighterOnly, {
-                    store.update { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(images = !ef.images)) }
-                }, label = strings.toolImage)
+                com.pronotes.app.ui.CheckboxFilterPill(
+                    checked = ef.ink && !s.eraseHighlighterOnly,
+                    label = strings.toolPen,
+                    onCheckedChange = { store.update { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(ink = !ef.ink)) } },
+                    accent = Color(0xFF2563EB),
+                )
+                com.pronotes.app.ui.CheckboxFilterPill(
+                    checked = ef.highlighter || s.eraseHighlighterOnly,
+                    label = strings.toolHighlighter,
+                    onCheckedChange = { store.update { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(highlighter = !ef.highlighter)) } },
+                    accent = Color(0xFFF59E0B),
+                )
+                com.pronotes.app.ui.CheckboxFilterPill(
+                    checked = ef.shapes && !s.eraseHighlighterOnly,
+                    label = strings.toolShape,
+                    onCheckedChange = { store.update { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(shapes = !ef.shapes)) } },
+                    accent = Color(0xFF8B5CF6),
+                )
+                com.pronotes.app.ui.CheckboxFilterPill(
+                    checked = ef.text && !s.eraseHighlighterOnly,
+                    label = strings.toolText,
+                    onCheckedChange = { store.update { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(text = !ef.text)) } },
+                    accent = Color(0xFF06B6D4),
+                )
+                com.pronotes.app.ui.CheckboxFilterPill(
+                    checked = ef.stickyAndTape && !s.eraseHighlighterOnly,
+                    label = "${strings.toolSticky} & ${strings.toolTape}",
+                    onCheckedChange = { store.update { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(stickyAndTape = !ef.stickyAndTape)) } },
+                    accent = Color(0xFFEC4899),
+                )
+                com.pronotes.app.ui.CheckboxFilterPill(
+                    checked = ef.tablesAndCharts && !s.eraseHighlighterOnly,
+                    label = "Tables & Charts",
+                    onCheckedChange = { store.update { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(tablesAndCharts = !ef.tablesAndCharts)) } },
+                    accent = Color(0xFF10B981),
+                )
+                com.pronotes.app.ui.CheckboxFilterPill(
+                    checked = ef.images && !s.eraseHighlighterOnly,
+                    label = strings.toolImage,
+                    onCheckedChange = { store.update { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(images = !ef.images)) } },
+                    accent = Color(0xFFFF6B35),
+                )
             }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -1432,11 +1503,11 @@ private fun LassoCardContent(
     Text(strings.toolLasso.uppercase(), style = MaterialTheme.typography.labelSmall, color = fgColor.copy(alpha = 0.68f))
     val f = s.lassoFilter
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        AppChip(f.ink, { store.update { it.copy(lassoFilter = f.copy(ink = !f.ink)) } }, label = strings.toolPen)
-        AppChip(f.highlighter, { store.update { it.copy(lassoFilter = f.copy(highlighter = !f.highlighter)) } }, label = strings.toolHighlighter)
-        AppChip(f.text, { store.update { it.copy(lassoFilter = f.copy(text = !f.text)) } }, label = strings.toolText)
-        AppChip(f.images, { store.update { it.copy(lassoFilter = f.copy(images = !f.images)) } }, label = "${strings.toolImage} & ${strings.toolSticker}")
-        AppChip(f.other, { store.update { it.copy(lassoFilter = f.copy(other = !f.other)) } }, label = "${strings.toolSticky} & ${strings.toolTape}")
+        com.pronotes.app.ui.CheckboxFilterPill(f.ink, strings.toolPen, { store.update { it.copy(lassoFilter = f.copy(ink = !f.ink)) } }, accent = Color(0xFF2563EB))
+        com.pronotes.app.ui.CheckboxFilterPill(f.highlighter, strings.toolHighlighter, { store.update { it.copy(lassoFilter = f.copy(highlighter = !f.highlighter)) } }, accent = Color(0xFFF59E0B))
+        com.pronotes.app.ui.CheckboxFilterPill(f.text, strings.toolText, { store.update { it.copy(lassoFilter = f.copy(text = !f.text)) } }, accent = Color(0xFF06B6D4))
+        com.pronotes.app.ui.CheckboxFilterPill(f.images, "${strings.toolImage} & ${strings.toolSticker}", { store.update { it.copy(lassoFilter = f.copy(images = !f.images)) } }, accent = Color(0xFFFF6B35))
+        com.pronotes.app.ui.CheckboxFilterPill(f.other, "${strings.toolSticky} & ${strings.toolTape}", { store.update { it.copy(lassoFilter = f.copy(other = !f.other)) } }, accent = Color(0xFFEC4899))
     }
     SheetToggleLine("Select anything the lasso touches", s.lassoTouching, fgColor) { v -> store.update { it.copy(lassoTouching = v) } }
     if (vm.selection.isNotEmpty()) {

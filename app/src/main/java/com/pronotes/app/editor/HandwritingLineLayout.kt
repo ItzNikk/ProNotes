@@ -21,23 +21,33 @@ internal fun handwritingLines(strokes: List<InkItem>): List<List<InkItem>> {
         s.bounds.width() < medianH * 0.55f && s.bounds.height() < medianH * 0.48f
     }
     val base = if (mainStrokes.isNotEmpty()) mainStrokes else strokes
-    val sorted = base.sortedWith(compareBy<InkItem> { it.bounds.centerY() }.thenBy { it.bounds.left })
+    val sorted = base.sortedWith(compareBy<InkItem> { it.bounds.left }.thenBy { it.bounds.centerY() })
     val groups = ArrayList<MutableList<InkItem>>()
     val groupBounds = ArrayList<RectF>()
+    val groupAnchorY = ArrayList<Float>()
+    val groupAnchorH = ArrayList<Float>()
 
     for (stroke in sorted) {
         val sb = stroke.bounds
         val sHeight = sb.height().coerceAtLeast(12f)
         var bestIdx = -1
-        var bestDist = Float.MAX_VALUE
+        var bestScore = Float.MAX_VALUE
         for (i in groupBounds.indices) {
             val gb = groupBounds[i]
+            val localY = groupAnchorY[i]
+            val localH = groupAnchorH[i]
             val overlap = min(sb.bottom, gb.bottom) - max(sb.top, gb.top)
-            val threshold = max(max(sHeight, gb.height().coerceAtLeast(12f)), medianH) * 0.65f
-            val centerDist = abs(sb.centerY() - gb.centerY())
-            if (overlap > -threshold * 0.25f || centerDist <= threshold) {
-                if (centerDist < bestDist) {
-                    bestDist = centerDist
+            val threshold = max(max(sHeight, localH), medianH) * 0.68f
+            val localCenterDist = abs(sb.centerY() - localY)
+            val groupCenterDist = abs(sb.centerY() - gb.centerY())
+            val effectiveDist = min(localCenterDist, groupCenterDist)
+            // Allow gentle writing slant along horizontally continuing strokes without merging distinct stacked lines.
+            val horizGap = (sb.left - gb.right).coerceAtLeast(0f)
+            val slantBonus = if (horizGap <= medianH * 3.5f) 1.12f else 0.92f
+            if (overlap > -threshold * 0.22f || effectiveDist <= threshold * slantBonus) {
+                val score = effectiveDist + horizGap * 0.04f
+                if (score < bestScore) {
+                    bestScore = score
                     bestIdx = i
                 }
             }
@@ -45,13 +55,18 @@ internal fun handwritingLines(strokes: List<InkItem>): List<List<InkItem>> {
         if (bestIdx >= 0) {
             groups[bestIdx].add(stroke)
             groupBounds[bestIdx].union(sb)
+            // Exponentially blend local anchor baseline so slanted lines track smoothly left-to-right.
+            groupAnchorY[bestIdx] = groupAnchorY[bestIdx] * 0.45f + sb.centerY() * 0.55f
+            groupAnchorH[bestIdx] = groupAnchorH[bestIdx] * 0.5f + sHeight * 0.5f
         } else {
             groups.add(mutableListOf(stroke))
             groupBounds.add(RectF(sb))
+            groupAnchorY.add(sb.centerY())
+            groupAnchorH.add(sHeight)
         }
     }
 
-    // Attach dots, accents, punctuation, and small symbol marks to their nearest parent line
+    // Attach dots, accents, t-crossbars, punctuation, and small symbol marks to their nearest parent line
     if (mainStrokes.isNotEmpty()) {
         for (mark in smallMarks) {
             val mb = mark.bounds
@@ -69,7 +84,9 @@ internal fun handwritingLines(strokes: List<InkItem>): List<List<InkItem>> {
                     mb.centerX() > gb.right -> mb.centerX() - gb.right
                     else -> 0f
                 }
-                val cost = dy * 2.2f + dx * 0.35f + abs(mb.centerY() - gb.centerY()) * 0.3f
+                // Strongly prefer a line horizontally overlapping this dot/accent/crossbar.
+                val horizOverlapPenalty = if (dx <= medianH * 0.8f) 0f else dx * 0.9f
+                val cost = dy * 2.1f + horizOverlapPenalty + abs(mb.centerY() - gb.centerY()) * 0.25f
                 if (cost < bestCost) {
                     bestCost = cost
                     bestIdx = i
@@ -117,8 +134,12 @@ internal fun handwritingWordClusters(lineStrokes: List<InkItem>): List<List<InkI
     return clusters
 }
 
-/** Smartly joins newly converted handwriting onto an existing line of text with natural spacing. */
-internal fun smartJoinInlineText(existing: String, addition: String): String {
+/** Smartly joins newly converted handwriting onto an existing line of text with natural spacing or sub-word stitching. */
+internal fun smartJoinInlineText(
+    existing: String,
+    addition: String,
+    stitchWithoutSpace: Boolean = false,
+): String {
     val left = existing.trimEnd()
     val right = addition.trimStart()
     if (left.isEmpty()) return right
@@ -128,14 +149,27 @@ internal fun smartJoinInlineText(existing: String, addition: String): String {
     return when {
         right.first() in noSpaceBefore -> left + right
         left.last() in noSpaceAfter -> left + right
+        stitchWithoutSpace && left.last().isLetter() && right.first().isLowerCase() -> left + right
         else -> "$left $right"
     }
 }
 
+/** Measures the horizontal right edge of the last visual line inside a (potentially multi-line) [TextItem]. */
+internal fun lastLineRightEdge(item: TextItem): Float {
+    val r = item.raw
+    if (!item.text.contains('\n')) return r.right
+    val lastLine = item.text.substringAfterLast('\n')
+    if (lastLine.isBlank()) return item.x
+    val lineCount = item.text.count { it == '\n' } + 1
+    val singleLineH = (r.height() / lineCount.coerceAtLeast(1)).coerceAtLeast(item.size * 1.05f)
+    val lastLineTop = r.bottom - singleLineH
+    return measureText(lastLine, item.size, item.x, lastLineTop, item.style).right
+}
+
 /**
- * Finds an existing [TextItem] on [page] that sits immediately to the left of [union] on the same
- * horizontal baseline so newly converted words continue seamlessly in one straight line instead
- * of scattering into disconnected floating text boxes.
+ * Finds an existing [TextItem] on [page] whose last visual line sits immediately to the left of [union]
+ * on the same horizontal baseline so newly converted words continue seamlessly in one straight line
+ * (including on lines 2+ of wrapped paragraphs) instead of creating disconnected overlapping boxes.
  */
 internal fun findSameLineTextTarget(
     page: Page,
@@ -148,7 +182,7 @@ internal fun findSameLineTextTarget(
     for (item in page.items) {
         if (item !is TextItem || item.id in excludeIds || item.rot != 0f) continue
         val r = item.raw
-        // Compare against the last line's vertical band of the existing TextItem
+        // Compare against the last line's vertical band and actual last-line right edge of the existing TextItem
         val lineCount = item.text.count { it == '\n' } + 1
         val singleLineH = (r.height() / lineCount.coerceAtLeast(1)).coerceAtLeast(item.size * 1.05f)
         val lastLineTop = r.bottom - singleLineH
@@ -157,9 +191,9 @@ internal fun findSameLineTextTarget(
         val tol = max(lineTol, singleLineH * 0.85f)
         if (yDiff > tol) continue
 
-        // Must be to the right of the existing text's left edge and within reasonable word/phrase gap
+        val lastRight = lastLineRightEdge(item)
         val maxHorizGap = max(item.size * 8.5f, page.width * 0.34f)
-        val gap = union.left - r.right
+        val gap = union.left - lastRight
         if (union.left >= r.left - item.size * 0.6f && gap in (-item.size * 1.4f)..maxHorizGap) {
             val score = abs(gap) + yDiff * 1.5f
             if (score < bestGap) {

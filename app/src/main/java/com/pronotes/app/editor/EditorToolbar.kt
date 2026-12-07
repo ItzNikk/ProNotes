@@ -79,6 +79,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
@@ -713,6 +714,8 @@ private fun ToolbarUndoRedoCluster(
     val items = @Composable {
         val undoInteraction = remember { MutableInteractionSource() }
         val redoInteraction = remember { MutableInteractionSource() }
+        val undoPurple = Color(0xFFA855F7)
+        val redoPink = Color(0xFFEC4899)
         Box(
             modifier = Modifier
                 .craftTouchWave("toolbar_undo")
@@ -730,7 +733,7 @@ private fun ToolbarUndoRedoCluster(
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            ProIconView(ProIcon.UNDO, if (vm.canUndo) fgColor else fgColor.copy(alpha = 0.25f), Modifier.size(18.dp))
+            ProIconView(ProIcon.UNDO, if (vm.canUndo) undoPurple else undoPurple.copy(alpha = 0.30f), Modifier.size(18.dp))
         }
         Box(
             modifier = Modifier
@@ -749,7 +752,7 @@ private fun ToolbarUndoRedoCluster(
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            ProIconView(ProIcon.REDO, if (vm.canRedo) fgColor else fgColor.copy(alpha = 0.25f), Modifier.size(18.dp))
+            ProIconView(ProIcon.REDO, if (vm.canRedo) redoPink else redoPink.copy(alpha = 0.30f), Modifier.size(18.dp))
         }
     }
     if (vertical) {
@@ -1102,12 +1105,13 @@ fun ToolButton(
     )
     val liftDp by animateDpAsState(
         targetValue = when {
-            dragging -> (-4).dp
+            popoverOpen -> (-16).dp
+            dragging -> (-5).dp
             selected && !verticalBar -> (-2).dp
             hovered && !verticalBar -> (-1).dp
             else -> 0.dp
         },
-        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.56f, stiffness = Spring.StiffnessMedium),
         label = "lift",
     )
 
@@ -1186,7 +1190,12 @@ fun ToolButton(
         studioPrism -> prismToolAccent
         else -> accent
     }
+    val isSelectTool = t == Tool.LASSO
+    val selectBrightYellow = Color(0xFFFFE14D)
+    val selectGoldBorder = Color(0xFFF59E0B)
     val targetSlotBg = when {
+        isSelectTool && (selected || dragging || popoverOpen) -> selectBrightYellow
+        isSelectTool -> selectBrightYellow.copy(alpha = if (darkUi) 0.24f else 0.34f)
         dragging -> activeAccent.copy(alpha = 0.28f)
         selected && studioPrism -> activeAccent.copy(alpha = if (darkUi) 0.28f else 0.18f)
         selected && expressive -> activeAccent.copy(alpha = 0.30f)
@@ -1200,16 +1209,22 @@ fun ToolButton(
         label = "slotBg",
     )
     val selectedScale by animateFloatAsState(
-        targetValue = if (expressive && selected) 1.07f else if (studioPrism && selected) 1.06f else 1f,
-        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = if (studioPrism) 0.82f else 0.54f, stiffness = 460f),
+        targetValue = when {
+            popoverOpen -> 1.15f
+            expressive && selected -> 1.07f
+            studioPrism && selected -> 1.06f
+            else -> 1f
+        },
+        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.58f, stiffness = 460f),
         label = "toolExpressiveScale",
     )
     val prismCornerDp by animateDpAsState(
-        targetValue = StudioPrism.morphingCornerDp(selected || dragging, idleDp = 22.dp, activeDp = 13.dp),
+        targetValue = StudioPrism.morphingCornerDp(selected || dragging || popoverOpen, idleDp = 22.dp, activeDp = 13.dp),
         animationSpec = if (reduceMotion) snap() else StudioPrism.expressiveDpSpring(),
         label = "prismToolMorph",
     )
     val pedestalShape = when {
+        isSelectTool -> CircleShape
         studioPrism -> RoundedCornerShape(prismCornerDp)
         expressive -> CircleShape
         else -> RoundedCornerShape(14.dp)
@@ -1270,8 +1285,13 @@ fun ToolButton(
                 .clip(pedestalShape)
                 .background(animatedSlotBg)
                 .then(
-                    if (selected || dragging) {
-                        if (studioPrism) {
+                    when {
+                        isSelectTool -> Modifier.border(
+                            width = if (selected || popoverOpen) 1.6.dp else 1.1.dp,
+                            color = selectGoldBorder,
+                            shape = pedestalShape,
+                        )
+                        selected || dragging || popoverOpen -> if (studioPrism) {
                             Modifier.border(
                                 width = 1.4.dp,
                                 brush = StudioPrism.aiEnergyAuraBrush(darkUi, alpha = if (darkUi) 0.78f else 0.62f),
@@ -1284,7 +1304,8 @@ fun ToolButton(
                                 shape = pedestalShape,
                             )
                         }
-                    } else Modifier,
+                        else -> Modifier
+                    },
                 )
                 .pointerInput(t) {
                     awaitPointerEventScope {
@@ -1301,52 +1322,25 @@ fun ToolButton(
             contentAlignment = Alignment.Center,
         ) {
             val glyphTint = when {
+                isSelectTool && (selected || dragging || popoverOpen) -> Color(0xFF151624)
+                isSelectTool -> if (darkUi) selectBrightYellow else Color(0xFF92400E)
                 selected && !hasColorBar -> ProButtonPalette.ElectricBlue
                 selected -> Color.White
-                else -> barFg.copy(alpha = 0.80f)
+                else -> barFg.copy(alpha = 0.84f)
             }
             ToolGlyph(
                 tool = t,
                 tint = glyphTint,
                 inkColor = ink,
-                modifier = Modifier
-                    .padding(bottom = if (hasColorBar || selected) 4.dp else 0.dp)
-                    .size((20 * settings.toolbarSize.scale).dp),
+                modifier = Modifier.size((21 * settings.toolbarSize.scale).dp),
                 active = selected || dragging,
             )
-
-            // Signature active nib indicator bar along the bottom edge
-            if (hasColorBar) {
-                val barW = if (selected) 20.dp else 12.dp
-                val barH = if (selected) 3.5.dp else 2.5.dp
-                val rim = if (ink.luminance() > 0.75f) Color(0xFF0F172A).copy(alpha = 0.35f)
-                else if (ink.luminance() < 0.16f) Color.White.copy(alpha = 0.45f)
-                else Color.Transparent
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = 3.dp)
-                        .size(width = barW, height = barH)
-                        .clip(CircleShape)
-                        .background(ink)
-                        .then(if (rim != Color.Transparent) Modifier.border(0.6.dp, rim, CircleShape) else Modifier),
-                )
-            } else if (selected) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = 3.dp)
-                        .size(width = 18.dp, height = 3.dp)
-                        .clip(CircleShape)
-                        .background(ProButtonPalette.ElectricBlue),
-                )
-            }
 
             if (selected) {
                 Icon(
                     if (popoverOpen) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
                     contentDescription = null,
-                    tint = accent.copy(alpha = 0.9f),
+                    tint = if (isSelectTool) Color(0xFF151624) else accent.copy(alpha = 0.9f),
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(top = 2.dp, end = 2.dp)
@@ -1933,27 +1927,58 @@ fun StyleOptions(
     if (style.colors.size < MAX_COLOR_SLOTS) AddSwatchButton { adding = true }
     if (studioPrism && !vertical && style.colors.size > 1) {
         val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
-        val cycleAccent = StudioPrism.periwinkle(darkDock)
+        val wheelLauncher = LocalQuickColorWheelLauncher.current
+        var btnCenter by remember { mutableStateOf(Offset.Zero) }
         Box(
             modifier = Modifier
                 .craftTouchWave("cycle_ink_btn")
+                .onGloballyPositioned { coords ->
+                    if (coords.isAttached) {
+                        val b = coords.boundsInRoot()
+                        btnCenter = Offset((b.left + b.right) / 2f, (b.top + b.bottom) / 2f)
+                    }
+                }
                 .defaultMinSize(minWidth = 34.dp, minHeight = 34.dp)
                 .clip(CircleShape)
-                .background(cycleAccent.copy(alpha = if (darkDock) 0.18f else 0.11f))
-                .border(0.9.dp, cycleAccent.copy(alpha = if (darkDock) 0.36f else 0.28f), CircleShape)
-                .semantics { contentDescription = "Cycle ink colour" }
-                .clickable(role = Role.Button, onClickLabel = "Cycle ink colour") {
+                .semantics { contentDescription = "Quick colour wheel" }
+                .clickable(role = Role.Button, onClickLabel = "Quick colour wheel") {
                     haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
-                    vm.cycleQuickColor()
+                    if (wheelLauncher != null && btnCenter != Offset.Zero) {
+                        wheelLauncher(btnCenter)
+                    } else {
+                        vm.cycleQuickColor()
+                    }
                 },
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                imageVector = Icons.Outlined.Autorenew,
-                contentDescription = "Cycle ink colour",
-                modifier = Modifier.size(16.dp),
-                tint = cycleAccent,
-            )
+            Box(
+                modifier = Modifier
+                    .size(26.dp)
+                    .clip(CircleShape)
+                    .background(
+                        Brush.sweepGradient(
+                            listOf(
+                                Color(0xFFFF4D6D),
+                                Color(0xFFFF9F1C),
+                                Color(0xFF2EC4B6),
+                                Color(0xFF38BDF8),
+                                Color(0xFF8B5CF6),
+                                Color(0xFFFF4D6D),
+                            ),
+                        ),
+                    )
+                    .padding(2.3.dp)
+                    .clip(CircleShape)
+                    .background(if (darkDock) StudioPrism.DarkSurface else StudioPrism.LightSurface),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Autorenew,
+                    contentDescription = "Quick colour wheel",
+                    modifier = Modifier.size(13.dp),
+                    tint = dockFg,
+                )
+            }
         }
     }
     Box {

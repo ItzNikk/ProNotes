@@ -52,7 +52,7 @@ object Brushes {
     private val familyNames = java.util.Collections.synchronizedMap(java.util.WeakHashMap<BrushFamily, String>())
 
     private val pen by lazy { buildPressurePen(0.28f, 1.65f, FOUNTAIN) }
-    private val ballPen by lazy { buildPressurePen(0.62f, 1.24f, BALL) }
+    private val ballPen by lazy { buildBallPen(1.0f) }
     private val brushPen by lazy { buildPressurePen(0.16f, 1.95f, BRUSH) }
     private val letteringPen by lazy { buildPressurePen(0.18f, 1.80f, LETTERING) }
     private val marker by lazy { StockBrushes.marker().also { familyNames[it] = FINELINER } }
@@ -109,6 +109,27 @@ object Brushes {
             ),
             paint = BrushPaint(),
         ).also { familyNames[it] = tag }
+
+    /** Ballpoint pen with tactile pressure sensitivity: light touch produces crisp fine lines, firm press yields richer darker ink. */
+    @SuppressLint("RestrictedApi")
+    private fun buildBallPen(sensitivity: Float): BrushFamily {
+        val s = sensitivity.coerceIn(0.3f, 2.0f)
+        val minScale = (0.58f - 0.16f * s).coerceIn(0.26f, 0.72f)
+        val maxScale = (1.16f + 0.28f * s).coerceIn(1.22f, 1.72f)
+        val minAlpha = (0.88f - 0.10f * s).coerceIn(0.68f, 0.90f)
+        return BrushFamily(
+            tip = BrushTip(
+                scaleX = 1f,
+                scaleY = 1f,
+                cornerRounding = 1f,
+                behaviors = listOf(
+                    pressureSizeBehavior(minScale, maxScale),
+                    pressureOpacityBehavior(minAlpha, 1.0f),
+                ),
+            ),
+            paint = BrushPaint(),
+        ).also { familyNames[it] = BALL }
+    }
 
     @SuppressLint("RestrictedApi")
     private fun buildHighlighter(): BrushFamily =
@@ -268,14 +289,14 @@ object Brushes {
             return Brush.createWithColorIntArgb(customFamily, c, size.coerceIn(0.6f, 120f), 0.1f)
         }
         val effectiveSize = when (baseFamily) {
-            BALL -> size.coerceIn(0.6f, 90f)
+            BALL -> (size * (0.94f + 0.08f * sens)).coerceIn(0.6f, 95f)
             LETTERING -> (size * (0.94f + 0.16f * sens)).coerceIn(1.0f, 120f)
             BRUSH -> (size * (0.96f + 0.20f * sens)).coerceIn(1.4f, 140f)
             else -> size.coerceIn(0.6f, 120f)
         }
         val resolvedFamily = when {
             !pressureEnabled && baseFamily != LETTERING && baseFamily != BRUSH -> marker
-            baseFamily == BALL -> ballPen
+            baseFamily == BALL -> if (kotlin.math.abs(sens - 1.0f) < 0.05f) ballPen else buildBallPen(sens)
             baseFamily == BRUSH -> brushPen
             baseFamily == LETTERING -> letteringPen
             else -> pen

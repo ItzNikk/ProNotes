@@ -1048,12 +1048,13 @@ internal fun WorkbenchButton() {
     if (!screen.workbenchEnabled) return
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
-    val tint = if (screen.editing) MaterialTheme.colorScheme.primary else LocalContentColor.current
+    val workbenchOrange = Color(0xFFFF7A18)
+    val tint = if (screen.editing) Color(0xFFFF5E00) else workbenchOrange
     Box(
         modifier = Modifier
             .size(44.dp)
             .clip(CircleShape)
-            .background(if (screen.editing) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else Color.Transparent)
+            .background(if (screen.editing) workbenchOrange.copy(alpha = 0.22f) else workbenchOrange.copy(alpha = 0.10f))
             .combinedClickable(
                 role = Role.Button,
                 onClickLabel = if (screen.editing) "Exit Workbench" else "Long press for Workbench",

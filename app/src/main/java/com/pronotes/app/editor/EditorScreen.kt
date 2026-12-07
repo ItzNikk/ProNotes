@@ -387,6 +387,7 @@ fun EditorScreen(
     var focus by remember { mutableStateOf(false) }
     var pageColor by remember { mutableStateOf(false) }
     var wheelAt by remember { mutableStateOf<Offset?>(null) }
+    var colorWheelAt by remember { mutableStateOf<Offset?>(null) }
     var colorCycleHud by remember { mutableStateOf<Pair<Offset, EditorViewModel.ColorCycleResult>?>(null) }
     var colorCycleSeq by remember { mutableIntStateOf(0) }
     LaunchedEffect(colorCycleSeq) {
@@ -527,8 +528,8 @@ fun EditorScreen(
     LaunchedEffect(activeNotebookTitles.keys) {
         if (activeNotebookTitles.isNotEmpty()) store.retainTabs(activeNotebookTitles.keys)
     }
-    LaunchedEffect(activePopoverTool, quickInsert, wheelAt) {
-        vm.cardOpen = activePopoverTool != null || quickInsert != null || wheelAt != null
+    LaunchedEffect(activePopoverTool, quickInsert, wheelAt, colorWheelAt) {
+        vm.cardOpen = activePopoverTool != null || quickInsert != null || wheelAt != null || colorWheelAt != null
     }
 
     fun sharePdf() = scope.launch {
@@ -545,11 +546,12 @@ fun EditorScreen(
 
     var predictiveBackProgress by remember { mutableFloatStateOf(0f) }
     var predictiveBackEdge by remember { mutableIntStateOf(0) }
-    val hasEditorOverlay = quickInsert != null || wheelAt != null || activePopoverTool != null || focus || showPages
+    val hasEditorOverlay = quickInsert != null || wheelAt != null || colorWheelAt != null || activePopoverTool != null || focus || showPages
     BackHandler(enabled = hasEditorOverlay) {
         when {
             quickInsert != null -> quickInsert = null
             wheelAt != null -> wheelAt = null
+            colorWheelAt != null -> colorWheelAt = null
             activePopoverTool != null -> activePopoverTool = null
             focus -> focus = false
             showPages -> showPages = false
@@ -764,7 +766,14 @@ fun EditorScreen(
             com.pronotes.app.ui.WorkspaceGlow(intensity = 0.94f, paused = false)
         }
     val toolAnchors = remember { mutableStateMapOf<Tool, androidx.compose.ui.geometry.Rect>() }
-    androidx.compose.runtime.CompositionLocalProvider(LocalToolAnchorRegistry provides toolAnchors) {
+    androidx.compose.runtime.CompositionLocalProvider(
+        LocalToolAnchorRegistry provides toolAnchors,
+        LocalQuickColorWheelLauncher provides { anchor ->
+            wheelAt = null
+            activePopoverTool = null
+            colorWheelAt = anchor
+        },
+    ) {
         Column(
             Modifier
                 .fillMaxSize()
@@ -1098,11 +1107,13 @@ fun EditorScreen(
                                         if (vm.readOnly) return
                                         val prof = store.registerPen(deviceName)
                                         when (if (doubleClick) prof.doubleClick else prof.click) {
-                                            PenAction.QUICK_WHEEL -> wheelAt = Offset(x, y)
+                                            PenAction.QUICK_WHEEL -> {
+                                                colorWheelAt = null
+                                                wheelAt = Offset(x, y)
+                                            }
                                             PenAction.NEXT_COLOR -> {
-                                                val res = vm.cycleQuickColor()
-                                                colorCycleHud = Offset(x, y) to res
-                                                colorCycleSeq += 1
+                                                wheelAt = null
+                                                colorWheelAt = Offset(x, y)
                                             }
                                             PenAction.UNDO -> vm.undo()
                                             PenAction.TOGGLE_ERASER -> vm.tool = if (vm.tool == Tool.ERASER) Tool.PEN else Tool.ERASER
@@ -2109,6 +2120,25 @@ fun EditorScreen(
                             onDismiss = { wheelAt = null },
                         )
                     }
+                    // Radial Circle Colour Wheel (stylus button or toolbar quick colour-wheel trigger)
+                    var mountedColorWheelAt by remember { mutableStateOf<Offset?>(null) }
+                    LaunchedEffect(colorWheelAt) {
+                        if (colorWheelAt != null) {
+                            mountedColorWheelAt = colorWheelAt
+                        } else if (mountedColorWheelAt != null) {
+                            kotlinx.coroutines.delay(if (reduceMotion) 0L else 155L)
+                            mountedColorWheelAt = null
+                        }
+                    }
+                    mountedColorWheelAt?.let { at ->
+                        QuickColorWheelOverlay(
+                            vm = vm,
+                            at = at,
+                            areaSize = areaSize,
+                            visible = colorWheelAt != null,
+                            onDismiss = { colorWheelAt = null },
+                        )
+                    }
                     // Instant floating Ink Colour Cycle HUD near stylus tip when PenAction.NEXT_COLOR fires
                     androidx.compose.animation.AnimatedVisibility(
                         visible = colorCycleHud != null,
@@ -2501,14 +2531,14 @@ private fun EditorFloatingUndoPill(
                     icon = ProIcon.UNDO,
                     label = stringResource(R.string.toolbar_undo),
                     enabled = vm.canUndo,
-                    fgColor = undoFg,
+                    fgColor = Color(0xFFA855F7),
                     onClick = vm::undo,
                 )
                 BarIcon(
                     icon = ProIcon.REDO,
                     label = stringResource(R.string.toolbar_redo),
                     enabled = vm.canRedo,
-                    fgColor = undoFg,
+                    fgColor = Color(0xFFEC4899),
                     onClick = vm::redo,
                 )
             }
@@ -2875,7 +2905,7 @@ private fun EditorPageIndicatorPill(
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 if (current?.bookmarked == true) {
-                    ProIconView(ProIcon.BOOKMARK, Color(0xFFE34948), Modifier.size(13.dp), ink = Color(0xFFE34948))
+                    ProIconView(ProIcon.BOOKMARK, Color(0xFF10B981), Modifier.size(13.dp), ink = Color(0xFF10B981))
                 }
                 Text(
                     text = buildString {

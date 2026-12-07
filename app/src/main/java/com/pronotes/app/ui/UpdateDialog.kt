@@ -7,27 +7,39 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.SystemUpdate
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -37,13 +49,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -61,12 +78,14 @@ private fun formatEtaLabel(sec: Long?): String = when {
     else -> "${sec}s left"
 }
 
-private val UpdateGradBlue = Color(0xFF4285F4)
+private val UpdateGradBlue = Color(0xFF3B82F6)
 private val UpdateGradPurple = Color(0xFF8B5CF6)
 private val UpdateGradPink = Color(0xFFEC4899)
-private val UpdateGradGold = Color(0xFFFBBC05)
+private val UpdateGradOrange = Color(0xFFFF7A18)
+private val UpdateGradGold = Color(0xFFFACC15)
+private val UpdateGradEmerald = Color(0xFF10B981)
 
-/** Modern Studio Update modal with Google multi-gradient header, crisp download telemetry, and bottom geometric loader. */
+/** Large full-screen colorful In-App Update experience with aurora backdrop, bold hero typography, and live circular download telemetry. */
 @Composable
 fun UpdateDialogHost() {
     val context = LocalContext.current
@@ -82,39 +101,103 @@ fun UpdateDialogHost() {
     }
     if (!Updater.showDialog) return
     val rel = Updater.release
+    val darkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+
     if (rel == null) {
         if (Updater.phase != Updater.Phase.FAILED && Updater.phase != Updater.Phase.CHECKING) {
             Updater.showDialog = false
             return
         }
-        AppDialog(
+        Dialog(
             onDismissRequest = { Updater.showDialog = false },
-            title = {
-                Text(
-                    if (Updater.phase == Updater.Phase.CHECKING) "Checking for updates" else "Update check failed",
-                    fontWeight = FontWeight.Bold,
-                )
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Text(
+            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            if (darkTheme) listOf(Color(0xFF0A0D18), Color(0xFF121024), Color(0xFF0B0E17))
+                            else listOf(Color(0xFFF9F7FF), Color(0xFFFFF5FA), Color(0xFFF4F9FF)),
+                        ),
+                    ),
+            ) {
+                SpectralHorizonAuroraBackdrop(Modifier.fillMaxSize(), intensity = 1.45f)
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .padding(28.dp),
+                    verticalArrangement = Arrangement.SpaceBetween,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        IconButton(onClick = { Updater.showDialog = false }) {
+                            Icon(Icons.Rounded.Close, "Close", tint = MaterialTheme.colorScheme.onSurface)
+                        }
+                    }
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(18.dp),
+                        modifier = Modifier.widthIn(max = 440.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(78.dp)
+                                .clip(RoundedCornerShape(26.dp))
+                                .background(Brush.linearGradient(listOf(UpdateGradOrange, UpdateGradPink, UpdateGradPurple))),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                if (Updater.phase == Updater.Phase.CHECKING) Icons.Rounded.AutoAwesome else Icons.Rounded.Refresh,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(38.dp),
+                            )
+                        }
+                        Text(
+                            text = if (Updater.phase == Updater.Phase.CHECKING) "Checking for updates" else "Couldn't check updates",
+                            style = MaterialTheme.typography.headlineMedium.copy(
+                                fontFamily = FontFamily.Serif,
+                                fontWeight = FontWeight.ExtraBold,
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = if (Updater.phase == Updater.Phase.CHECKING) {
+                                "Contacting GitHub Releases for the latest signed ProNotes package."
+                            } else {
+                                Updater.error ?: "Could not reach GitHub Releases. Check your connection and try again."
+                            },
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                         if (Updater.phase == Updater.Phase.CHECKING) {
-                            "Contacting GitHub Releases for the latest signed ProNotes package."
-                        } else {
-                            Updater.error ?: "Could not reach GitHub Releases. Check your internet connection and try again."
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    if (Updater.phase == Updater.Phase.CHECKING) {
-                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                             BottomGeometricInlineStrip(label = "Checking GitHub Releases…")
                         }
                     }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = 420.dp)
+                            .height(54.dp)
+                            .clip(CircleShape)
+                            .background(Brush.horizontalGradient(listOf(UpdateGradOrange, UpdateGradPink, UpdateGradPurple)))
+                            .clickable { Updater.showDialog = false },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            "Close",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color.White,
+                        )
+                    }
                 }
-            },
-            confirmButton = { TextButton(onClick = { Updater.showDialog = false }) { Text("Close") } },
-        )
+            }
+        }
         return
     }
 
@@ -137,233 +220,351 @@ fun UpdateDialogHost() {
     val isInstalling = Updater.phase == Updater.Phase.INSTALLING
     val isReady = !isDownloading && !isPaused && (Updater.phase == Updater.Phase.READY || Updater.hasReadyApk(context, rel.tag))
     val isFailed = Updater.phase == Updater.Phase.FAILED
-    val darkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val smoothProgress by animateFloatAsState(
         targetValue = Updater.progress.coerceIn(0f, 1f),
         animationSpec = spring(dampingRatio = 0.85f, stiffness = 280f),
         label = "updateProg",
     )
+    val scheme = MaterialTheme.colorScheme
 
-    AppDialog(
+    Dialog(
         onDismissRequest = { Updater.showDialog = false },
-        title = {
-            val headerShape = RoundedCornerShape(22.dp)
-            Box(
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        colors = if (darkTheme) {
+                            listOf(Color(0xFF0A0C18), Color(0xFF141126), Color(0xFF0B0E18))
+                        } else {
+                            listOf(Color(0xFFFFF8F2), Color(0xFFFBF4FF), Color(0xFFF3F8FF))
+                        },
+                    ),
+                ),
+        ) {
+            SpectralHorizonAuroraBackdrop(Modifier.fillMaxSize(), intensity = 1.55f)
+
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(headerShape)
-                    .background(
-                        Brush.linearGradient(
-                            colors = if (darkTheme) {
-                                listOf(
-                                    Color(0xFF0E1322),
-                                    Color(0xFF151229),
-                                    Color(0xFF1E101E),
-                                )
-                            } else {
-                                listOf(
-                                    UpdateGradBlue.copy(alpha = 0.12f),
-                                    UpdateGradPurple.copy(alpha = 0.12f),
-                                    UpdateGradPink.copy(alpha = 0.10f),
-                                )
-                            },
-                        ),
-                    )
-                    .border(
-                        1.dp,
-                        Brush.horizontalGradient(
-                            listOf(
-                                UpdateGradBlue.copy(alpha = 0.45f),
-                                UpdateGradPurple.copy(alpha = 0.40f),
-                                UpdateGradPink.copy(alpha = 0.42f),
-                            ),
-                        ),
-                        headerShape,
-                    )
-                    .padding(14.dp),
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 22.dp, vertical = 14.dp),
             ) {
+                // Top dismissal + status row
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Box(
+                    Row(
                         modifier = Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(Brush.linearGradient(listOf(UpdateGradBlue, UpdateGradPurple, UpdateGradPink))),
-                        contentAlignment = Alignment.Center,
+                            .clip(CircleShape)
+                            .background(Brush.horizontalGradient(listOf(UpdateGradOrange.copy(alpha = 0.22f), UpdateGradPink.copy(alpha = 0.22f), UpdateGradPurple.copy(alpha = 0.22f))))
+                            .border(1.2.dp, orangePinkGradientBrush(0.85f), CircleShape)
+                            .padding(horizontal = 14.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Icon(
-                            imageVector = if (isReady) Icons.Outlined.SystemUpdate else Icons.Outlined.Download,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(22.dp),
+                        Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(15.dp), tint = UpdateGradOrange)
+                        Text(
+                            text = when {
+                                isInstalling -> "INSTALLING UPDATE"
+                                isReady -> "READY TO INSTALL"
+                                isPaused -> "DOWNLOAD PAUSED"
+                                isDownloading -> "DOWNLOADING ${(smoothProgress * 100).toInt().coerceIn(0, 100)}%"
+                                else -> "NEW UPDATE AVAILABLE"
+                            },
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = FontFamily.Monospace,
+                                letterSpacing = 1.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                            ),
+                            color = scheme.onSurface,
                         )
                     }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(
-                            text = "ProNotes ${rel.tag}",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        val mb = if (rel.size > 0) " · %.1f MB".format(rel.size / 1048576.0) else ""
-                        Text(
-                            text = "${Updater.currentVersion(context)}  →  ${rel.tag}$mb",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    when {
-                        isInstalling -> AppPill(selected = true, tint = UpdateGradBlue) {
-                            Text("Installing", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                        }
-                        isReady -> AppPill(selected = true, tint = ProButtonPalette.Emerald) {
-                            Text("Ready", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                        }
-                        isPaused -> AppPill(selected = true, tint = ProButtonPalette.VibrantOrange) {
-                            Text("Paused", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                        }
-                        isDownloading -> AppPill(selected = true, tint = UpdateGradPurple) {
-                            Text("${(smoothProgress * 100).toInt().coerceIn(0, 100)}%", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                    Surface(
+                        onClick = { Updater.showDialog = false },
+                        shape = CircleShape,
+                        color = scheme.surface.copy(alpha = if (darkTheme) 0.72f else 0.90f),
+                        border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.5f)),
+                    ) {
+                        Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.Close, "Close update screen", tint = scheme.onSurface, modifier = Modifier.size(20.dp))
                         }
                     }
                 }
-            }
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (isDownloading || isPaused) {
-                    val cardShape = RoundedCornerShape(18.dp)
-                    Column(
+
+                Spacer(Modifier.height(16.dp))
+
+                // Scrollable main colorful hero + changelog area
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    // Big expressive colorful Hero Banner
+                    val heroShape = RoundedCornerShape(30.dp)
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(cardShape)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .clip(heroShape)
+                            .background(
+                                Brush.linearGradient(
+                                    colors = if (darkTheme) {
+                                        listOf(Color(0xFF1C1333), Color(0xFF28132B), Color(0xFF112136))
+                                    } else {
+                                        listOf(Color(0xFFFFEFE6), Color(0xFFFCE8F6), Color(0xFFE8F1FF))
+                                    },
+                                ),
+                            )
                             .border(
-                                1.dp,
-                                if (darkTheme) Color.Black else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-                                cardShape,
+                                width = 1.6.dp,
+                                brush = Brush.linearGradient(listOf(UpdateGradOrange, UpdateGradPink, UpdateGradPurple, UpdateGradBlue)),
+                                shape = heroShape,
                             )
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                            .padding(22.dp),
                     ) {
-                        val doneMb = "%.1f".format(Updater.downloadedBytes / 1048576.0)
-                        val totalMb = if (Updater.totalBytes > 0L) " / %.1f MB".format(Updater.totalBytes / 1048576.0) else " MB"
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                if (isDownloading) "Downloading package" else "Download paused",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Text(
-                                "$doneMb$totalMb",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        // Custom multi-gradient progress bar
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(8.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)),
+                        StudioPrismDotMatrix(
+                            color = (if (darkTheme) Color.White else UpdateGradPink).copy(alpha = 0.08f),
+                            modifier = Modifier.matchParentSize(),
+                            spacingDp = 12f,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .fillMaxWidth(smoothProgress.coerceIn(0.02f, 1f))
-                                    .height(8.dp)
-                                    .clip(CircleShape)
+                                    .size(66.dp)
+                                    .shadow(12.dp, RoundedCornerShape(22.dp), ambientColor = UpdateGradPink, spotColor = UpdateGradOrange)
+                                    .clip(RoundedCornerShape(22.dp))
                                     .background(
-                                        Brush.horizontalGradient(
-                                            listOf(UpdateGradBlue, UpdateGradPurple, UpdateGradPink, UpdateGradGold),
+                                        Brush.linearGradient(listOf(UpdateGradOrange, UpdateGradPink, UpdateGradPurple, UpdateGradBlue)),
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = if (isReady) Icons.Rounded.SystemUpdate else Icons.Rounded.Download,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(34.dp),
+                                )
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = "ProNotes ${rel.tag}",
+                                    style = MaterialTheme.typography.headlineLarge.copy(
+                                        fontFamily = FontFamily.Serif,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        brush = Brush.horizontalGradient(
+                                            if (darkTheme) listOf(Color(0xFFFFC194), Color(0xFFF9A8D4), Color(0xFFC4B5FD), Color(0xFF93C5FD))
+                                            else listOf(UpdateGradOrange, UpdateGradPink, UpdateGradPurple, UpdateGradBlue),
                                         ),
                                     ),
-                            )
+                                )
+                                val mb = if (rel.size > 0) " · %.1f MB".format(rel.size / 1048576.0) else ""
+                                Text(
+                                    text = "${Updater.currentVersion(context)}  →  ${rel.tag}$mb",
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Bold,
+                                    ),
+                                    color = scheme.onSurface.copy(alpha = 0.82f),
+                                )
+                            }
                         }
-                        val sp = formatSpeed(Updater.speedBytesPerSec)
-                        val eta = formatEtaLabel(Updater.etaSeconds)
-                        if (sp.isNotEmpty() || eta.isNotEmpty()) {
+                    }
+
+                    // Live Circular Download Telemetry Card
+                    if (isDownloading || isPaused || isInstalling) {
+                        val cardShape = RoundedCornerShape(26.dp)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(cardShape)
+                                .background(scheme.surface.copy(alpha = if (darkTheme) 0.90f else 0.96f))
+                                .border(1.4.dp, StudioPrism.energyBorderBrush(darkTheme, 0.72f), cardShape)
+                                .padding(18.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        ) {
+                            CircularReadingProgressRing(
+                                progress = if (isInstalling) 1f else smoothProgress,
+                                color = if (isPaused) UpdateGradOrange else UpdateGradPink,
+                                size = 62.dp,
+                                strokeWidth = 5.5.dp,
+                                labelColor = scheme.onSurface,
+                            )
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = when {
+                                        isInstalling -> "Installing ProNotes ${rel.tag}…"
+                                        isDownloading -> "Downloading update package"
+                                        else -> "Download paused"
+                                    },
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = scheme.onSurface,
+                                )
+                                val doneMb = "%.1f".format(Updater.downloadedBytes / 1048576.0)
+                                val totalMb = if (Updater.totalBytes > 0L) " / %.1f MB".format(Updater.totalBytes / 1048576.0) else " MB"
+                                val sp = formatSpeed(Updater.speedBytesPerSec)
+                                val eta = formatEtaLabel(Updater.etaSeconds)
+                                val meta = listOf("$doneMb$totalMb", sp, eta).filter { it.isNotEmpty() }.joinToString(" · ")
+                                Text(
+                                    text = meta,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Bold,
+                                    ),
+                                    color = UpdateGradBlue,
+                                )
+                            }
+                        }
+                    }
+
+                    Updater.error?.takeIf { it.isNotBlank() }?.let { errMsg ->
+                        AppCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            containerColor = (if (isReady) ProButtonPalette.VibrantOrange else ProButtonPalette.CoralRose).copy(alpha = 0.14f),
+                        ) {
                             Text(
-                                listOf(sp, eta).filter { it.isNotEmpty() }.joinToString(" · "),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = UpdateGradBlue,
-                                fontWeight = FontWeight.Medium,
+                                errMsg,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isReady) scheme.onSurface else ProButtonPalette.CoralRose,
                             )
                         }
                     }
-                }
 
-                Updater.error?.takeIf { it.isNotBlank() }?.let { errMsg ->
-                    AppCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        containerColor = (if (isReady) ProButtonPalette.VibrantOrange else ProButtonPalette.CoralRose).copy(alpha = 0.12f),
-                    ) {
-                        Text(
-                            errMsg,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (isReady) MaterialTheme.colorScheme.onSurface else ProButtonPalette.CoralRose,
-                        )
-                    }
-                }
+                    Text(
+                        text = "What's new in this release",
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontFamily = FontFamily.Serif,
+                            fontWeight = FontWeight.ExtraBold,
+                        ),
+                        color = scheme.onSurface,
+                    )
 
-                Column(
-                    Modifier
-                        .heightIn(max = 270.dp)
-                        .verticalScroll(rememberScrollState()),
-                ) {
                     val notes = rel.notes.ifBlank { "Improvements, performance upgrades, and fixes." }
                     ChangelogContent(notes)
+                    Spacer(Modifier.height(10.dp))
                 }
 
-                if (isDownloading || isInstalling) {
-                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        BottomGeometricInlineStrip(
-                            label = if (isInstalling) "Installing update…" else "Streaming signed APK…",
-                        )
+                Spacer(Modifier.height(12.dp))
+
+                // Bold Full-Width Bottom Action Bar
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    val primaryBrush = when {
+                        isReady -> Brush.horizontalGradient(listOf(UpdateGradEmerald, Color(0xFF06B6D4), UpdateGradBlue))
+                        isDownloading -> Brush.horizontalGradient(listOf(UpdateGradBlue, UpdateGradPurple))
+                        else -> Brush.horizontalGradient(listOf(UpdateGradOrange, UpdateGradPink, UpdateGradPurple))
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (isDownloading) {
+                            Surface(
+                                onClick = { Updater.pauseDownload(context) },
+                                shape = CircleShape,
+                                color = scheme.surfaceContainerHigh,
+                                border = BorderStroke(1.2.dp, UpdateGradOrange.copy(alpha = 0.55f)),
+                                modifier = Modifier.height(54.dp).weight(0.42f),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center,
+                                ) {
+                                    Icon(Icons.Rounded.Pause, null, Modifier.size(20.dp), tint = UpdateGradOrange)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Pause", fontWeight = FontWeight.ExtraBold, color = scheme.onSurface)
+                                }
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .height(54.dp)
+                                .weight(1f)
+                                .shadow(12.dp, CircleShape, ambientColor = UpdateGradPink, spotColor = UpdateGradOrange)
+                                .clip(CircleShape)
+                                .background(primaryBrush)
+                                .clickable(enabled = !isInstalling) {
+                                    when {
+                                        isDownloading -> Updater.showDialog = false
+                                        isReady -> Updater.install(context)
+                                        else -> startOrResume()
+                                    }
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    imageVector = when {
+                                        isReady -> Icons.Rounded.SystemUpdate
+                                        isPaused -> Icons.Rounded.PlayArrow
+                                        else -> Icons.Rounded.Download
+                                    },
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                                Text(
+                                    text = when {
+                                        isDownloading -> "Continue in Background"
+                                        isInstalling -> "Installing…"
+                                        isReady -> "Install Update Now"
+                                        isPaused -> "Resume Download"
+                                        else -> "Download Update"
+                                    },
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color.White,
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (isDownloading || isPaused) {
+                            TextButton(onClick = { Updater.cancelDownload(context) }) {
+                                Text("Cancel download", fontWeight = FontWeight.Bold, color = ProButtonPalette.CoralRose)
+                            }
+                        } else {
+                            if (isFailed && !isReady) {
+                                TextButton(onClick = { Updater.startDownload(context, forceRedownload = true) }) {
+                                    Text("Retry download", fontWeight = FontWeight.Bold, color = UpdateGradOrange)
+                                }
+                            }
+                            TextButton(onClick = { Updater.showDialog = false }) {
+                                Text("Maybe later", fontWeight = FontWeight.Bold, color = scheme.onSurfaceVariant)
+                            }
+                        }
                     }
                 }
             }
-        },
-        confirmButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                when {
-                    isDownloading -> {
-                        AppActionButton(onClick = { Updater.pauseDownload(context) }, outlined = true) { Text("Pause") }
-                        AppActionButton(onClick = { Updater.showDialog = false }) { Text("Background") }
-                    }
-                    isInstalling -> {
-                        AppActionButton(onClick = { Updater.install(context) }, enabled = false) {
-                            Text("Installing…")
-                        }
-                    }
-                    isReady -> {
-                        AppActionButton(onClick = { Updater.install(context) }) {
-                            Text("Install Now")
-                        }
-                    }
-                    else -> {
-                        AppActionButton(onClick = { startOrResume() }) {
-                            Text(if (isPaused) "Resume" else "Download Update")
-                        }
-                    }
-                }
-            }
-        },
-        dismissButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (isDownloading || isPaused) {
-                    TextButton(onClick = { Updater.cancelDownload(context) }) { Text("Cancel") }
-                } else {
-                    if (isFailed && !isReady) {
-                        TextButton(onClick = { Updater.startDownload(context, forceRedownload = true) }) { Text("Retry") }
-                    }
-                    TextButton(onClick = { Updater.showDialog = false }) { Text("Later") }
-                }
-            }
-        },
-    )
+        }
+    }
 }
 
 private data class ChangelogBullet(val title: String?, val body: String)
@@ -444,7 +645,7 @@ private fun categoryAccent(heading: String): Color {
         "read" in h || "audio" in h || "voice" in h -> ProButtonPalette.Emerald
         "interface" in h || "visual" in h || "design" in h || "ui" in h -> Color(0xFFA78BFA)
         "fix" in h || "bug" in h || "security" in h || "sync" in h -> ProButtonPalette.VibrantOrange
-        else -> ProButtonPalette.ElectricBlue
+        else -> UpdateGradPink
     }
 }
 
@@ -459,6 +660,7 @@ fun ChangelogContent(text: String) {
         Text(
             text.trim().ifEmpty { "Improvements, performance upgrades, and fixes." },
             style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
             color = scheme.onSurfaceVariant,
         )
         return
@@ -476,13 +678,14 @@ fun ChangelogContent(text: String) {
                             Text(
                                 rel.version,
                                 style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.ExtraBold,
                             )
                         }
                         if (!rel.date.isNullOrBlank()) {
                             Text(
                                 rel.date,
                                 style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
                                 color = scheme.onSurfaceVariant,
                             )
                         }
@@ -492,7 +695,7 @@ fun ChangelogContent(text: String) {
                     val accent = categoryAccent(section.heading)
                     AppCard(
                         modifier = Modifier.fillMaxWidth(),
-                        containerColor = scheme.surfaceContainerHigh.copy(alpha = 0.65f),
+                        containerColor = scheme.surfaceContainerHigh.copy(alpha = 0.72f),
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(
@@ -504,14 +707,14 @@ fun ChangelogContent(text: String) {
                                     shape = CircleShape,
                                     modifier = Modifier
                                         .padding(vertical = 0.5.dp)
-                                        .height(13.dp),
+                                        .height(14.dp),
                                 ) {
                                     Spacer(Modifier.padding(horizontal = 2.dp))
                                 }
                                 Text(
                                     section.heading,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.ExtraBold,
                                     color = accent,
                                 )
                             }
@@ -524,18 +727,18 @@ fun ChangelogContent(text: String) {
                                     Text(
                                         "•",
                                         style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Bold,
+                                        fontWeight = FontWeight.ExtraBold,
                                         color = accent,
                                     )
                                     Column(
                                         modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(1.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
                                     ) {
                                         if (!item.title.isNullOrBlank() && item.title != item.body) {
                                             Text(
                                                 item.title,
                                                 style = MaterialTheme.typography.labelLarge,
-                                                fontWeight = FontWeight.SemiBold,
+                                                fontWeight = FontWeight.Bold,
                                                 color = scheme.onSurface,
                                             )
                                             Text(
@@ -547,6 +750,7 @@ fun ChangelogContent(text: String) {
                                             Text(
                                                 item.body,
                                                 style = MaterialTheme.typography.bodySmall,
+                                                fontWeight = FontWeight.Medium,
                                                 color = scheme.onSurface,
                                             )
                                         }

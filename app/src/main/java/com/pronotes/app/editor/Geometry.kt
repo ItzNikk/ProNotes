@@ -349,21 +349,29 @@ object ShapeRecognizer {
      * Recognizes a hand-drawn stroke and returns one or more crisp strokes (e.g. two strokes for a
      * single-stroke hand-drawn arrow: shaft + arrowhead).
      */
-    fun recognizeMulti(raw: List<Pt>, forceNearest: Boolean = false): List<List<Pt>>? {
+    fun recognizeMulti(rawInput: List<Pt>, forceNearest: Boolean = false): List<List<Pt>>? {
+        if (rawInput.size < 4) return null
+        val bxRaw = box(rawInput)
+        val diagRaw = bxRaw.diag.coerceAtLeast(1f)
+        if (forceNearest && diagRaw < 14f) return null
+
+        // Strip stationary stylus hold-dwell tremor points at the stroke end & gently smooth micro-jitter
+        val cleaned = trimHoldDwellTail(rawInput, diagRaw)
+        val raw = smoothPreserveEnds(cleaned)
         if (raw.size < 4) return null
         val len = pathLength(raw)
         if (len < 20f) return null
         val bx0 = box(raw)
         val diag0 = bx0.diag.coerceAtLeast(1f)
-        if (forceNearest && diag0 < 14f) return null
 
         val start = raw.first()
         val end = raw.last()
         val endDist = dist(start, end)
         val straightRatio = endDist / len
 
-        // 1. Straight line (with automatic horizontal/vertical snapping within 6°).
-        if (straightRatio > 0.88f) {
+        // 1. Straight line (with 90th-percentile perpendicular deviation check + 8° axis snapping).
+        val p90LineDev = percentileLineDeviation(raw, start, end, 0.90f)
+        if (straightRatio > 0.90f || (straightRatio > 0.84f && p90LineDev < max(diag0 * 0.048f, 10f))) {
             return listOf(densify(listOf(start, snapAxisEnd(start, end))))
         }
 
@@ -467,21 +475,24 @@ object ShapeRecognizer {
             } else null
         } else null
 
+        // Sharp-corner peak counter using multi-step chord tangents (0-1 for smooth ovals/circles, 3 for triangles, 4 for rects/diamonds)
+        val sharpCornerCount = countSharpCorners(sample)
+        val orientedEllipseOutline = fitOrientedEllipse(sample, diag)
+        val orientedEllipseErr = if (orientedEllipseOutline != null) meanCurveDist(sample, orientedEllipseOutline, diag) else Float.MAX_VALUE
+
         // Score every candidate cleanly (lower is better).
-        // Add mild structural priors so:
-        // - Circles never lose to squares when corners are empty (coverage < 3)
-        // - Squares/rectangles with 4 visited corners & lower fit error beat circles reliably
-        // - Triangles with circularity < 0.70 and sharp 3-corner fit beat squares & circles
-        // - Axis-aligned squares/rects are preferred over slightly tilted OBBs unless tilted strongly
+        // Combine geometric fit error with corner coverage, circularity, and sharp-corner peak counts.
         data class Candidate(val score: Float, val rawErr: Float, val build: () -> List<Pt>)
 
-        val candidates = ArrayList<Candidate>(6)
+        val candidates = ArrayList<Candidate>(7)
 
-        // Circle / Ellipse score
+        // Circle / Axis-Aligned Ellipse score
         val circleBonus = when {
-            circularity >= 0.85f && rectCornerCoverage <= 2 -> -0.014f
-            circularity >= 0.80f && rectCornerCoverage <= 2 -> -0.008f
-            rectCornerCoverage >= 4 && circularity < 0.83f -> +0.015f
+            sharpCornerCount <= 1 && circularity >= 0.78f -> -0.018f
+            circularity >= 0.85f && rectCornerCoverage <= 2 -> -0.015f
+            circularity >= 0.80f && rectCornerCoverage <= 2 -> -0.009f
+            sharpCornerCount >= 3 && rectCornerCoverage >= 4 && circularity < 0.84f -> +0.018f
+            rectCornerCoverage >= 4 && circularity < 0.82f -> +0.015f
             else -> 0f
         }
         candidates += Candidate(
@@ -490,11 +501,22 @@ object ShapeRecognizer {
             build = { ellipseOutline },
         )
 
+        // Tilted / Oriented Ellipse score (for diagonal ovals)
+        if (orientedEllipseOutline != null && orientedEllipseErr < ellipseErr * 0.86f) {
+            val tiltOvalBonus = if (sharpCornerCount <= 1) -0.014f else +0.006f
+            candidates += Candidate(
+                score = orientedEllipseErr + tiltOvalBonus,
+                rawErr = orientedEllipseErr,
+                build = { orientedEllipseOutline },
+            )
+        }
+
         // Axis-aligned Square / Rectangle score
         val rectPenalty = when {
+            rectCornerCoverage == 4 && sharpCornerCount in 3..5 -> -0.011f
             rectCornerCoverage == 4 -> -0.006f
-            rectCornerCoverage == 3 -> +0.008f
-            else -> +0.045f // Empty corners => definitely not an axis-aligned rectangle!
+            rectCornerCoverage == 3 -> +0.009f
+            else -> +0.048f // Empty corners => definitely not an axis-aligned rectangle!
         }
         candidates += Candidate(
             score = rectErr + rectPenalty,
@@ -504,9 +526,10 @@ object ShapeRecognizer {
 
         // Diamond score (require all 4 vertices visited & clearly better than circle)
         val diamondPenalty = when {
-            diamondCoverage == 4 -> +0.005f
-            diamondCoverage == 3 -> +0.022f
-            else -> +0.060f
+            diamondCoverage == 4 && sharpCornerCount in 3..5 -> +0.002f
+            diamondCoverage == 4 -> +0.006f
+            diamondCoverage == 3 -> +0.024f
+            else -> +0.062f
         }
         candidates += Candidate(
             score = diamondErr + diamondPenalty,
@@ -516,7 +539,7 @@ object ShapeRecognizer {
 
         // Rotated Rectangle score (only win if clearly better than axis-aligned rect & diamond)
         if (obbPoly != null && obbCoverage >= 3) {
-            val obbPenalty = if (obbCoverage == 4) +0.012f else +0.030f
+            val obbPenalty = if (obbCoverage == 4 && sharpCornerCount in 3..5) +0.008f else if (obbCoverage == 4) +0.012f else +0.030f
             candidates += Candidate(
                 score = obbErr + obbPenalty,
                 rawErr = obbErr,
@@ -526,7 +549,11 @@ object ShapeRecognizer {
 
         // Triangle score
         if (triPoly != null && triCoverage == 3) {
-            val triBias = if (circularity < 0.72f) -0.004f else +0.025f
+            val triBias = when {
+                sharpCornerCount in 2..3 && circularity < 0.74f -> -0.010f
+                circularity < 0.72f -> -0.005f
+                else -> +0.025f
+            }
             candidates += Candidate(
                 score = triErr + triBias,
                 rawErr = triErr,
@@ -610,6 +637,130 @@ object ShapeRecognizer {
 
     fun recognize(raw: List<Pt>, forceNearest: Boolean = false): List<Pt>? =
         recognizeMulti(raw, forceNearest)?.firstOrNull()
+
+    /** Trims clustered stationary stylus-hold dwell jitter at the stroke tail so Hold-to-Snap sees clean geometry. */
+    private fun trimHoldDwellTail(raw: List<Pt>, diag: Float): List<Pt> {
+        if (raw.size < 8) return raw
+        val dwellRadius = max(diag * 0.022f, 4.5f)
+        val tail = raw.last()
+        var cut = raw.lastIndex
+        var sumX = tail.first
+        var sumY = tail.second
+        var count = 1
+        while (cut > 3 && dist(raw[cut - 1], tail) <= dwellRadius) {
+            cut--
+            sumX += raw[cut].first
+            sumY += raw[cut].second
+            count++
+        }
+        if (count <= 2) return raw
+        val out = ArrayList<Pt>(cut + 2)
+        for (i in 0 until cut) out += raw[i]
+        out += (sumX / count) to (sumY / count)
+        return out
+    }
+
+    /** Light 3-point binomial smoothing preserving exact endpoints so stylus tremor doesn't distort turns. */
+    private fun smoothPreserveEnds(pts: List<Pt>): List<Pt> {
+        if (pts.size < 5) return pts
+        val out = ArrayList<Pt>(pts.size)
+        out += pts.first()
+        for (i in 1 until pts.lastIndex) {
+            val p = pts[i - 1]
+            val c = pts[i]
+            val n = pts[i + 1]
+            out += (p.first * 0.25f + c.first * 0.5f + n.first * 0.25f) to (p.second * 0.25f + c.second * 0.5f + n.second * 0.25f)
+        }
+        out += pts.last()
+        return out
+    }
+
+    /** Computes the [percentile] perpendicular distance of stroke points from the chord [a]->[b]. */
+    private fun percentileLineDeviation(pts: List<Pt>, a: Pt, b: Pt, percentile: Float): Float {
+        if (pts.size < 3) return 0f
+        val dists = FloatArray(pts.size) { segDist(pts[it], a, b) }
+        dists.sort()
+        val idx = ((dists.size - 1) * percentile.coerceIn(0f, 1f)).toInt()
+        return dists[idx]
+    }
+
+    /** Counts distinct sharp corner peaks along a uniformly resampled closed loop using multi-step chord tangents. */
+    private fun countSharpCorners(sample: List<Pt>): Int {
+        val n = sample.size
+        if (n < 24) return 0
+        val step = (n / 18).coerceIn(3, 6)
+        val angles = DoubleArray(n) { i ->
+            val prev = sample[(i - step + n) % n]
+            val cur = sample[i]
+            val next = sample[(i + step) % n]
+            turnAngle(prev, cur, next)
+        }
+        val minSep = (n / 10).coerceAtLeast(6)
+        val peaks = ArrayList<Int>()
+        for (i in 0 until n) {
+            val a = angles[i]
+            if (a < 44.0) continue
+            var isLocalMax = true
+            for (d in -3..3) {
+                if (d != 0 && angles[(i + d + n) % n] > a) {
+                    isLocalMax = false
+                    break
+                }
+            }
+            if (isLocalMax) {
+                val tooClose = peaks.any { p ->
+                    val diff = abs(p - i)
+                    min(diff, n - diff) < minSep
+                }
+                if (!tooClose) peaks += i
+            }
+        }
+        return peaks.size
+    }
+
+    /** PCA-aligned oriented ellipse for clearly tilted ovals (>16° from axes). */
+    private fun fitOrientedEllipse(pts: List<Pt>, diag: Float): List<Pt>? {
+        if (pts.size < 16) return null
+        var mx = 0.0; var my = 0.0
+        for ((x, y) in pts) { mx += x; my += y }
+        mx /= pts.size; my /= pts.size
+        var sxx = 0.0; var syy = 0.0; var sxy = 0.0
+        for ((x, y) in pts) {
+            val dx = x - mx; val dy = y - my
+            sxx += dx * dx; syy += dy * dy; sxy += dx * dy
+        }
+        val theta = 0.5 * atan2(2.0 * sxy, sxx - syy)
+        val degMod = ((Math.toDegrees(theta) % 90.0) + 90.0) % 90.0
+        if (degMod < 16.0 || degMod > 74.0) return null
+        val ux = cos(theta).toFloat(); val uy = sin(theta).toFloat()
+        val vx = -uy; val vy = ux
+        var minU = Float.MAX_VALUE; var maxU = -Float.MAX_VALUE
+        var minV = Float.MAX_VALUE; var maxV = -Float.MAX_VALUE
+        for ((x, y) in pts) {
+            val dx = x - mx.toFloat(); val dy = y - my.toFloat()
+            val u = dx * ux + dy * uy
+            val v = dx * vx + dy * vy
+            if (u < minU) minU = u; if (u > maxU) maxU = u
+            if (v < minV) minV = v; if (v > maxV) maxV = v
+        }
+        val rx = (maxU - minU) * 0.5f
+        val ry = (maxV - minV) * 0.5f
+        if (rx < diag * 0.12f || ry < diag * 0.12f) return null
+        // Must have a real aspect difference so circles stay circles
+        val ratio = max(rx, ry) / min(rx, ry).coerceAtLeast(1f)
+        if (ratio < 1.24f) return null
+        val cu = (minU + maxU) * 0.5f
+        val cv = (minV + maxV) * 0.5f
+        val cx = mx.toFloat() + cu * ux + cv * vx
+        val cy = my.toFloat() + cu * uy + cv * vy
+        val n = 72
+        return List(n + 1) { i ->
+            val a = 2.0 * Math.PI * i / n
+            val lu = (rx * cos(a)).toFloat()
+            val lv = (ry * sin(a)).toFloat()
+            (cx + lu * ux + lv * vx) to (cy + lu * uy + lv * vy)
+        }
+    }
 
     /** Trims small overshoot tail at the end of a hand-drawn closed loop so it doesn't skew bounds or corners. */
     private fun trimLoopOvershoot(raw: List<Pt>, diag: Float): List<Pt> {
@@ -758,10 +909,9 @@ object ShapeRecognizer {
         )
     }
 
-    /** Finds the best-fitting 3 vertices of a closed loop (maximum-area inscribed triangle). */
+    /** Finds the best-fitting 3 vertices of a closed loop via 2-pass maximum-area coordinate ascent. */
     private fun fitBestTriangle(pts: List<Pt>): List<Pt>? {
         if (pts.size < 6) return null
-        // Vertex A: point farthest from centroid
         var cx = 0f; var cy = 0f
         for ((x, y) in pts) { cx += x; cy += y }
         cx /= pts.size; cy /= pts.size
@@ -771,33 +921,41 @@ object ShapeRecognizer {
             val d = hypot(pts[i].first - cx, pts[i].second - cy)
             if (d > bestD) { bestD = d; idxA = i }
         }
-        val a = pts[idxA]
-        // Vertex B: point farthest from A
+        var a = pts[idxA]
         var idxB = idxA
         bestD = -1f
         for (i in pts.indices) {
             val d = dist(a, pts[i])
             if (d > bestD) { bestD = d; idxB = i }
         }
-        val b = pts[idxB]
-        // Vertex C: point maximizing triangle area (distance to line AB)
+        var b = pts[idxB]
         var idxC = idxA
         var bestArea = -1f
         for (i in pts.indices) {
             val ar = abs(orient2d(a, b, pts[i]))
             if (ar > bestArea) { bestArea = ar; idxC = i }
         }
-        val c = pts[idxC]
-        // Refine A once maximizing area against BC so all 3 vertices sit right on the true triangle tips
-        var idxA2 = idxA
-        var bestArea2 = -1f
-        for (i in pts.indices) {
-            val ar = abs(orient2d(b, c, pts[i]))
-            if (ar > bestArea2) { bestArea2 = ar; idxA2 = i }
+        var c = pts[idxC]
+        // 2-pass coordinate ascent maximizing triangle area over A, B, and C so mid-edge starts converge cleanly
+        repeat(2) {
+            var bestA = -1f
+            for (p in pts) {
+                val ar = abs(orient2d(b, c, p))
+                if (ar > bestA) { bestA = ar; a = p }
+            }
+            var bestB = -1f
+            for (p in pts) {
+                val ar = abs(orient2d(a, c, p))
+                if (ar > bestB) { bestB = ar; b = p }
+            }
+            var bestC = -1f
+            for (p in pts) {
+                val ar = abs(orient2d(a, b, p))
+                if (ar > bestC) { bestC = ar; c = p }
+            }
         }
-        val a2 = pts[idxA2]
-        if (dist(a2, b) < 12f || dist(b, c) < 12f || dist(c, a2) < 12f) return null
-        return listOf(a2, b, c)
+        if (dist(a, b) < 12f || dist(b, c) < 12f || dist(c, a) < 12f) return null
+        return listOf(a, b, c)
     }
 
     /** Gently levels a nearly horizontal triangle base (within 9°) so hand-drawn triangles sit neat and flat. */
@@ -821,14 +979,14 @@ object ShapeRecognizer {
         return out
     }
 
-    /** Snaps nearly horizontal or vertical lines (within 6°) to dead-level / dead-plumb. */
+    /** Snaps nearly horizontal or vertical lines (within 8°) to dead-level / dead-plumb. */
     private fun snapAxisEnd(a: Pt, b: Pt): Pt {
         val dx = b.first - a.first
         val dy = b.second - a.second
         val angDeg = abs(Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())))
         return when {
-            angDeg < 6.0 || angDeg > 174.0 -> b.first to a.second
-            abs(angDeg - 90.0) < 6.0 -> a.first to b.second
+            angDeg < 8.0 || angDeg > 172.0 -> b.first to a.second
+            abs(angDeg - 90.0) < 8.0 -> a.first to b.second
             else -> b
         }
     }
@@ -970,12 +1128,72 @@ object ShapeRecognizer {
 
 private fun densify(corners: List<Pt>, step: Float = 6f): List<Pt> = densifyPublic(corners, step)
 
-/** True when a stroke is nearly straight: every point within [tolerance] of the chord. */
+/** True when a stroke is nearly straight: tolerant of 1-2 digitizer outliers while rejecting curves and loops. */
 fun isNearlyStraight(pts: List<Pt>, tolerance: Float): Boolean {
     if (pts.size < 2) return false
     val a = pts.first(); val b = pts.last()
-    if (dist(a, b) < 20f) return false
-    return pts.all { segDist(it, a, b) <= tolerance }
+    val chord = dist(a, b)
+    if (chord < 14f) return false
+    val len = pathLength(pts).coerceAtLeast(1f)
+    if (chord / len < 0.88f) return false
+    val dists = pts.map { segDist(it, a, b) }.sorted()
+    val p92 = dists[((dists.size - 1) * 0.92f).toInt().coerceIn(0, dists.lastIndex)]
+    return p92 <= tolerance
+}
+
+/**
+ * Evaluates a highlighter stroke for AUTO or STRAIGHT mode.
+ * - Trims tiny landing/lift-off hook jitter before fitting so wrist flicks don't skew the line.
+ * - Keeps intentional curves, loops, brackets, and L-shapes freehand in AUTO mode.
+ * - Uses the median Y / X across the stroke body (not just start/end average) and snaps within ~12.4 deg to level axes.
+ */
+fun straightenHighlighterLine(
+    pts: List<Pt>,
+    forceStraight: Boolean,
+    brushSize: Float = 24f,
+    config: GestureConfig = GestureConfig(),
+): Pair<Pt, Pt>? {
+    if (pts.size < 2) return null
+    val trim = if (pts.size >= 12) (pts.size / 18).coerceIn(1, 3) else 0
+    val core = if (trim > 0 && pts.size - trim * 2 >= 4) pts.subList(trim, pts.size - trim) else pts
+    val a = core.first()
+    val b = core.last()
+    val chord = dist(a, b)
+    if (chord < 12f) return null
+
+    if (!forceStraight) {
+        if (isClosedLoop(pts, config)) return null
+        val len = pathLength(core).coerceAtLeast(1f)
+        val straightness = chord / len
+        if (straightness < 0.88f) return null
+        val dists = core.map { segDist(it, a, b) }.sorted()
+        val p92 = dists[((dists.size - 1) * 0.92f).toInt().coerceIn(0, dists.lastIndex)]
+        val maxDev = max(max(13f, brushSize * 0.56f), min(30f, chord * 0.085f))
+        if (p92 > maxDev) return null
+    }
+
+    val dx = b.first - a.first
+    val dy = b.second - a.second
+    // Preserve full horizontal/vertical span of original stroke while centering on trimmed median axis.
+    val rawFirst = pts.first()
+    val rawLast = pts.last()
+    return when {
+        abs(dx) > 12f && abs(dy) <= abs(dx) * 0.22f -> {
+            val ys = core.map { it.second }.sorted()
+            val medY = ys[ys.size / 2]
+            val x0 = if (abs(rawFirst.first - a.first) <= brushSize * 1.1f) rawFirst.first else a.first
+            val x1 = if (abs(rawLast.first - b.first) <= brushSize * 1.1f) rawLast.first else b.first
+            (x0 to medY) to (x1 to medY)
+        }
+        abs(dy) > 12f && abs(dx) <= abs(dy) * 0.22f -> {
+            val xs = core.map { it.first }.sorted()
+            val medX = xs[xs.size / 2]
+            val y0 = if (abs(rawFirst.second - a.second) <= brushSize * 1.1f) rawFirst.second else a.second
+            val y1 = if (abs(rawLast.second - b.second) <= brushSize * 1.1f) rawLast.second else b.second
+            (medX to y0) to (medX to y1)
+        }
+        else -> a to b
+    }
 }
 
 private data class ScribbleThresholds(

@@ -562,7 +562,10 @@ fun WorkspaceBackdropWallpaper(
     }.collectAsStateWithLifecycle(initialValue = remember(store) { store.settings.value.let { it.workspaceBgImage to it.workspaceBgOpacity } })
     val path = bgSpec.first
     val opacity = bgSpec.second.coerceIn(0.1f, 0.85f)
-    if (path.isBlank()) return
+    if (path.isBlank()) {
+        SpectralHorizonAuroraBackdrop(modifier = modifier)
+        return
+    }
     val isVideo = remember(path) {
         val lower = path.lowercase()
         lower.endsWith(".mp4") || lower.endsWith(".webm") || lower.endsWith(".mkv") || lower.endsWith(".mov")

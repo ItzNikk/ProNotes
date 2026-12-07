@@ -85,6 +85,8 @@ import dev.chrisbanes.haze.materials.HazeMaterials
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.Bookmark
 import androidx.compose.material.icons.outlined.BookmarkBorder
@@ -107,6 +109,20 @@ import androidx.compose.material.icons.outlined.ViewColumn
 import androidx.compose.material.icons.outlined.VolumeOff
 import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.WbTwilight
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.TextFields
+import androidx.compose.material.icons.rounded.UploadFile
+import androidx.compose.material.icons.rounded.ViewColumn
+import androidx.compose.material.icons.rounded.WbTwilight
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -114,6 +130,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -420,10 +437,15 @@ fun BookReaderHubScreen(
                     value = query,
                     onValueChange = { query = it },
                     singleLine = true,
-                    placeholder = { com.pronotes.app.ui.AnimatedGradientSearchPlaceholder("Search your reading shelf…") },
+                    placeholder = { com.pronotes.app.ui.AnimatedGradientSearchPlaceholder("Search your reading studio…") },
                     leadingIcon = {
                         if (studioPrismHub) {
-                            com.pronotes.app.ui.WorkspaceIcon(ProIcon.SEARCH, com.pronotes.app.ui.StudioPrism.berry(dark), Modifier.size(20.dp))
+                            Icon(
+                                Icons.Rounded.Search,
+                                contentDescription = null,
+                                tint = com.pronotes.app.ui.StudioPrism.orangeFabContainer(dark),
+                                modifier = Modifier.size(20.dp),
+                            )
                         } else {
                             Icon(Icons.Outlined.Search, null)
                         }
@@ -431,32 +453,95 @@ fun BookReaderHubScreen(
                     trailingIcon = {
                         if (query.isNotEmpty()) {
                             IconButton(onClick = { query = "" }) {
-                                Icon(Icons.Filled.Close, "Clear")
+                                Icon(if (studioPrismHub) Icons.Rounded.Close else Icons.Filled.Close, "Clear")
                             }
                         }
                     },
-                    shape = CircleShape,
+                    shape = RoundedCornerShape(26.dp),
+                    colors = if (studioPrismHub) {
+                        OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = if (dark) com.pronotes.app.ui.StudioPrism.DarkSurface.copy(alpha = 0.90f) else Color.White.copy(alpha = 0.94f),
+                            unfocusedContainerColor = if (dark) com.pronotes.app.ui.StudioPrism.DarkSurface.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.78f),
+                            focusedBorderColor = com.pronotes.app.ui.StudioPrism.orangeFabContainer(dark).copy(alpha = 0.65f),
+                            unfocusedBorderColor = readerScheme.outlineVariant.copy(alpha = if (dark) 0.32f else 0.45f),
+                        )
+                    } else {
+                        OutlinedTextFieldDefaults.colors()
+                    },
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AppChip(
-                        selected = filterTab == 0,
-                        onClick = { filterTab = 0 },
-                        label = "All (${allActive.size})",
-                        tint = if (studioPrismHub) com.pronotes.app.ui.StudioPrism.berry(dark) else null,
+                if (studioPrismHub) {
+                    val segBg = if (dark) com.pronotes.app.ui.StudioPrism.DarkSurface.copy(alpha = 0.80f) else Color.White.copy(alpha = 0.84f)
+                    val segBorder = readerScheme.outlineVariant.copy(alpha = if (dark) 0.30f else 0.38f)
+                    val orangeTint = com.pronotes.app.ui.StudioPrism.orangeFabContainer(dark)
+                    val tabs = listOf(
+                        Triple(0, "All", allActive.size),
+                        Triple(1, "PDF Books", pdfBooks.size),
+                        Triple(2, "Notebooks", noteBooks.size),
                     )
-                    AppChip(
-                        selected = filterTab == 1,
-                        onClick = { filterTab = 1 },
-                        label = "PDF Books (${pdfBooks.size})",
-                        tint = if (studioPrismHub) com.pronotes.app.ui.StudioPrism.tangerine(dark) else null,
-                    )
-                    AppChip(
-                        selected = filterTab == 2,
-                        onClick = { filterTab = 2 },
-                        label = "Notebooks (${noteBooks.size})",
-                        tint = if (studioPrismHub) com.pronotes.app.ui.StudioPrism.mint(dark) else null,
-                    )
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(segBg)
+                            .border(1.dp, segBorder, CircleShape)
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        tabs.forEach { (idx, label, count) ->
+                            val active = filterTab == idx
+                            val activeColor = when (idx) {
+                                0 -> orangeTint
+                                1 -> com.pronotes.app.ui.StudioPrism.berry(dark)
+                                else -> com.pronotes.app.ui.StudioPrism.mint(dark)
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(if (active) activeColor else Color.Transparent)
+                                    .clickable { filterTab = idx }
+                                    .padding(horizontal = 13.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Text(
+                                    label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (active) Color.White else readerScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    count.toString().padStart(2, '0'),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = FontFamily.Monospace,
+                                        fontFeatureSettings = "tnum",
+                                        fontSize = 10.sp,
+                                    ),
+                                    color = if (active) Color.White.copy(alpha = 0.86f) else readerScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AppChip(
+                            selected = filterTab == 0,
+                            onClick = { filterTab = 0 },
+                            label = "All (${allActive.size})",
+                            tint = null,
+                        )
+                        AppChip(
+                            selected = filterTab == 1,
+                            onClick = { filterTab = 1 },
+                            label = "PDF Books (${pdfBooks.size})",
+                            tint = null,
+                        )
+                        AppChip(
+                            selected = filterTab == 2,
+                            onClick = { filterTab = 2 },
+                            label = "Notebooks (${noteBooks.size})",
+                            tint = null,
+                        )
+                    }
                 }
             }
         }
@@ -490,11 +575,11 @@ fun BookReaderHubScreen(
                                 Icon(
                                     Icons.AutoMirrored.Outlined.MenuBook,
                                     contentDescription = null,
-                                    tint = ProButtonPalette.ElectricBlue,
+                                    tint = if (studioPrismHub) com.pronotes.app.ui.StudioPrism.orangeFabContainer(dark) else ProButtonPalette.ElectricBlue,
                                     modifier = Modifier.size(44.dp),
                                 )
                                 Text(
-                                    "Your reading shelf is ready",
+                                    if (studioPrismHub) "Your Reading Studio is ready" else "Your reading shelf is ready",
                                     style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Serif),
                                     fontWeight = FontWeight.Bold,
                                     textAlign = TextAlign.Center,
@@ -508,9 +593,12 @@ fun BookReaderHubScreen(
                                 Button(
                                     onClick = { importBookLauncher.launch(arrayOf("*/*")) },
                                     shape = CircleShape,
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF24483F), contentColor = Color.White),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = if (studioPrismHub) com.pronotes.app.ui.StudioPrism.orangeFabContainer(dark) else Color(0xFF24483F),
+                                        contentColor = Color.White,
+                                    ),
                                 ) {
-                                    Icon(Icons.Outlined.UploadFile, null, Modifier.size(18.dp))
+                                    Icon(if (studioPrismHub) Icons.Rounded.UploadFile else Icons.Outlined.UploadFile, null, Modifier.size(18.dp))
                                     Spacer(Modifier.width(8.dp))
                                     Text("Import Book (PDF, EPUB, Word, PPT)")
                                 }
@@ -560,13 +648,33 @@ fun BookReaderHubScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Text(
-                                    "RECENTLY OPENED",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    letterSpacing = 0.8.sp,
-                                    color = readerScheme.onSurfaceVariant,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    if (studioPrismHub) {
+                                        Box(
+                                            Modifier
+                                                .size(6.dp)
+                                                .clip(CircleShape)
+                                                .background(com.pronotes.app.ui.StudioPrism.orangeFabContainer(dark)),
+                                        )
+                                    }
+                                    Text(
+                                        "RECENTLY OPENED",
+                                        style = if (studioPrismHub) {
+                                            MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = FontFamily.Monospace,
+                                                letterSpacing = 1.1.sp,
+                                            )
+                                        } else {
+                                            MaterialTheme.typography.labelSmall
+                                        },
+                                        letterSpacing = if (studioPrismHub) 1.1.sp else 0.8.sp,
+                                        color = readerScheme.onSurfaceVariant,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
                                 LazyRow(
                                     state = recentDeckState,
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -578,9 +686,10 @@ fun BookReaderHubScreen(
                                         val total = recent.pageCount.coerceAtLeast(1)
                                         val frac = ((savedPage + 1).toFloat() / total.toFloat()).coerceIn(0f, 1f)
                                         val cardSrc = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                                        val recentShape = RoundedCornerShape(if (studioPrismHub) 22.dp else 16.dp)
                                         Row(
                                             modifier = Modifier
-                                                .width(220.dp)
+                                                .width(if (studioPrismHub) 232.dp else 220.dp)
                                                 .horizontalLazyStackCard(
                                                     listState = recentDeckState,
                                                     itemKey = "recent-${recent.id}",
@@ -591,17 +700,34 @@ fun BookReaderHubScreen(
                                                     peekStepPx = recentPeekPx,
                                                 )
                                                 .tactilePressScale(cardSrc, pressedScale = 0.965f)
-                                                .clip(RoundedCornerShape(16.dp))
-                                                .background(readerScheme.surfaceContainerHigh)
-                                                .border(0.8.dp, readerScheme.outlineVariant.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+                                                .clip(recentShape)
+                                                .background(
+                                                    if (studioPrismHub) {
+                                                        if (dark) com.pronotes.app.ui.StudioPrism.DarkSurface.copy(alpha = 0.88f)
+                                                        else Color.White.copy(alpha = 0.90f)
+                                                    } else {
+                                                        readerScheme.surfaceContainerHigh
+                                                    },
+                                                )
+                                                .then(
+                                                    if (studioPrismHub) {
+                                                        Modifier.border(
+                                                            1.dp,
+                                                            com.pronotes.app.ui.StudioPrism.aiEnergyAuraBrush(dark, alpha = if (dark) 0.42f else 0.34f),
+                                                            recentShape,
+                                                        )
+                                                    } else {
+                                                        Modifier.border(0.8.dp, readerScheme.outlineVariant.copy(alpha = 0.35f), recentShape)
+                                                    },
+                                                )
                                                 .clickable(
                                                     interactionSource = cardSrc,
                                                     indication = androidx.compose.foundation.LocalIndication.current,
                                                     onClick = { onOpenBook(recent.id) },
                                                 )
-                                                .padding(10.dp),
+                                                .padding(if (studioPrismHub) 12.dp else 10.dp),
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                                         ) {
                                             CoverArt(
                                                 spec = recent.coverSpec,
@@ -609,31 +735,59 @@ fun BookReaderHubScreen(
                                                 noteDir = repo.noteDirPath(recent.id),
                                                 cacheKey = recent.modified,
                                                 modifier = Modifier
-                                                    .width(46.dp)
-                                                    .height(64.dp)
-                                                    .clip(RoundedCornerShape(8.dp)),
+                                                    .width(48.dp)
+                                                    .height(66.dp)
+                                                    .clip(RoundedCornerShape(if (studioPrismHub) 12.dp else 8.dp)),
                                             )
                                             Column(
                                                 modifier = Modifier.weight(1f),
-                                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                                verticalArrangement = Arrangement.spacedBy(5.dp),
                                             ) {
                                                 Text(
                                                     recent.title,
-                                                    style = MaterialTheme.typography.labelLarge,
-                                                    fontWeight = FontWeight.SemiBold,
+                                                    style = if (studioPrismHub) {
+                                                        MaterialTheme.typography.labelLarge.copy(
+                                                            fontFamily = FontFamily.Serif,
+                                                            fontWeight = FontWeight.Bold,
+                                                        )
+                                                    } else {
+                                                        MaterialTheme.typography.labelLarge
+                                                    },
+                                                    fontWeight = if (studioPrismHub) FontWeight.Bold else FontWeight.SemiBold,
                                                     maxLines = 2,
                                                     overflow = TextOverflow.Ellipsis,
                                                 )
-                                                Text(
-                                                    "Page ${savedPage + 1} / $total",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = readerScheme.onSurfaceVariant,
-                                                )
-                                                LinearProgressIndicator(
-                                                    progress = { frac },
-                                                    modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
-                                                    color = Color(0xFF24483F),
-                                                )
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                ) {
+                                                    Text(
+                                                        if (studioPrismHub) {
+                                                            "P.${(savedPage + 1).toString().padStart(2, '0')} / ${total.toString().padStart(2, '0')}"
+                                                        } else {
+                                                            "Page ${savedPage + 1} / $total"
+                                                        },
+                                                        style = if (studioPrismHub) {
+                                                            MaterialTheme.typography.labelSmall.copy(
+                                                                fontFamily = FontFamily.Monospace,
+                                                                fontWeight = FontWeight.Bold,
+                                                                fontFeatureSettings = "tnum",
+                                                            )
+                                                        } else {
+                                                            MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+                                                        },
+                                                        color = readerScheme.onSurfaceVariant,
+                                                    )
+                                                    com.pronotes.app.ui.CircularReadingProgressRing(
+                                                        progress = frac,
+                                                        color = if (studioPrismHub) com.pronotes.app.ui.StudioPrism.orangeFabContainer(dark) else Color(0xFF24483F),
+                                                        size = 34.dp,
+                                                        strokeWidth = 3.2.dp,
+                                                        trackColor = readerScheme.onSurface.copy(alpha = 0.10f),
+                                                        labelColor = readerScheme.onSurface,
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -684,9 +838,10 @@ fun BookReaderHubScreen(
             Box(
                 modifier = if (studioPrismHub) {
                     Modifier
-                        .size(40.dp)
+                        .size(42.dp)
                         .clip(CircleShape)
-                        .background(com.pronotes.app.ui.StudioPrism.berry(dark).copy(alpha = if (dark) 0.22f else 0.12f))
+                        .background(if (dark) com.pronotes.app.ui.StudioPrism.DarkSurface.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.88f))
+                        .border(1.dp, readerScheme.outlineVariant.copy(alpha = if (dark) 0.30f else 0.40f), CircleShape)
                 } else {
                     Modifier
                 },
@@ -694,29 +849,20 @@ fun BookReaderHubScreen(
             ) {
                 IconButton(onClick = onBackToLibrary) {
                     Icon(
-                        Icons.AutoMirrored.Filled.ArrowBack,
+                        if (studioPrismHub) Icons.AutoMirrored.Rounded.ArrowBack else Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = "Back to library",
-                        tint = if (studioPrismHub) com.pronotes.app.ui.StudioPrism.berry(dark) else readerScheme.onSurface,
+                        tint = readerScheme.onSurface,
                     )
                 }
             }
-            Box(
-                Modifier
-                    .size(40.dp)
-                    .clip(if (studioPrismHub) CircleShape else RoundedCornerShape(12.dp))
-                    .background(
-                        (if (studioPrismHub) com.pronotes.app.ui.StudioPrism.mint(dark) else readerScheme.primary)
-                            .copy(alpha = if (dark) 0.22f else 0.14f),
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (studioPrismHub) {
-                    com.pronotes.app.ui.WorkspaceIcon(
-                        ProIcon.BOOK,
-                        com.pronotes.app.ui.StudioPrism.mint(dark),
-                        Modifier.size(21.dp),
-                    )
-                } else {
+            if (!studioPrismHub) {
+                Box(
+                    Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(readerScheme.primary.copy(alpha = if (dark) 0.22f else 0.14f)),
+                    contentAlignment = Alignment.Center,
+                ) {
                     Icon(
                         Icons.AutoMirrored.Outlined.MenuBook,
                         contentDescription = null,
@@ -728,10 +874,11 @@ fun BookReaderHubScreen(
             Column(Modifier.weight(1f)) {
                 if (studioPrismHub) {
                     Text(
-                        "Reading Shelf",
-                        style = MaterialTheme.typography.titleMedium.copy(
+                        "Reading Studio",
+                        style = MaterialTheme.typography.titleLarge.copy(
                             fontFamily = FontFamily.Serif,
                             fontWeight = FontWeight.Bold,
+                            fontSize = 21.sp,
                         ),
                         color = readerScheme.onSurface,
                         maxLines = 1,
@@ -741,7 +888,7 @@ fun BookReaderHubScreen(
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontFamily = FontFamily.Monospace,
                             fontFeatureSettings = "tnum",
-                            letterSpacing = 0.8.sp,
+                            letterSpacing = 0.9.sp,
                         ),
                         color = readerScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -755,22 +902,50 @@ fun BookReaderHubScreen(
                     )
                 }
             }
-            AppPill(
-                selected = true,
-                tint = if (studioPrismHub) com.pronotes.app.ui.StudioPrism.coral(dark) else MaterialTheme.colorScheme.secondary,
-                onClick = { importBookLauncher.launch(arrayOf("*/*")) },
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp),
-            ) {
-                Icon(Icons.Outlined.UploadFile, null, Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Import", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+            if (studioPrismHub) {
+                val orangeCta = com.pronotes.app.ui.StudioPrism.orangeFabContainer(dark)
+                val orangeGlow = com.pronotes.app.ui.StudioPrism.orangeFabGlow(dark)
+                Row(
+                    modifier = Modifier
+                        .shadow(8.dp, CircleShape, ambientColor = orangeGlow, spotColor = orangeGlow)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.linearGradient(
+                                colors = if (dark) {
+                                    listOf(Color(0xFFFF8F3F), orangeCta, Color(0xFFF45C1C))
+                                } else {
+                                    listOf(Color(0xFFFF822E), orangeCta, Color(0xFFEA520C))
+                                },
+                            ),
+                        )
+                        .border(1.dp, com.pronotes.app.ui.StudioPrism.orangeFabBorder(dark), CircleShape)
+                        .clickable { importBookLauncher.launch(arrayOf("*/*")) }
+                        .padding(horizontal = 15.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(Icons.Rounded.UploadFile, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                    Text("Import", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = Color.White)
+                }
+            } else {
+                AppPill(
+                    selected = true,
+                    tint = MaterialTheme.colorScheme.secondary,
+                    onClick = { importBookLauncher.launch(arrayOf("*/*")) },
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp),
+                ) {
+                    Icon(Icons.Outlined.UploadFile, null, Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Import", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                }
             }
             Box(
                 modifier = if (studioPrismHub) {
                     Modifier
-                        .size(40.dp)
+                        .size(42.dp)
                         .clip(CircleShape)
-                        .background(com.pronotes.app.ui.StudioPrism.tangerine(dark).copy(alpha = if (dark) 0.20f else 0.12f))
+                        .background(if (dark) com.pronotes.app.ui.StudioPrism.DarkSurface.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.88f))
+                        .border(1.dp, readerScheme.outlineVariant.copy(alpha = if (dark) 0.30f else 0.40f), CircleShape)
                 } else {
                     Modifier
                 },
@@ -780,7 +955,7 @@ fun BookReaderHubScreen(
                     if (studioPrismHub) {
                         com.pronotes.app.ui.WorkspaceIcon(
                             ProIcon.SETTINGS,
-                            com.pronotes.app.ui.StudioPrism.tangerine(dark),
+                            readerScheme.onSurface,
                             Modifier.size(20.dp),
                         )
                     } else {
@@ -834,96 +1009,207 @@ private fun ContinueReadingCard(
     val pct = (frac * 100f).roundToInt().coerceIn(1, 100)
     val studioPrism = com.pronotes.app.ui.LocalStudioPrismUi.current
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.45f
-    val berry = com.pronotes.app.ui.StudioPrism.berry(dark)
-    val mint = com.pronotes.app.ui.StudioPrism.mint(dark)
+    val orangeAccent = com.pronotes.app.ui.StudioPrism.orangeFabContainer(dark)
+    val orangeGlow = com.pronotes.app.ui.StudioPrism.orangeFabGlow(dark)
 
-    AppCard(
-        hero = true,
-        shape = if (studioPrism) RoundedCornerShape(28.dp) else appCardShape(2f),
-        onClick = onOpen,
-        contentPadding = PaddingValues(16.dp),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Box(Modifier.fillMaxWidth()) {
-            if (studioPrism) {
-                com.pronotes.app.ui.StudioPrismDotMatrix(
-                    color = berry.copy(alpha = if (dark) 0.15f else 0.11f),
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .size(width = 88.dp, height = 56.dp),
-                    spacingDp = 9f,
-                    radiusDp = 1.1f,
+    if (studioPrism) {
+        val heroShape = RoundedCornerShape(30.dp)
+        val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .tactilePressScale(src, pressedScale = 0.98f)
+                .shadow(
+                    elevation = if (dark) 12.dp else 14.dp,
+                    shape = heroShape,
+                    ambientColor = Color.Black.copy(alpha = if (dark) 0.40f else 0.10f),
+                    spotColor = orangeGlow.copy(alpha = 0.24f),
                 )
-            }
+                .clip(heroShape)
+                .background(com.pronotes.app.ui.StudioPrism.aiAmbientSurfaceWash(dark, orangeAccent))
+                .border(1.2.dp, com.pronotes.app.ui.StudioPrism.aiEnergyAuraBrush(dark, alpha = if (dark) 0.56f else 0.48f), heroShape)
+                .clickable(interactionSource = src, indication = androidx.compose.foundation.LocalIndication.current, onClick = onOpen)
+                .padding(18.dp),
+        ) {
+            com.pronotes.app.ui.StudioPrismDotMatrix(
+                color = orangeAccent.copy(alpha = if (dark) 0.16f else 0.12f),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .size(width = 96.dp, height = 60.dp),
+                spacingDp = 9f,
+                radiusDp = 1.15f,
+            )
             Row(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                CoverArt(
-                    spec = book.coverSpec,
-                    title = book.title,
-                    noteDir = repo.noteDirPath(book.id),
-                    cacheKey = book.modified,
-                    showTitle = false,
-                    modifier = Modifier
-                        .width(74.dp)
+                Box(
+                    Modifier
+                        .width(78.dp)
                         .aspectRatio(0.72f)
-                        .then(if (studioPrism) Modifier.clip(RoundedCornerShape(16.dp)) else Modifier),
-                )
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        "CONTINUE READING",
-                        style = if (studioPrism) {
-                            MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = FontFamily.Monospace,
-                                letterSpacing = 1.1.sp,
-                            )
-                        } else {
-                            MaterialTheme.typography.labelSmall
-                        },
-                        color = if (studioPrism) berry else ProButtonPalette.ElectricBlue,
-                        fontWeight = FontWeight.Bold,
+                        .shadow(10.dp, RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(16.dp))
+                        .border(1.dp, Color.White.copy(alpha = if (dark) 0.18f else 0.45f), RoundedCornerShape(16.dp)),
+                ) {
+                    CoverArt(
+                        spec = book.coverSpec,
+                        title = book.title,
+                        noteDir = repo.noteDirPath(book.id),
+                        cacheKey = book.modified,
+                        showTitle = false,
+                        modifier = Modifier.fillMaxSize(),
                     )
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Box(
+                            Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(orangeAccent),
+                        )
+                        Text(
+                            "CONTINUE READING",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = FontFamily.Monospace,
+                                letterSpacing = 1.2.sp,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            color = orangeAccent,
+                        )
+                    }
                     Text(
                         book.title,
-                        style = MaterialTheme.typography.titleMedium.copy(
+                        style = MaterialTheme.typography.titleLarge.copy(
                             fontFamily = FontFamily.Serif,
                             fontWeight = FontWeight.Bold,
+                            fontSize = 19.sp,
                         ),
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Text(
-                        if (studioPrism) {
-                            "PAGE ${(savedPage + 1).toString().padStart(2, '0')} / ${total.toString().padStart(2, '0')} · $pct%"
-                        } else {
-                            "Page ${savedPage + 1} of $total · $pct% complete"
-                        },
-                        style = if (studioPrism) {
-                            MaterialTheme.typography.labelSmall.copy(
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        com.pronotes.app.ui.CircularReadingProgressRing(
+                            progress = frac,
+                            color = orangeAccent,
+                            size = 40.dp,
+                            strokeWidth = 3.6.dp,
+                            trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
+                            labelColor = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            "PAGE ${(savedPage + 1).toString().padStart(2, '0')} / ${total.toString().padStart(2, '0')}",
+                            style = MaterialTheme.typography.labelSmall.copy(
                                 fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
                                 fontFeatureSettings = "tnum",
-                            )
-                        } else {
-                            MaterialTheme.typography.labelMedium
-                        },
+                                letterSpacing = 0.6.sp,
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .shadow(10.dp, CircleShape, ambientColor = orangeGlow, spotColor = orangeGlow)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.linearGradient(
+                                colors = if (dark) {
+                                    listOf(Color(0xFFFF8F3F), orangeAccent, Color(0xFFF45C1C))
+                                } else {
+                                    listOf(Color(0xFFFF822E), orangeAccent, Color(0xFFEA520C))
+                                },
+                            ),
+                        )
+                        .border(1.dp, com.pronotes.app.ui.StudioPrism.orangeFabBorder(dark), CircleShape)
+                        .clickable(onClick = onOpen),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Rounded.ArrowForward,
+                        contentDescription = "Resume reading",
+                        tint = Color.White,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+        }
+        return
+    }
+
+    AppCard(
+        hero = true,
+        shape = appCardShape(2f),
+        onClick = onOpen,
+        contentPadding = PaddingValues(16.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            CoverArt(
+                spec = book.coverSpec,
+                title = book.title,
+                noteDir = repo.noteDirPath(book.id),
+                cacheKey = book.modified,
+                showTitle = false,
+                modifier = Modifier
+                    .width(74.dp)
+                    .aspectRatio(0.72f),
+            )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    "CONTINUE READING",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ProButtonPalette.ElectricBlue,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    book.title,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontFamily = FontFamily.Serif,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    com.pronotes.app.ui.CircularReadingProgressRing(
+                        progress = frac,
+                        color = Color(0xFF24483F),
+                        size = 38.dp,
+                        strokeWidth = 3.5.dp,
+                        labelColor = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        "Page ${savedPage + 1} of $total",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    LinearProgressIndicator(
-                        progress = { frac },
-                        modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
-                        color = if (studioPrism) mint else Color(0xFF24483F),
-                    )
                 }
-                AppPill(
-                    selected = true,
-                    tint = if (studioPrism) berry else Color(0xFF24483F),
-                    onClick = onOpen,
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                ) {
-                    Text("Read", color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                }
+            }
+            AppPill(
+                selected = true,
+                tint = Color(0xFF24483F),
+                onClick = onOpen,
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+            ) {
+                Text("Read", color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -985,7 +1271,7 @@ private fun BookShelfTile(
                         .align(Alignment.TopEnd)
                         .padding(8.dp)
                         .clip(if (studioPrism) CircleShape else RoundedCornerShape(6.dp))
-                        .background(if (studioPrism) com.pronotes.app.ui.StudioPrism.coral(dark).copy(alpha = 0.92f) else Color(0xD916181D))
+                        .background(if (studioPrism) com.pronotes.app.ui.StudioPrism.orangeFabContainer(dark).copy(alpha = 0.94f) else Color(0xD916181D))
                         .padding(horizontal = 7.dp, vertical = 2.dp),
                 ) {
                     Text(
@@ -1004,17 +1290,24 @@ private fun BookShelfTile(
                 }
             }
             if (savedPage > 0) {
-                LinearProgressIndicator(
-                    progress = { frac },
+                Box(
                     modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 8.dp)
-                        .height(4.dp)
-                        .clip(CircleShape),
-                    color = if (studioPrism) com.pronotes.app.ui.StudioPrism.mint(dark) else Color(0xFF24483F),
-                    trackColor = Color.White.copy(alpha = 0.6f),
-                )
+                        .align(Alignment.BottomEnd)
+                        .padding(8.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xD912141E))
+                        .padding(3.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    com.pronotes.app.ui.CircularReadingProgressRing(
+                        progress = frac,
+                        color = if (studioPrism) com.pronotes.app.ui.StudioPrism.orangeFabContainer(dark) else Color(0xFF34D399),
+                        size = 34.dp,
+                        strokeWidth = 3.2.dp,
+                        trackColor = Color.White.copy(alpha = 0.24f),
+                        labelColor = Color.White,
+                    )
+                }
             }
         }
         Column(Modifier.padding(horizontal = 2.dp)) {
@@ -1678,54 +1971,95 @@ fun BookReaderScreen(
 
         val readerLiveBlur = com.pronotes.app.ui.LocalLiveBlur.current && !LocalReduceEffects.current && android.os.Build.VERSION.SDK_INT >= 31
         val readerBarShape = RoundedCornerShape(28.dp)
+        val studioPrismReader = com.pronotes.app.ui.LocalStudioPrismUi.current
+        val readerOrange = com.pronotes.app.ui.StudioPrism.orangeFabContainer(theme.isDark)
 
-        // Subtle calm reading progress bar pinned to bottom edge when chrome is hidden
+        // Subtle calm reading progress indicator pinned to bottom edge when chrome is hidden
         if (!showChrome && totalPages > 1) {
             val progressFrac = ((currentPage + 1).toFloat() / totalPages.toFloat()).coerceIn(0f, 1f)
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 6.dp)
-                    .height(3.dp)
-                    .clip(CircleShape)
-                    .background(theme.mutedText.copy(alpha = 0.16f)),
-            ) {
+            if (studioPrismReader) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 24.dp, vertical = 10.dp)
+                        .clip(CircleShape)
+                        .background(theme.chromeBg.copy(alpha = 0.78f))
+                        .border(0.8.dp, theme.inkText.copy(alpha = if (theme.isDark) 0.14f else 0.10f), CircleShape)
+                        .padding(horizontal = 12.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(88.dp)
+                            .height(3.5.dp)
+                            .clip(CircleShape)
+                            .background(theme.mutedText.copy(alpha = 0.22f)),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .fillMaxWidth(progressFrac)
+                                .clip(CircleShape)
+                                .background(readerOrange),
+                        )
+                    }
+                    Text(
+                        "%02d / %02d".format(currentPage + 1, totalPages),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 9.5.sp,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = theme.mutedText,
+                    )
+                }
+            } else {
                 Box(
                     modifier = Modifier
-                        .fillMaxHeight()
-                        .fillMaxWidth(progressFrac)
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 6.dp)
+                        .height(3.dp)
                         .clip(CircleShape)
-                        .background(theme.accent.copy(alpha = 0.72f)),
-                )
+                        .background(theme.mutedText.copy(alpha = 0.16f)),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth(progressFrac)
+                            .clip(CircleShape)
+                            .background(theme.accent.copy(alpha = 0.72f)),
+                    )
+                }
             }
         }
 
-        // Top Reader Bar (Opaque frosted live-blur capsule)
+        // Top Reader Bar (Floating Editorial Capsule in Studio Prism, Opaque Frosted Capsule in Classic)
         AnimatedVisibility(
             visible = showChrome,
             enter = com.pronotes.app.ui.ProMotion.barEnter(fromTop = true, reduceMotion = reduceMotion, mode = appSettings.performanceMode),
             exit = com.pronotes.app.ui.ProMotion.barExit(fromTop = true, reduceMotion = reduceMotion),
             modifier = Modifier
                 .align(Alignment.TopCenter)
+                .then(if (studioPrismReader) Modifier.widthIn(max = 720.dp) else Modifier)
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
         ) {
-            val studioPrismReader = com.pronotes.app.ui.LocalStudioPrismUi.current
-            val topShape = if (studioPrismReader) RoundedCornerShape(26.dp) else readerBarShape
+            val topShape = if (studioPrismReader) RoundedCornerShape(28.dp) else readerBarShape
             val topPct = (((currentPage + 1).toFloat() / totalPages) * 100f).roundToInt().coerceIn(1, 100)
             AppSurface(
                 role = SurfaceRole.Chrome,
-                containerColor = theme.chromeBg.copy(alpha = if (readerLiveBlur) 0.92f else 0.97f),
+                containerColor = theme.chromeBg.copy(alpha = if (readerLiveBlur) 0.90f else 0.97f),
                 contentColor = theme.inkText,
                 borderColor = when {
-                    studioPrismReader -> theme.inkText.copy(alpha = if (theme.isDark) 0.14f else 0.10f)
+                    studioPrismReader -> Color.Transparent
                     theme.isDark -> Color.Black
                     else -> theme.mutedText.copy(alpha = 0.22f)
                 },
                 shape = topShape,
-                shadowElevation = if (studioPrismReader) 12.dp else 8.dp,
-                contentPadding = PaddingValues(horizontal = if (studioPrismReader) 12.dp else 10.dp, vertical = if (studioPrismReader) 8.dp else 6.dp),
+                shadowElevation = if (studioPrismReader) 14.dp else 8.dp,
+                contentPadding = PaddingValues(horizontal = if (studioPrismReader) 12.dp else 10.dp, vertical = if (studioPrismReader) 9.dp else 6.dp),
                 modifier = Modifier
                     .craftElement("Reader header", isContainer = true)
                     .fillMaxWidth()
@@ -1734,12 +2068,21 @@ fun BookReaderScreen(
                         if (readerLiveBlur) {
                             Modifier.hazeEffect(state = readerHazeState, style = HazeMaterials.regular(theme.chromeBg))
                         } else Modifier,
+                    )
+                    .then(
+                        if (studioPrismReader) {
+                            Modifier.border(
+                                1.15.dp,
+                                com.pronotes.app.ui.StudioPrism.aiEnergyAuraBrush(theme.isDark, alpha = if (theme.isDark) 0.54f else 0.44f),
+                                topShape,
+                            )
+                        } else Modifier,
                     ),
             ) {
                 if (studioPrismReader) {
-                    val coralTint = com.pronotes.app.ui.StudioPrism.coral(theme.isDark)
                     val isBookmarked = pages.getOrNull(currentPage)?.bookmarked == true
-                    val chipBg = theme.inkText.copy(alpha = if (theme.isDark) 0.08f else 0.055f)
+                    val actionSquircle = RoundedCornerShape(13.dp)
+                    val chipBg = theme.inkText.copy(alpha = if (theme.isDark) 0.085f else 0.055f)
                     Row(
                         Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1755,12 +2098,12 @@ fun BookReaderScreen(
                                 .clickable(onClick = onBack),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to shelf", tint = theme.inkText, modifier = Modifier.size(19.dp))
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back to shelf", tint = theme.inkText, modifier = Modifier.size(19.dp))
                         }
                         Column(
                             Modifier
                                 .weight(1f)
-                                .padding(horizontal = 4.dp)
+                                .padding(horizontal = 6.dp)
                                 .craftElement("Book title"),
                             verticalArrangement = Arrangement.spacedBy(1.dp),
                         ) {
@@ -1769,7 +2112,7 @@ fun BookReaderScreen(
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontFamily = FontFamily.Serif,
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 15.5.sp,
+                                    fontSize = 16.sp,
                                 ),
                                 color = theme.inkText,
                                 maxLines = 1,
@@ -1780,7 +2123,7 @@ fun BookReaderScreen(
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontFamily = FontFamily.Monospace,
                                     fontSize = 9.5.sp,
-                                    letterSpacing = 0.7.sp,
+                                    letterSpacing = 0.75.sp,
                                     fontFeatureSettings = "tnum",
                                 ),
                                 color = theme.mutedText,
@@ -1791,7 +2134,7 @@ fun BookReaderScreen(
                             Box(
                                 modifier = Modifier
                                     .clip(CircleShape)
-                                    .background(theme.inkText)
+                                    .background(readerOrange)
                                     .clickable { zoom = 1f; pan = Offset.Zero }
                                     .padding(horizontal = 9.dp, vertical = 5.dp),
                             ) {
@@ -1802,7 +2145,7 @@ fun BookReaderScreen(
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
                                     ),
-                                    color = theme.chromeBg,
+                                    color = Color.White,
                                 )
                             }
                         }
@@ -1810,64 +2153,61 @@ fun BookReaderScreen(
                             modifier = Modifier
                                 .craftElement("Reader read aloud")
                                 .size(38.dp)
-                                .clip(CircleShape)
+                                .clip(actionSquircle)
                                 .background(chipBg)
                                 .clickable { startBookReadAloud(currentPage) },
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(Icons.Outlined.RecordVoiceOver, contentDescription = "Read book aloud", tint = theme.inkText, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.RecordVoiceOver, contentDescription = "Read book aloud", tint = theme.inkText, modifier = Modifier.size(18.dp))
                         }
                         Box(
                             modifier = Modifier
                                 .craftElement("Reader search")
                                 .size(38.dp)
-                                .clip(CircleShape)
+                                .clip(actionSquircle)
                                 .background(chipBg)
                                 .clickable { showSearchSheet = true },
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(Icons.Outlined.Search, contentDescription = stringResource(R.string.reader_search), tint = theme.inkText, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.Search, contentDescription = stringResource(R.string.reader_search), tint = theme.inkText, modifier = Modifier.size(18.dp))
                         }
                         Box(
                             modifier = Modifier
                                 .craftElement("Reader contents")
                                 .size(38.dp)
-                                .clip(CircleShape)
+                                .clip(actionSquircle)
                                 .background(chipBg)
                                 .clickable { showContentsSheet = true },
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(Icons.Outlined.GridView, contentDescription = stringResource(R.string.reader_contents), tint = theme.inkText, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.GridView, contentDescription = stringResource(R.string.reader_contents), tint = theme.inkText, modifier = Modifier.size(18.dp))
                         }
                         Box(
                             modifier = Modifier
                                 .craftElement("Reader display")
                                 .size(38.dp)
-                                .clip(CircleShape)
+                                .clip(actionSquircle)
                                 .background(chipBg)
                                 .clickable { showDisplaySheet = true },
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(Icons.Outlined.TextFields, contentDescription = stringResource(R.string.reader_display_settings), tint = theme.inkText, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.TextFields, contentDescription = stringResource(R.string.reader_display_settings), tint = theme.inkText, modifier = Modifier.size(18.dp))
                         }
                         Box(
                             modifier = Modifier
                                 .craftElement("Reader bookmark")
                                 .size(38.dp)
-                                .clip(CircleShape)
-                                .background(if (isBookmarked) coralTint.copy(alpha = if (theme.isDark) 0.24f else 0.15f) else chipBg)
-                                .then(
-                                    if (isBookmarked) Modifier.border(1.dp, coralTint.copy(alpha = 0.45f), CircleShape) else Modifier,
-                                )
+                                .clip(actionSquircle)
+                                .background(if (isBookmarked) readerOrange else chipBg)
                                 .clickable { toggleBookmarkAt(currentPage) },
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                if (isBookmarked) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder,
+                                if (isBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
                                 contentDescription = stringResource(
                                     if (isBookmarked) R.string.reader_bookmark_remove else R.string.reader_bookmark_add,
                                 ),
-                                tint = if (isBookmarked) coralTint else theme.inkText,
+                                tint = if (isBookmarked) Color.White else theme.inkText,
                                 modifier = Modifier.size(18.dp),
                             )
                         }
@@ -1985,30 +2325,31 @@ fun BookReaderScreen(
             }
         }
 
-        // Bottom Page Scrubber Bar (Opaque frosted live-blur capsule)
+        // Bottom Page Scrubber Bar (Floating Editorial Reading Console in Studio Prism)
         AnimatedVisibility(
             visible = showChrome,
             enter = com.pronotes.app.ui.ProMotion.barEnter(fromTop = false, reduceMotion = reduceMotion, mode = appSettings.performanceMode),
             exit = com.pronotes.app.ui.ProMotion.barExit(fromTop = false, reduceMotion = reduceMotion),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
+                .then(if (studioPrismReader) Modifier.widthIn(max = 560.dp) else Modifier)
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
         ) {
-            val studioPrismBottom = com.pronotes.app.ui.LocalStudioPrismUi.current
-            val bottomShape = if (studioPrismBottom) RoundedCornerShape(28.dp) else readerBarShape
+            val studioPrismBottom = studioPrismReader
+            val bottomShape = if (studioPrismBottom) RoundedCornerShape(32.dp) else readerBarShape
             AppSurface(
                 role = SurfaceRole.Chrome,
-                containerColor = theme.chromeBg.copy(alpha = if (readerLiveBlur) 0.92f else 0.97f),
+                containerColor = theme.chromeBg.copy(alpha = if (readerLiveBlur) 0.90f else 0.97f),
                 contentColor = theme.inkText,
                 borderColor = when {
-                    studioPrismBottom -> theme.inkText.copy(alpha = if (theme.isDark) 0.14f else 0.10f)
+                    studioPrismBottom -> Color.Transparent
                     theme.isDark -> Color.Black
                     else -> theme.mutedText.copy(alpha = 0.22f)
                 },
                 shape = bottomShape,
-                shadowElevation = if (studioPrismBottom) 12.dp else 8.dp,
-                contentPadding = PaddingValues(horizontal = if (studioPrismBottom) 14.dp else 12.dp, vertical = if (studioPrismBottom) 10.dp else 8.dp),
+                shadowElevation = if (studioPrismBottom) 16.dp else 8.dp,
+                contentPadding = PaddingValues(horizontal = if (studioPrismBottom) 14.dp else 12.dp, vertical = if (studioPrismBottom) 11.dp else 8.dp),
                 modifier = Modifier
                     .craftElement("Page controls", isContainer = true)
                     .fillMaxWidth()
@@ -2017,19 +2358,132 @@ fun BookReaderScreen(
                         if (readerLiveBlur) {
                             Modifier.hazeEffect(state = readerHazeState, style = HazeMaterials.regular(theme.chromeBg))
                         } else Modifier,
+                    )
+                    .then(
+                        if (studioPrismBottom) {
+                            Modifier.border(
+                                1.15.dp,
+                                com.pronotes.app.ui.StudioPrism.aiEnergyAuraBrush(theme.isDark, alpha = if (theme.isDark) 0.56f else 0.46f),
+                                bottomShape,
+                            )
+                        } else Modifier,
                     ),
             ) {
                 if (studioPrismBottom) {
                     val pct = (((currentPage + 1).toFloat() / totalPages) * 100f).roundToInt().coerceIn(1, 100)
-                    val navBtnBg = theme.inkText.copy(alpha = if (theme.isDark) 0.08f else 0.055f)
+                    val navBtnBg = theme.inkText.copy(alpha = if (theme.isDark) 0.085f else 0.055f)
                     Column(
                         Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
+                        // Top console strip: 1-tap Day / Warm / Night pill switcher + optional spread toggle + Mono counter
                         Row(
                             Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .craftElement("Reader quick theme")
+                                    .clip(CircleShape)
+                                    .background(navBtnBg)
+                                    .padding(3.dp),
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                val themeOptions = listOf(
+                                    Triple(BookTheme.PAPER, "Day", Icons.Rounded.LightMode),
+                                    Triple(BookTheme.SEPIA, "Warm", Icons.Rounded.WbTwilight),
+                                    Triple(BookTheme.NIGHT, "Night", Icons.Rounded.DarkMode),
+                                )
+                                themeOptions.forEach { (target, label, iconVec) ->
+                                    val active = when (target) {
+                                        BookTheme.PAPER -> theme == BookTheme.PAPER
+                                        BookTheme.SEPIA -> theme == BookTheme.SEPIA || theme == BookTheme.WARM_IVORY || theme == BookTheme.FOREST_SAGE
+                                        else -> theme == BookTheme.NIGHT || theme == BookTheme.AMOLED_BLACK
+                                    }
+                                    val synced = when (target) {
+                                        BookTheme.PAPER -> com.pronotes.app.data.PdfDisplayMode.LIGHT
+                                        BookTheme.SEPIA -> com.pronotes.app.data.PdfDisplayMode.WARM
+                                        else -> com.pronotes.app.data.PdfDisplayMode.DARK
+                                    }
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(if (active) readerOrange else Color.Transparent)
+                                            .clickable {
+                                                theme = target
+                                                store.update {
+                                                    it.copy(
+                                                        pdfDisplayMode = synced,
+                                                        darkPdf = synced == com.pronotes.app.data.PdfDisplayMode.DARK,
+                                                    )
+                                                }
+                                            }
+                                            .padding(horizontal = if (active) 10.dp else 8.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Icon(
+                                            iconVec,
+                                            contentDescription = label,
+                                            tint = if (active) Color.White else theme.mutedText,
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                        if (active) {
+                                            Text(
+                                                label,
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 10.5.sp,
+                                                ),
+                                                color = Color.White,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                if (isWideTablet && totalPages > 1) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(30.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(if (twoPageSpread) readerOrange.copy(alpha = 0.18f) else navBtnBg)
+                                            .clickable { twoPageSpread = !twoPageSpread },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.ViewColumn,
+                                            contentDescription = if (twoPageSpread) "Single page" else "Two-page spread",
+                                            tint = if (twoPageSpread) readerOrange else theme.mutedText,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                }
+                                Text(
+                                    "%02d / %02d · %d%%".format(currentPage + 1, totalPages, pct),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 10.5.sp,
+                                        letterSpacing = 0.7.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFeatureSettings = "tnum",
+                                    ),
+                                    color = theme.inkText,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+
+                        // Bottom scrubber row: Prev + warm-orange page slider + Next
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             Box(
                                 modifier = Modifier
@@ -2041,70 +2495,33 @@ fun BookReaderScreen(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
-                                    Icons.Outlined.ChevronLeft,
+                                    Icons.Rounded.ChevronLeft,
                                     contentDescription = stringResource(R.string.reader_previous_page),
                                     tint = if (canGoPrev()) theme.inkText else theme.mutedText.copy(alpha = 0.35f),
-                                    modifier = Modifier.size(20.dp),
+                                    modifier = Modifier.size(21.dp),
                                 )
                             }
-                            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(
-                                    "PAGE %02d OF %02d · %d%%".format(currentPage + 1, totalPages, pct),
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontFamily = FontFamily.Monospace,
-                                        fontSize = 10.sp,
-                                        letterSpacing = 0.8.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontFeatureSettings = "tnum",
+                            if (totalPages > 1) {
+                                Slider(
+                                    value = currentPage.toFloat(),
+                                    onValueChange = { v ->
+                                        val target = v.roundToInt().coerceIn(0, totalPages - 1)
+                                        if (target != currentPage) currentPage = target
+                                    },
+                                    valueRange = 0f..(totalPages - 1).toFloat(),
+                                    steps = (totalPages - 2).coerceAtLeast(0),
+                                    colors = SliderDefaults.colors(
+                                        thumbColor = readerOrange,
+                                        activeTrackColor = readerOrange,
+                                        inactiveTrackColor = theme.mutedText.copy(alpha = 0.22f),
                                     ),
-                                    color = theme.inkText,
-                                    maxLines = 1,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(24.dp)
+                                        .craftElement("Page slider"),
                                 )
-                            }
-                            // Inline 1-tap Paper Theme Swatch Dots (Day / Warm / Night)
-                            Row(
-                                modifier = Modifier
-                                    .craftElement("Reader quick theme")
-                                    .clip(CircleShape)
-                                    .background(navBtnBg)
-                                    .padding(horizontal = 6.dp, vertical = 5.dp),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                val quickThemes = listOf(
-                                    Triple(BookTheme.PAPER, Color(0xFFFAF9F6), com.pronotes.app.data.PdfDisplayMode.LIGHT),
-                                    Triple(BookTheme.SEPIA, Color(0xFFEBDCC2), com.pronotes.app.data.PdfDisplayMode.WARM),
-                                    Triple(BookTheme.NIGHT, Color(0xFF171B26), com.pronotes.app.data.PdfDisplayMode.DARK),
-                                )
-                                quickThemes.forEach { (targetTheme, swatchColor, syncedMode) ->
-                                    val activeDot = when (targetTheme) {
-                                        BookTheme.PAPER -> theme == BookTheme.PAPER
-                                        BookTheme.SEPIA -> theme == BookTheme.SEPIA || theme == BookTheme.WARM_IVORY || theme == BookTheme.FOREST_SAGE
-                                        else -> theme == BookTheme.NIGHT || theme == BookTheme.AMOLED_BLACK
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .size(20.dp)
-                                            .clip(CircleShape)
-                                            .border(
-                                                width = if (activeDot) 1.8.dp else 0.8.dp,
-                                                color = if (activeDot) com.pronotes.app.ui.StudioPrism.coral(theme.isDark) else theme.inkText.copy(alpha = 0.24f),
-                                                shape = CircleShape,
-                                            )
-                                            .padding(2.dp)
-                                            .clip(CircleShape)
-                                            .background(swatchColor)
-                                            .clickable {
-                                                theme = targetTheme
-                                                store.update {
-                                                    it.copy(
-                                                        pdfDisplayMode = syncedMode,
-                                                        darkPdf = syncedMode == com.pronotes.app.data.PdfDisplayMode.DARK,
-                                                    )
-                                                }
-                                            },
-                                    )
-                                }
+                            } else {
+                                Spacer(Modifier.weight(1f))
                             }
                             Box(
                                 modifier = Modifier
@@ -2116,32 +2533,12 @@ fun BookReaderScreen(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
-                                    Icons.Outlined.ChevronRight,
+                                    Icons.Rounded.ChevronRight,
                                     contentDescription = stringResource(R.string.reader_next_page),
                                     tint = if (canGoNext()) theme.inkText else theme.mutedText.copy(alpha = 0.35f),
-                                    modifier = Modifier.size(20.dp),
+                                    modifier = Modifier.size(21.dp),
                                 )
                             }
-                        }
-                        if (totalPages > 1) {
-                            Slider(
-                                value = currentPage.toFloat(),
-                                onValueChange = { v ->
-                                    val target = v.roundToInt().coerceIn(0, totalPages - 1)
-                                    if (target != currentPage) currentPage = target
-                                },
-                                valueRange = 0f..(totalPages - 1).toFloat(),
-                                steps = (totalPages - 2).coerceAtLeast(0),
-                                colors = SliderDefaults.colors(
-                                    thumbColor = theme.inkText,
-                                    activeTrackColor = theme.inkText,
-                                    inactiveTrackColor = theme.mutedText.copy(alpha = 0.22f),
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(24.dp)
-                                    .craftElement("Page slider"),
-                            )
                         }
                     }
                 } else {

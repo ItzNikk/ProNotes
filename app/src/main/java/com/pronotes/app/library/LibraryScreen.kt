@@ -105,6 +105,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.rounded.AccessTime
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.ChevronLeft
@@ -1024,87 +1025,107 @@ fun LibraryScreen(
                 }
 
                 val guideLabel = stringResource(R.string.library_guide_title)
-                val createItems = remember(appStrings, folderId, newBookPrefs, guideLabel) {
-                    listOf(
-                        AppMenuItem(appStrings.notebook, iconVector = Icons.Rounded.AutoStories) { newNotebook = true },
-                        AppMenuItem(appStrings.infiniteWhiteboard, iconVector = Icons.Rounded.Gesture) {
-                            scope.launch {
-                                val k = PagePreset.UNITS_PER_MM
-                                val p = PagePreset.WHITEBOARD
-                                val id = repo.createNotebook(
-                                    "Whiteboard", folderId, 0xFF3D6CF4.toInt(), PaperStyle.DOTTED,
-                                    width = p.wMm * k, height = p.hMm * k, isWhiteboard = true,
-                                )
-                                onOpen(id)
-                            }
-                        },
-                        AppMenuItem(appStrings.conceptMapCanvas, iconVector = Icons.Rounded.Hub) {
-                            scope.launch {
-                                val k = PagePreset.UNITS_PER_MM
-                                val p = PagePreset.WHITEBOARD
-                                val id = repo.createNotebook(
-                                    "Concept Map", folderId, 0xFF9B51E0.toInt(), PaperStyle.DOTTED,
-                                    width = p.wMm * k, height = p.hMm * k, isWhiteboard = true,
-                                )
-                                val pages = repo.loadPages(id).toMutableList()
-                                if (pages.isNotEmpty()) {
-                                    val first = pages[0]
-                                    val root = MindNodeItem(
-                                        ItemIds.next(),
-                                        first.width / 2f - 130f,
-                                        first.height / 2f - 44f,
-                                        260f,
-                                        88f,
-                                        "Central Topic",
-                                        null,
-                                        0xFF3D6CF4.toInt(),
-                                        "pill",
+                val studioPrismCreate = com.pronotes.app.ui.LocalStudioPrismUi.current
+                val createItems = remember(appStrings, folderId, newBookPrefs, guideLabel, studioPrismCreate) {
+                    buildList {
+                        add(AppMenuItem(appStrings.notebook, iconVector = Icons.Rounded.AutoStories) { newNotebook = true })
+                        add(
+                            AppMenuItem(appStrings.infiniteWhiteboard, iconVector = Icons.Rounded.Gesture) {
+                                scope.launch {
+                                    val k = PagePreset.UNITS_PER_MM
+                                    val p = PagePreset.WHITEBOARD
+                                    val id = repo.createNotebook(
+                                        "Whiteboard", folderId, 0xFF3D6CF4.toInt(), PaperStyle.DOTTED,
+                                        width = p.wMm * k, height = p.hMm * k, isWhiteboard = true,
                                     )
-                                    pages[0] = first.copy(items = listOf(root))
-                                    repo.savePages(id, pages)
+                                    onOpen(id)
                                 }
-                                SettingsStore.get(context).setPref("startTool_$id", Tool.MINDMAP.name)
-                                onOpen(id)
-                            }
-                        },
-                        AppMenuItem(appStrings.quickNote, iconVector = Icons.Rounded.Bolt) {
-                            scope.launch {
-                                val k = PagePreset.UNITS_PER_MM
-                                val defaultPreset = newBookPrefs.defaultPreset
-                                val defaultLandscape = newBookPrefs.defaultLandscape
-                                val defaultPaper = newBookPrefs.defaultPaper
-                                var w = defaultPreset.wMm * k
-                                var h = defaultPreset.hMm * k
-                                if (!defaultPreset.isWhiteboard && defaultLandscape != (w > h)) {
-                                    val t = w; w = h; h = t
+                            },
+                        )
+                        add(
+                            AppMenuItem(appStrings.conceptMapCanvas, iconVector = Icons.Rounded.Hub) {
+                                scope.launch {
+                                    val k = PagePreset.UNITS_PER_MM
+                                    val p = PagePreset.WHITEBOARD
+                                    val id = repo.createNotebook(
+                                        "Concept Map", folderId, 0xFF9B51E0.toInt(), PaperStyle.DOTTED,
+                                        width = p.wMm * k, height = p.hMm * k, isWhiteboard = true,
+                                    )
+                                    val pages = repo.loadPages(id).toMutableList()
+                                    if (pages.isNotEmpty()) {
+                                        val first = pages[0]
+                                        val root = MindNodeItem(
+                                            ItemIds.next(),
+                                            first.width / 2f - 130f,
+                                            first.height / 2f - 44f,
+                                            260f,
+                                            88f,
+                                            "Central Topic",
+                                            null,
+                                            0xFF3D6CF4.toInt(),
+                                            "pill",
+                                        )
+                                        pages[0] = first.copy(items = listOf(root))
+                                        repo.savePages(id, pages)
+                                    }
+                                    SettingsStore.get(context).setPref("startTool_$id", Tool.MINDMAP.name)
+                                    onOpen(id)
                                 }
-                                onOpen(
-                                    repo.createNotebook(
-                                        appStrings.quickNote, folderId, CoverColors.random(), defaultPaper,
-                                        width = w, height = h, isWhiteboard = defaultPreset.isWhiteboard,
-                                    ),
-                                )
-                            }
-                        },
-                        AppMenuItem("Notebook templates", iconVector = Icons.Rounded.DashboardCustomize) { destination = "Templates" },
-                        AppMenuItem("Online books", iconVector = Icons.Rounded.LocalLibrary) { destination = "Books" },
-                        AppMenuItem("Community marketplace", iconVector = Icons.Rounded.Storefront) { destination = "Marketplace" },
-                        AppMenuItem("PDF Station", iconVector = Icons.Rounded.PictureAsPdf) { destination = "PDF Station" },
-                        AppMenuItem(guideLabel, iconVector = Icons.Rounded.Explore) { showGuide = true },
-                        AppMenuItem(appStrings.folder, iconVector = Icons.Rounded.CreateNewFolder) { newFolder = true },
-                        AppMenuItem(
-                            if (newBookPrefs.storageFolderLabel.isBlank()) "Choose Storage Folder…"
-                            else "Storage: ${newBookPrefs.storageFolderLabel}",
-                            iconVector = Icons.Rounded.FolderSpecial,
-                        ) { pickStorageFolder.launch(null) },
-                        AppMenuItem(appStrings.importFiles, iconVector = Icons.Rounded.UploadFile) {
-                            importFilesLauncher.launch(arrayOf("*/*"))
-                        },
-                        AppMenuItem("Import folder of PDFs…", iconVector = Icons.Rounded.DriveFolderUpload) {
-                            importPdfFolderLauncher.launch(null)
-                        },
-                        AppMenuItem("Paste notes from another app…", iconVector = Icons.Rounded.ContentPasteGo) { pasteImportOpen = true },
-                    )
+                            },
+                        )
+                        add(
+                            AppMenuItem(appStrings.quickNote, iconVector = Icons.Rounded.Bolt) {
+                                scope.launch {
+                                    val k = PagePreset.UNITS_PER_MM
+                                    val defaultPreset = newBookPrefs.defaultPreset
+                                    val defaultLandscape = newBookPrefs.defaultLandscape
+                                    val defaultPaper = newBookPrefs.defaultPaper
+                                    var w = defaultPreset.wMm * k
+                                    var h = defaultPreset.hMm * k
+                                    if (!defaultPreset.isWhiteboard && defaultLandscape != (w > h)) {
+                                        val t = w; w = h; h = t
+                                    }
+                                    onOpen(
+                                        repo.createNotebook(
+                                            appStrings.quickNote, folderId, CoverColors.random(), defaultPaper,
+                                            width = w, height = h, isWhiteboard = defaultPreset.isWhiteboard,
+                                        ),
+                                    )
+                                }
+                            },
+                        )
+                        if (!studioPrismCreate) {
+                            add(AppMenuItem("Notebook templates", iconVector = Icons.Rounded.DashboardCustomize) { destination = "Templates" })
+                        }
+                        add(AppMenuItem("Online books", iconVector = Icons.Rounded.LocalLibrary) { destination = "Books" })
+                        add(AppMenuItem("Community marketplace", iconVector = Icons.Rounded.Storefront) { destination = "Marketplace" })
+                        add(AppMenuItem("PDF Station", iconVector = Icons.Rounded.PictureAsPdf) { destination = "PDF Station" })
+                        add(AppMenuItem(guideLabel, iconVector = Icons.Rounded.Explore) { showGuide = true })
+                        add(AppMenuItem(appStrings.folder, iconVector = Icons.Rounded.CreateNewFolder) { newFolder = true })
+                        add(
+                            AppMenuItem(
+                                if (newBookPrefs.storageFolderLabel.isBlank()) "Choose Storage Folder…"
+                                else "Storage: ${newBookPrefs.storageFolderLabel}",
+                                iconVector = Icons.Rounded.FolderSpecial,
+                            ) { pickStorageFolder.launch(null) },
+                        )
+                        add(
+                            AppMenuItem(appStrings.importFiles, iconVector = Icons.Rounded.UploadFile) {
+                                importFilesLauncher.launch(arrayOf("*/*"))
+                            },
+                        )
+                        add(
+                            AppMenuItem("Import from Flexcil, GoodNotes & apps…", iconVector = Icons.Rounded.Download) {
+                                importFilesLauncher.launch(arrayOf("*/*"))
+                            },
+                        )
+                        add(
+                            AppMenuItem("Import folder of PDFs…", iconVector = Icons.Rounded.DriveFolderUpload) {
+                                importPdfFolderLauncher.launch(null)
+                            },
+                        )
+                        add(AppMenuItem("Paste notes from another app…", iconVector = Icons.Rounded.ContentPasteGo) { pasteImportOpen = true })
+                    }
                 }
                 val sortItems = remember(appStrings, sort) {
                     SortBy.entries.map { s ->
@@ -1344,20 +1365,42 @@ fun LibraryScreen(
                                 }
                             } else {
                                 if (section == Section.DOCUMENTS) {
-                                    AppPill(
-                                        selected = false,
-                                        tint = if (minimalMonoHeader) MaterialTheme.colorScheme.primary else ProButtonPalette.Violet,
-                                        onClick = { newFolder = true },
-                                        modifier = Modifier.craftElement("New folder"),
-                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                    val folderPillSrc = remember { MutableInteractionSource() }
+                                    Row(
+                                        modifier = Modifier
+                                            .craftElement("New folder")
+                                            .tactilePressScale(folderPillSrc, pressedScale = 0.94f)
+                                            .clip(CircleShape)
+                                            .background(
+                                                Brush.horizontalGradient(
+                                                    listOf(
+                                                        Color(0xFFFF7A18).copy(alpha = if (headerDark) 0.22f else 0.12f),
+                                                        Color(0xFFFF3D8B).copy(alpha = if (headerDark) 0.22f else 0.12f),
+                                                    ),
+                                                ),
+                                            )
+                                            .border(
+                                                width = 1.7.dp,
+                                                brush = com.pronotes.app.ui.orangePinkGradientBrush(),
+                                                shape = CircleShape,
+                                            )
+                                            .clickable(interactionSource = folderPillSrc, indication = null) { newFolder = true }
+                                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Icon(Icons.Rounded.CreateNewFolder, appStrings.folder, Modifier.size(17.dp))
+                                        Icon(
+                                            Icons.Rounded.CreateNewFolder,
+                                            appStrings.folder,
+                                            Modifier.size(17.dp),
+                                            tint = Color(0xFFFF6B2B),
+                                        )
                                         if (wide) {
                                             Spacer(Modifier.width(5.dp))
                                             Text(
                                                 if (folderId != null) appStrings.subfolder else appStrings.folder,
                                                 style = MaterialTheme.typography.labelMedium,
-                                                fontWeight = FontWeight.SemiBold,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = MaterialTheme.colorScheme.onSurface,
                                             )
                                         }
                                     }
@@ -1553,24 +1596,62 @@ fun LibraryScreen(
                                 animationSpec = com.pronotes.app.ui.ProMotion.quickTween(searchReduceMotion, 140),
                             ) + androidx.compose.animation.fadeOut(com.pronotes.app.ui.ProMotion.quickTween(searchReduceMotion, 110)),
                         ) {
-                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                AppCard(
-                                    hero = false,
-                                    shape = appCardShape(),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                    modifier = Modifier.fillMaxWidth(),
+                            Column(
+                                Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                val searchDark = MaterialTheme.colorScheme.surface.luminance() < 0.45f
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.surface.copy(alpha = if (searchDark) 0.92f else 0.98f),
+                                    border = BorderStroke(
+                                        1.3.dp,
+                                        if (studioPrism) com.pronotes.app.ui.StudioPrism.energyBorderBrush(searchDark, 0.62f)
+                                        else Brush.horizontalGradient(
+                                            listOf(
+                                                MaterialTheme.colorScheme.outlineVariant,
+                                                MaterialTheme.colorScheme.outlineVariant,
+                                            ),
+                                        ),
+                                    ),
+                                    shadowElevation = if (searchDark) 2.dp else 5.dp,
+                                    modifier = Modifier
+                                        .fillMaxWidth(0.84f)
+                                        .widthIn(max = 360.dp),
                                 ) {
                                     OutlinedTextField(
-                                        query,
-                                        { query = it },
+                                        value = query,
+                                        onValueChange = { query = it },
                                         placeholder = {
-                                            com.pronotes.app.ui.AnimatedGradientSearchPlaceholder("Search titles, page text, stickies & transcripts…")
+                                            com.pronotes.app.ui.AnimatedGradientSearchPlaceholder("Search notes & text…")
                                         },
                                         singleLine = true,
-                                        leadingIcon = { Icon(Icons.Rounded.Search, null) },
-                                        trailingIcon = { IconButton(onClick = { query = ""; searching = false; searchFocusManager.clearFocus(); searchKeyboard?.hide() }) { Icon(Icons.Filled.Close, "Cancel search") } },
-                                        shape = RoundedCornerShape(14.dp),
-                                        modifier = Modifier.fillMaxWidth(),
+                                        textStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Rounded.Search,
+                                                null,
+                                                modifier = Modifier.size(19.dp),
+                                                tint = if (studioPrism) com.pronotes.app.ui.StudioPrism.sky(searchDark) else MaterialTheme.colorScheme.primary,
+                                            )
+                                        },
+                                        trailingIcon = {
+                                            IconButton(
+                                                onClick = { query = ""; searching = false; searchFocusManager.clearFocus(); searchKeyboard?.hide() },
+                                                modifier = Modifier.size(36.dp),
+                                            ) {
+                                                Icon(Icons.Filled.Close, "Cancel search", modifier = Modifier.size(17.dp))
+                                            }
+                                        },
+                                        shape = CircleShape,
+                                        colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                                            focusedBorderColor = Color.Transparent,
+                                            unfocusedBorderColor = Color.Transparent,
+                                            focusedContainerColor = Color.Transparent,
+                                            unfocusedContainerColor = Color.Transparent,
+                                        ),
+                                        modifier = Modifier.fillMaxWidth().height(50.dp),
                                     )
                                 }
                                 if (contentMatches.isNotEmpty() && query.trim().length >= 2) {
@@ -1924,9 +2005,10 @@ fun LibraryScreen(
                                   onSettings = onSettings,
                                   modifier = Modifier.weight(1f),
                               )
-                              val fabBg = com.pronotes.app.ui.StudioPrism.sculpturalFabContainer(dockDark)
-                              val fabFg = com.pronotes.app.ui.StudioPrism.sculpturalFabContent(dockDark)
-                              val fabRim = com.pronotes.app.ui.StudioPrism.sculpturalFabBorder(dockDark)
+                              val fabBg = com.pronotes.app.ui.StudioPrism.orangeFabContainer(dockDark)
+                              val fabFg = com.pronotes.app.ui.StudioPrism.orangeFabContent(dockDark)
+                              val fabRim = com.pronotes.app.ui.StudioPrism.orangeFabBorder(dockDark)
+                              val fabGlow = com.pronotes.app.ui.StudioPrism.orangeFabGlow(dockDark)
                               AppMenuButton(
                                   items = createItems,
                                   contentDescription = appStrings.newAction,
@@ -1940,21 +2022,29 @@ fun LibraryScreen(
                                       modifier = Modifier
                                           .size(58.dp)
                                           .shadow(
-                                              elevation = if (dockDark) 10.dp else 14.dp,
+                                              elevation = if (dockDark) 12.dp else 16.dp,
                                               shape = CircleShape,
-                                              ambientColor = Color.Black.copy(alpha = if (dockDark) 0.48f else 0.18f),
-                                              spotColor = Color.Black.copy(alpha = if (dockDark) 0.56f else 0.24f),
+                                              ambientColor = fabGlow,
+                                              spotColor = fabGlow,
                                           )
                                           .clip(CircleShape)
-                                          .background(fabBg)
-                                          .border(1.dp, fabRim, CircleShape),
+                                          .background(
+                                              Brush.linearGradient(
+                                                  colors = if (dockDark) {
+                                                      listOf(Color(0xFFFF8F3F), fabBg, Color(0xFFF45C1C))
+                                                  } else {
+                                                      listOf(Color(0xFFFF822E), fabBg, Color(0xFFEA520C))
+                                                  },
+                                              ),
+                                          )
+                                          .border(1.1.dp, fabRim, CircleShape),
                                       contentAlignment = Alignment.Center,
                                   ) {
                                       Icon(
-                                          imageVector = Icons.Filled.Add,
+                                          imageVector = Icons.Rounded.Add,
                                           contentDescription = appStrings.newAction,
                                           tint = fabFg,
-                                          modifier = Modifier.size(25.dp),
+                                          modifier = Modifier.size(26.dp),
                                       )
                                   }
                               }
@@ -2530,15 +2620,21 @@ private fun EmptyState(section: Section, inFolder: Boolean, onNew: () -> Unit) {
             Text("Create a notebook or import a PDF to start.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(18.dp))
             val minimalMonoEmpty = com.pronotes.app.ui.LocalUiColorScheme.current == com.pronotes.app.data.UiColorScheme.MINIMAL_DARK
+            val studioPrismEmpty = com.pronotes.app.ui.LocalStudioPrismUi.current
+            val emptyDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
             Button(
                 onClick = onNew,
                 shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = if (minimalMonoEmpty) MaterialTheme.colorScheme.primary else ProButtonPalette.ElectricBlue,
-                    contentColor = if (minimalMonoEmpty) MaterialTheme.colorScheme.onPrimary else Color.White,
+                    containerColor = when {
+                        studioPrismEmpty -> com.pronotes.app.ui.StudioPrism.orangeFabContainer(emptyDark)
+                        minimalMonoEmpty -> MaterialTheme.colorScheme.primary
+                        else -> ProButtonPalette.ElectricBlue
+                    },
+                    contentColor = if (minimalMonoEmpty && !studioPrismEmpty) MaterialTheme.colorScheme.onPrimary else Color.White,
                 ),
             ) {
-                Icon(Icons.Filled.Add, null)
+                Icon(Icons.Rounded.Add, null)
                 Spacer(Modifier.width(6.dp))
                 Text("New notebook")
             }

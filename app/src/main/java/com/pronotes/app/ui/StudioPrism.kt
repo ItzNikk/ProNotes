@@ -3,6 +3,7 @@ package com.pronotes.app.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +26,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,6 +40,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.animation.core.SpringSpec
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.spring
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -158,6 +161,17 @@ object StudioPrism {
 
     fun sculpturalFabBorder(dark: Boolean): Color =
         if (dark) Color.White.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.14f)
+
+    /** Vibrant warm studio orange for the primary floating '+' FAB and high-intent Studio Prism CTAs. */
+    fun orangeFabContainer(dark: Boolean): Color = if (dark) Color(0xFFFF7A29) else Color(0xFFFF6614)
+
+    fun orangeFabContent(dark: Boolean): Color = Color.White
+
+    fun orangeFabBorder(dark: Boolean): Color =
+        if (dark) Color(0xFFFFC194).copy(alpha = 0.65f) else Color.White.copy(alpha = 0.34f)
+
+    fun orangeFabGlow(dark: Boolean): Color =
+        if (dark) Color(0xFFFF7A29).copy(alpha = 0.56f) else Color(0xFFFF6614).copy(alpha = 0.42f)
 
     /** Vibrant multi-color gradient brush retained for legacy/accent highlights. */
     fun fabGradientBrush(dark: Boolean): Brush = Brush.linearGradient(
@@ -448,13 +462,14 @@ fun StudioPrismPreviewCard(
                     text = "Studio Prism UI (Experimental)",
                     style = MaterialTheme.typography.titleSmall.copy(
                         fontFamily = if (enabled) FontFamily.Serif else MaterialTheme.typography.titleSmall.fontFamily,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.ExtraBold,
                     ),
                     color = scheme.onSurface,
                 )
                 Text(
                     text = "Playful multi-color studio with mixed Serif + Nothing-style Mono fonts, plush rounded chrome, refreshed icons, and calm motion.",
                     style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium,
                     color = scheme.onSurfaceVariant,
                 )
             }
@@ -470,3 +485,276 @@ fun StudioPrismPreviewCard(
         }
     }
 }
+
+/** Vibrant orange-to-pink gradient brush for the Library Folder button border and Studio accents. */
+fun orangePinkGradientBrush(alpha: Float = 1f): Brush = Brush.linearGradient(
+    colors = listOf(
+        Color(0xFFFF7A18).copy(alpha = alpha),
+        Color(0xFFFF5E3A).copy(alpha = alpha),
+        Color(0xFFFF3D8B).copy(alpha = alpha),
+        Color(0xFFEC4899).copy(alpha = alpha),
+    ),
+)
+
+/**
+ * Subtle thin looping spectral horizon aurora wave backdrop inspired by the luminous
+ * cobalt + rainbow horizon crest pattern. Gently drifts along the bottom edge of default
+ * backgrounds without affecting page ink or text legibility.
+ */
+@Composable
+fun SpectralHorizonAuroraBackdrop(
+    modifier: Modifier = Modifier,
+    intensity: Float = 1f,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val dark = scheme.background.luminance() < 0.5f
+    val reduceMotion = LocalReduceMotion.current
+
+    val phase = if (reduceMotion) {
+        0.25f
+    } else {
+        val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "auroraWave")
+        val p by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = (Math.PI * 2.0).toFloat(),
+            animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                animation = androidx.compose.animation.core.tween(
+                    durationMillis = 12000,
+                    easing = androidx.compose.animation.core.LinearEasing,
+                ),
+                repeatMode = androidx.compose.animation.core.RepeatMode.Restart,
+            ),
+            label = "auroraPhase",
+        )
+        p
+    }
+
+    val drift = if (reduceMotion) {
+        0.5f
+    } else {
+        val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "auroraDrift")
+        val d by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                animation = androidx.compose.animation.core.tween(
+                    durationMillis = 16000,
+                    easing = androidx.compose.animation.core.FastOutSlowInEasing,
+                ),
+                repeatMode = androidx.compose.animation.core.RepeatMode.Reverse,
+            ),
+            label = "auroraDriftVal",
+        )
+        d
+    }
+
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        if (w <= 1f || h <= 1f) return@Canvas
+
+        val bandH = (h * 0.24f).coerceIn(110f, 340f)
+        val baseY = h - bandH * 0.22f
+        val gain = intensity.coerceIn(0.25f, 1.8f) * (if (dark) 0.42f else 0.22f)
+
+        // 1. Soft atmospheric radial glows along the lower horizon (Cobalt -> Violet -> Pink -> Gold -> Emerald -> Cyan)
+        val glowStops = listOf(
+            Triple(0.16f + 0.08f * kotlin.math.sin(phase), Color(0xFF3B82F6), 1.0f),
+            Triple(0.36f + 0.06f * kotlin.math.cos(phase * 0.8f), Color(0xFFA855F7), 0.90f),
+            Triple(0.54f + 0.07f * kotlin.math.sin(phase + 1.3f), Color(0xFFEC4899), 0.82f),
+            Triple(0.70f + 0.06f * kotlin.math.cos(phase + 2.1f), Color(0xFFFACC15), 0.84f),
+            Triple(0.86f + 0.05f * kotlin.math.sin(phase + 3.0f), Color(0xFF22C55E), 0.88f),
+        )
+        for ((xFrac, col, weight) in glowStops) {
+            val cx = (w * xFrac).coerceIn(0f, w)
+            val cy = h - bandH * (0.14f + 0.14f * drift)
+            val rad = (w * 0.42f).coerceAtLeast(bandH * 1.45f)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        col.copy(alpha = (gain * weight * 0.72f).coerceIn(0f, 0.85f)),
+                        col.copy(alpha = (gain * weight * 0.22f).coerceIn(0f, 0.45f)),
+                        Color.Transparent,
+                    ),
+                    center = Offset(cx, cy),
+                    radius = rad,
+                ),
+                radius = rad,
+                center = Offset(cx, cy),
+            )
+        }
+
+        // 2. Silky luminous wave ribbon crest echoing the uploaded horizon-wave artwork
+        val wavePath = androidx.compose.ui.graphics.Path()
+        val steps = 40
+        val amp = bandH * 0.14f
+        for (i in 0..steps) {
+            val frac = i.toFloat() / steps
+            val x = frac * w
+            val y = baseY -
+                kotlin.math.sin(frac * 5.2f + phase) * amp -
+                kotlin.math.cos(frac * 2.8f - phase * 0.7f) * (amp * 0.55f)
+            if (i == 0) wavePath.moveTo(x, y) else wavePath.lineTo(x, y)
+        }
+
+        val ribbonColors = listOf(
+            Color(0xFF3B82F6).copy(alpha = (gain * 1.35f).coerceIn(0f, 0.92f)),
+            Color(0xFF8B5CF6).copy(alpha = (gain * 1.30f).coerceIn(0f, 0.90f)),
+            Color(0xFFEC4899).copy(alpha = (gain * 1.25f).coerceIn(0f, 0.88f)),
+            Color(0xFFFACC15).copy(alpha = (gain * 1.28f).coerceIn(0f, 0.90f)),
+            Color(0xFF10B981).copy(alpha = (gain * 1.25f).coerceIn(0f, 0.88f)),
+            Color(0xFF06B6D4).copy(alpha = (gain * 1.20f).coerceIn(0f, 0.85f)),
+        )
+        // Soft outer bloom stroke
+        drawPath(
+            path = wavePath,
+            brush = Brush.horizontalGradient(ribbonColors.map { it.copy(alpha = it.alpha * 0.42f) }),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(
+                width = 16.dp.toPx(),
+                cap = androidx.compose.ui.graphics.StrokeCap.Round,
+            ),
+        )
+        // Crisp thin luminous crest line
+        drawPath(
+            path = wavePath,
+            brush = Brush.horizontalGradient(ribbonColors),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(
+                width = 2.4.dp.toPx(),
+                cap = androidx.compose.ui.graphics.StrokeCap.Round,
+            ),
+        )
+    }
+}
+
+/**
+ * Crisp circular reading progress ring replacing straight bars across Reader Hub & book tiles.
+ */
+@Composable
+fun CircularReadingProgressRing(
+    progress: Float,
+    color: Color,
+    modifier: Modifier = Modifier,
+    size: Dp = 40.dp,
+    strokeWidth: Dp = 3.8.dp,
+    trackColor: Color = color.copy(alpha = 0.16f),
+    labelColor: Color = MaterialTheme.colorScheme.onSurface,
+    showPercent: Boolean = true,
+) {
+    val clamped = progress.coerceIn(0f, 1f)
+    val pct = (clamped * 100f).toInt().coerceIn(0, 100)
+    Box(
+        modifier = modifier.size(size),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.size(size)) {
+            val strokePx = strokeWidth.toPx()
+            val inset = strokePx * 0.5f
+            val arcSize = Size(this.size.width - strokePx, this.size.height - strokePx)
+            drawArc(
+                color = trackColor,
+                startAngle = 0f,
+                sweepAngle = 360f,
+                useCenter = false,
+                topLeft = Offset(inset, inset),
+                size = arcSize,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(
+                    width = strokePx,
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                ),
+            )
+            drawArc(
+                color = color,
+                startAngle = -90f,
+                sweepAngle = (clamped * 360f).coerceAtLeast(if (clamped > 0f) 10f else 0f),
+                useCenter = false,
+                topLeft = Offset(inset, inset),
+                size = arcSize,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(
+                    width = strokePx,
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                ),
+            )
+        }
+        if (showPercent) {
+            Text(
+                text = "$pct%",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontFeatureSettings = "tnum",
+                ),
+                color = labelColor,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+/**
+ * Tactile checkbox-style tick selector pill for multi-select tool filters (e.g. Eraser & Lasso targets).
+ */
+@Composable
+fun CheckboxFilterPill(
+    checked: Boolean,
+    label: String,
+    onCheckedChange: () -> Unit,
+    modifier: Modifier = Modifier,
+    accent: Color = MaterialTheme.colorScheme.primary,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val dark = scheme.surface.luminance() < 0.5f
+    val shape = RoundedCornerShape(14.dp)
+    val bg = if (checked) accent.copy(alpha = if (dark) 0.22f else 0.12f) else scheme.surfaceContainerHigh.copy(alpha = 0.65f)
+    val border = if (checked) accent.copy(alpha = if (dark) 0.70f else 0.55f) else scheme.outlineVariant.copy(alpha = 0.50f)
+
+    Row(
+        modifier = modifier
+            .clip(shape)
+            .background(bg)
+            .border(1.1.dp, border, shape)
+            .clickable(onClick = onCheckedChange)
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(18.dp)
+                .clip(RoundedCornerShape(5.dp))
+                .background(if (checked) accent else Color.Transparent)
+                .border(
+                    width = 1.6.dp,
+                    color = if (checked) accent else scheme.onSurfaceVariant.copy(alpha = 0.55f),
+                    shape = RoundedCornerShape(5.dp),
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (checked) {
+                Canvas(Modifier.size(11.dp)) {
+                    val p = androidx.compose.ui.graphics.Path().apply {
+                        moveTo(size.width * 0.14f, size.height * 0.52f)
+                        lineTo(size.width * 0.42f, size.height * 0.80f)
+                        lineTo(size.width * 0.88f, size.height * 0.22f)
+                    }
+                    drawPath(
+                        path = p,
+                        color = Color.White,
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(
+                            width = 2.dp.toPx(),
+                            cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                            join = androidx.compose.ui.graphics.StrokeJoin.Round,
+                        ),
+                    )
+                }
+            }
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (checked) FontWeight.Bold else FontWeight.SemiBold,
+            color = if (checked) scheme.onSurface else scheme.onSurfaceVariant,
+            maxLines = 1,
+        )
+    }
+}
+

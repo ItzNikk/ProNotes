@@ -94,6 +94,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import java.io.File
 import java.io.FileOutputStream
 import kotlin.math.roundToInt
@@ -476,7 +477,7 @@ fun SettingsScreen(onBack: () -> Unit, onSupport: () -> Unit = {}, onOpenGuide: 
             var searchFocused by remember { mutableStateOf(false) }
             val searchExpanded = searchFocused || searchQuery.isNotBlank()
             val pillWidth by androidx.compose.animation.core.animateDpAsState(
-                targetValue = if (searchExpanded) 396.dp else 264.dp,
+                targetValue = if (searchExpanded) 332.dp else 214.dp,
                 animationSpec = com.pronotes.app.ui.ProMotion.sheetSpring(reduceMotion, perfMode, motionStyle),
                 label = "settingsSearchPillW",
             )
@@ -612,9 +613,9 @@ fun SettingsScreen(onBack: () -> Unit, onSupport: () -> Unit = {}, onOpenGuide: 
                 val studioPrismSearch = com.pronotes.app.ui.LocalStudioPrismUi.current
                 Box(
                     modifier = Modifier
-                        .widthIn(min = 264.dp, max = 396.dp)
+                        .widthIn(min = 214.dp, max = 332.dp)
                         .width(pillWidth)
-                        .defaultMinSize(minHeight = 56.dp)
+                        .defaultMinSize(minHeight = 50.dp)
                         .clip(CircleShape)
                         .background(
                             if (studioPrismSearch) {
@@ -984,30 +985,21 @@ private fun StudioPrismSettingsBentoHub(
             )
         }
 
-        // Section heading with Editorial Serif + Nothing-style Monospace badge
+        // Bold section heading (clean, no numeric count clutter)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 6.dp, start = 4.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.Start,
         ) {
             Text(
                 text = "All settings",
                 style = MaterialTheme.typography.titleLarge.copy(
                     fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.ExtraBold,
                 ),
                 color = scheme.onSurface,
-            )
-            Text(
-                text = "${categories.size.toString().padStart(2, '0')} SECTIONS",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                    fontFeatureSettings = "tnum",
-                    letterSpacing = 1.sp,
-                ),
-                color = scheme.onSurfaceVariant,
             )
         }
 
@@ -1181,21 +1173,20 @@ private fun StudioPrismCategoryBentoCard(
                         text = category.localizedLabel(strings),
                         style = MaterialTheme.typography.titleSmall.copy(
                             fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.ExtraBold,
                         ),
                         color = scheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = if (optionCount == 1) "01 OPTION" else "${optionCount.toString().padStart(2, '0')} OPTIONS",
+                        text = category.localizedSub(strings),
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                            fontFeatureSettings = "tnum",
-                            letterSpacing = 0.8.sp,
+                            fontWeight = FontWeight.SemiBold,
                         ),
-                        color = accent.copy(alpha = 0.90f),
+                        color = scheme.onSurfaceVariant,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -1309,43 +1300,17 @@ private fun IosNotificationCategoryCard(
                         style = if (studioPrism) {
                             MaterialTheme.typography.titleMedium.copy(
                                 fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.ExtraBold,
                             )
                         } else {
-                            MaterialTheme.typography.titleMedium
+                            MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold)
                         },
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.ExtraBold,
                         color = scheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
-                    if (optionCount > 0) {
-                        if (studioPrism) {
-                            Text(
-                                text = optionCount.toString().padStart(2, '0'),
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                                    fontFeatureSettings = "tnum",
-                                ),
-                                color = accent,
-                            )
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(accent.copy(alpha = if (dark) 0.20f else 0.12f))
-                                    .padding(horizontal = 8.dp, vertical = 2.dp),
-                            ) {
-                                Text(
-                                    text = "$optionCount",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (dark) accent.copy(alpha = 0.98f) else accent,
-                                )
-                            }
-                        }
-                    }
                 }
                 Text(
                     category.localizedSub(strings),
@@ -1478,43 +1443,50 @@ private fun Detail(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            AppChip(
-                                selected = ef.ink && !s.eraseHighlighterOnly,
-                                onClick = { up { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(ink = !ef.ink)) } },
+                            com.pronotes.app.ui.CheckboxFilterPill(
+                                checked = ef.ink && !s.eraseHighlighterOnly,
                                 label = "Pen Ink",
+                                onCheckedChange = { up { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(ink = !ef.ink)) } },
+                                accent = Color(0xFF2563EB),
                             )
-                            AppChip(
-                                selected = ef.highlighter || s.eraseHighlighterOnly,
-                                onClick = {
+                            com.pronotes.app.ui.CheckboxFilterPill(
+                                checked = ef.highlighter || s.eraseHighlighterOnly,
+                                label = "Highlighter",
+                                onCheckedChange = {
                                     val next = !ef.highlighter
                                     up { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(highlighter = next)) }
                                 },
-                                label = "Highlighter",
+                                accent = Color(0xFFF59E0B),
                             )
-                            AppChip(
-                                selected = ef.shapes && !s.eraseHighlighterOnly,
-                                onClick = { up { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(shapes = !ef.shapes)) } },
+                            com.pronotes.app.ui.CheckboxFilterPill(
+                                checked = ef.shapes && !s.eraseHighlighterOnly,
                                 label = "Shapes & Fills",
+                                onCheckedChange = { up { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(shapes = !ef.shapes)) } },
+                                accent = Color(0xFF8B5CF6),
                             )
-                            AppChip(
-                                selected = ef.text && !s.eraseHighlighterOnly,
-                                onClick = { up { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(text = !ef.text)) } },
+                            com.pronotes.app.ui.CheckboxFilterPill(
+                                checked = ef.text && !s.eraseHighlighterOnly,
                                 label = "Text & Write Boxes",
+                                onCheckedChange = { up { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(text = !ef.text)) } },
+                                accent = Color(0xFF06B6D4),
                             )
-                            AppChip(
-                                selected = ef.stickyAndTape && !s.eraseHighlighterOnly,
-                                onClick = { up { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(stickyAndTape = !ef.stickyAndTape)) } },
+                            com.pronotes.app.ui.CheckboxFilterPill(
+                                checked = ef.stickyAndTape && !s.eraseHighlighterOnly,
                                 label = "Sticky notes & masking tape",
+                                onCheckedChange = { up { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(stickyAndTape = !ef.stickyAndTape)) } },
+                                accent = Color(0xFFEC4899),
                             )
-                            AppChip(
-                                selected = ef.tablesAndCharts && !s.eraseHighlighterOnly,
-                                onClick = { up { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(tablesAndCharts = !ef.tablesAndCharts)) } },
+                            com.pronotes.app.ui.CheckboxFilterPill(
+                                checked = ef.tablesAndCharts && !s.eraseHighlighterOnly,
                                 label = "Tables & Charts",
+                                onCheckedChange = { up { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(tablesAndCharts = !ef.tablesAndCharts)) } },
+                                accent = Color(0xFF10B981),
                             )
-                            AppChip(
-                                selected = ef.images && !s.eraseHighlighterOnly,
-                                onClick = { up { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(images = !ef.images)) } },
+                            com.pronotes.app.ui.CheckboxFilterPill(
+                                checked = ef.images && !s.eraseHighlighterOnly,
                                 label = "Images & Stickers",
+                                onCheckedChange = { up { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(images = !ef.images)) } },
+                                accent = Color(0xFFFF6B35),
                             )
                         }
                         Toggle("Erase highlighter only", "Quickly restrict erasing to highlighter strokes only", s.eraseHighlighterOnly) { v ->
@@ -2881,13 +2853,13 @@ private fun PerToolDefaultsSection(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    AppChip(ef.ink && !s.eraseHighlighterOnly, { up { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(ink = !ef.ink)) } }, "Pen Ink")
-                    AppChip(ef.highlighter || s.eraseHighlighterOnly, { up { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(highlighter = !ef.highlighter)) } }, "Highlighter")
-                    AppChip(ef.shapes && !s.eraseHighlighterOnly, { up { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(shapes = !ef.shapes)) } }, "Shapes")
-                    AppChip(ef.text && !s.eraseHighlighterOnly, { up { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(text = !ef.text)) } }, "Text")
-                    AppChip(ef.stickyAndTape && !s.eraseHighlighterOnly, { up { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(stickyAndTape = !ef.stickyAndTape)) } }, "Sticky & Tape")
-                    AppChip(ef.tablesAndCharts && !s.eraseHighlighterOnly, { up { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(tablesAndCharts = !ef.tablesAndCharts)) } }, "Tables & Charts")
-                    AppChip(ef.images && !s.eraseHighlighterOnly, { up { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(images = !ef.images)) } }, "Images")
+                    com.pronotes.app.ui.CheckboxFilterPill(ef.ink && !s.eraseHighlighterOnly, "Pen Ink", { up { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(ink = !ef.ink)) } }, accent = Color(0xFF2563EB))
+                    com.pronotes.app.ui.CheckboxFilterPill(ef.highlighter || s.eraseHighlighterOnly, "Highlighter", { up { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(highlighter = !ef.highlighter)) } }, accent = Color(0xFFF59E0B))
+                    com.pronotes.app.ui.CheckboxFilterPill(ef.shapes && !s.eraseHighlighterOnly, "Shapes", { up { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(shapes = !ef.shapes)) } }, accent = Color(0xFF8B5CF6))
+                    com.pronotes.app.ui.CheckboxFilterPill(ef.text && !s.eraseHighlighterOnly, "Text", { up { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(text = !ef.text)) } }, accent = Color(0xFF06B6D4))
+                    com.pronotes.app.ui.CheckboxFilterPill(ef.stickyAndTape && !s.eraseHighlighterOnly, "Sticky & Tape", { up { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(stickyAndTape = !ef.stickyAndTape)) } }, accent = Color(0xFFEC4899))
+                    com.pronotes.app.ui.CheckboxFilterPill(ef.tablesAndCharts && !s.eraseHighlighterOnly, "Tables & Charts", { up { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(tablesAndCharts = !ef.tablesAndCharts)) } }, accent = Color(0xFF10B981))
+                    com.pronotes.app.ui.CheckboxFilterPill(ef.images && !s.eraseHighlighterOnly, "Images", { up { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(images = !ef.images)) } }, accent = Color(0xFFFF6B35))
                 }
                 Toggle("Erase highlighter only", "Protect ink & text when erasing highlights", s.eraseHighlighterOnly) { v ->
                     up { it.copy(eraseHighlighterOnly = v, eraserFilter = if (v) it.eraserFilter.copy(highlighter = true) else it.eraserFilter) }
@@ -3006,7 +2978,7 @@ private fun Toggle(title: String, sub: String, value: Boolean, onChange: (Boolea
                 onValueChange = onChange,
             ),
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        headlineContent = { Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium) },
+        headlineContent = { Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold) },
         supportingContent = { Text(sub, style = MaterialTheme.typography.bodySmall) },
         trailingContent = {
             Switch(
@@ -3079,138 +3051,206 @@ private fun Info(text: String) {
 
 @Composable
 private fun ToolbarEditor(spec: String, onChange: (String) -> Unit) {
-    val entries = remember(spec) { ToolbarOrder.parse(spec) }
     val density = androidx.compose.ui.platform.LocalDensity.current
     val haptics = LocalHapticFeedback.current
-    val rowStepPx = remember(density) { with(density) { 54.dp.toPx() } }
+    val defaultStepPx = remember(density) { with(density) { 58.dp.toPx() } }
+    var workingList by remember { mutableStateOf(ToolbarOrder.parse(spec)) }
     var draggingTool by remember { mutableStateOf<Tool?>(null) }
     var dragAccumY by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    var measuredRowPx by remember { androidx.compose.runtime.mutableFloatStateOf(defaultStepPx) }
+    val currentOnChange by androidx.compose.runtime.rememberUpdatedState(onChange)
 
-    Column(Modifier.fillMaxWidth()) {
-        entries.forEachIndexed { i, (tool, visible) ->
-            val isDragging = draggingTool == tool
-            if (i > 0 && !isDragging) {
-                HorizontalDivider(Modifier.padding(start = 54.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
-            }
-            val rowInteraction = remember { MutableInteractionSource() }
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .zIndex(if (isDragging) 10f else 0f)
-                    .graphicsLayer {
-                        if (isDragging) {
-                            translationY = dragAccumY
-                            scaleX = 1.02f
-                            scaleY = 1.02f
-                        }
-                    }
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(
-                        if (isDragging) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                        else Color.Transparent,
-                    )
-                    .tactilePressScale(rowInteraction, pressedScale = 0.985f)
-                    .clickable(
-                        interactionSource = rowInteraction,
-                        indication = androidx.compose.foundation.LocalIndication.current,
-                    ) {
-                        onChange(ToolbarOrder.setVisible(spec, tool, !visible))
-                    }
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .pointerInput(tool, entries) {
-                            detectVerticalDragGestures(
-                                onDragStart = {
-                                    draggingTool = tool
-                                    dragAccumY = 0f
-                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                },
-                                onVerticalDrag = { change, dragAmount ->
-                                    change.consume()
-                                    dragAccumY += dragAmount
-                                    val curList = ToolbarOrder.parse(spec).toMutableList()
-                                    val curIdx = curList.indexOfFirst { it.first == tool }
-                                    if (curIdx >= 0) {
-                                        while (dragAccumY > rowStepPx * 0.65f && curIdx < curList.lastIndex) {
-                                            val item = curList.removeAt(curIdx)
-                                            curList.add(curIdx + 1, item)
-                                            dragAccumY -= rowStepPx
-                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            onChange(ToolbarOrder.encode(curList))
-                                            break
-                                        }
-                                        while (dragAccumY < -rowStepPx * 0.65f && curIdx > 0) {
-                                            val item = curList.removeAt(curIdx)
-                                            curList.add(curIdx - 1, item)
-                                            dragAccumY += rowStepPx
-                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            onChange(ToolbarOrder.encode(curList))
-                                            break
-                                        }
-                                    }
-                                },
-                                onDragEnd = {
-                                    draggingTool = null
-                                    dragAccumY = 0f
-                                },
-                                onDragCancel = {
-                                    draggingTool = null
-                                    dragAccumY = 0f
-                                },
-                            )
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        Icons.Outlined.DragHandle,
-                        contentDescription = "Drag to reorder",
-                        tint = if (isDragging) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-                Spacer(Modifier.width(6.dp))
-                ProIconView(iconFor(tool), MaterialTheme.colorScheme.onSurface, Modifier.size(22.dp))
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = toolDisplayName(tool),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontWeight = FontWeight.Medium,
-                    )
-                    if (tool == Tool.AUTO_TEXT) {
-                        Text(
-                            "Optional · Write & auto-convert handwriting to text",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    } else if (tool == Tool.WEBLINK) {
-                        Text(
-                            "Embed live interactive web pages directly on your notes",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-                Spacer(Modifier.width(6.dp))
-                AppToggle(
-                    checked = visible,
-                    onCheckedChange = { v ->
-                        onChange(ToolbarOrder.setVisible(spec, tool, v))
-                    },
+    androidx.compose.runtime.LaunchedEffect(spec) {
+        if (draggingTool == null) {
+            workingList = ToolbarOrder.parse(spec)
+        }
+    }
+
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        workingList.forEachIndexed { i, (tool, visible) ->
+            androidx.compose.runtime.key(tool) {
+                val isDragging = draggingTool == tool
+                val targetScale by androidx.compose.animation.core.animateFloatAsState(
+                    targetValue = if (isDragging) 1.03f else 1f,
+                    animationSpec = spring(
+                        dampingRatio = androidx.compose.animation.core.Spring.DampingRatioMediumBouncy,
+                        stiffness = androidx.compose.animation.core.Spring.StiffnessMedium,
+                    ),
+                    label = "toolbarRowScale",
                 )
+                val targetElevation by androidx.compose.animation.core.animateDpAsState(
+                    targetValue = if (isDragging) 10.dp else 0.dp,
+                    animationSpec = tween(140),
+                    label = "toolbarRowElev",
+                )
+                val restingOffsetY by androidx.compose.animation.core.animateFloatAsState(
+                    targetValue = if (isDragging) dragAccumY else 0f,
+                    animationSpec = spring(
+                        dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy,
+                        stiffness = androidx.compose.animation.core.Spring.StiffnessHigh,
+                    ),
+                    label = "toolbarRowOffset",
+                )
+                if (i > 0 && !isDragging) {
+                    HorizontalDivider(
+                        Modifier.padding(start = 54.dp),
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
+                    )
+                }
+                val rowInteraction = remember { MutableInteractionSource() }
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (isDragging) {
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.88f)
+                    } else {
+                        Color.Transparent
+                    },
+                    shadowElevation = targetElevation,
+                    border = if (isDragging) {
+                        BorderStroke(1.25.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f))
+                    } else null,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onSizeChanged { sz ->
+                            if (sz.height > 0 && !isDragging) {
+                                measuredRowPx = sz.height.toFloat()
+                            }
+                        }
+                        .zIndex(if (isDragging) 12f else 0f)
+                        .graphicsLayer {
+                            translationY = if (isDragging) dragAccumY else restingOffsetY
+                            scaleX = targetScale
+                            scaleY = targetScale
+                        },
+                ) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .tactilePressScale(rowInteraction, pressedScale = 0.985f)
+                            .clickable(
+                                interactionSource = rowInteraction,
+                                indication = androidx.compose.foundation.LocalIndication.current,
+                            ) {
+                                val next = workingList.map { (t, v) -> if (t == tool) t to !v else t to v }
+                                workingList = next
+                                currentOnChange(ToolbarOrder.encode(next))
+                            }
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    if (isDragging) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                    else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f),
+                                )
+                                .pointerInput(tool) {
+                                    detectVerticalDragGestures(
+                                        onDragStart = {
+                                            draggingTool = tool
+                                            dragAccumY = 0f
+                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        },
+                                        onVerticalDrag = { change, dragAmount ->
+                                            change.consume()
+                                            dragAccumY += dragAmount
+                                            val step = measuredRowPx.coerceAtLeast(44f)
+                                            val curList = workingList.toMutableList()
+                                            var curIdx = curList.indexOfFirst { it.first == tool }
+                                            var moved = false
+                                            while (curIdx in 0 until curList.lastIndex && dragAccumY > step * 0.48f) {
+                                                val item = curList.removeAt(curIdx)
+                                                curList.add(curIdx + 1, item)
+                                                curIdx += 1
+                                                dragAccumY -= step
+                                                moved = true
+                                            }
+                                            while (curIdx > 0 && dragAccumY < -step * 0.48f) {
+                                                val item = curList.removeAt(curIdx)
+                                                curList.add(curIdx - 1, item)
+                                                curIdx -= 1
+                                                dragAccumY += step
+                                                moved = true
+                                            }
+                                            if (moved) {
+                                                workingList = curList
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            }
+                                        },
+                                        onDragEnd = {
+                                            currentOnChange(ToolbarOrder.encode(workingList))
+                                            draggingTool = null
+                                            dragAccumY = 0f
+                                        },
+                                        onDragCancel = {
+                                            currentOnChange(ToolbarOrder.encode(workingList))
+                                            draggingTool = null
+                                            dragAccumY = 0f
+                                        },
+                                    )
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.Outlined.DragHandle,
+                                contentDescription = "Drag to reorder",
+                                tint = if (isDragging) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(21.dp),
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        ProIconView(iconFor(tool), MaterialTheme.colorScheme.onSurface, Modifier.size(22.dp))
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = toolDisplayName(tool),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            if (tool == Tool.AUTO_TEXT) {
+                                Text(
+                                    "Optional · Write & auto-convert handwriting to text",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            } else if (tool == Tool.WEBLINK) {
+                                Text(
+                                    "Embed live interactive web pages directly on your notes",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        AppToggle(
+                            checked = visible,
+                            onCheckedChange = { v ->
+                                val next = workingList.map { (t, curV) -> if (t == tool) t to v else t to curV }
+                                workingList = next
+                                currentOnChange(ToolbarOrder.encode(next))
+                            },
+                        )
+                    }
+                }
             }
         }
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.End,
         ) {
-            TextButton(onClick = { onChange("") }) {
-                Text("Reset default tools")
+            TextButton(
+                onClick = {
+                    val reset = ToolbarOrder.parse("")
+                    workingList = reset
+                    currentOnChange("")
+                },
+            ) {
+                Text("Reset default tools", fontWeight = FontWeight.Bold)
             }
         }
     }

@@ -634,7 +634,9 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
     private fun layout(list: List<Page>) {
         origins = FloatArray(list.size * 2)
         val vertical = settings.scroll == ScrollDirection.VERTICAL
-        val maxW = list.maxOfOrNull { it.width } ?: 0f
+        val maxLeftReach = list.maxOfOrNull { it.baseWidth / 2f + it.extLeft } ?: 0f
+        val maxRightReach = list.maxOfOrNull { it.baseWidth / 2f + it.extRight } ?: 0f
+        val verticalDocW = maxLeftReach + maxRightReach
         val maxH = list.maxOfOrNull { it.height } ?: 0f
         var cursor = 0f
         var mono = true
@@ -643,7 +645,10 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         val pageGap = if (isFullPageMode) 12f else gap
         list.forEachIndexed { i, p ->
             if (vertical) {
-                origins[i * 2] = (maxW - p.width) / 2f; origins[i * 2 + 1] = cursor; cursor += p.height + pageGap
+                // Keep all pages aligned by their base paper center so extending one page never shifts siblings
+                origins[i * 2] = maxLeftReach - (p.baseWidth / 2f + p.extLeft)
+                origins[i * 2 + 1] = cursor
+                cursor += p.height + pageGap
                 val s = origins[i * 2 + 1]
                 val e = s + p.height
                 if (s < prevStart || e < prevEnd) mono = false
@@ -666,7 +671,7 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         }
         originsMonotonic = mono
         if (!vertical) cursor += pageGap   // layout below subtracts one gap
-        if (vertical) { docW = maxW; docH = max(0f, cursor - pageGap) } else { docW = max(0f, cursor - pageGap); docH = maxH }
+        if (vertical) { docW = verticalDocW; docH = max(0f, cursor - pageGap) } else { docW = max(0f, cursor - pageGap); docH = maxH }
     }
 
     private val tmpRangePts = FloatArray(4)
@@ -808,7 +813,8 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         val sy = scale * scaleRatioY(index)
         if (settings.scroll == ScrollDirection.VERTICAL) {
             transY = -oy(index) * sy + (if (isFullPageMode) 0f else 20f * density)
-            transX = if (isFullPageMode) (width - p.width * sx) / 2f - ox(index) * sx else (width - docW * sx) / 2f
+            // Center on the active page itself so extending another page never offsets this page
+            transX = (width - p.width * sx) / 2f - ox(index) * sx
         } else {
             transX = (width - p.width * sx) / 2f - ox(index) * sx
             transY = if (isFullPageMode) (height - p.height * sy) / 2f - oy(index) * sy else (height - docH * sy) / 2f + toolbarShift()
@@ -2942,7 +2948,7 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                         }
                     }
                     val shapedP = when (activePen) {
-                        PenType.BALL -> (0.18f + baseTargetP * 0.82f).coerceIn(0.16f, 1.0f)
+                        PenType.BALL -> (0.08f + baseTargetP * 0.92f).coerceIn(0.06f, 1.0f)
                         PenType.CALLIGRAPHY -> (0.20f + baseTargetP * 0.80f).coerceIn(0.18f, 1.0f)
                         PenType.BRUSH -> (0.04f + Math.pow(baseTargetP.toDouble(), 0.88).toFloat() * 0.96f).coerceIn(0.04f, 1.0f)
                         PenType.PENCIL -> (0.08f + baseTargetP * 0.92f).coerceIn(0.06f, 1.0f)
@@ -2957,7 +2963,7 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                     // Finger or non-pressure stylus: distinct pen-type velocity-responsive natural ink flow.
                     val velFactor = (1f - (speedDpPerSec / 1350f).coerceIn(0f, 0.42f))
                     val targetP = when (activePen) {
-                        PenType.BALL -> (0.50f + 0.14f * velFactor).coerceIn(0.44f, 0.66f)
+                        PenType.BALL -> (0.36f + 0.38f * velFactor * (sens / 1.2f)).coerceIn(0.26f, 0.86f)
                         PenType.CALLIGRAPHY -> 0.64f
                         PenType.BRUSH -> (0.16f + 0.80f * velFactor * (sens / 1.25f)).coerceIn(0.12f, 0.98f)
                         PenType.PENCIL -> (0.28f + 0.46f * velFactor).coerceIn(0.22f, 0.78f)
@@ -3206,31 +3212,52 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
             }
             // Nothing matched: silently keep the freehand stroke editable.
         }
-        // Highlighter: always straight, or straightened with clean horizontal/vertical snapping when drawn across a line.
+        // Highlighter: STRAIGHT always snaps cleanly; AUTO straightens hand-drawn highlights (and centers onto text lines)
+        // while keeping intentional curves, loops, and brackets freehand.
         if (strokeTool == Tool.HIGHLIGHTER && points.size > 1) {
             val hMode = settings.highlighterMode
-            val len = pathLength(points)
-            val straighten = hMode == com.pronotes.app.data.HighlighterMode.STRAIGHT ||
-                (hMode == com.pronotes.app.data.HighlighterMode.AUTO && isNearlyStraight(points, max(14f, len * 0.10f)))
-            if (straighten) {
-                cancelActiveWetStroke(e)
-                val pStart = points.first()
-                val pEnd = points.last()
-                val dx = pEnd.first - pStart.first
-                val dy = pEnd.second - pStart.second
-                val (a, b) = when {
-                    abs(dx) > 20f && abs(dy) < abs(dx) * 0.135f -> {
-                        val midY = (pStart.second + pEnd.second) * 0.5f
-                        (pStart.first to midY) to (pEnd.first to midY)
+            if (hMode != com.pronotes.app.data.HighlighterMode.FREEHAND) {
+                val hlSize = host.brush(Tool.HIGHLIGHTER).size
+                val snapped = straightenHighlighterLine(
+                    pts = points,
+                    forceStraight = hMode == com.pronotes.app.data.HighlighterMode.STRAIGHT,
+                    brushSize = hlSize,
+                    config = gestureConfig,
+                )
+                if (snapped != null) {
+                    cancelActiveWetStroke(e)
+                    var (a, b) = snapped
+                    // In AUTO mode, gently center horizontal highlights onto any overlapped text line so letters are framed evenly.
+                    if (hMode == com.pronotes.app.data.HighlighterMode.AUTO && abs(a.second - b.second) < 0.5f) {
+                        val minX = min(a.first, b.first)
+                        val maxX = max(a.first, b.first)
+                        val midY = a.second
+                        var bestLineY: Float? = null
+                        var bestDist = Float.MAX_VALUE
+                        for (item in p.items) {
+                            if (item !is TextItem || item.rot != 0f) continue
+                            val r = item.raw
+                            if (r.right < minX || r.left > maxX) continue
+                            val lineCount = item.text.count { it == '\n' } + 1
+                            val lineH = (r.height() / lineCount.coerceAtLeast(1)).coerceAtLeast(item.size * 1.05f)
+                            val snapTol = max(hlSize * 0.72f, lineH * 0.52f)
+                            for (li in 0 until lineCount) {
+                                val lineCenterY = r.top + (li + 0.5f) * lineH
+                                val d = abs(midY - lineCenterY)
+                                if (d <= snapTol && d < bestDist) {
+                                    bestDist = d
+                                    bestLineY = lineCenterY
+                                }
+                            }
+                        }
+                        if (bestLineY != null) {
+                            a = a.first to bestLineY
+                            b = b.first to bestLineY
+                        }
                     }
-                    abs(dy) > 20f && abs(dx) < abs(dy) * 0.135f -> {
-                        val midX = (pStart.first + pEnd.first) * 0.5f
-                        (midX to pStart.second) to (midX to pEnd.second)
-                    }
-                    else -> pStart to pEnd
+                    addStraightHighlight(a, b, preserveAxis = true)
+                    return
                 }
-                addStraightHighlight(a, b)
-                return
             }
         }
         // Offer unified circle-to-select when a closed pen or auto-handwriting loop encloses selectable content.
@@ -3365,14 +3392,30 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         )
     }
 
-    private fun addStraightHighlight(a: Pt, b0: Pt) {
+    private fun addStraightHighlight(a: Pt, b0: Pt, preserveAxis: Boolean = false) {
         val p = pages.getOrNull(activePage) ?: return
-        var b = b0
-        // Nearly level lines become perfectly level.
-        if (abs(b.second - a.second) < abs(b.first - a.first) * 0.12f) b = b.first to a.second
-        val stroke = InkCodec.strokeFromPoints(densifyPublic(listOf(a, b)), host.brush(Tool.HIGHLIGHTER))
+        var start = a
+        var end = b0
+        if (!preserveAxis) {
+            val dx = end.first - start.first
+            val dy = end.second - start.second
+            when {
+                abs(dx) > 12f && abs(dy) < abs(dx) * 0.20f -> {
+                    val midY = (start.second + end.second) * 0.5f
+                    start = start.first to midY
+                    end = end.first to midY
+                }
+                abs(dy) > 12f && abs(dx) < abs(dy) * 0.20f -> {
+                    val midX = (start.first + end.first) * 0.5f
+                    start = midX to start.second
+                    end = midX to end.second
+                }
+            }
+        }
+        val stroke = InkCodec.strokeFromPoints(densifyPublic(listOf(start, end)), host.brush(Tool.HIGHLIGHTER))
         host.beginEdit(activePage)
         updatePage(activePage, p.items + InkItem(ItemIds.next(), stroke))
+        layer.invalidate()
     }
 
     private fun trackHold(cur: Pt) {

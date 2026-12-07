@@ -336,9 +336,25 @@ internal fun BarIcon(
     }
     val interaction = remember { MutableInteractionSource() }
     val shape = if (studioPrism) CircleShape else RoundedCornerShape(11.dp)
+    val reduceMotion = LocalReduceMotion.current
+    val activeLiftDp by animateDpAsState(
+        targetValue = if (active) (-6).dp else 0.dp,
+        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.58f, stiffness = 460f),
+        label = "barIconLift",
+    )
+    val activeScale by animateFloatAsState(
+        targetValue = if (active) 1.09f else 1f,
+        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.58f, stiffness = 460f),
+        label = "barIconScale",
+    )
     Box(
         modifier = Modifier.craftElement(label)
             .defaultMinSize(minWidth = if (studioPrism) 42.dp else 48.dp, minHeight = if (studioPrism) 42.dp else 48.dp)
+            .graphicsLayer {
+                translationY = activeLiftDp.toPx()
+                scaleX = activeScale
+                scaleY = activeScale
+            }
             .tactilePressScale(interaction, enabled = enabled, pressedScale = 0.90f)
             .clip(shape)
             .background(if (active) prismActiveBg else Color.Transparent)
@@ -461,14 +477,14 @@ internal fun TopBar(
         val recState by vm.voiceRecorder.state.collectAsStateWithLifecycle()
         val readAloudState by com.pronotes.app.audio.ReadAloudEngine.state.collectAsStateWithLifecycle()
         val voiceInteraction = remember { MutableInteractionSource() }
-        val voiceCoral = com.pronotes.app.ui.StudioPrism.coral(darkUi)
+        val micRed = Color(0xFFEF4444)
         Box(
             modifier = Modifier
                 .craftElement("Voice record")
                 .size(34.dp)
                 .tactilePressScale(voiceInteraction, pressedScale = 0.88f)
                 .clip(pillShape)
-                .background(if (recState.isRecording) voiceCoral.copy(alpha = 0.24f) else pillIdleBg)
+                .background(if (recState.isRecording) micRed.copy(alpha = 0.28f) else micRed.copy(alpha = 0.12f))
                 .clickable(
                     interactionSource = voiceInteraction,
                     indication = androidx.compose.foundation.LocalIndication.current,
@@ -482,21 +498,22 @@ internal fun TopBar(
             Icon(
                 Icons.Outlined.Mic,
                 contentDescription = if (recState.isRecording) "Stop voice recording" else "Record voice note while writing",
-                tint = if (recState.isRecording) voiceCoral else fgColor,
+                tint = micRed,
                 modifier = Modifier.size(18.dp),
             )
         }
         Spacer(Modifier.width(3.dp))
         if (!compact) {
             val readInteraction = remember { MutableInteractionSource() }
-            val readAccent = if (studioPrism) com.pronotes.app.ui.StudioPrism.berry(darkUi) else MaterialTheme.colorScheme.primary
+            val readBlue = Color(0xFF2563EB)
+            val readBlueIcon = if (darkUi) Color(0xFF60A5FA) else readBlue
             Box(
                 modifier = Modifier
                     .craftElement("Read aloud")
                     .size(34.dp)
                     .tactilePressScale(readInteraction, pressedScale = 0.88f)
                     .clip(pillShape)
-                    .background(if (readAloudState.isActive) readAccent.copy(alpha = 0.24f) else pillIdleBg)
+                    .background(if (readAloudState.isActive) readBlue.copy(alpha = 0.28f) else readBlue.copy(alpha = 0.12f))
                     .clickable(
                         interactionSource = readInteraction,
                         indication = androidx.compose.foundation.LocalIndication.current,
@@ -508,7 +525,7 @@ internal fun TopBar(
                 Icon(
                     Icons.Outlined.RecordVoiceOver,
                     contentDescription = "Read page aloud",
-                    tint = if (readAloudState.isActive) readAccent else fgColor,
+                    tint = readBlueIcon,
                     modifier = Modifier.size(18.dp),
                 )
             }
@@ -666,7 +683,8 @@ internal fun TopBar(
         )
         var renameCurrentBookmarkOpen by remember { mutableStateOf(false) }
         var renameCurrentBookmarkText by remember { mutableStateOf("") }
-        val bmCoral = com.pronotes.app.ui.StudioPrism.coral(darkUi)
+        val bmGreen = Color(0xFF10B981)
+        val bmGreenIcon = if (darkUi) Color(0xFF34D399) else Color(0xFF059669)
         Box(
             modifier = Modifier
                 .craftElement("Bookmark")
@@ -674,7 +692,7 @@ internal fun TopBar(
                 .tactilePressScale(bmInteraction, pressedScale = 0.88f)
                 .graphicsLayer { scaleX = bmScale; scaleY = bmScale }
                 .clip(pillShape)
-                .background(if (isBookmarked) bmCoral.copy(alpha = 0.22f) else pillIdleBg)
+                .background(if (isBookmarked) bmGreen.copy(alpha = 0.26f) else bmGreen.copy(alpha = 0.10f))
                 .combinedClickable(
                     interactionSource = bmInteraction,
                     indication = androidx.compose.foundation.LocalIndication.current,
@@ -694,20 +712,12 @@ internal fun TopBar(
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            if (studioPrism) {
-                com.pronotes.app.ui.WorkspaceIcon(
-                    ProIcon.BOOKMARK,
-                    if (isBookmarked) bmCoral else fgColor,
-                    Modifier.size(19.dp),
-                )
-            } else {
-                ProIconView(
-                    ProIcon.BOOKMARK,
-                    if (isBookmarked) Color(0xFFFF6B6B) else fgColor,
-                    Modifier.size(19.dp),
-                    ink = if (isBookmarked) Color(0xFFE34948) else null,
-                )
-            }
+            ProIconView(
+                ProIcon.BOOKMARK,
+                bmGreenIcon,
+                Modifier.size(19.dp),
+                ink = if (isBookmarked) bmGreen else null,
+            )
         }
         if (renameCurrentBookmarkOpen) {
             AppDialog(
@@ -989,7 +999,7 @@ internal fun TopBar(
             containerColor = Color.White.copy(alpha = 0.14f),
             contentPadding = PaddingValues(7.dp),
             buttonContent = {
-                ProIconView(ProIcon.MORE, Color.White, Modifier.size(20.dp))
+                com.pronotes.app.ui.TriColorMoreIcon(Modifier.size(20.dp))
             },
             items = moreEntries,
         )
@@ -1758,6 +1768,7 @@ private fun PageThumb(
                 PdfSkeletonPreviewBox(shimmer = shimmer, modifier = Modifier.fillMaxSize())
             }
             if (page.bookmarked) {
+                val greenBookmark = Color(0xFF10B981)
                 if (studioPrism) {
                     Box(
                         modifier = Modifier
@@ -1765,14 +1776,14 @@ private fun PageThumb(
                             .padding(end = 10.dp)
                             .size(width = 11.dp, height = 18.dp)
                             .clip(RoundedCornerShape(bottomStart = 4.dp, bottomEnd = 4.dp))
-                            .background(coralTint),
+                            .background(greenBookmark),
                     )
                 } else {
                     ProIconView(
                         ProIcon.BOOKMARK,
-                        Color(0xFFE34948),
+                        greenBookmark,
                         Modifier.align(Alignment.TopEnd).padding(4.dp).size(16.dp),
-                        ink = Color(0xFFE34948),
+                        ink = greenBookmark,
                     )
                 }
             }

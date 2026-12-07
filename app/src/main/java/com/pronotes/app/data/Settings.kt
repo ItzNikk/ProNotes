@@ -150,7 +150,7 @@ enum class DeskColor(val label: String, val argb: Int) {
 /** What a pen button click (without touching the screen) does. */
 enum class PenAction(val label: String) {
     QUICK_WHEEL("Quick Actions"),
-    NEXT_COLOR("Cycle ink colour"),
+    NEXT_COLOR("Quick colour wheel"),
     UNDO("Undo"),
     TOGGLE_ERASER("Pen / eraser"),
     LAST_TOOL("Previous tool"),

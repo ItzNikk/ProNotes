@@ -1280,7 +1280,29 @@ fun TemplateSheet(vm: EditorViewModel, onClose: () -> Unit) {
     val byGroup = remember { PaperStyle.pickerEntries.groupBy { it.group } }
     val previewRenderer = remember { vm.renderer() }
 
-    AppSheet(onDismissRequest = onClose) {
+    var templateRevealed by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(Unit) { templateRevealed = true }
+    val templateIconLift by androidx.compose.animation.core.animateDpAsState(
+        targetValue = if (templateRevealed) 0.dp else 44.dp,
+        animationSpec = androidx.compose.animation.core.spring(
+            dampingRatio = androidx.compose.animation.core.Spring.DampingRatioMediumBouncy,
+            stiffness = androidx.compose.animation.core.Spring.StiffnessMedium,
+        ),
+        label = "templateIconLift",
+    )
+    val templateIconScale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (templateRevealed) 1f else 0.70f,
+        animationSpec = androidx.compose.animation.core.spring(
+            dampingRatio = androidx.compose.animation.core.Spring.DampingRatioMediumBouncy,
+            stiffness = androidx.compose.animation.core.Spring.StiffnessMedium,
+        ),
+        label = "templateIconScale",
+    )
+
+    AppSheet(onDismissRequest = {
+        templateRevealed = false
+        onClose()
+    }) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1289,11 +1311,39 @@ fun TemplateSheet(vm: EditorViewModel, onClose: () -> Unit) {
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            ScaleInAnimatedText(
-                text = "Page Templates",
-                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onSurface,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .graphicsLayer {
+                            translationY = templateIconLift.toPx()
+                            scaleX = templateIconScale
+                            scaleY = templateIconScale
+                        }
+                        .size(46.dp)
+                        .clip(CircleShape)
+                        .background(
+                            androidx.compose.ui.graphics.Brush.linearGradient(
+                                listOf(Color(0xFFFF7A18), Color(0xFFFF3E8E)),
+                            ),
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    com.pronotes.app.ui.ProIconView(
+                        com.pronotes.app.ui.ProIcon.TEMPLATE,
+                        Color.White,
+                        Modifier.size(22.dp),
+                    )
+                }
+                ScaleInAnimatedText(
+                    text = "Page Templates",
+                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),

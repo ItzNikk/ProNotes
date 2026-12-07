@@ -292,12 +292,40 @@ fun iconFor(tool: Tool): ProIcon = when (tool) {
     Tool.LASER -> ProIcon.LASER
 }
 
-/** Tool icon. Colour tools always show their current [inkColor]; the shapes icon is multicolour. */
+/** Three distinct jewel-colored dots for the in-note overflow button. */
+@Composable
+fun TriColorMoreIcon(modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val k = size.minDimension / 24f
+        val ox = (size.width - 24f * k) / 2f
+        val oy = (size.height - 24f * k) / 2f
+        translate(ox, oy) {
+            scale(k, k, pivot = Offset.Zero) {
+                drawCircle(Color(0xFFFF6B35), 2.15f, Offset(5.2f, 12f))   // Coral Orange
+                drawCircle(Color(0xFF8B5CF6), 2.15f, Offset(12f, 12f))    // Electric Violet
+                drawCircle(Color(0xFF06B6D4), 2.15f, Offset(18.8f, 12f))  // Bright Cyan
+            }
+        }
+    }
+}
+
+/** Tool icon. Colour tools always show their current [inkColor]; shapes, eraser, and sticker use vivid custom glyphs. */
 @Composable
 fun ToolGlyph(tool: Tool, tint: Color, inkColor: Color, modifier: Modifier = Modifier, active: Boolean = false) {
-    if (tool == Tool.SHAPE) {
-        Canvas(modifier) { drawShapesIcon(tint) }
-        return
+    when (tool) {
+        Tool.SHAPE -> {
+            Canvas(modifier) { drawShapesIcon(tint) }
+            return
+        }
+        Tool.ERASER -> {
+            Canvas(modifier) { drawRealEraserIcon(tint) }
+            return
+        }
+        Tool.STICKER -> {
+            Canvas(modifier) { drawYellowSmileStickerIcon() }
+            return
+        }
+        else -> Unit
     }
     val ink = when (tool) {
         Tool.PEN, Tool.CRAYON, Tool.AUTO_TEXT, Tool.TAPE, Tool.STICKY, Tool.WEBLINK, Tool.HIGHLIGHTER, Tool.TEXT, Tool.MINDMAP, Tool.TABLE, Tool.DIAGRAM -> inkColor
@@ -311,6 +339,113 @@ fun ToolGlyph(tool: Tool, tint: Color, inkColor: Color, modifier: Modifier = Mod
         else -> 0.85f
     }
     ProIconView(iconFor(tool), tint, modifier, ink, alpha)
+}
+
+/** Classic two-tone bright blue & crisp white rubber eraser glyph. */
+private fun DrawScope.drawRealEraserIcon(outlineHint: Color) {
+    val k = size.minDimension / 24f
+    val borderCol = if (outlineHint.luminance() > 0.6f) Color(0xFF0F172A) else Color(0xFF1E293B)
+    translate((size.width - 24f * k) / 2f, (size.height - 24f * k) / 2f) {
+        scale(k, k, pivot = Offset.Zero) {
+            // Subtle erase wipe line on the baseline
+            drawLine(
+                color = Color(0xFF60A5FA).copy(alpha = 0.85f),
+                start = Offset(11.5f, 20.2f),
+                end = Offset(20.5f, 20.2f),
+                strokeWidth = 1.65f,
+                cap = StrokeCap.Round,
+            )
+            rotate(-40f, pivot = Offset(11.8f, 12.2f)) {
+                // Full crisp white eraser body
+                drawRoundRect(
+                    color = Color(0xFFFFFFFF),
+                    topLeft = Offset(3.5f, 7.6f),
+                    size = Size(16.8f, 9.2f),
+                    cornerRadius = CornerRadius(2.4f, 2.4f),
+                )
+                // Soft cool bevel shade on the lower white side
+                drawRoundRect(
+                    color = Color(0xFFE2E8F0),
+                    topLeft = Offset(3.8f, 13.6f),
+                    size = Size(8.0f, 3.0f),
+                    cornerRadius = CornerRadius(1.4f, 1.4f),
+                )
+                // Bright blue right half (classic two-tone eraser)
+                drawRoundRect(
+                    color = Color(0xFF1D8CFF),
+                    topLeft = Offset(11.2f, 7.6f),
+                    size = Size(9.1f, 9.2f),
+                    cornerRadius = CornerRadius(2.4f, 2.4f),
+                )
+                // Square off the inner seam where blue meets white
+                drawRect(
+                    color = Color(0xFF1D8CFF),
+                    topLeft = Offset(11.2f, 7.6f),
+                    size = Size(3.0f, 9.2f),
+                )
+                // Glossy sky-blue highlight strip along the top blue edge
+                drawLine(
+                    color = Color(0xFF93C5FD),
+                    start = Offset(12.2f, 9.2f),
+                    end = Offset(18.8f, 9.2f),
+                    strokeWidth = 1.15f,
+                    cap = StrokeCap.Round,
+                )
+                // Crisp outer border & seam divider
+                drawRoundRect(
+                    color = borderCol,
+                    topLeft = Offset(3.5f, 7.6f),
+                    size = Size(16.8f, 9.2f),
+                    cornerRadius = CornerRadius(2.4f, 2.4f),
+                    style = Stroke(width = 1.45f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                )
+                drawLine(
+                    color = borderCol,
+                    start = Offset(11.2f, 7.8f),
+                    end = Offset(11.2f, 16.6f),
+                    strokeWidth = 1.35f,
+                )
+            }
+        }
+    }
+}
+
+/** Sunny bright yellow smiley sticker glyph with expressive eyes, rosy cheeks, and happy smile. */
+private fun DrawScope.drawYellowSmileStickerIcon() {
+    val k = size.minDimension / 24f
+    translate((size.width - 24f * k) / 2f, (size.height - 24f * k) / 2f) {
+        scale(k, k, pivot = Offset.Zero) {
+            // Bright sunny yellow circular sticker body
+            drawCircle(Color(0xFFFFD426), 9.2f, Offset(12f, 12f))
+            // Warm golden border rim
+            drawCircle(
+                Color(0xFFD97706),
+                9.2f,
+                Offset(12f, 12f),
+                style = Stroke(width = 1.35f),
+            )
+            // Soft glossy top-left shine dot
+            drawCircle(Color.White.copy(alpha = 0.55f), 1.45f, Offset(7.4f, 6.9f))
+            // Rosy cute cheeks
+            drawCircle(Color(0xFFFF6B8A).copy(alpha = 0.55f), 1.45f, Offset(7.1f, 13.6f))
+            drawCircle(Color(0xFFFF6B8A).copy(alpha = 0.55f), 1.45f, Offset(16.9f, 13.6f))
+            // Expressive dark eyes + tiny white sparkle
+            drawCircle(Color(0xFF1E293B), 1.35f, Offset(8.9f, 10.1f))
+            drawCircle(Color(0xFF1E293B), 1.35f, Offset(15.1f, 10.1f))
+            drawCircle(Color.White, 0.45f, Offset(8.45f, 9.65f))
+            drawCircle(Color.White, 0.45f, Offset(14.65f, 9.65f))
+            // Real warm happy smile curve
+            val smile = Path().apply {
+                moveTo(8.0f, 13.8f)
+                cubicTo(9.4f, 17.2f, 14.6f, 17.2f, 16.0f, 13.8f)
+            }
+            drawPath(
+                smile,
+                Color(0xFF1E293B),
+                style = Stroke(width = 1.75f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+            )
+        }
+    }
 }
 
 /** Circle, triangle and rounded box in three colours. */
