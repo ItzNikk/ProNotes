@@ -203,8 +203,8 @@ fun ProNotesTheme(content: @Composable () -> Unit) {
         androidx.compose.runtime.SideEffect {
             (context as? android.app.Activity)?.window?.let { window ->
                 val controller = androidx.core.view.WindowCompat.getInsetsController(window, view)
-                controller.isAppearanceLightStatusBars = false
-                controller.isAppearanceLightNavigationBars = false
+                controller.isAppearanceLightStatusBars = !dark
+                controller.isAppearanceLightNavigationBars = !dark
             }
         }
     }
@@ -554,7 +554,9 @@ internal fun workspaceBackground(base: Color = MaterialTheme.colorScheme.backgro
 @Composable
 fun WorkspaceBackdropWallpaper(
     modifier: Modifier = Modifier,
+    paused: Boolean = false,
 ) {
+    if (paused) return
     val context = LocalContext.current
     val store = remember(context) { SettingsStore.get(context) }
     val bgSpec by remember(store) {
@@ -563,7 +565,7 @@ fun WorkspaceBackdropWallpaper(
     val path = bgSpec.first
     val opacity = bgSpec.second.coerceIn(0.1f, 0.85f)
     if (path.isBlank()) {
-        SpectralHorizonAuroraBackdrop(modifier = modifier)
+        SpectralHorizonAuroraBackdrop(modifier = modifier, paused = paused)
         return
     }
     val isVideo = remember(path) {

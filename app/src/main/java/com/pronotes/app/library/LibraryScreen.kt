@@ -633,8 +633,20 @@ fun LibraryScreen(
     var folderId by rememberSaveable { mutableStateOf<String?>(null) }
     var query by remember { mutableStateOf("") }
     var searching by remember { mutableStateOf(false) }
-    var sort by rememberSaveable { mutableStateOf(SortBy.MODIFIED) }
-    var listView by rememberSaveable { mutableStateOf(false) }
+    var sort by rememberSaveable {
+        mutableStateOf(
+            SortBy.entries.firstOrNull { it.name == store.settings.value.librarySort } ?: SortBy.MODIFIED,
+        )
+    }
+    var listView by rememberSaveable { mutableStateOf(store.settings.value.libraryListView) }
+    fun updateSort(next: SortBy) {
+        sort = next
+        store.update { it.copy(librarySort = next.name) }
+    }
+    fun updateListView(next: Boolean) {
+        listView = next
+        store.update { it.copy(libraryListView = next) }
+    }
     var wideSidebar by rememberSaveable { mutableStateOf(false) }
     var compactSidebar by rememberSaveable { mutableStateOf(false) }
     var destination by rememberSaveable { mutableStateOf("") }
@@ -724,10 +736,13 @@ fun LibraryScreen(
                         }
                     }
                 }.onFailure { err ->
-                    val msg = if (err is SecurityException) {
-                        "This PDF is password-protected or locked."
-                    } else {
-                        "Could not import file. It may be corrupted or unreadable."
+                    val errText = err.message.orEmpty()
+                    val msg = when {
+                        err is SecurityException -> "This file is password-protected or locked."
+                        err is OutOfMemoryError -> "File is too large for available memory. Try closing other apps and importing again."
+                        errText.contains("ENOSPC", true) || errText.contains("No space", true) ->
+                            "Not enough free storage to extract this archive. Free up space and try again."
+                        else -> "Could not import file. It may be corrupted or in an unsupported format."
                     }
                     android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
                 }
@@ -1129,7 +1144,7 @@ fun LibraryScreen(
                 }
                 val sortItems = remember(appStrings, sort) {
                     SortBy.entries.map { s ->
-                        AppMenuItem(label = s.localizedLabel(appStrings), selected = sort == s) { sort = s }
+                        AppMenuItem(label = s.localizedLabel(appStrings), selected = sort == s) { updateSort(s) }
                     }
                 }
 
@@ -1190,7 +1205,7 @@ fun LibraryScreen(
                                 sortLabel = sort.localizedLabel(appStrings),
                                 sortItems = sortItems,
                                 listView = listView,
-                                onListViewChange = { listView = it },
+                                onListViewChange = { updateListView(it) },
                                 selectionMode = selectionMode,
                                 selectedCount = selectedDocuments.size,
                                 onToggleSelection = {
@@ -1465,7 +1480,7 @@ fun LibraryScreen(
                                     selected = !listView,
                                     modifier = Modifier.craftElement("Grid view"),
                                     tint = if (minimalMonoTools) MaterialTheme.colorScheme.primary else ProButtonPalette.Emerald,
-                                    onClick = { listView = false },
+                                    onClick = { updateListView(false) },
                                     contentPadding = PaddingValues(8.dp),
                                 ) {
                                     Icon(Icons.Rounded.GridView, "Grid", Modifier.size(18.dp))
@@ -1474,7 +1489,7 @@ fun LibraryScreen(
                                     selected = listView,
                                     modifier = Modifier.craftElement("List view"),
                                     tint = if (minimalMonoTools) MaterialTheme.colorScheme.primary else ProButtonPalette.SkyCyan,
-                                    onClick = { listView = true },
+                                    onClick = { updateListView(true) },
                                     contentPadding = PaddingValues(8.dp),
                                 ) {
                                     Icon(Icons.AutoMirrored.Outlined.ViewList, "List", Modifier.size(18.dp))
@@ -2642,6 +2657,14 @@ private fun EmptyState(section: Section, inFolder: Boolean, onNew: () -> Unit) {
     }
 }
 
+/** True when a folder tag is a compact emoji/symbol (<=2 glyphs, not a multi-letter word like "Study"). */
+internal fun isSymbolFolderBadge(tag: String): Boolean {
+    val trimmed = tag.trim()
+    if (trimmed.isEmpty()) return false
+    if (trimmed.length == 1) return true
+    return trimmed.none { it.isLetter() } && trimmed.codePointCount(0, trimmed.length) <= 2
+}
+
 @Composable
 fun FolderArt(color: Int, tag: String, modifier: Modifier = Modifier) {
     Box(modifier, contentAlignment = Alignment.Center) {
@@ -2660,10 +2683,17 @@ fun FolderArt(color: Int, tag: String, modifier: Modifier = Modifier) {
         if (tag.isNotBlank()) {
             AppPill(
                 selected = false,
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                modifier = Modifier.padding(top = 18.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
+                modifier = Modifier.padding(top = 18.dp, start = 4.dp, end = 4.dp),
             ) {
-                Text(tag, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                Text(
+                    text = tag.trim(),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }
@@ -2749,20 +2779,50 @@ private fun FolderTile(e: Entry.F, a: TileActions) {
                         color = folderColor,
                         modifier = Modifier.align(Alignment.TopEnd),
                     )
-                    // Playful plush circular folder medallion
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .size(64.dp)
-                            .clip(CircleShape)
-                            .background(folderColor.copy(alpha = if (dark) 0.28f else 0.18f))
-                            .border(1.2.dp, folderColor.copy(alpha = 0.42f), CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (e.folder.emoji.isNotBlank()) {
-                            Text(e.folder.emoji, style = MaterialTheme.typography.headlineSmall)
-                        } else {
-                            ProIconView(ProIcon.FOLDER, folderColor, Modifier.size(30.dp))
+                    // Playful plush circular folder medallion (adapts cleanly for text labels like "Study")
+                    val folderTag = e.folder.emoji.trim()
+                    val isWordTag = folderTag.isNotEmpty() && !isSymbolFolderBadge(folderTag)
+                    if (isWordTag) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .widthIn(min = 64.dp, max = 120.dp)
+                                .height(42.dp)
+                                .clip(CircleShape)
+                                .background(folderColor.copy(alpha = if (dark) 0.28f else 0.18f))
+                                .border(1.2.dp, folderColor.copy(alpha = 0.42f), CircleShape)
+                                .padding(horizontal = 14.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = folderTag,
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = folderColor,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .size(64.dp)
+                                .clip(CircleShape)
+                                .background(folderColor.copy(alpha = if (dark) 0.28f else 0.18f))
+                                .border(1.2.dp, folderColor.copy(alpha = 0.42f), CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (folderTag.isNotEmpty()) {
+                                Text(
+                                    text = folderTag,
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            } else {
+                                ProIconView(ProIcon.FOLDER, folderColor, Modifier.size(30.dp))
+                            }
                         }
                     }
                     // Bottom subtle accent bar
@@ -2811,24 +2871,18 @@ private fun NotebookTile(note: NotebookMeta, repo: Repository, a: TileActions) {
     val studioPrism = com.pronotes.app.ui.LocalStudioPrismUi.current
     val prismDark = MaterialTheme.colorScheme.surface.luminance() < 0.4f
     val prismCoverShape = RoundedCornerShape(22.dp)
+    val coverShape = if (studioPrism) prismCoverShape else appCardShape()
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(0.75f)
                 .tactilePressScale(src, pressedScale = 0.962f)
-                .then(
-                    if (studioPrism) {
-                        Modifier
-                            .clip(prismCoverShape)
-                            .border(
-                                1.1.dp,
-                                if (prismDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f),
-                                prismCoverShape,
-                            )
-                    } else {
-                        Modifier
-                    },
+                .clip(coverShape)
+                .border(
+                    width = if (studioPrism) 1.1.dp else 0.85.dp,
+                    color = if (prismDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f),
+                    shape = coverShape,
                 )
                 .then(if (note.deletedAt == null) Modifier.libraryDragSource(if (note.id in a.selectedIds) "notes:"+a.selectedIds.sorted().joinToString(",") else "note:"+note.id, if (note.id in a.selectedIds) "${a.selectedIds.size} documents" else note.title) else Modifier)
                 .combinedClickable(
@@ -2905,7 +2959,7 @@ private fun Caption(title: String, sub: String, menuItemsProvider: () -> List<Ap
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
         ) {
             Text(
                 title,
@@ -2921,6 +2975,7 @@ private fun Caption(title: String, sub: String, menuItemsProvider: () -> List<Ap
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false),
             )
+            Spacer(Modifier.width(2.dp))
             Icon(Icons.Filled.KeyboardArrowDown, "Options", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -2933,7 +2988,7 @@ private fun Caption(title: String, sub: String, menuItemsProvider: () -> List<Ap
                 letterSpacing = 0.7.sp,
             )
         } else {
-            MaterialTheme.typography.labelSmall
+            MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum")
         },
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -3004,7 +3059,11 @@ private fun ListRow(e: Entry, repo: Repository, a: TileActions) {
                     onCheckedChange = { a.onToggleSelect(e.note.id) },
                 )
             }
+            val folderWordTag = if (e is Entry.F) {
+                e.folder.emoji.trim().takeIf { it.isNotEmpty() && !isSymbolFolderBadge(it) }
+            } else null
             if (studioPrism && e is Entry.F) {
+                val folderTag = e.folder.emoji.trim()
                 Box(
                     modifier = Modifier
                         .size(48.dp)
@@ -3012,20 +3071,27 @@ private fun ListRow(e: Entry, repo: Repository, a: TileActions) {
                         .background(accent.copy(alpha = if (dark) 0.28f else 0.18f)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (e.folder.emoji.isNotBlank()) {
-                        Text(e.folder.emoji, style = MaterialTheme.typography.titleLarge)
+                    if (folderTag.isNotEmpty() && isSymbolFolderBadge(folderTag)) {
+                        Text(
+                            text = folderTag,
+                            style = MaterialTheme.typography.titleLarge,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
                     } else {
                         com.pronotes.app.ui.WorkspaceIcon(ProIcon.FOLDER, accent, Modifier.size(24.dp))
                     }
                 }
             } else {
+                val thumbShape = RoundedCornerShape(if (studioPrism) 14.dp else 10.dp)
                 Box(
                     Modifier
                         .size(width = 44.dp, height = 56.dp)
-                        .then(if (studioPrism) Modifier.clip(RoundedCornerShape(14.dp)) else Modifier),
+                        .clip(thumbShape)
+                        .border(0.8.dp, if (dark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f), thumbShape),
                 ) {
                     when (e) {
-                        is Entry.F -> FolderArt(e.folder.color, e.folder.emoji, Modifier.fillMaxSize())
+                        is Entry.F -> FolderArt(e.folder.color, if (folderWordTag != null) "" else e.folder.emoji, Modifier.fillMaxSize())
                         is Entry.N -> CoverArt(e.note.coverSpec, e.note.title, repo.noteDirPath(e.note.id), e.note.modified, Modifier.fillMaxSize(), showTitle = false)
                     }
                 }
@@ -3048,6 +3114,23 @@ private fun ListRow(e: Entry, repo: Repository, a: TileActions) {
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
+                    if (folderWordTag != null) {
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(accent.copy(alpha = if (dark) 0.22f else 0.14f))
+                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                        ) {
+                            Text(
+                                text = folderWordTag,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = accent,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                     if (e is Entry.N && e.note.favorite) {
                         Icon(Icons.Filled.Star, null, tint = Color(0xFFF6C945), modifier = Modifier.size(16.dp))
                     }

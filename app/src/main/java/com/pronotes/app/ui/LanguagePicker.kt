@@ -111,6 +111,7 @@ fun HandwritingLanguagePickerDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
+        ForceHighRefreshDialogWindow()
         Surface(
             modifier = Modifier
                 .fillMaxWidth(0.94f)
@@ -396,6 +397,7 @@ fun AppLanguagePickerDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
+        ForceHighRefreshDialogWindow()
         Surface(
             modifier = Modifier
                 .fillMaxWidth(0.92f)

@@ -221,6 +221,7 @@ fun FlashcardsDialog(vm: EditorViewModel, onClose: () -> Unit) {
     val context = LocalContext.current
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        com.pronotes.app.ui.ForceHighRefreshDialogWindow()
         Box(
             Modifier
                 .fillMaxSize()
@@ -1172,6 +1173,7 @@ fun LinkSheet(vm: EditorViewModel) {
     var tab by remember { mutableIntStateOf(0) }
     var url by remember { mutableStateOf("") }
     Dialog(onDismissRequest = { vm.linkSheet = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        com.pronotes.app.ui.ForceHighRefreshDialogWindow()
         Box(
             Modifier
                 .fillMaxSize()

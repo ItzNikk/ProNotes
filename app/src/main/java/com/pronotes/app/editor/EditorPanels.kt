@@ -81,6 +81,7 @@ import androidx.compose.material.icons.outlined.IosShare
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.RecordVoiceOver
@@ -633,6 +634,17 @@ internal fun TopBar(
                             selected = pdfMode == PdfDisplayMode.DARK,
                             iconVector = Icons.Outlined.DarkMode,
                         ) { applyPdfMode(PdfDisplayMode.DARK) },
+                        AppMenuItem(
+                            label = if (settings.pdfAccurateColors) "Accurate image colors · On" else "Fix inverted image colors",
+                            selected = settings.pdfAccurateColors,
+                            iconVector = Icons.Outlined.Palette,
+                            sectionLabel = "Color Accuracy",
+                        ) {
+                            val next = !settings.pdfAccurateColors
+                            store.update { it.copy(pdfAccurateColors = next) }
+                            vm.refreshPdfPages()
+                            vm.say(if (next) "PDF accurate color renderer enabled" else "PDF fast native renderer enabled")
+                        },
                     ),
                 )
             }

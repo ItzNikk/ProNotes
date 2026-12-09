@@ -853,6 +853,7 @@ fun QuickActionsOverlay(
             dismissOnClickOutside = true,
         ),
     ) {
+        com.pronotes.app.ui.ForceHighRefreshPopupWindow()
         Box(
             modifier = Modifier
                 .size(canvasW, canvasH)
@@ -1665,6 +1666,7 @@ fun QuickColorWheelOverlay(
             dismissOnClickOutside = true,
         ),
     ) {
+        com.pronotes.app.ui.ForceHighRefreshPopupWindow()
         Box(
             modifier = Modifier
                 .size(wheelSizeDp)

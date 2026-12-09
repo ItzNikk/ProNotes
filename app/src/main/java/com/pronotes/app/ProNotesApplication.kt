@@ -8,7 +8,15 @@ class ProNotesApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         com.pronotes.app.support.CrashReporter.install(this)
-        com.pronotes.app.ui.AppIconManager.syncFromSettings(this)
+        com.pronotes.app.editor.PdfColorPipeline.init(this)
+        val appCtx = applicationContext
+        val exec = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+            Thread(r, "pronotes-cold-init").apply { isDaemon = true }
+        }
+        exec.execute {
+            runCatching { com.pronotes.app.ui.AppIconManager.syncFromSettings(appCtx) }
+        }
+        exec.shutdown()
         com.pronotes.app.support.OtaPatchManager.syncAsync(this)
     }
 

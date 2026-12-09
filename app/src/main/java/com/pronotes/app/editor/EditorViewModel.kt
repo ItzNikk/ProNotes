@@ -86,6 +86,9 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         private set
     var loaded by mutableStateOf(false)
         private set
+    /** True when an existing notebook failed to load (e.g. low memory) — blocks autosave so disk data is never overwritten. */
+    var loadFailed by mutableStateOf(false)
+        private set
     var title by mutableStateOf(repo.meta(noteId)?.title ?: "Notebook")
         private set
     val isPdf: Boolean get() = repo.pdfFile(noteId).exists()
@@ -314,6 +317,48 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
     var startPage = 0
         private set
 
+    private var prefetchJob: Job? = null
+
+    // ------------------------------------------------ zoomed-in PDF detail & thumbnails (must be initialized before init)
+    private var detailPdfInstance: PdfPages? = null
+    @Synchronized private fun detailPdf(): PdfPages = detailPdfInstance ?: PdfPages(repo.pdfFile(noteId)).also { detailPdfInstance = it }
+    data class Detail(val page: Int, val region: RectF, val bmp: Bitmap, val scale: Float)
+    @Volatile private var details: List<Detail> = emptyList()
+    private var detailJob: Job? = null
+
+    /** Thumbnails are cached until the page changes (pages are immutable, so identity is enough). */
+    internal val thumbs = object : android.util.LruCache<String, Bitmap>(24 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap) = value.byteCount
+    }
+    internal val thumbLock = kotlinx.coroutines.sync.Mutex()
+    internal var thumbRenderer: PageRenderer? = null
+    private var thumbPdfInstance: PdfPages? = null
+
+    @Synchronized
+    internal fun thumbPdf(): PdfPages = thumbPdfInstance ?: PdfPages(repo.pdfFile(noteId)).also { thumbPdfInstance = it }
+
+    // ------------------------------------------------------- flashcards + ink links (must be initialized before init)
+    internal val study = com.pronotes.app.data.StudyStore(repo.noteDir(noteId))
+    var cards by mutableStateOf<List<com.pronotes.app.data.Flashcard>>(emptyList())
+        internal set
+    var links by mutableStateOf<List<com.pronotes.app.data.InkLink>>(emptyList())
+        internal set
+    var slides by mutableStateOf<List<com.pronotes.app.data.SlideCard>>(emptyList())
+        internal set
+    var showSlideShow by mutableStateOf(false)
+    /** Canvas is waiting for the user to drag a box for a new flashcard. */
+    var capturingCard by mutableStateOf(false)
+    /** Card being created or edited (front picture already cut). */
+    data class CardDraft(val card: com.pronotes.app.data.Flashcard, val isNew: Boolean)
+    var cardDraft by mutableStateOf<CardDraft?>(null)
+    /** Start of a link waiting for its other end. */
+    var linkFrom by mutableStateOf<Triple<String, Float, Float>?>(null)
+    var linkToDelete by mutableStateOf<String?>(null)
+    /** Card waiting for its answer to be cut from the page. */
+    var backFor by mutableStateOf<CardDraft?>(null)
+    /** Selected region waiting for link destination (page or URL). */
+    var linkSheet by mutableStateOf<Pair<String, RectF>?>(null)
+
     private val memoryTrimListener = MemoryTrimRegistry.Listener { level ->
         if (MemoryTrimRegistry.isCriticalLevel(level)) {
             thumbs.evictAll()
@@ -341,9 +386,21 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
             val savedStartPage = store.pref("page_$noteId", "0").toIntOrNull()?.coerceAtLeast(0) ?: 0
             val pdfFile = repo.pdfFile(noteId)
             val preopenedPdf = if (pdfFile.exists()) runCatching { PdfPages(pdfFile) }.getOrNull() else null
-            val loadedPages = withContext(Dispatchers.IO) {
-                runCatching { repo.loadPages(noteId) }.getOrElse { emptyList() }
-            }.ifEmpty {
+            val loadOutcome = withContext(Dispatchers.IO) {
+                runCatching { repo.loadPages(noteId) }
+            }
+            val hadExistingFiles = loadOutcome.isFailure && withContext(Dispatchers.IO) {
+                runCatching { repo.hasStoredPages(noteId) }.getOrDefault(true)
+            }
+            if (hadExistingFiles) {
+                // Never overwrite an existing notebook on disk with a blank page if loading failed (e.g. OOM).
+                loadFailed = true
+                loaded = false
+                pdf = preopenedPdf
+                say("Could not load this notebook safely. Your saved notes were left untouched.")
+                return@launch
+            }
+            val loadedPages = loadOutcome.getOrElse { emptyList() }.ifEmpty {
                 listOf(
                     Page(
                         id = UUID.randomUUID().toString(),
@@ -365,11 +422,11 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
 
             // Secondary metadata, caches, voice memos & handwriting ML Kit model load in the background without delaying the canvas.
             launch(Dispatchers.IO) {
-                val memos = voiceStore.loadAll()
+                val memos = runCatching { voiceStore.loadAll() }.getOrElse { emptyList() }
                 withContext(Dispatchers.Main) { voiceMemos = memos }
             }
-            launch(Dispatchers.IO) { loadStudy() }
-            launch(Dispatchers.IO) { repo.markOpened(noteId) }
+            launch { loadStudy() }
+            launch(Dispatchers.IO) { runCatching { repo.markOpened(noteId) } }
             launch(Dispatchers.IO) {
                 runCatching {
                     HandwritingRecognizer.ensureModelReady(settingsFlow.value.toolDefaults.handwritingLanguage)
@@ -399,7 +456,16 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         prefetchPdf(i)
     }
 
-    private var prefetchJob: Job? = null
+    /** Clears cached PDF page bitmaps and re-renders the current viewport (used after toggling accurate PDF colors). */
+    fun refreshPdfPages() {
+        pdf?.evictCache()
+        detailPdfInstance?.evictCache()
+        thumbPdfInstance?.evictCache()
+        thumbs.evictAll()
+        details = emptyList()
+        prefetchPdf(pageIndex, immediateCenter = true)
+        onRedraw?.invoke()
+    }
 
     /** Draws the pages around the current one ahead of time so they never flash white while you swipe. */
     private fun prefetchPdf(center: Int, immediateCenter: Boolean = false) {
@@ -3349,13 +3415,6 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         return have
     }
 
-    // ------------------------------------------------ zoomed-in PDF detail (sharp, viewport-sized)
-    private var detailPdfInstance: PdfPages? = null
-    @Synchronized private fun detailPdf(): PdfPages = detailPdfInstance ?: PdfPages(repo.pdfFile(noteId)).also { detailPdfInstance = it }
-    data class Detail(val page: Int, val region: RectF, val bmp: Bitmap, val scale: Float)
-    @Volatile private var details: List<Detail> = emptyList()
-    private var detailJob: Job? = null
-
     fun pdfDetail(page: Int): Detail? = details.firstOrNull { it.page == page }
 
     /**
@@ -3387,11 +3446,6 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         }
     }
 
-    /** Thumbnails are cached until the page changes (pages are immutable, so identity is enough). */
-    internal val thumbs = object : android.util.LruCache<String, Bitmap>(24 * 1024 * 1024) {
-        override fun sizeOf(key: String, value: Bitmap) = value.byteCount
-    }
-
     suspend fun thumbnail(index: Int, width: Int): Bitmap? {
         val page = pages.getOrNull(index) ?: return null
         val key = "${page.id}:${System.identityHashCode(page)}:$width"
@@ -3420,41 +3474,21 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         bmp
     }
 
-    internal val thumbLock = kotlinx.coroutines.sync.Mutex()
-    internal var thumbRenderer: PageRenderer? = null
-    private var thumbPdfInstance: PdfPages? = null
+    private suspend fun loadStudy() {
+        val d = withContext(Dispatchers.IO) {
+            runCatching { study.load() }.getOrElse { com.pronotes.app.data.StudyData() }
+        }
+        withContext(Dispatchers.Main) {
+            cards = d.cards
+            links = d.links
+            slides = d.slides
+        }
+    }
 
-    @Synchronized
-    internal fun thumbPdf(): PdfPages = thumbPdfInstance ?: PdfPages(repo.pdfFile(noteId)).also { thumbPdfInstance = it }
-
-    // ------------------------------------------------------- flashcards + ink links
-    internal val study = com.pronotes.app.data.StudyStore(repo.noteDir(noteId))
-    var cards by mutableStateOf<List<com.pronotes.app.data.Flashcard>>(emptyList())
-        internal set
-    var links by mutableStateOf<List<com.pronotes.app.data.InkLink>>(emptyList())
-        internal set
-    var slides by mutableStateOf<List<com.pronotes.app.data.SlideCard>>(emptyList())
-        internal set
-    var showSlideShow by mutableStateOf(false)
-    /** Canvas is waiting for the user to drag a box for a new flashcard. */
-    var capturingCard by mutableStateOf(false)
-    /** Card being created or edited (front picture already cut). */
-    data class CardDraft(val card: com.pronotes.app.data.Flashcard, val isNew: Boolean)
-    var cardDraft by mutableStateOf<CardDraft?>(null)
-    /** Start of a link waiting for its other end. */
-    var linkFrom by mutableStateOf<Triple<String, Float, Float>?>(null)
-    var linkToDelete by mutableStateOf<String?>(null)
-
-    private fun loadStudy() { val d = study.load(); cards = d.cards; links = d.links; slides = d.slides }
     internal fun saveStudy() {
         val d = com.pronotes.app.data.StudyData(cards, links, slides)
         viewModelScope.launch(Dispatchers.IO) { runCatching { study.save(d) } }
     }
-
-    /** Card waiting for its answer to be cut from the page. */
-    var backFor by mutableStateOf<CardDraft?>(null)
-    /** Selected region waiting for link destination (page or URL). */
-    var linkSheet by mutableStateOf<Pair<String, RectF>?>(null)
 
     // --------------------------------------------------------------- search
 
@@ -4756,10 +4790,12 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
     // --------------------------------------------------------------- save
 
     internal fun scheduleSave() {
+        if (loadFailed || !loaded) return
         saveJob?.cancel()
         val debounceMs = store.settings.value.performanceMode.autosaveMs
         saveJob = viewModelScope.launch {
             delay(debounceMs)
+            if (loadFailed || !loaded) return@launch
             val snapshot = pages.toList()
             if (snapshot.isEmpty()) return@launch
             val dirtySnap = synchronized(dirtyPageIds) { HashSet(dirtyPageIds) }
@@ -4774,9 +4810,9 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
                 )
                 synchronized(dirtyPageIds) { dirtyPageIds.removeAll(dirtySnap) }
                 if (structSnap) structureDirty = false
-            } catch (failure: Exception) {
+            } catch (failure: Throwable) {
                 if (failure is kotlinx.coroutines.CancellationException) throw failure
-                say("Could not save changes. Your edits are still open. Please free some storage and try again.")
+                say("Could not save changes. Your edits are still open. Please free some storage or memory and try again.")
             }
         }
     }
@@ -4792,13 +4828,14 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
 
     fun saveNow() {
         store.setPref("tools_$noteId", toolPreferences())
-        if (!loaded) return
+        if (!loaded || loadFailed) return
         saveJob?.cancel()
         val snapshot = pages.toList()
         if (snapshot.isEmpty()) return
         val dirtySnap = synchronized(dirtyPageIds) {
             HashSet(dirtyPageIds).also { dirtyPageIds.clear() }
         }
+        val structSnap = structureDirty
         structureDirty = false
         repo.appScope.launch {
             try {
@@ -4806,15 +4843,15 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
                     id = noteId,
                     pages = snapshot,
                     dirtyPageIds = dirtySnap,
-                    structureChanged = true,
-                    writeFullSnapshot = true,
+                    structureChanged = structSnap,
+                    writeFullSnapshot = false,
                 )
-            } catch (failure: Exception) {
+            } catch (failure: Throwable) {
                 synchronized(dirtyPageIds) { dirtyPageIds.addAll(dirtySnap) }
                 structureDirty = true
                 if (failure is kotlinx.coroutines.CancellationException) throw failure
                 withContext(Dispatchers.Main) {
-                    say("Could not save changes. Please free some storage and try again.")
+                    say("Could not save changes. Please free some storage or memory and try again.")
                 }
             }
         }

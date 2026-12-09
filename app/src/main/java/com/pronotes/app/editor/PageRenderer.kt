@@ -54,11 +54,207 @@ private object Api29PageRendererHelper {
     }
 }
 
-/** Renders PDF backgrounds with the platform PdfRenderer and keeps a small bitmap cache. */
+/**
+ * Self-calibrating PDF color pipeline that detects and automatically fixes Android/OEM PdfRenderer
+ * Red<->Blue (BGR vs RGB) channel swap bugs (including partial embedded-image / SMask BGR bugs on
+ * HyperOS and Android 15/16 MediaProvider builds) with zero overhead on healthy devices.
+ */
+object PdfColorPipeline {
+    enum class Strategy {
+        NATIVE_DISPLAY,
+        NATIVE_PRINT,
+        SWAP_RB_DISPLAY,
+        PDFBOX_ACCURATE,
+    }
+
+    @Volatile private var appContext: android.content.Context? = null
+    @Volatile private var pdfBoxInitialized = false
+    @Volatile private var detectedStrategy: Strategy? = null
+    @Volatile var userForceAccurateColors: Boolean = false
+
+    fun init(context: android.content.Context) {
+        appContext = context.applicationContext
+        userForceAccurateColors = runCatching {
+            com.pronotes.app.data.SettingsStore.get(context).settings.value.pdfAccurateColors
+        }.getOrDefault(false)
+    }
+
+    internal fun ensurePdfBoxInitialized() {
+        if (pdfBoxInitialized) return
+        val ctx = appContext ?: return
+        synchronized(this) {
+            if (!pdfBoxInitialized) {
+                runCatching {
+                    com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(ctx)
+                    pdfBoxInitialized = true
+                }
+            }
+        }
+    }
+
+    fun createSrgbWhiteBitmap(width: Int, height: Int): Bitmap {
+        val w = width.coerceAtLeast(1)
+        val h = height.coerceAtLeast(1)
+        val bmp = if (android.os.Build.VERSION.SDK_INT >= 26) {
+            runCatching {
+                Bitmap.createBitmap(
+                    w,
+                    h,
+                    Bitmap.Config.ARGB_8888,
+                    true,
+                    android.graphics.ColorSpace.get(android.graphics.ColorSpace.Named.SRGB),
+                )
+            }.getOrElse { Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888) }
+        } else {
+            Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        }
+        bmp.eraseColor(Color.WHITE)
+        return bmp
+    }
+
+    internal fun isRedBlueSwapped(argb: Int): Boolean {
+        val r = Color.red(argb)
+        val b = Color.blue(argb)
+        return b > r + 60
+    }
+
+    internal fun swapRedBlueInPlace(bmp: Bitmap) {
+        val w = bmp.width
+        val h = bmp.height
+        if (w <= 0 || h <= 0 || !bmp.isMutable) return
+        val row = IntArray(w)
+        for (y in 0 until h) {
+            bmp.getPixels(row, 0, w, 0, y, w, 1)
+            for (x in 0 until w) {
+                val p = row[x]
+                val a = p and 0xFF000000.toInt()
+                val r = (p ushr 16) and 0xFF
+                val g = p and 0x0000FF00
+                val b = p and 0xFF
+                row[x] = a or (b shl 16) or g or r
+            }
+            bmp.setPixels(row, 0, w, 0, y, w, 1)
+        }
+    }
+
+    fun effectiveStrategy(cacheDirHint: File? = null): Strategy {
+        if (userForceAccurateColors) return Strategy.PDFBOX_ACCURATE
+        detectedStrategy?.let { return it }
+        synchronized(this) {
+            detectedStrategy?.let { return it }
+            val resolved = runProbe(cacheDirHint ?: appContext?.cacheDir)
+            detectedStrategy = resolved
+            return resolved
+        }
+    }
+
+    private fun runProbe(dir: File?): Strategy {
+        val baseDir = dir?.takeIf { it.exists() || it.mkdirs() } ?: return Strategy.NATIVE_DISPLAY
+        val probeFile = File(baseDir, ".pronotes_pdf_color_probe.pdf")
+        return try {
+            probeFile.writeBytes(buildRedColorProbePdf())
+            PdfRenderer(ParcelFileDescriptor.open(probeFile, ParcelFileDescriptor.MODE_READ_ONLY)).use { r ->
+                if (r.pageCount <= 0) return Strategy.NATIVE_DISPLAY
+                r.openPage(0).use { page ->
+                    val dispBmp = createSrgbWhiteBitmap(48, 16)
+                    try {
+                        page.render(dispBmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        val vecSwapped = isRedBlueSwapped(dispBmp.getPixel(8, 8))
+                        val imgSwapped = isRedBlueSwapped(dispBmp.getPixel(24, 8))
+                        val smaskSwapped = isRedBlueSwapped(dispBmp.getPixel(40, 8))
+                        if (!vecSwapped && !imgSwapped && !smaskSwapped) {
+                            return Strategy.NATIVE_DISPLAY
+                        }
+                        // Check if RENDER_MODE_FOR_PRINT avoids the swap natively
+                        val printBmp = createSrgbWhiteBitmap(48, 16)
+                        try {
+                            page.render(printBmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+                            val pVec = isRedBlueSwapped(printBmp.getPixel(8, 8))
+                            val pImg = isRedBlueSwapped(printBmp.getPixel(24, 8))
+                            val pSmask = isRedBlueSwapped(printBmp.getPixel(40, 8))
+                            if (!pVec && !pImg && !pSmask) {
+                                return Strategy.NATIVE_PRINT
+                            }
+                        } finally {
+                            printBmp.recycle()
+                        }
+                        if (vecSwapped && imgSwapped && smaskSwapped) {
+                            Strategy.SWAP_RB_DISPLAY
+                        } else {
+                            // Partial bug: vector is RGB while embedded image/SMask is BGR -> use PDFBox sRGB renderer
+                            Strategy.PDFBOX_ACCURATE
+                        }
+                    } finally {
+                        dispBmp.recycle()
+                    }
+                }
+            }
+        } catch (_: Throwable) {
+            Strategy.NATIVE_DISPLAY
+        } finally {
+            runCatching { probeFile.delete() }
+        }
+    }
+
+    /** Synthesizes a valid 48x16 1-page PDF with 3 pure-red patches: vector, raw DeviceRGB image, and Flate+SMask image. */
+    internal fun buildRedColorProbePdf(): ByteArray {
+        val baos = java.io.ByteArrayOutputStream(1024)
+        val offsets = IntArray(8)
+        fun writeAscii(s: String) = baos.write(s.toByteArray(Charsets.US_ASCII))
+        fun startObj(n: Int) {
+            offsets[n] = baos.size()
+            writeAscii("$n 0 obj\n")
+        }
+        fun endObj() = writeAscii("\nendobj\n")
+
+        val contentStream = "1 0 0 rg 0 0 16 16 re f\nq 16 0 0 16 16 0 cm /Im1 Do Q\nq 16 0 0 16 32 0 cm /Im2 Do Q\n"
+        val rawRed2x2 = byteArrayOf(
+            0xFF.toByte(), 0x00, 0x00, 0xFF.toByte(), 0x00, 0x00,
+            0xFF.toByte(), 0x00, 0x00, 0xFF.toByte(), 0x00, 0x00,
+        )
+        val flateRed2x2 = java.io.ByteArrayOutputStream().also { out ->
+            java.util.zip.DeflaterOutputStream(out).use { it.write(rawRed2x2) }
+        }.toByteArray()
+        val alphaMask2x2 = byteArrayOf(0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte())
+
+        writeAscii("%PDF-1.4\n")
+        startObj(1); writeAscii("<< /Type /Catalog /Pages 2 0 R >>"); endObj()
+        startObj(2); writeAscii("<< /Type /Pages /Kids [3 0 R] /Count 1 >>"); endObj()
+        startObj(3); writeAscii("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 48 16] /Resources << /XObject << /Im1 5 0 R /Im2 6 0 R >> >> /Contents 4 0 R >>"); endObj()
+        startObj(4); writeAscii("<< /Length ${contentStream.length} >>\nstream\n$contentStream\nendstream"); endObj()
+        startObj(5)
+        writeAscii("<< /Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Length ${rawRed2x2.size} >>\nstream\n")
+        baos.write(rawRed2x2)
+        writeAscii("\nendstream")
+        endObj()
+        startObj(6)
+        writeAscii("<< /Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /SMask 7 0 R /Length ${flateRed2x2.size} >>\nstream\n")
+        baos.write(flateRed2x2)
+        writeAscii("\nendstream")
+        endObj()
+        startObj(7)
+        writeAscii("<< /Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8 /Length ${alphaMask2x2.size} >>\nstream\n")
+        baos.write(alphaMask2x2)
+        writeAscii("\nendstream")
+        endObj()
+
+        val xrefPos = baos.size()
+        writeAscii("xref\n0 8\n0000000000 65535 f \n")
+        for (i in 1..7) {
+            writeAscii(String.format(java.util.Locale.US, "%010d 00000 n \n", offsets[i]))
+        }
+        writeAscii("trailer\n<< /Size 8 /Root 1 0 R >>\nstartxref\n$xrefPos\n%%EOF\n")
+        return baos.toByteArray()
+    }
+}
+
+/** Renders PDF backgrounds with color-accurate sRGB output and keeps a bounded bitmap cache. */
 class PdfPages(private val file: File) {
     private var renderer: PdfRenderer? = null
+    private var pdDoc: com.tom_roush.pdfbox.pdmodel.PDDocument? = null
+    private var pdRenderer: com.tom_roush.pdfbox.rendering.PDFRenderer? = null
     @Volatile private var closed = false
-    // Limited by memory, not by page count, and RGB_565 halves PDF RAM & GPU upload cost.
+    // Bounded memory cache of rendered ARGB_8888 sRGB PDF pages.
     private val cache = object : LruCache<Int, Bitmap>(
         (Runtime.getRuntime().maxMemory() / 10).coerceIn(18L * 1024 * 1024, 80L * 1024 * 1024).toInt(),
     ) {
@@ -89,7 +285,52 @@ class PdfPages(private val file: File) {
         return renderer
     }
 
+    @Synchronized
+    private fun openPdfBox(): com.tom_roush.pdfbox.rendering.PDFRenderer? {
+        if (closed || !file.exists()) return null
+        if (pdRenderer == null) {
+            PdfColorPipeline.ensurePdfBoxInitialized()
+            val doc = runCatching {
+                com.tom_roush.pdfbox.pdmodel.PDDocument.load(
+                    file,
+                    com.tom_roush.pdfbox.io.MemoryUsageSetting.setupTempFileOnly(),
+                )
+            }.getOrNull() ?: return null
+            pdDoc = doc
+            pdRenderer = com.tom_roush.pdfbox.rendering.PDFRenderer(doc).apply {
+                isSubsamplingAllowed = true
+            }
+        }
+        return pdRenderer
+    }
+
     fun cached(index: Int): Bitmap? = cache.get(index)?.takeUnless { it.isRecycled }
+
+    fun evictCache() {
+        cache.evictAll()
+    }
+
+    private fun renderViaPdfBox(index: Int, width: Int, height: Int): Bitmap? {
+        val pr = openPdfBox() ?: return null
+        val doc = pdDoc ?: return null
+        if (index !in 0 until doc.numberOfPages) return null
+        return runCatching {
+            val pdPage = doc.getPage(index)
+            val box = pdPage.cropBox ?: pdPage.mediaBox
+            val rot = ((pdPage.rotation % 360) + 360) % 360
+            val pageW = if (rot == 90 || rot == 270) box.height else box.width
+            val scale = (width.coerceAtLeast(1) / pageW.coerceAtLeast(1f)).coerceIn(0.15f, 4.5f)
+            val rendered = pr.renderImage(index, scale, com.tom_roush.pdfbox.rendering.ImageType.RGB)
+            if (rendered.width == width && rendered.height == height) {
+                rendered
+            } else {
+                val out = PdfColorPipeline.createSrgbWhiteBitmap(width, height)
+                Canvas(out).drawBitmap(rendered, null, RectF(0f, 0f, width.toFloat(), height.toFloat()), Paint(Paint.FILTER_BITMAP_FLAG))
+                rendered.recycle()
+                out
+            }
+        }.getOrNull()
+    }
 
     /** Blocking; call from a background thread. */
     @Synchronized
@@ -97,13 +338,31 @@ class PdfPages(private val file: File) {
         if (closed) return null
         // Reuse a cached page when it is already sharp enough for this size.
         if (useCache) cache.get(index)?.let { if (!it.isRecycled && it.width >= width * 0.85f) return it }
+        val strategy = PdfColorPipeline.effectiveStrategy(file.parentFile)
+        if (strategy == PdfColorPipeline.Strategy.PDFBOX_ACCURATE) {
+            val boxBmp = renderViaPdfBox(index, width, height)
+            if (boxBmp != null) {
+                if (useCache && !closed) {
+                    cache.put(index, boxBmp)
+                    boxBmp.prepareToDraw()
+                }
+                return boxBmp
+            }
+        }
         val r = open() ?: return null
         if (index !in 0 until r.pageCount) return null
+        val mode = if (strategy == PdfColorPipeline.Strategy.NATIVE_PRINT) {
+            PdfRenderer.Page.RENDER_MODE_FOR_PRINT
+        } else {
+            PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY
+        }
         return runCatching {
             r.openPage(index).use { page ->
-                val bmp = Bitmap.createBitmap(width.coerceAtLeast(1), height.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
-                bmp.eraseColor(Color.WHITE)
-                page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                val bmp = PdfColorPipeline.createSrgbWhiteBitmap(width, height)
+                page.render(bmp, null, null, mode)
+                if (strategy == PdfColorPipeline.Strategy.SWAP_RB_DISPLAY) {
+                    PdfColorPipeline.swapRedBlueInPlace(bmp)
+                }
                 if (useCache && !closed) {
                     cache.put(index, bmp)
                     // Upload to the GPU now, off the UI thread, so the first frame with this page does not stutter.
@@ -120,9 +379,37 @@ class PdfPages(private val file: File) {
      */
     @Synchronized
     fun renderRegion(index: Int, pageW: Float, region: RectF, outW: Int, outH: Int): Bitmap? {
-        if (closed) return null
+        if (closed || outW <= 0 || outH <= 0) return null
+        val strategy = PdfColorPipeline.effectiveStrategy(file.parentFile)
+        if (strategy == PdfColorPipeline.Strategy.PDFBOX_ACCURATE) {
+            val pr = openPdfBox()
+            val doc = pdDoc
+            if (pr != null && doc != null && index in 0 until doc.numberOfPages) {
+                val boxRegion = runCatching {
+                    val pdPage = doc.getPage(index)
+                    val box = pdPage.cropBox ?: pdPage.mediaBox
+                    val rot = ((pdPage.rotation % 360) + 360) % 360
+                    val ptW = if (rot == 90 || rot == 270) box.height else box.width
+                    val u2p = ptW / pageW.coerceAtLeast(1f)
+                    val s = (outW / (region.width() * u2p).coerceAtLeast(1f)).coerceIn(0.2f, 5f)
+                    val bmp = PdfColorPipeline.createSrgbWhiteBitmap(outW, outH)
+                    val canvas = Canvas(bmp)
+                    canvas.scale(s, s)
+                    canvas.translate(-region.left * u2p, -region.top * u2p)
+                    pr.renderPageToGraphics(index, Paint(), canvas, 1f)
+                    bmp.prepareToDraw()
+                    bmp
+                }.getOrNull()
+                if (boxRegion != null) return boxRegion
+            }
+        }
         val r = open() ?: return null
-        if (index !in 0 until r.pageCount || outW <= 0 || outH <= 0) return null
+        if (index !in 0 until r.pageCount) return null
+        val mode = if (strategy == PdfColorPipeline.Strategy.NATIVE_PRINT) {
+            PdfRenderer.Page.RENDER_MODE_FOR_PRINT
+        } else {
+            PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY
+        }
         return runCatching {
             r.openPage(index).use { page ->
                 val u2p = page.width / pageW                    // page units -> PDF points
@@ -131,9 +418,11 @@ class PdfPages(private val file: File) {
                     setTranslate(-region.left * u2p, -region.top * u2p)
                     postScale(s, s)
                 }
-                val bmp = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
-                bmp.eraseColor(Color.WHITE)
-                page.render(bmp, null, m, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                val bmp = PdfColorPipeline.createSrgbWhiteBitmap(outW, outH)
+                page.render(bmp, null, m, mode)
+                if (strategy == PdfColorPipeline.Strategy.SWAP_RB_DISPLAY) {
+                    PdfColorPipeline.swapRedBlueInPlace(bmp)
+                }
                 bmp.prepareToDraw()
                 bmp
             }
@@ -145,6 +434,9 @@ class PdfPages(private val file: File) {
         closed = true
         runCatching { renderer?.close() }
         renderer = null
+        runCatching { pdDoc?.close() }
+        pdDoc = null
+        pdRenderer = null
         cache.evictAll()
     }
 }

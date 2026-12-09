@@ -2,7 +2,18 @@ package com.pronotes.app.data
 
 import android.content.ComponentCallbacks2
 import android.content.Context
+import kotlinx.serialization.DeserializationStrategy
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.SerializationStrategy
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.decodeFromStream
+import kotlinx.serialization.json.encodeToStream
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.OutputStream
 import java.lang.ref.WeakReference
@@ -43,6 +54,61 @@ object AtomicFiles {
             raw
         }
         return String(plain, Charsets.UTF_8)
+    }
+
+    /**
+     * Streams JSON serialization directly to disk (or into a compact UTF-8 byte buffer when encrypting),
+     * avoiding giant intermediate UTF-16 String allocations that can trigger OutOfMemoryError on large notebooks.
+     */
+    @OptIn(ExperimentalSerializationApi::class)
+    fun <T> writeJsonAutoEncrypted(
+        context: Context?,
+        target: File,
+        json: Json,
+        serializer: SerializationStrategy<T>,
+        value: T,
+        encrypt: Boolean,
+    ) {
+        if (!encrypt) {
+            writeBytesAtomic(target) { out ->
+                val bos = BufferedOutputStream(out, 32 * 1024)
+                json.encodeToStream(serializer, value, bos)
+                bos.flush()
+            }
+            return
+        }
+        val baos = ByteArrayOutputStream(16 * 1024)
+        json.encodeToStream(serializer, value, baos)
+        val encrypted = SecureVault.encryptLocalBytes(context, baos.toByteArray())
+        writeBytesAtomic(target) { out ->
+            out.write(encrypted)
+        }
+    }
+
+    /**
+     * Streams JSON deserialization directly from disk for plaintext files, and decodes directly from
+     * decrypted UTF-8 bytes without allocating an intermediate String for encrypted files.
+     */
+    @OptIn(ExperimentalSerializationApi::class)
+    fun <T> readJsonAutoDecrypted(
+        context: Context?,
+        target: File,
+        json: Json,
+        deserializer: DeserializationStrategy<T>,
+    ): T {
+        val header = ByteArray(24)
+        val headerRead = FileInputStream(target).use { it.read(header) }
+        val isEncrypted = headerRead >= header.size && SecureVault.isEncryptedLocalBytes(header)
+        if (!isEncrypted) {
+            return BufferedInputStream(FileInputStream(target), 32 * 1024).use { bis ->
+                json.decodeFromStream(deserializer, bis)
+            }
+        }
+        val raw = target.readBytes()
+        val plain = SecureVault.decryptLocalBytes(context, raw)
+        return ByteArrayInputStream(plain).use { bais ->
+            json.decodeFromStream(deserializer, bais)
+        }
     }
 
     fun writeBytesAtomic(target: File, writer: (OutputStream) -> Unit) {

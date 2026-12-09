@@ -53,6 +53,15 @@ data class PendingImport(
     val title: String? = null,
 )
 
+@androidx.compose.runtime.Immutable
+private data class RootSettingsSlice(
+    val screenRefreshRate: com.pronotes.app.data.ScreenRefreshRate,
+    val proCraftEnabled: Boolean,
+    val onboardingDone: Boolean,
+    val featureGuideSeen: Boolean,
+    val lastSeenVersionCode: Int,
+)
+
 class MainActivity : ComponentActivity() {
     private var widgetAction by mutableStateOf("")
     private var pendingImport by mutableStateOf<PendingImport?>(null)
@@ -107,14 +116,16 @@ class MainActivity : ComponentActivity() {
             displayListener = listener
             dm.registerDisplayListener(listener, null)
         }
-        com.pronotes.app.audio.VoiceModelManager.refresh(this)
+        val appCtx = applicationContext
+        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { com.pronotes.app.audio.VoiceModelManager.refresh(appCtx) }
+        }
         if (savedInstanceState == null || intent.action in setOf(Intent.ACTION_VIEW, Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE)) {
             handleIntent(intent)
         }
         UpdateCheckReceiver.schedule(this, SettingsStore.get(this).settings.value.updateReminders)
         // Clean only obsolete/old update APKs; never delete a newer downloaded update waiting to install.
         if (savedInstanceState == null) {
-            val appCtx = applicationContext
             lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
                 runCatching { com.pronotes.app.data.Updater.cleanupObsoleteUpdates(appCtx) }
             }
@@ -150,10 +161,16 @@ class MainActivity : ComponentActivity() {
                             .fillMaxSize()
                             .background(com.pronotes.app.ui.workspaceBackground()),
                     ) {
-                        com.pronotes.app.ui.WorkspaceBackdropWallpaper(androidx.compose.ui.Modifier.fillMaxSize())
+                        val nav = rememberNavController()
+                        val craftRoute by nav.currentBackStackEntryAsState()
+                        val activeRoute = craftRoute?.destination?.route.orEmpty()
+                        val inDocumentView = activeRoute.startsWith("editor/") || activeRoute.startsWith("reader/")
+                        com.pronotes.app.ui.WorkspaceBackdropWallpaper(
+                            modifier = androidx.compose.ui.Modifier.fillMaxSize(),
+                            paused = inDocumentView,
+                        )
                         com.pronotes.app.ui.UpdateDialogHost()
                         com.pronotes.app.support.CrashReportDialogHost()
-                        val nav = rememberNavController()
                         val settingsStore = androidx.compose.runtime.remember { SettingsStore.get(this@MainActivity) }
                         val initialDestination = androidx.compose.runtime.remember {
                             val s = settingsStore.settings.value
@@ -174,6 +191,7 @@ class MainActivity : ComponentActivity() {
                         }
                         androidx.compose.runtime.DisposableEffect(nav) {
                             val listener = androidx.navigation.NavController.OnDestinationChangedListener { _, destination, arguments ->
+                                enableHighRefreshRate()
                                 when (destination.route) {
                                     "library" -> settingsStore.update { it.copy(lastScreenRoute = "library", lastNotebookId = "") }
                                     "settings" -> settingsStore.update { it.copy(lastScreenRoute = "settings") }
@@ -225,35 +243,35 @@ class MainActivity : ComponentActivity() {
                         }
                         val rootSettingsSlice by androidx.compose.runtime.remember(settingsStore) {
                             settingsStore.select { s ->
-                                listOf(
-                                    s.screenRefreshRate,
-                                    s.proCraftEnabled,
-                                    s.onboardingDone,
-                                    s.featureGuideSeen,
-                                    s.lastSeenVersionCode,
+                                RootSettingsSlice(
+                                    screenRefreshRate = s.screenRefreshRate,
+                                    proCraftEnabled = s.proCraftEnabled,
+                                    onboardingDone = s.onboardingDone,
+                                    featureGuideSeen = s.featureGuideSeen,
+                                    lastSeenVersionCode = s.lastSeenVersionCode,
                                 )
                             }
                         }.collectAsStateWithLifecycle(
                             initialValue = androidx.compose.runtime.remember(settingsStore) {
                                 val s = settingsStore.settings.value
-                                listOf(
-                                    s.screenRefreshRate,
-                                    s.proCraftEnabled,
-                                    s.onboardingDone,
-                                    s.featureGuideSeen,
-                                    s.lastSeenVersionCode,
+                                RootSettingsSlice(
+                                    screenRefreshRate = s.screenRefreshRate,
+                                    proCraftEnabled = s.proCraftEnabled,
+                                    onboardingDone = s.onboardingDone,
+                                    featureGuideSeen = s.featureGuideSeen,
+                                    lastSeenVersionCode = s.lastSeenVersionCode,
                                 )
                             },
                         )
-                        val refreshRatePref = rootSettingsSlice[0] as com.pronotes.app.data.ScreenRefreshRate
-                        val proCraftEnabled = rootSettingsSlice[1] as Boolean
-                        val onboardingDone = rootSettingsSlice[2] as Boolean
-                        val featureGuideSeen = rootSettingsSlice[3] as Boolean
-                        val lastSeenVersionCode = rootSettingsSlice[4] as Int
+                        val refreshRatePref = rootSettingsSlice.screenRefreshRate
+                        val proCraftEnabled = rootSettingsSlice.proCraftEnabled
+                        val onboardingDone = rootSettingsSlice.onboardingDone
+                        val featureGuideSeen = rootSettingsSlice.featureGuideSeen
+                        val lastSeenVersionCode = rootSettingsSlice.lastSeenVersionCode
                         val composeRootView = androidx.compose.ui.platform.LocalView.current
                         androidx.compose.runtime.LaunchedEffect(refreshRatePref, composeRootView) {
                             enableHighRefreshRate(refreshRatePref)
-                            com.pronotes.app.ui.DisplayRefreshController.boostView(composeRootView, refreshRatePref)
+                            com.pronotes.app.ui.DisplayRefreshController.boostViewTree(composeRootView, refreshRatePref)
                         }
                         var dismissingWelcome by androidx.compose.runtime.remember { mutableStateOf(false) }
                         val showPostUpdateWelcome = lastSeenVersionCode < BuildConfig.VERSION_CODE || dismissingWelcome
@@ -277,8 +295,7 @@ class MainActivity : ComponentActivity() {
                                     if (welcomeBlur > 0.dp) Modifier.blur(welcomeBlur) else Modifier,
                                 ),
                         ) {
-                            val craftRoute by nav.currentBackStackEntryAsState()
-                            com.pronotes.app.ui.ProCraftWorkspace(craftRoute?.destination?.route.orEmpty(), proCraftEnabled) {
+                            com.pronotes.app.ui.ProCraftWorkspace(activeRoute, proCraftEnabled) {
                             @OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
                             androidx.compose.animation.SharedTransitionLayout {
                             androidx.compose.runtime.CompositionLocalProvider(

@@ -212,8 +212,8 @@ internal fun StudioPrismHeroDesk(
                     .background(
                         Brush.horizontalGradient(
                             listOf(
-                                Color(0xFFFF7A18).copy(alpha = if (dark) 0.20f else 0.12f),
-                                Color(0xFFFF3D8B).copy(alpha = if (dark) 0.20f else 0.12f),
+                                Color(0xFFFF7A18).copy(alpha = if (dark) 0.22f else 0.13f),
+                                Color(0xFFFF3D8B).copy(alpha = if (dark) 0.22f else 0.13f),
                             ),
                         ),
                     )
@@ -223,7 +223,7 @@ internal fun StudioPrismHeroDesk(
                         shape = CircleShape,
                     )
                     .clickable(interactionSource = folderSrc, indication = null, onClick = onNewFolder)
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                    .padding(horizontal = 15.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -365,9 +365,9 @@ private fun StudioPrismSpotlightCard(
 
     Surface(
         shape = RoundedCornerShape(28.dp),
-        color = scheme.surface.copy(alpha = if (dark) 0.92f else 0.98f),
-        border = BorderStroke(1.35.dp, StudioPrism.aiEnergyAuraBrush(dark, alpha = if (dark) 0.62f else 0.48f)),
-        shadowElevation = if (dark) 3.dp else 5.dp,
+        color = scheme.surface.copy(alpha = if (dark) 0.94f else 0.99f),
+        border = BorderStroke(1.35.dp, StudioPrism.aiEnergyAuraBrush(dark, alpha = if (dark) 0.66f else 0.50f)),
+        shadowElevation = if (dark) 4.dp else 6.dp,
         modifier = Modifier
             .fillMaxWidth()
             .tactilePressScale(interactionSource, pressedScale = 0.985f)
@@ -380,16 +380,16 @@ private fun StudioPrismSpotlightCard(
                 .background(
                     Brush.horizontalGradient(
                         colors = listOf(
-                            StudioPrism.coral(dark).copy(alpha = if (dark) 0.14f else 0.07f),
-                            StudioPrism.berry(dark).copy(alpha = if (dark) 0.10f else 0.05f),
-                            StudioPrism.amber(dark).copy(alpha = if (dark) 0.08f else 0.04f),
+                            StudioPrism.coral(dark).copy(alpha = if (dark) 0.16f else 0.08f),
+                            StudioPrism.berry(dark).copy(alpha = if (dark) 0.11f else 0.055f),
+                            StudioPrism.amber(dark).copy(alpha = if (dark) 0.09f else 0.045f),
                         ),
                     ),
                 ),
         ) {
             // Subtle Nothing-style dot-matrix accent on right side
             StudioPrismDotMatrix(
-                color = (if (dark) Color.White else StudioPrism.BerryLight).copy(alpha = if (dark) 0.06f else 0.06f),
+                color = (if (dark) Color.White else StudioPrism.BerryLight).copy(alpha = if (dark) 0.06f else 0.055f),
                 modifier = Modifier.matchParentSize(),
                 spacingDp = 11f,
                 radiusDp = 1.1f,
@@ -397,15 +397,15 @@ private fun StudioPrismSpotlightCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(16.dp),
+                    .padding(horizontal = 16.dp, vertical = 15.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Box(
                     modifier = Modifier
-                        .size(width = 60.dp, height = 78.dp)
+                        .size(width = 62.dp, height = 80.dp)
                         .clip(RoundedCornerShape(16.dp))
-                        .border(1.dp, scheme.outlineVariant.copy(alpha = 0.6f), RoundedCornerShape(16.dp)),
+                        .border(1.1.dp, (if (dark) Color.White else Color.Black).copy(alpha = if (dark) 0.16f else 0.10f), RoundedCornerShape(16.dp)),
                 ) {
                     CoverArt(
                         spec = note.coverSpec,
@@ -654,9 +654,9 @@ internal fun StudioPrismGalleryHeader(
                     .tactilePressScale(selectSrc, pressedScale = 0.94f)
                     .clip(CircleShape)
                     .background(if (selectionMode) Color(0xFFFFC300) else selectYellow)
-                    .border(1.2.dp, selectBorder.copy(alpha = 0.75f), CircleShape)
+                    .border(1.2.dp, selectBorder.copy(alpha = 0.78f), CircleShape)
                     .clickable(interactionSource = selectSrc, indication = null, onClick = onToggleSelection)
-                    .padding(horizontal = 13.dp, vertical = 7.dp),
+                    .padding(horizontal = 14.dp, vertical = 9.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -676,25 +676,28 @@ internal fun StudioPrismGalleryHeader(
             shape = CircleShape,
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = sortLabel,
                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                    fontWeight = FontWeight.Bold,
                     color = scheme.onSurface,
                     maxLines = 1,
                 )
-                Spacer(Modifier.width(3.dp))
-                Icon(Icons.Filled.KeyboardArrowDown, null, Modifier.size(15.dp), tint = StudioPrism.tangerine(dark))
+                Spacer(Modifier.width(4.dp))
+                Icon(Icons.Filled.KeyboardArrowDown, null, Modifier.size(16.dp), tint = StudioPrism.tangerine(dark))
             }
         }
 
-        // Extra-round capsule Grid / List toggle with playful Mint & Berry active tints
+        // Extra-round capsule Grid / List toggle with playful Mint & Berry active tints and comfortable touch targets
+        val gridSrc = remember { MutableInteractionSource() }
+        val listSrc = remember { MutableInteractionSource() }
         Surface(
             shape = CircleShape,
-            color = scheme.surfaceContainer.copy(alpha = if (dark) 0.78f else 0.90f),
-            border = BorderStroke(1.dp, StudioPrism.energyBorderBrush(dark, alpha = 0.34f)),
+            color = scheme.surfaceContainer.copy(alpha = if (dark) 0.84f else 0.94f),
+            border = BorderStroke(1.dp, StudioPrism.energyBorderBrush(dark, alpha = 0.36f)),
         ) {
             Row(
                 modifier = Modifier.padding(3.dp),
@@ -703,31 +706,33 @@ internal fun StudioPrismGalleryHeader(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(30.dp)
+                        .size(34.dp)
+                        .tactilePressScale(gridSrc, pressedScale = 0.92f)
                         .clip(CircleShape)
                         .background(if (!listView) StudioPrism.mint(dark).copy(alpha = if (dark) 0.28f else 0.18f) else Color.Transparent)
-                        .clickable { onListViewChange(false) },
+                        .clickable(interactionSource = gridSrc, indication = null) { onListViewChange(false) },
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         Icons.Rounded.GridView,
                         contentDescription = "Grid view",
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(17.dp),
                         tint = if (!listView) StudioPrism.mint(dark) else scheme.onSurfaceVariant,
                     )
                 }
                 Box(
                     modifier = Modifier
-                        .size(30.dp)
+                        .size(34.dp)
+                        .tactilePressScale(listSrc, pressedScale = 0.92f)
                         .clip(CircleShape)
                         .background(if (listView) StudioPrism.berry(dark).copy(alpha = if (dark) 0.28f else 0.18f) else Color.Transparent)
-                        .clickable { onListViewChange(true) },
+                        .clickable(interactionSource = listSrc, indication = null) { onListViewChange(true) },
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         Icons.AutoMirrored.Outlined.ViewList,
                         contentDescription = "List view",
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(17.dp),
                         tint = if (listView) StudioPrism.berry(dark) else scheme.onSurfaceVariant,
                     )
                 }

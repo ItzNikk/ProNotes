@@ -425,6 +425,8 @@ data class AppSettings(
     val keepScreenOn: Boolean = false,
     val darkPdf: Boolean = false,
     val pdfDisplayMode: PdfDisplayMode = if (darkPdf) PdfDisplayMode.DARK else PdfDisplayMode.LIGHT,
+    /** Forces sRGB PDFBox software rendering to fix OEM/Android PdfRenderer Red<->Blue image swaps on affected PDFs. */
+    val pdfAccurateColors: Boolean = false,
     // toolbar
     val toolbarDock: ToolbarDock = ToolbarDock.TOP,
     val toolbarStyle: ToolbarStyle = ToolbarStyle.FIXED_BAR,
@@ -548,6 +550,9 @@ data class AppSettings(
     val openWhereYouLeft: Boolean = false,
     val lastScreenRoute: String = "library",
     val lastNotebookId: String = "",
+    /** Remembered Library sort order ("MODIFIED", "CREATED", "NAME") and view style across restarts. */
+    val librarySort: String = "MODIFIED",
+    val libraryListView: Boolean = false,
 ) {
     fun animationsRemoved(): Boolean =
         removeAnimations || performanceMode == PerformanceMode.BATTERY_SAVER || motionStyle == MotionStyle.REDUCED
@@ -891,6 +896,9 @@ class SettingsStore private constructor(context: Context, file: String = "settin
             openWhereYouLeft = b("openWhereYouLeft", d.openWhereYouLeft),
             lastScreenRoute = prefs.getString("lastScreenRoute", d.lastScreenRoute) ?: d.lastScreenRoute,
             lastNotebookId = prefs.getString("lastNotebookId", d.lastNotebookId) ?: d.lastNotebookId,
+            pdfAccurateColors = b("pdfAccurateColors", d.pdfAccurateColors),
+            librarySort = prefs.getString("librarySort", d.librarySort) ?: d.librarySort,
+            libraryListView = b("libraryListView", d.libraryListView),
         )
     }
 
@@ -1075,6 +1083,12 @@ class SettingsStore private constructor(context: Context, file: String = "settin
         putB("openWhereYouLeft", prev.openWhereYouLeft, s.openWhereYouLeft)
         putS("lastScreenRoute", prev.lastScreenRoute, s.lastScreenRoute)
         putS("lastNotebookId", prev.lastNotebookId, s.lastNotebookId)
+        putB("pdfAccurateColors", prev.pdfAccurateColors, s.pdfAccurateColors)
+        if (prev.pdfAccurateColors != s.pdfAccurateColors) {
+            com.pronotes.app.editor.PdfColorPipeline.userForceAccurateColors = s.pdfAccurateColors
+        }
+        putS("librarySort", prev.librarySort, s.librarySort)
+        putB("libraryListView", prev.libraryListView, s.libraryListView)
 
         if (dirty) ed.apply()
     }
@@ -1447,7 +1461,19 @@ class SettingsStore private constructor(context: Context, file: String = "settin
     companion object {
         internal fun notebook(context: Context, id: String) = SettingsStore(context.applicationContext, "editor_$id")
         @Volatile private var instance: SettingsStore? = null
-        fun get(context: Context): SettingsStore =
-            instance ?: synchronized(this) { instance ?: SettingsStore(context.applicationContext).also { instance = it } }
+        @Volatile private var instanceApp: Context? = null
+        fun get(context: Context): SettingsStore {
+            val appCtx = context.applicationContext ?: context
+            val cur = instance
+            if (cur != null && instanceApp === appCtx) return cur
+            return synchronized(this) {
+                val again = instance
+                if (again != null && instanceApp === appCtx) again
+                else SettingsStore(appCtx).also {
+                    instance = it
+                    instanceApp = appCtx
+                }
+            }
+        }
     }
 }

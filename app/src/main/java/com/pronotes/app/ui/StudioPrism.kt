@@ -541,7 +541,9 @@ fun orangePinkGradientBrush(alpha: Float = 1f): Brush =
 fun SpectralHorizonAuroraBackdrop(
     modifier: Modifier = Modifier,
     intensity: Float = 1f,
+    paused: Boolean = false,
 ) {
+    if (paused) return
     val scheme = MaterialTheme.colorScheme
     val dark = scheme.background.luminance() < 0.5f
     val reduceMotion = LocalReduceMotion.current
@@ -641,6 +643,7 @@ fun SpectralHorizonAuroraBackdrop(
                 cap = androidx.compose.ui.graphics.StrokeCap.Round,
             )
             val wavePath = androidx.compose.ui.graphics.Path()
+            val xFracs = FloatArray(5)
             val steps = 24
             val amp = bandH * 0.14f
 
@@ -650,13 +653,11 @@ fun SpectralHorizonAuroraBackdrop(
                 val cy = h - bandH * (0.14f + 0.14f * drift)
 
                 clipRect(top = clipTop) {
-                    val xFracs = floatArrayOf(
-                        0.16f + 0.08f * kotlin.math.sin(phase),
-                        0.36f + 0.06f * kotlin.math.cos(phase * 0.8f),
-                        0.54f + 0.07f * kotlin.math.sin(phase + 1.3f),
-                        0.70f + 0.06f * kotlin.math.cos(phase + 2.1f),
-                        0.86f + 0.05f * kotlin.math.sin(phase + 3.0f),
-                    )
+                    xFracs[0] = 0.16f + 0.08f * kotlin.math.sin(phase)
+                    xFracs[1] = 0.36f + 0.06f * kotlin.math.cos(phase * 0.8f)
+                    xFracs[2] = 0.54f + 0.07f * kotlin.math.sin(phase + 1.3f)
+                    xFracs[3] = 0.70f + 0.06f * kotlin.math.cos(phase + 2.1f)
+                    xFracs[4] = 0.86f + 0.05f * kotlin.math.sin(phase + 3.0f)
                     for (idx in glowBrushes.indices) {
                         val cx = (w * xFracs[idx]).coerceIn(0f, w)
                         withTransform({

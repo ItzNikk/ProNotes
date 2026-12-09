@@ -462,13 +462,13 @@ class Repository private constructor(private val context: Context) {
             if (pages.isEmpty()) error("PDF has no readable pages")
             // Promote PDF bookmarks/outlines & editable Ink/Highlight/Sticky annotations into native ProNotes items!
             val (enrichedPages, _) = ExternalNoteImporter.enrichPdfPagesWithAnnotationsAndBookmarks(context, target, pages)
-            // Single atomic snapshot write instead of N per-page temp files: 10x-20x faster for multi-page PDFs!
-            val noteFile = File(noteDir(id), "note.json")
-            AtomicFiles.writeTextAutoEncrypted(
-                context,
-                noteFile,
-                json.encodeToString(NoteDoc.serializer(), NoteDoc(pages = enrichedPages)),
-                encrypt = shouldEncryptLocal(),
+            // Persist via per-page streaming storage + manifest so large annotated PDFs never OOM on a monolithic String.
+            writePageDocsIncremental(
+                id = id,
+                docs = enrichedPages,
+                dirtyIds = null,
+                structureChanged = true,
+                writeFullSnapshot = false,
             )
             val decoded = enrichedPages.map { InkCodec.fromDoc(it) }
             pagesCache.put(id, decoded)
@@ -519,12 +519,12 @@ class Repository private constructor(private val context: Context) {
             val finalPages = result.pages.ifEmpty {
                 listOf(PageDoc(UUID.randomUUID().toString(), PageSize.WIDTH, PageSize.HEIGHT, PaperStyle.RULED))
             }
-            val noteFile = File(noteDir(id), "note.json")
-            AtomicFiles.writeTextAutoEncrypted(
-                context,
-                noteFile,
-                json.encodeToString(NoteDoc.serializer(), NoteDoc(pages = finalPages)),
-                encrypt = shouldEncryptLocal(),
+            writePageDocsIncremental(
+                id = id,
+                docs = finalPages,
+                dirtyIds = null,
+                structureChanged = true,
+                writeFullSnapshot = false,
             )
             val decoded = finalPages.map { InkCodec.fromDoc(it) }
             pagesCache.put(id, decoded)
@@ -1234,14 +1234,24 @@ class Repository private constructor(private val context: Context) {
 
     fun meta(id: String): NotebookMeta? = _library.value.notebooks.firstOrNull { it.id == id }
 
+    /** Returns true if any persisted page data already exists on disk for [id]. */
+    fun hasStoredPages(id: String): Boolean {
+        val dir = noteDirPath(id)
+        if (File(dir, "pages.index.json").exists()) return true
+        if (File(dir, "note.json").exists()) return true
+        val pDir = File(dir, "pages")
+        return pDir.listFiles()?.any { it.isFile && it.name.endsWith(".json") } == true
+    }
+
     private fun loadPageDocsSync(id: String): List<PageDoc>? {
         val dir = noteDirPath(id)
         val manifestF = File(dir, "pages.index.json")
         val legacyFile = File(dir, "note.json")
         val pDir = File(dir, "pages")
 
-        // Fast path: if note.json exists and no newer incremental per-page files exist, read ONCE instead of N files!
-        if (legacyFile.exists()) {
+        // Fast path: only read monolithic note.json when it is small (<= 4 MB) and strictly up-to-date.
+        // Large notebooks always load page-by-page from pages/{id}.json to prevent OutOfMemoryError spikes.
+        if (legacyFile.exists() && legacyFile.length() <= MAX_MONOLITHIC_SNAPSHOT_BYTES) {
             val snapshotFresh = if (!manifestF.exists()) {
                 true
             } else {
@@ -1252,18 +1262,20 @@ class Repository private constructor(private val context: Context) {
             }
             if (snapshotFresh) {
                 val fastPages = runCatching {
-                    json.decodeFromString(NoteDoc.serializer(), AtomicFiles.readTextAutoDecrypted(context, legacyFile)).pages
+                    AtomicFiles.readJsonAutoDecrypted(context, legacyFile, json, NoteDoc.serializer()).pages
                 }.getOrNull()
                 if (!fastPages.isNullOrEmpty()) return fastPages
             }
         }
 
-        // Incremental path: read per-page files without eagerly re-parsing note.json unless a page file is missing.
+        // Incremental path: read per-page files via streaming without loading a monolithic note.json into RAM.
         var lazyLegacyById: Map<String, PageDoc>? = null
         fun legacyLookup(pid: String): PageDoc? {
             if (lazyLegacyById == null) {
                 val parsed = if (legacyFile.exists()) {
-                    runCatching { json.decodeFromString(NoteDoc.serializer(), AtomicFiles.readTextAutoDecrypted(context, legacyFile)).pages }.getOrNull()
+                    runCatching {
+                        AtomicFiles.readJsonAutoDecrypted(context, legacyFile, json, NoteDoc.serializer()).pages
+                    }.getOrNull()
                 } else null
                 lazyLegacyById = parsed?.associateBy { it.id }.orEmpty()
             }
@@ -1272,14 +1284,16 @@ class Repository private constructor(private val context: Context) {
 
         if (manifestF.exists()) {
             val manifest = runCatching {
-                json.decodeFromString(PagesManifest.serializer(), AtomicFiles.readTextAutoDecrypted(context, manifestF))
+                AtomicFiles.readJsonAutoDecrypted(context, manifestF, json, PagesManifest.serializer())
             }.getOrNull()
             if (manifest != null && manifest.pageIds.isNotEmpty()) {
                 val loaded = ArrayList<PageDoc>(manifest.pageIds.size)
                 for (pid in manifest.pageIds) {
                     val pf = File(pDir, "$pid.json")
                     val pd = if (pf.exists()) {
-                        runCatching { json.decodeFromString(PageDoc.serializer(), AtomicFiles.readTextAutoDecrypted(context, pf)) }.getOrNull()
+                        runCatching {
+                            AtomicFiles.readJsonAutoDecrypted(context, pf, json, PageDoc.serializer())
+                        }.getOrNull()
                     } else null
                     val resolved = pd ?: legacyLookup(pid)
                     if (resolved != null) loaded += resolved
@@ -1290,7 +1304,7 @@ class Repository private constructor(private val context: Context) {
 
         if (legacyFile.exists()) {
             val fallback = runCatching {
-                json.decodeFromString(NoteDoc.serializer(), AtomicFiles.readTextAutoDecrypted(context, legacyFile)).pages
+                AtomicFiles.readJsonAutoDecrypted(context, legacyFile, json, NoteDoc.serializer()).pages
             }.getOrNull()
             if (!fallback.isNullOrEmpty()) return fallback
         }
@@ -1299,7 +1313,11 @@ class Repository private constructor(private val context: Context) {
         val recovered = pDir.listFiles()
             ?.filter { it.isFile && it.name.endsWith(".json") }
             ?.sortedBy { it.lastModified() }
-            ?.mapNotNull { f -> runCatching { json.decodeFromString(PageDoc.serializer(), AtomicFiles.readTextAutoDecrypted(context, f)) }.getOrNull() }
+            ?.mapNotNull { f ->
+                runCatching {
+                    AtomicFiles.readJsonAutoDecrypted(context, f, json, PageDoc.serializer())
+                }.getOrNull()
+            }
             .orEmpty()
         return recovered.takeIf { it.isNotEmpty() }
     }
@@ -1321,20 +1339,19 @@ class Repository private constructor(private val context: Context) {
         for (doc in docs) {
             val pf = File(pDir, "${doc.id}.json")
             if (writeAllPages || doc.id in dirtyIds || !pf.exists()) {
-                AtomicFiles.writeTextAutoEncrypted(context, pf, json.encodeToString(PageDoc.serializer(), doc), encrypt)
+                AtomicFiles.writeJsonAutoEncrypted(context, pf, json, PageDoc.serializer(), doc, encrypt)
             }
         }
         val keepIds = docs.map { it.id }.toSet()
         val allExist = docs.all { File(pDir, "${it.id}.json").exists() }
-        if ((structureChanged || !mf.exists()) && allExist) {
-            AtomicFiles.writeTextAutoEncrypted(
-                context,
-                mf,
-                json.encodeToString(
-                    PagesManifest.serializer(),
-                    PagesManifest(updatedAt = System.currentTimeMillis(), pageIds = docs.map { it.id }),
-                ),
-                encrypt,
+        if ((structureChanged || writeFullSnapshot || !mf.exists()) && allExist) {
+            AtomicFiles.writeJsonAutoEncrypted(
+                context = context,
+                target = mf,
+                json = json,
+                serializer = PagesManifest.serializer(),
+                value = PagesManifest(updatedAt = System.currentTimeMillis(), pageIds = docs.map { it.id }),
+                encrypt = encrypt,
             )
             pDir.listFiles()?.forEach { child ->
                 if (child.isFile && child.name.endsWith(".json")) {
@@ -1344,8 +1361,24 @@ class Repository private constructor(private val context: Context) {
             }
         }
         val noteFile = File(noteDir(id), "note.json")
-        if (writeFullSnapshot || structureChanged || !noteFile.exists()) {
-            AtomicFiles.writeTextAutoEncrypted(context, noteFile, json.encodeToString(NoteDoc.serializer(), NoteDoc(pages = docs)), encrypt)
+        val totalPageBytes = docs.sumOf { File(pDir, "${it.id}.json").length() }
+        val allowMonolithicSnapshot = docs.size <= MAX_MONOLITHIC_SNAPSHOT_PAGES &&
+            totalPageBytes <= MAX_MONOLITHIC_SNAPSHOT_BYTES
+        if (allowMonolithicSnapshot) {
+            if (writeFullSnapshot || structureChanged || !noteFile.exists()) {
+                AtomicFiles.writeJsonAutoEncrypted(
+                    context = context,
+                    target = noteFile,
+                    json = json,
+                    serializer = NoteDoc.serializer(),
+                    value = NoteDoc(pages = docs),
+                    encrypt = encrypt,
+                )
+            }
+        } else if (mf.exists() && allExist && noteFile.exists()) {
+            // Once per-page files + manifest are durably verified on disk, drop stale oversized note.json
+            // so neither save nor reload ever tries to allocate a monolithic multi-hundred-MB String.
+            runCatching { noteFile.delete() }
         }
     }
 
@@ -1367,12 +1400,13 @@ class Repository private constructor(private val context: Context) {
     /** Atomically imports a serialized NoteDoc JSON from cloud sync into both snapshot & per-page storage. */
     fun writeSerializedNoteDoc(id: String, rawJson: String) {
         pagesCache.remove(id)
-        val target = File(noteDir(id), "note.json")
-        AtomicFiles.writeTextAutoEncrypted(context, target, rawJson, encrypt = shouldEncryptLocal())
         val parsed = runCatching { json.decodeFromString(NoteDoc.serializer(), rawJson) }.getOrNull()
         if (parsed != null && parsed.pages.isNotEmpty()) {
             writePageDocsIncremental(id, parsed.pages, dirtyIds = null, structureChanged = true, writeFullSnapshot = false)
             pagesCache.put(id, parsed.pages.map { InkCodec.fromDoc(it) })
+        } else {
+            val target = File(noteDir(id), "note.json")
+            AtomicFiles.writeTextAutoEncrypted(context, target, rawJson, encrypt = shouldEncryptLocal())
         }
     }
 
@@ -1406,36 +1440,58 @@ class Repository private constructor(private val context: Context) {
         if (pages.isEmpty()) return@withContext
         pagesCache.put(id, pages.toList())
         saveLock.withLock {
+            val encrypt = shouldEncryptLocal()
             val pDir = pagesDir(id)
             val mf = manifestFile(id)
             val needFullManifest = structureChanged || !mf.exists()
-            val idsToWrite = dirtyPageIds
-            val docs = if (writeFullSnapshot || needFullManifest || idsToWrite == null || !File(noteDir(id), "note.json").exists()) {
-                pages.map { InkCodec.toDoc(it) }
-            } else {
-                // Only serialize pages that actually changed when performing an incremental debounced write.
-                val encrypt = shouldEncryptLocal()
-                for (page in pages) {
-                    val pf = File(pDir, "${page.id}.json")
-                    if (page.id in idsToWrite || !pf.exists()) {
-                        AtomicFiles.writeTextAutoEncrypted(
-                            context,
-                            pf,
-                            json.encodeToString(PageDoc.serializer(), InkCodec.toDoc(page)),
-                            encrypt,
-                        )
+            val writeAllPages = writeFullSnapshot || dirtyPageIds == null || !mf.exists()
+
+            // Convert & stream-write one page at a time so peak heap stays bounded even for huge notebooks.
+            for (page in pages) {
+                val pf = File(pDir, "${page.id}.json")
+                if (writeAllPages || (dirtyPageIds != null && page.id in dirtyPageIds) || !pf.exists()) {
+                    val doc = InkCodec.toDoc(page)
+                    AtomicFiles.writeJsonAutoEncrypted(context, pf, json, PageDoc.serializer(), doc, encrypt)
+                }
+            }
+
+            val keepIds = pages.map { it.id }.toSet()
+            val allExist = pages.all { File(pDir, "${it.id}.json").exists() }
+            if ((needFullManifest || writeFullSnapshot) && allExist) {
+                AtomicFiles.writeJsonAutoEncrypted(
+                    context = context,
+                    target = mf,
+                    json = json,
+                    serializer = PagesManifest.serializer(),
+                    value = PagesManifest(updatedAt = System.currentTimeMillis(), pageIds = pages.map { it.id }),
+                    encrypt = encrypt,
+                )
+                pDir.listFiles()?.forEach { child ->
+                    if (child.isFile && child.name.endsWith(".json")) {
+                        val pid = child.name.removeSuffix(".json")
+                        if (pid !in keepIds) child.delete()
                     }
                 }
-                null
             }
-            if (docs != null) {
-                writePageDocsIncremental(
-                    id = id,
-                    docs = docs,
-                    dirtyIds = idsToWrite,
-                    structureChanged = needFullManifest,
-                    writeFullSnapshot = writeFullSnapshot || needFullManifest,
-                )
+
+            val noteFile = File(noteDir(id), "note.json")
+            val totalPageBytes = pages.sumOf { File(pDir, "${it.id}.json").length() }
+            val allowMonolithicSnapshot = pages.size <= MAX_MONOLITHIC_SNAPSHOT_PAGES &&
+                totalPageBytes <= MAX_MONOLITHIC_SNAPSHOT_BYTES
+            if (allowMonolithicSnapshot) {
+                if (writeFullSnapshot || needFullManifest || !noteFile.exists()) {
+                    val docs = pages.map { InkCodec.toDoc(it) }
+                    AtomicFiles.writeJsonAutoEncrypted(
+                        context = context,
+                        target = noteFile,
+                        json = json,
+                        serializer = NoteDoc.serializer(),
+                        value = NoteDoc(pages = docs),
+                        encrypt = encrypt,
+                    )
+                }
+            } else if (mf.exists() && allExist && noteFile.exists()) {
+                runCatching { noteFile.delete() }
             }
         }
         // The library thumbnail shows page 1, so only redraw it when page 1 itself changed.
@@ -1452,9 +1508,14 @@ class Repository private constructor(private val context: Context) {
         val primaryTreeUri = SettingsStore.get(context).settings.value.storageFolderUri
         if (primaryTreeUri.isNotBlank()) {
             val title = meta(id)?.title ?: "Notebook"
-            val libJson = readSerializedLibraryIndex()
-            val noteJson = readSerializedNoteDoc(id)
-            appScope.launch {
+            appScope.launch(Dispatchers.IO) {
+                runCatching {
+                    val pDir = pagesDir(id)
+                    val totalBytes = pDir.listFiles()?.sumOf { if (it.isFile) it.length() else 0L } ?: 0L
+                    // Avoid building a huge monolithic string for SAF mirroring when a single notebook exceeds 16 MB.
+                    if (totalBytes > MAX_SAF_MIRROR_BYTES) return@runCatching
+                    val libJson = readSerializedLibraryIndex()
+                    val noteJson = readSerializedNoteDoc(id)
                     StorageFolderSync.mirrorNotebook(
                         context = context,
                         treeUriStr = primaryTreeUri,
@@ -1463,6 +1524,7 @@ class Repository private constructor(private val context: Context) {
                         noteTitle = title,
                         noteJson = noteJson,
                     )
+                }
             }
         }
     }
@@ -1553,6 +1615,10 @@ class Repository private constructor(private val context: Context) {
     }
 
     companion object {
+        private const val MAX_MONOLITHIC_SNAPSHOT_BYTES = 4L * 1024L * 1024L
+        private const val MAX_MONOLITHIC_SNAPSHOT_PAGES = 24
+        private const val MAX_SAF_MIRROR_BYTES = 16L * 1024L * 1024L
+
         @Volatile private var instance: Repository? = null
         fun get(context: Context): Repository =
             instance ?: synchronized(this) { instance ?: Repository(context.applicationContext).also { instance = it } }

@@ -36,29 +36,37 @@ private object Api31AltRates {
 
 @RequiresApi(35)
 private object Api35WindowFrameRate {
-    fun applyWindow(window: Window, targetHz: Float) {
-        window.frameRateBoostOnTouchEnabled = targetHz > 65f
-        val decor = window.decorView
-        decor.requestedFrameRate = when {
-            targetHz > 65f -> maxOf(targetHz, View.REQUESTED_FRAME_RATE_CATEGORY_HIGH)
-            targetHz > 0f -> targetHz
-            else -> View.REQUESTED_FRAME_RATE_CATEGORY_DEFAULT
-        }
+    fun resolveRequestedFrameRate(targetHz: Float, preferMax: Boolean): Float = when {
+        targetHz > 65f -> targetHz
+        preferMax -> View.REQUESTED_FRAME_RATE_CATEGORY_HIGH
+        targetHz > 0f -> targetHz
+        else -> View.REQUESTED_FRAME_RATE_CATEGORY_DEFAULT
     }
 
-    fun boostView(view: View, targetHz: Float) {
-        view.requestedFrameRate = when {
-            targetHz > 65f -> maxOf(targetHz, View.REQUESTED_FRAME_RATE_CATEGORY_HIGH)
-            targetHz > 0f -> targetHz
-            else -> View.REQUESTED_FRAME_RATE_CATEGORY_DEFAULT
-        }
+    fun applyWindow(window: Window, targetHz: Float, preferMax: Boolean) {
+        val high = targetHz > 65f || preferMax
+        window.frameRateBoostOnTouchEnabled = high
+        val requested = resolveRequestedFrameRate(targetHz, preferMax)
+        window.decorView.requestedFrameRate = requested
+    }
+
+    fun boostView(view: View, targetHz: Float, preferMax: Boolean) {
+        view.requestedFrameRate = resolveRequestedFrameRate(targetHz, preferMax)
     }
 }
 
+/** Pure value representation of a display mode + refresh rate pair for deterministic selection and testing. */
+data class RefreshModeSpec(
+    val modeId: Int,
+    val physicalWidth: Int,
+    val physicalHeight: Int,
+    val rate: Float,
+)
+
 /**
  * Unlocks 120Hz / 144Hz / 165Hz+ panel refresh rates across Activities, Compose Dialogs,
- * Compose Popups, and interactive Canvas Views (including Android 12+ alternativeRefreshRates
- * and Android 15+ Adaptive Refresh Rate frame-rate voting).
+ * BottomSheets, Compose Popups, and interactive Canvas Views (including Android 12+
+ * alternativeRefreshRates and Android 15+ Adaptive Refresh Rate frame-rate voting).
  */
 object DisplayRefreshController {
 
@@ -113,27 +121,30 @@ object DisplayRefreshController {
         return inspect(disp)
     }
 
-    fun selectBestCandidate(display: Display, preference: ScreenRefreshRate): RefreshCandidate? {
-        val cur = display.mode
-        val all = collectCandidates(display)
-        if (all.isEmpty()) return RefreshCandidate(cur, cur.refreshRate)
-
-        val sameRes = all.filter {
-            it.mode.physicalWidth == cur.physicalWidth && it.mode.physicalHeight == cur.physicalHeight
+    /** Pure deterministic mode selection testable on JVM without Android Display instances. */
+    fun selectBestSpec(
+        candidates: List<RefreshModeSpec>,
+        currentWidth: Int,
+        currentHeight: Int,
+        preference: ScreenRefreshRate,
+    ): RefreshModeSpec? {
+        if (candidates.isEmpty()) return null
+        val sameRes = candidates.filter {
+            it.physicalWidth == currentWidth && it.physicalHeight == currentHeight
         }
-        val curPixels = cur.physicalWidth.toLong() * cur.physicalHeight.toLong()
+        val curPixels = currentWidth.toLong() * currentHeight.toLong()
 
-        fun pickMax(list: List<RefreshCandidate>): RefreshCandidate? =
+        fun pickMax(list: List<RefreshModeSpec>): RefreshModeSpec? =
             list.maxWithOrNull(
-                compareBy<RefreshCandidate> { it.rate }
-                    .thenBy { it.mode.physicalWidth == cur.physicalWidth && it.mode.physicalHeight == cur.physicalHeight }
-                    .thenByDescending { abs(it.mode.physicalWidth.toLong() * it.mode.physicalHeight.toLong() - curPixels) },
+                compareBy<RefreshModeSpec> { it.rate }
+                    .thenBy { it.physicalWidth == currentWidth && it.physicalHeight == currentHeight }
+                    .thenByDescending { abs(it.physicalWidth.toLong() * it.physicalHeight.toLong() - curPixels) },
             )
 
         val target = preference.targetHz
         if (target <= 0f) {
             val bestSame = pickMax(sameRes)
-            val bestAny = pickMax(all)
+            val bestAny = pickMax(candidates)
             // Unlock >90Hz modes even if the display only exposes 120Hz/144Hz/165Hz at a sibling display mode.
             return if (bestAny != null && bestSame != null && bestSame.rate <= 95f && bestAny.rate >= 115f) {
                 bestAny
@@ -142,7 +153,7 @@ object DisplayRefreshController {
             }
         }
 
-        fun pickForTarget(list: List<RefreshCandidate>): RefreshCandidate? {
+        fun pickForTarget(list: List<RefreshModeSpec>): RefreshModeSpec? {
             if (list.isEmpty()) return null
             val exact = list.filter { abs(it.rate - target) <= 2.5f }
             if (exact.isNotEmpty()) return pickMax(exact)
@@ -151,12 +162,23 @@ object DisplayRefreshController {
         }
 
         val sameMatch = pickForTarget(sameRes)
-        val anyMatch = pickForTarget(all)
+        val anyMatch = pickForTarget(candidates)
         return if (anyMatch != null && sameMatch != null && anyMatch.rate - sameMatch.rate > 15f && anyMatch.rate <= target + 2.5f) {
             anyMatch
         } else {
             sameMatch ?: anyMatch
         }
+    }
+
+    fun selectBestCandidate(display: Display, preference: ScreenRefreshRate): RefreshCandidate? {
+        val cur = display.mode
+        val all = collectCandidates(display)
+        if (all.isEmpty()) return RefreshCandidate(cur, cur.refreshRate)
+
+        val specs = all.map { RefreshModeSpec(it.mode.modeId, it.mode.physicalWidth, it.mode.physicalHeight, it.rate) }
+        val chosen = selectBestSpec(specs, cur.physicalWidth, cur.physicalHeight, preference) ?: return RefreshCandidate(cur, cur.refreshRate)
+        return all.firstOrNull { it.mode.modeId == chosen.modeId && abs(it.rate - chosen.rate) < 0.05f }
+            ?: RefreshCandidate(cur, cur.refreshRate)
     }
 
     fun applyToWindow(
@@ -172,9 +194,11 @@ object DisplayRefreshController {
             lp.preferredRefreshRate = picked.rate
             window.attributes = lp
         }
+        val preferMax = preference == ScreenRefreshRate.AUTO_MAX
         if (Build.VERSION.SDK_INT >= 35) {
-            runCatching { Api35WindowFrameRate.applyWindow(window, picked.rate) }
+            runCatching { Api35WindowFrameRate.applyWindow(window, picked.rate, preferMax) }
         }
+        boostViewTree(window.decorView, preference, resolvedHz = picked.rate)
         return picked.rate
     }
 
@@ -201,7 +225,69 @@ object DisplayRefreshController {
         val disp = displayOf(view) ?: return
         val picked = selectBestCandidate(disp, preference) ?: return
         if (Build.VERSION.SDK_INT >= 35) {
-            runCatching { Api35WindowFrameRate.boostView(view, picked.rate) }
+            runCatching { Api35WindowFrameRate.boostView(view, picked.rate, preference == ScreenRefreshRate.AUTO_MAX) }
+        }
+    }
+
+    /**
+     * Recursively (iteratively) applies API 35+ requestedFrameRate across [root] and its child views
+     * (e.g. NoteCanvasView + NoteCanvasDocLayer + InProgressStrokesView, or Dialog/Popup decor trees)
+     * so no nested Surface/View pulls an LTPO panel back down to 60Hz.
+     */
+    fun boostViewTree(
+        root: View,
+        preference: ScreenRefreshRate = ScreenRefreshRate.AUTO_MAX,
+        resolvedHz: Float? = null,
+    ) {
+        if (Build.VERSION.SDK_INT < 35) return
+        val rate = resolvedHz ?: run {
+            val disp = displayOf(root) ?: return
+            selectBestCandidate(disp, preference)?.rate ?: return
+        }
+        val preferMax = preference == ScreenRefreshRate.AUTO_MAX
+        val stack = ArrayDeque<View>(16)
+        stack.addLast(root)
+        var visited = 0
+        while (stack.isNotEmpty() && visited < 64) {
+            val v = stack.removeLast()
+            visited++
+            runCatching { Api35WindowFrameRate.boostView(v, rate, preferMax) }
+            if (v is android.view.ViewGroup) {
+                for (i in 0 until v.childCount) {
+                    val child = v.getChildAt(i)
+                    if (child != null) stack.addLast(child)
+                }
+            }
+        }
+    }
+
+    /**
+     * Safely upgrades any Compose Popup window's LayoutParams and View tree to the preferred high
+     * refresh rate, retrying once on the message queue if the Popup root is not yet attached.
+     */
+    fun applyToPopupView(
+        view: View,
+        preference: ScreenRefreshRate = ScreenRefreshRate.AUTO_MAX,
+    ) {
+        fun applyNow() {
+            runCatching {
+                val root = view.rootView ?: return@runCatching
+                val lp = root.layoutParams as? WindowManager.LayoutParams
+                if (lp != null) {
+                    val disp = displayOf(root) ?: displayOf(view)
+                    val changed = applyToLayoutParams(disp, lp, preference)
+                    if (changed && root.isAttachedToWindow) {
+                        val wm = view.context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+                        wm?.updateViewLayout(root, lp)
+                    }
+                }
+                boostViewTree(root, preference)
+            }
+        }
+        applyNow()
+        if (!view.isAttachedToWindow) {
+            view.post { applyNow() }
         }
     }
 }
+

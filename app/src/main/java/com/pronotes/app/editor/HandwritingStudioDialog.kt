@@ -109,6 +109,7 @@ fun HandwritingStudioDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
+        com.pronotes.app.ui.ForceHighRefreshDialogWindow()
         Surface(
             modifier = Modifier
                 .fillMaxWidth(0.95f)

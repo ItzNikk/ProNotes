@@ -355,7 +355,7 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                 (value.scroll == ScrollDirection.HORIZONTAL && field.toolbarDock != value.toolbarDock)
             field = value
             if (sideChanged) penSide = value.sideButton
-            if (rateChanged) com.pronotes.app.ui.DisplayRefreshController.boostView(this, value.screenRefreshRate)
+            if (rateChanged) com.pronotes.app.ui.DisplayRefreshController.boostViewTree(this, value.screenRefreshRate)
             gestureConfig = GestureConfig.fromSettings(value)
             if (relayout && pages.isNotEmpty()) {
                 val keep = if (fitted) currentIndex else startPage
@@ -1085,26 +1085,23 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         }
     }
 
+    private val tmpDocPt = FloatArray(2)
+
     internal fun toDoc(x: Float, y: Float): Pt {
-        val a = floatArrayOf(x, y)
-        inverse.mapPoints(a)
-        return a[0] to a[1]
+        tmpDocPt[0] = x
+        tmpDocPt[1] = y
+        inverse.mapPoints(tmpDocPt)
+        return tmpDocPt[0] to tmpDocPt[1]
     }
 
-    internal fun pageAt(dx: Float, dy: Float): Int {
-        if (pages.isEmpty()) return -1
-        val vertical = settings.scroll == ScrollDirection.VERTICAL
-        pages.forEachIndexed { i, p ->
-            if (dx >= ox(i) && dx <= ox(i) + p.width && dy >= oy(i) && dy <= oy(i) + p.height) return i
-        }
-        // Between pages: pick the nearest along the scroll axis.
-        var best = 0; var bestD = Float.MAX_VALUE
-        pages.forEachIndexed { i, p ->
-            val d = if (vertical) abs(dy - (oy(i) + p.height / 2f)) else abs(dx - (ox(i) + p.width / 2f))
-            if (d < bestD) { bestD = d; best = i }
-        }
-        return best
-    }
+    internal fun pageAt(dx: Float, dy: Float): Int = findPageAt(
+        pages = pages,
+        origins = origins,
+        vertical = settings.scroll == ScrollDirection.VERTICAL,
+        originsMonotonic = originsMonotonic,
+        dx = dx,
+        dy = dy,
+    )
 
     internal fun toLocal(x: Float, y: Float, page: Int): Pt {
         val (dx, dy) = toDoc(x, y)
@@ -1653,7 +1650,7 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         if (reportedAction == MotionEvent.ACTION_BUTTON_PRESS || reportedAction == MotionEvent.ACTION_BUTTON_RELEASE) {
             if (isStylusPointer(event, 0)) return dispatchGenericMotionEvent(event)
         }
-        val action = if (stylusPointer != -1 && reportedAction in listOf(211, 215))
+        val action = if (stylusPointer != -1 && (reportedAction == 211 || reportedAction == 215))
             MotionEvent.ACTION_MOVE else normalizeStylusAction(event)
         if (action == event.actionMasked && action in MotionEvent.ACTION_DOWN..MotionEvent.ACTION_POINTER_UP) {
             predictor?.record(event)
@@ -2734,6 +2731,7 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         StylusKeyBridge.register(stylusKeyHandler)
+        com.pronotes.app.ui.DisplayRefreshController.boostViewTree(this, settings.screenRefreshRate)
     }
 
     override fun onDetachedFromWindow() {
@@ -4054,3 +4052,60 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
 
     fun refresh() = layer.invalidate()
 }
+
+internal fun findPageAt(
+    pages: List<Page>,
+    origins: FloatArray,
+    vertical: Boolean,
+    originsMonotonic: Boolean,
+    dx: Float,
+    dy: Float,
+): Int {
+    val count = pages.size
+    if (count == 0) return -1
+    fun ox(i: Int) = if (i * 2 < origins.size) origins[i * 2] else 0f
+    fun oy(i: Int) = if (i * 2 + 1 < origins.size) origins[i * 2 + 1] else 0f
+
+    if (originsMonotonic && count > 12) {
+        val coord = if (vertical) dy else dx
+        var lo = 0
+        var hi = count - 1
+        while (lo <= hi) {
+            val mid = (lo + hi) ushr 1
+            val p = pages[mid]
+            val s = if (vertical) oy(mid) else ox(mid)
+            val e = s + if (vertical) p.height else p.width
+            if (coord < s) {
+                hi = mid - 1
+            } else if (coord > e) {
+                lo = mid + 1
+            } else {
+                return mid
+            }
+        }
+        val a = hi.coerceIn(0, count - 1)
+        val b = lo.coerceIn(0, count - 1)
+        if (a == b) return a
+        val pa = pages[a]
+        val pb = pages[b]
+        val da = abs(coord - ((if (vertical) oy(a) else ox(a)) + (if (vertical) pa.height else pa.width) * 0.5f))
+        val db = abs(coord - ((if (vertical) oy(b) else ox(b)) + (if (vertical) pb.height else pb.width) * 0.5f))
+        return if (da <= db) a else b
+    }
+    for (i in 0 until count) {
+        val p = pages[i]
+        if (dx >= ox(i) && dx <= ox(i) + p.width && dy >= oy(i) && dy <= oy(i) + p.height) return i
+    }
+    var best = 0
+    var bestD = Float.MAX_VALUE
+    for (i in 0 until count) {
+        val p = pages[i]
+        val d = if (vertical) abs(dy - (oy(i) + p.height / 2f)) else abs(dx - (ox(i) + p.width / 2f))
+        if (d < bestD) {
+            bestD = d
+            best = i
+        }
+    }
+    return best
+}
+

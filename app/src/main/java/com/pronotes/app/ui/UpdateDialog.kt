@@ -112,6 +112,7 @@ fun UpdateDialogHost() {
             onDismissRequest = { Updater.showDialog = false },
             properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
         ) {
+            ForceHighRefreshDialogWindow()
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -231,6 +232,7 @@ fun UpdateDialogHost() {
         onDismissRequest = { Updater.showDialog = false },
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
+        ForceHighRefreshDialogWindow()
         Box(
             modifier = Modifier
                 .fillMaxSize()

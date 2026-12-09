@@ -28,12 +28,19 @@ import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOut
 import org.json.JSONArray
 import org.json.JSONObject
 import org.xmlpull.v1.XmlPullParser
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.io.InputStream
 import java.util.Locale
 import java.util.UUID
 import java.util.zip.GZIPInputStream
-import java.util.zip.ZipInputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -468,10 +475,18 @@ object ExternalNoteImporter {
         )
     }
 
+    private const val STREAM_BUF_SIZE = 64 * 1024
+    private const val MAX_JSON_ENTRY_BYTES = 12 * 1024 * 1024L
+    private const val MAX_SQLITE_ENTRY_BYTES = 32 * 1024 * 1024L
+    private const val MAX_IMAGE_ENTRY_BYTES = 20 * 1024 * 1024L
+    private const val MAX_IMAGE_PAGES = 160
+    private const val MAX_NESTED_DEPTH = 2
+
     /**
-     * Imports external note-app archives (.flx, .flex, .goodnotes, .xopp, .xoj, .note, .sdocx, .zip)
-     * directly into editable ProNotes pages, preserving embedded PDFs, handwriting/ink strokes,
-     * highlights, text notes, images, and bookmarks wherever present.
+     * Imports external note-app archives (.flx, .flex, .flxbackup, .goodnotes, .xopp, .xoj, .note, .sdocx, .zip)
+     * directly into editable ProNotes pages using disk-backed streaming (supports 1.7GB+ Flexcil archives
+     * with minimal heap usage), preserving embedded PDFs, handwriting/ink strokes, highlights, text notes,
+     * images, and bookmarks wherever present.
      */
     fun importExternalArchive(
         context: Context,
@@ -486,25 +501,63 @@ object ExternalNoteImporter {
         val sourceApp = sourceAppLabel(displayName)
         onProgress?.invoke(title, 0, 1)
 
-        val rawBytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-            ?: error("Could not read $displayName")
-
-        // 1. Xournal++ / Xournal (.xopp, .xoj) — GZIP or plain XML
-        if (ext == "xopp" || ext == "xoj" || isGzip(rawBytes)) {
-            val xmlBytes = if (isGzip(rawBytes)) {
-                runCatching { GZIPInputStream(ByteArrayInputStream(rawBytes)).use { it.readBytes() } }.getOrElse { rawBytes }
-            } else {
-                rawBytes
+        val safeExt = ext.filter { it.isLetterOrDigit() }.ifBlank { "bin" }.take(12)
+        val stagedFile = File.createTempFile("ext_import_", ".$safeExt", context.cacheDir)
+        try {
+            (context.contentResolver.openInputStream(uri) ?: error("Could not open $displayName")).use { input ->
+                BufferedOutputStream(FileOutputStream(stagedFile), STREAM_BUF_SIZE).use { out ->
+                    input.copyTo(out, STREAM_BUF_SIZE)
+                    out.flush()
+                }
             }
-            val parsed = parseXournalXml(xmlBytes, saveAssetBytes)
+            if (!stagedFile.exists() || stagedFile.length() == 0L) {
+                error("Could not read $displayName")
+            }
+            return importExternalArchiveFile(
+                context = context,
+                archiveFile = stagedFile,
+                title = title,
+                ext = ext,
+                sourceApp = sourceApp,
+                targetPdfFile = targetPdfFile,
+                saveAssetBytes = saveAssetBytes,
+                onProgress = onProgress,
+                depth = 0,
+            )
+        } finally {
+            runCatching { stagedFile.delete() }
+        }
+    }
+
+    internal fun importExternalArchiveFile(
+        context: Context,
+        archiveFile: File,
+        title: String,
+        ext: String,
+        sourceApp: String,
+        targetPdfFile: File,
+        saveAssetBytes: (ByteArray, String) -> String?,
+        onProgress: ((title: String, page: Int, total: Int) -> Unit)? = null,
+        depth: Int = 0,
+    ): ExternalImportResult {
+        val header = readHeaderBytes(archiveFile, 16)
+
+        // 1. Xournal++ / Xournal (.xopp, .xoj) — GZIP or plain XML (streamed from disk)
+        if (ext == "xopp" || ext == "xoj" || isGzip(header)) {
+            val parsed = runCatching {
+                BufferedInputStream(FileInputStream(archiveFile), STREAM_BUF_SIZE).use { bis ->
+                    val stream: InputStream = if (isGzip(header)) GZIPInputStream(bis, STREAM_BUF_SIZE) else bis
+                    parseXournalXmlStream(stream, saveAssetBytes)
+                }
+            }.getOrNull()
             if (parsed != null && parsed.pages.isNotEmpty()) {
                 return parsed.copy(title = title, sourceApp = "Xournal++")
             }
         }
 
         // 2. Direct PDF disguised under another extension
-        if (rawBytes.size >= 5 && String(rawBytes, 0, 5, Charsets.US_ASCII) == "%PDF-") {
-            AtomicFiles.writeBytesAtomic(targetPdfFile) { it.write(rawBytes) }
+        if (isPdfHeader(header)) {
+            streamCopyFileAtomic(archiveFile, targetPdfFile)
             val (pdfPages, stats) = loadAndEnrichPdfFile(context, targetPdfFile, title, onProgress)
             return ExternalImportResult(
                 title = title,
@@ -517,20 +570,73 @@ object ExternalNoteImporter {
 
         // 3. ZIP-based note archives: Flexcil (.flx/.flex/.flxbackup), GoodNotes (.goodnotes),
         //    Notability (.note), Samsung Notes (.sdocx/.spd), or generic note .zip
-        if (isZip(rawBytes)) {
-            return importZipNoteArchive(
-                context = context,
-                rawBytes = rawBytes,
-                title = title,
-                sourceApp = sourceApp,
-                targetPdfFile = targetPdfFile,
-                saveAssetBytes = saveAssetBytes,
-                onProgress = onProgress,
-            )
+        if (isZip(header)) {
+            val zipRes = runCatching {
+                importZipFileNoteArchive(
+                    context = context,
+                    archiveFile = archiveFile,
+                    title = title,
+                    sourceApp = sourceApp,
+                    targetPdfFile = targetPdfFile,
+                    saveAssetBytes = saveAssetBytes,
+                    onProgress = onProgress,
+                    depth = depth,
+                )
+            }.getOrNull()
+            if (zipRes != null) return zipRes
         }
 
-        // Fallback: try reading as plain text/JSON
-        val text = runCatching { rawBytes.toString(Charsets.UTF_8) }.getOrDefault("")
+        // 4. Flexcil / proprietary binary wrapper with a leading header before an embedded ZIP or PDF stream
+        val zipOffset = findMagicOffset(archiveFile, byteArrayOf(0x50, 0x4B, 0x03, 0x04), maxScanBytes = 512 * 1024L)
+        if (zipOffset > 0L) {
+            val slicedZip = File.createTempFile("ext_zipslice_", ".zip", context.cacheDir)
+            try {
+                copyFromOffset(archiveFile, zipOffset, slicedZip)
+                val zipRes = runCatching {
+                    importZipFileNoteArchive(
+                        context = context,
+                        archiveFile = slicedZip,
+                        title = title,
+                        sourceApp = sourceApp,
+                        targetPdfFile = targetPdfFile,
+                        saveAssetBytes = saveAssetBytes,
+                        onProgress = onProgress,
+                        depth = depth,
+                    )
+                }.getOrNull()
+                if (zipRes != null) return zipRes
+            } finally {
+                runCatching { slicedZip.delete() }
+            }
+        }
+
+        val pdfOffset = findMagicOffset(archiveFile, "%PDF-".toByteArray(Charsets.US_ASCII), maxScanBytes = 2L * 1024L * 1024L)
+        if (pdfOffset >= 0L) {
+            val slicedPdf = File.createTempFile("ext_pdfslice_", ".pdf", context.cacheDir)
+            try {
+                copyFromOffset(archiveFile, pdfOffset, slicedPdf)
+                streamCopyFileAtomic(slicedPdf, targetPdfFile)
+                val loaded = runCatching { loadAndEnrichPdfFile(context, targetPdfFile, title, onProgress) }.getOrNull()
+                if (loaded != null && loaded.first.isNotEmpty()) {
+                    return ExternalImportResult(
+                        title = title,
+                        pages = loaded.first,
+                        hasPdfBackground = true,
+                        sourceApp = sourceApp,
+                        stats = loaded.second,
+                    )
+                }
+            } finally {
+                runCatching { slicedPdf.delete() }
+            }
+        }
+
+        // Fallback for small plain-text/JSON files only (never read a 1GB binary file into a String!)
+        val text = if (archiveFile.length() <= 256 * 1024L) {
+            runCatching { archiveFile.readText(Charsets.UTF_8) }.getOrDefault("")
+                .takeIf { s -> s.count { it.code < 9 } < 8 }
+                .orEmpty()
+        } else ""
         val fallbackPage = PageDoc(
             id = UUID.randomUUID().toString(),
             width = PageSize.WIDTH,
@@ -543,11 +649,77 @@ object ExternalNoteImporter {
         return ExternalImportResult(title, listOf(fallbackPage), hasPdfBackground = false, sourceApp = sourceApp)
     }
 
+    private fun readHeaderBytes(file: File, count: Int): ByteArray {
+        val buf = ByteArray(count)
+        val n = runCatching { FileInputStream(file).use { it.read(buf) } }.getOrDefault(0).coerceAtLeast(0)
+        return if (n == count) buf else buf.copyOf(n)
+    }
+
     private fun isZip(bytes: ByteArray): Boolean =
         bytes.size >= 4 && bytes[0] == 0x50.toByte() && bytes[1] == 0x4B.toByte()
 
     private fun isGzip(bytes: ByteArray): Boolean =
         bytes.size >= 2 && bytes[0] == 0x1F.toByte() && bytes[1] == 0x8B.toByte()
+
+    private fun isPdfHeader(bytes: ByteArray): Boolean =
+        bytes.size >= 5 &&
+            bytes[0] == '%'.code.toByte() &&
+            bytes[1] == 'P'.code.toByte() &&
+            bytes[2] == 'D'.code.toByte() &&
+            bytes[3] == 'F'.code.toByte() &&
+            bytes[4] == '-'.code.toByte()
+
+    private fun findMagicOffset(file: File, magic: ByteArray, maxScanBytes: Long): Long {
+        if (magic.isEmpty() || !file.exists()) return -1L
+        val buf = ByteArray(STREAM_BUF_SIZE)
+        var filePos = 0L
+        var carry = 0
+        FileInputStream(file).use { fis ->
+            while (filePos < maxScanBytes) {
+                val read = fis.read(buf, carry, buf.size - carry)
+                if (read <= 0) break
+                val total = carry + read
+                val limit = total - magic.size
+                for (i in 0..limit) {
+                    var match = true
+                    for (j in magic.indices) {
+                        if (buf[i + j] != magic[j]) {
+                            match = false
+                            break
+                        }
+                    }
+                    if (match) return filePos - carry + i
+                }
+                filePos += read
+                carry = (magic.size - 1).coerceAtMost(total)
+                if (carry > 0) System.arraycopy(buf, total - carry, buf, 0, carry)
+            }
+        }
+        return -1L
+    }
+
+    private fun copyFromOffset(source: File, offset: Long, target: File) {
+        FileInputStream(source).use { fis ->
+            var remaining = offset
+            while (remaining > 0L) {
+                val skipped = fis.skip(remaining)
+                if (skipped <= 0L) break
+                remaining -= skipped
+            }
+            BufferedOutputStream(FileOutputStream(target), STREAM_BUF_SIZE).use { out ->
+                fis.copyTo(out, STREAM_BUF_SIZE)
+                out.flush()
+            }
+        }
+    }
+
+    private fun streamCopyFileAtomic(source: File, target: File) {
+        AtomicFiles.writeBytesAtomic(target) { out ->
+            BufferedInputStream(FileInputStream(source), STREAM_BUF_SIZE).use { bis ->
+                bis.copyTo(out, STREAM_BUF_SIZE)
+            }
+        }
+    }
 
     private fun loadAndEnrichPdfFile(
         context: Context,
@@ -559,12 +731,13 @@ object ExternalNoteImporter {
         PdfRenderer(ParcelFileDescriptor.open(pdfFile, ParcelFileDescriptor.MODE_READ_ONLY)).use { r ->
             val total = r.pageCount.coerceAtLeast(1)
             onProgress?.invoke(title, 0, total)
+            val step = if (total > 24) 8 else 4
             for (i in 0 until r.pageCount) {
                 r.openPage(i).use { p ->
                     val k = (PageSize.WIDTH / minOf(p.width, p.height).toFloat()).coerceIn(1f, 4f)
                     pages += PageDoc(UUID.randomUUID().toString(), p.width * k, p.height * k, PaperStyle.BLANK, pdfPage = i)
                 }
-                if ((i + 1) % 4 == 0 || i == r.pageCount - 1) {
+                if ((i + 1) % step == 0 || i == r.pageCount - 1) {
                     onProgress?.invoke(title, i + 1, total)
                 }
             }
@@ -572,175 +745,306 @@ object ExternalNoteImporter {
         return enrichPdfPagesWithAnnotationsAndBookmarks(context, pdfFile, pages)
     }
 
-    private fun importZipNoteArchive(
+    /**
+     * Disk-backed ZIP importer using [ZipFile] so multi-gigabyte Flexcil (.flex / .flx / .flxbackup),
+     * GoodNotes, Notability, and Samsung Notes archives stream cleanly without OOM.
+     */
+    private fun importZipFileNoteArchive(
         context: Context,
-        rawBytes: ByteArray,
+        archiveFile: File,
         title: String,
         sourceApp: String,
         targetPdfFile: File,
         saveAssetBytes: (ByteArray, String) -> String?,
         onProgress: ((title: String, page: Int, total: Int) -> Unit)?,
+        depth: Int,
     ): ExternalImportResult {
-        val entries = readZipEntriesSafe(rawBytes)
-        if (entries.isEmpty()) {
+        ZipFile(archiveFile).use { zip ->
+            val allEntries = ArrayList<ZipEntry>()
+            val enumeration = zip.entries()
+            while (enumeration.hasMoreElements()) {
+                val entry = enumeration.nextElement()
+                val safeName = entry.name.replace('\\', '/')
+                if (!entry.isDirectory && !safeName.contains("..") && !safeName.startsWith("__MACOSX/")) {
+                    allEntries += entry
+                }
+            }
+            if (allEntries.isEmpty()) {
+                return ExternalImportResult(
+                    title = title,
+                    pages = listOf(PageDoc(UUID.randomUUID().toString(), PageSize.WIDTH, PageSize.HEIGHT, PaperStyle.RULED)),
+                    hasPdfBackground = false,
+                    sourceApp = sourceApp,
+                )
+            }
+
+            fun peekEntryHeader(entry: ZipEntry, maxBytes: Int = 16): ByteArray = runCatching {
+                zip.getInputStream(entry).use { ins ->
+                    val buf = ByteArray(maxBytes)
+                    val n = ins.read(buf).coerceAtLeast(0)
+                    if (n == maxBytes) buf else buf.copyOf(n)
+                }
+            }.getOrDefault(ByteArray(0))
+
+            fun readEntryBytesCapped(entry: ZipEntry, maxBytes: Long): ByteArray? {
+                if (entry.size > maxBytes) return null
+                return runCatching {
+                    zip.getInputStream(entry).use { ins ->
+                        val baos = ByteArrayOutputStream(entry.size.coerceIn(1024L, 256 * 1024L).toInt())
+                        val buf = ByteArray(16 * 1024)
+                        var total = 0L
+                        while (true) {
+                            val r = ins.read(buf)
+                            if (r <= 0) break
+                            total += r
+                            if (total > maxBytes) return@use null
+                            baos.write(buf, 0, r)
+                        }
+                        baos.toByteArray()
+                    }
+                }.getOrNull()
+            }
+
+            // 0. Check if a .xopp / .xoj sits inside the zip
+            val xoppEntry = allEntries.firstOrNull { e ->
+                val low = e.name.lowercase(Locale.US)
+                low.endsWith(".xopp") || low.endsWith(".xoj")
+            }
+            if (xoppEntry != null) {
+                val hdr = peekEntryHeader(xoppEntry, 4)
+                val parsed = runCatching {
+                    zip.getInputStream(xoppEntry).use { ins ->
+                        val stream: InputStream = if (isGzip(hdr)) GZIPInputStream(ins, STREAM_BUF_SIZE) else ins
+                        parseXournalXmlStream(stream, saveAssetBytes)
+                    }
+                }.getOrNull()
+                if (parsed != null && parsed.pages.isNotEmpty()) {
+                    return parsed.copy(title = title)
+                }
+            }
+
+            // 1. Find embedded PDF(s) by extension or %PDF- magic header (Flexcil often stores PDFs with UUID filenames!)
+            val pdfCandidates = allEntries.filter { e ->
+                val low = e.name.lowercase(Locale.US)
+                if (low.endsWith(".pdf")) return@filter true
+                // Skip obvious non-PDF small/media extensions before peeking
+                val skipPeek = low.endsWith(".png") || low.endsWith(".jpg") || low.endsWith(".jpeg") ||
+                    low.endsWith(".webp") || low.endsWith(".json") || low.endsWith(".xml") ||
+                    low.endsWith(".plist") || low.endsWith(".sqlite") || low.endsWith(".db") ||
+                    low.endsWith(".txt") || low.endsWith(".mp3") || low.endsWith(".m4a") ||
+                    low.endsWith(".wav") || low.endsWith(".ttf") || low.endsWith(".otf")
+                if (skipPeek || (e.size in 0L..512L)) return@filter false
+                isPdfHeader(peekEntryHeader(e, 6))
+            }
+            val bestPdfEntry = pdfCandidates.maxByOrNull { it.size.coerceAtLeast(0L) }
+
+            var hasPdf = false
+            var stats = PdfEnrichmentStats()
+            val pages = ArrayList<PageDoc>()
+
+            if (bestPdfEntry != null) {
+                AtomicFiles.writeBytesAtomic(targetPdfFile) { out ->
+                    zip.getInputStream(bestPdfEntry).use { ins ->
+                        ins.copyTo(out, STREAM_BUF_SIZE)
+                    }
+                }
+                val loaded = runCatching { loadAndEnrichPdfFile(context, targetPdfFile, title, onProgress) }.getOrNull()
+                if (loaded != null && loaded.first.isNotEmpty()) {
+                    pages.addAll(loaded.first)
+                    stats = loaded.second
+                    hasPdf = true
+                }
+            }
+
+            // 1b. If no top-level PDF was found, check for nested Flexcil/note archives (.flex / .flx / .zip) inside a backup!
+            if (!hasPdf && depth < MAX_NESTED_DEPTH) {
+                val nestedArchive = allEntries
+                    .filter { e ->
+                        val low = e.name.lowercase(Locale.US)
+                        low.endsWith(".flex") || low.endsWith(".flx") || low.endsWith(".flxbackup") ||
+                            low.endsWith(".goodnotes") || low.endsWith(".note") || low.endsWith(".zip")
+                    }
+                    .maxByOrNull { it.size.coerceAtLeast(0L) }
+                if (nestedArchive != null) {
+                    val nestedTmp = File.createTempFile("ext_nested_", ".zip", context.cacheDir)
+                    try {
+                        BufferedOutputStream(FileOutputStream(nestedTmp), STREAM_BUF_SIZE).use { out ->
+                            zip.getInputStream(nestedArchive).use { ins -> ins.copyTo(out, STREAM_BUF_SIZE) }
+                            out.flush()
+                        }
+                        val nestedExt = nestedArchive.name.substringAfterLast('.', "flex").lowercase(Locale.US)
+                        val nestedRes = runCatching {
+                            importExternalArchiveFile(
+                                context = context,
+                                archiveFile = nestedTmp,
+                                title = title,
+                                ext = nestedExt,
+                                sourceApp = sourceApp,
+                                targetPdfFile = targetPdfFile,
+                                saveAssetBytes = saveAssetBytes,
+                                onProgress = onProgress,
+                                depth = depth + 1,
+                            )
+                        }.getOrNull()
+                        if (nestedRes != null && (nestedRes.hasPdfBackground || nestedRes.pages.any { it.items.isNotEmpty() })) {
+                            return nestedRes
+                        }
+                    } finally {
+                        runCatching { nestedTmp.delete() }
+                    }
+                }
+            }
+
+            // 2. Parse app metadata / bookmarks / vector strokes / notes from bounded JSON and SQLite sidecars
+            val sidecarBookmarks = LinkedHashMap<Int, String>()
+            val sidecarInks = LinkedHashMap<Int, MutableList<ItemDoc.Ink>>()
+            val sidecarNotes = LinkedHashMap<Int, MutableList<ItemDoc>>()
+            var jsonBytesParsed = 0L
+
+            for (entry in allEntries) {
+                if (entry === bestPdfEntry) continue
+                val low = entry.name.lowercase(Locale.US)
+                val sizeKnown = entry.size
+                when {
+                    low.endsWith(".json") -> {
+                        if (jsonBytesParsed >= 36 * 1024 * 1024L) continue
+                        val bytes = readEntryBytesCapped(entry, MAX_JSON_ENTRY_BYTES) ?: continue
+                        jsonBytesParsed += bytes.size
+                        val text = runCatching { bytes.toString(Charsets.UTF_8) }.getOrNull() ?: continue
+                        parseGenericNoteJson(
+                            rawJson = text,
+                            pageWidth = pages.firstOrNull()?.width ?: PageSize.WIDTH,
+                            pageHeight = pages.firstOrNull()?.height ?: PageSize.HEIGHT,
+                            bookmarksOut = sidecarBookmarks,
+                            inksOut = sidecarInks,
+                            notesOut = sidecarNotes,
+                        )
+                    }
+                    low.endsWith(".sqlite") || low.endsWith(".sqlite3") || low.endsWith(".db") -> {
+                        if (sizeKnown > MAX_SQLITE_ENTRY_BYTES) continue
+                        parseSqliteZipEntry(context, zip, entry, sidecarBookmarks, sidecarNotes)
+                    }
+                    !low.contains('.') && sizeKnown in 16L..MAX_JSON_ENTRY_BYTES -> {
+                        val hdr = peekEntryHeader(entry, 16)
+                        if (looksLikeSqlite(hdr)) {
+                            parseSqliteZipEntry(context, zip, entry, sidecarBookmarks, sidecarNotes)
+                        } else if (looksLikeJson(hdr) && jsonBytesParsed < 36 * 1024 * 1024L) {
+                            val bytes = readEntryBytesCapped(entry, MAX_JSON_ENTRY_BYTES) ?: continue
+                            jsonBytesParsed += bytes.size
+                            val text = runCatching { bytes.toString(Charsets.UTF_8) }.getOrNull() ?: continue
+                            parseGenericNoteJson(
+                                rawJson = text,
+                                pageWidth = pages.firstOrNull()?.width ?: PageSize.WIDTH,
+                                pageHeight = pages.firstOrNull()?.height ?: PageSize.HEIGHT,
+                                bookmarksOut = sidecarBookmarks,
+                                inksOut = sidecarInks,
+                                notesOut = sidecarNotes,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 3. If no embedded PDF existed, build pages from embedded page images (streamed one-by-one)
+            if (pages.isEmpty()) {
+                val imageEntries = allEntries
+                    .filter { e ->
+                        val low = e.name.lowercase(Locale.US)
+                        val isImgExt = low.endsWith(".png") || low.endsWith(".jpg") || low.endsWith(".jpeg") || low.endsWith(".webp")
+                        val notThumb = !low.contains("thumb") && !low.contains("icon") && !low.contains("preview")
+                        val okSize = e.size !in 0L..4_096L && e.size <= MAX_IMAGE_ENTRY_BYTES
+                        isImgExt && notThumb && okSize
+                    }
+                    .sortedWith(compareBy { naturalSortKey(it.name) })
+                    .take(MAX_IMAGE_PAGES)
+
+                if (imageEntries.isNotEmpty()) {
+                    for ((idx, entry) in imageEntries.withIndex()) {
+                        onProgress?.invoke(title, idx + 1, imageEntries.size)
+                        val imgBytes = readEntryBytesCapped(entry, MAX_IMAGE_ENTRY_BYTES) ?: continue
+                        if (imgBytes.size <= 4_096) continue
+                        val imgExt = entry.name.substringAfterLast('.', "png").lowercase(Locale.US)
+                        val savedName = saveAssetBytes(imgBytes, imgExt) ?: continue
+                        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        BitmapFactory.decodeByteArray(imgBytes, 0, imgBytes.size, opts)
+                        val bw = opts.outWidth.coerceAtLeast(100).toFloat()
+                        val bh = opts.outHeight.coerceAtLeast(100).toFloat()
+                        val scale = (PageSize.WIDTH / minOf(bw, bh)).coerceIn(0.4f, 4f)
+                        val pw = (bw * scale).coerceIn(600f, 2600f)
+                        val ph = (bh * scale).coerceIn(600f, 3400f)
+                        pages += PageDoc(
+                            id = UUID.randomUUID().toString(),
+                            width = pw,
+                            height = ph,
+                            paper = PaperStyle.BLANK,
+                            items = listOf(ItemDoc.Image(savedName, 0f, 0f, pw, ph)),
+                        )
+                    }
+                }
+            }
+
+            // Ensure enough pages exist for any sidecar ink/bookmarks/notes
+            val maxNeededPage = maxOf(
+                sidecarBookmarks.keys.maxOrNull() ?: -1,
+                sidecarInks.keys.maxOrNull() ?: -1,
+                sidecarNotes.keys.maxOrNull() ?: -1,
+            )
+            while (pages.size <= maxNeededPage && pages.size < 200) {
+                pages += PageDoc(UUID.randomUUID().toString(), PageSize.WIDTH, PageSize.HEIGHT, PaperStyle.RULED)
+            }
+            if (pages.isEmpty()) {
+                pages += PageDoc(UUID.randomUUID().toString(), PageSize.WIDTH, PageSize.HEIGHT, PaperStyle.RULED)
+            }
+
+            // 4. Overlay extracted sidecar bookmarks, editable strokes, and notes onto matching pages
+            var extraBookmarks = 0
+            var extraInks = 0
+            var extraNotes = 0
+            for (idx in pages.indices) {
+                var p = pages[idx]
+                val bm = sidecarBookmarks[idx]
+                if (bm != null && !p.bookmarked) {
+                    p = p.copy(bookmarked = true, bookmarkTitle = bm)
+                    extraBookmarks++
+                }
+                val addedInks = sidecarInks[idx].orEmpty()
+                val addedNotes = sidecarNotes[idx].orEmpty()
+                if (addedInks.isNotEmpty() || addedNotes.isNotEmpty()) {
+                    p = p.copy(items = p.items + addedInks + addedNotes)
+                    extraInks += addedInks.size
+                    extraNotes += addedNotes.size
+                }
+                pages[idx] = p
+            }
+
             return ExternalImportResult(
                 title = title,
-                pages = listOf(PageDoc(UUID.randomUUID().toString(), PageSize.WIDTH, PageSize.HEIGHT, PaperStyle.RULED)),
-                hasPdfBackground = false,
+                pages = pages,
+                hasPdfBackground = hasPdf,
                 sourceApp = sourceApp,
+                stats = PdfEnrichmentStats(
+                    bookmarkCount = stats.bookmarkCount + extraBookmarks,
+                    inkCount = stats.inkCount + extraInks,
+                    highlightCount = stats.highlightCount,
+                    noteCount = stats.noteCount + extraNotes,
+                ),
             )
         }
-
-        // Check if a .xopp sits inside the zip
-        val xoppEntry = entries.entries.firstOrNull { (k, _) ->
-            val low = k.lowercase(Locale.US)
-            low.endsWith(".xopp") || low.endsWith(".xoj")
-        }
-        if (xoppEntry != null) {
-            val xBytes = if (isGzip(xoppEntry.value)) {
-                runCatching { GZIPInputStream(ByteArrayInputStream(xoppEntry.value)).use { it.readBytes() } }.getOrElse { xoppEntry.value }
-            } else xoppEntry.value
-            parseXournalXml(xBytes, saveAssetBytes)?.let { parsed ->
-                if (parsed.pages.isNotEmpty()) return parsed.copy(title = title)
-            }
-        }
-
-        // 1. Look for embedded PDF(s) — Flexcil (.flx/.flex), GoodNotes (.goodnotes), Notability (.note)
-        val pdfEntry = entries.entries
-            .filter { (name, data) ->
-                name.lowercase(Locale.US).endsWith(".pdf") ||
-                    (data.size >= 5 && String(data, 0, 5, Charsets.US_ASCII) == "%PDF-")
-            }
-            .maxByOrNull { it.value.size }
-
-        var hasPdf = false
-        var stats = PdfEnrichmentStats()
-        val pages = ArrayList<PageDoc>()
-
-        if (pdfEntry != null) {
-            AtomicFiles.writeBytesAtomic(targetPdfFile) { it.write(pdfEntry.value) }
-            val loaded = runCatching { loadAndEnrichPdfFile(context, targetPdfFile, title, onProgress) }.getOrNull()
-            if (loaded != null && loaded.first.isNotEmpty()) {
-                pages.addAll(loaded.first)
-                stats = loaded.second
-                hasPdf = true
-            }
-        }
-
-        // 2. Parse app metadata / bookmarks / vector strokes / notes from JSON and SQLite sidecars
-        val sidecarBookmarks = LinkedHashMap<Int, String>()
-        val sidecarInks = LinkedHashMap<Int, MutableList<ItemDoc.Ink>>()
-        val sidecarNotes = LinkedHashMap<Int, MutableList<ItemDoc>>()
-
-        for ((entryName, bytes) in entries) {
-            val low = entryName.lowercase(Locale.US)
-            when {
-                low.endsWith(".json") || looksLikeJson(bytes) -> {
-                    val text = runCatching { bytes.toString(Charsets.UTF_8) }.getOrNull() ?: continue
-                    parseGenericNoteJson(
-                        rawJson = text,
-                        pageWidth = pages.firstOrNull()?.width ?: PageSize.WIDTH,
-                        pageHeight = pages.firstOrNull()?.height ?: PageSize.HEIGHT,
-                        bookmarksOut = sidecarBookmarks,
-                        inksOut = sidecarInks,
-                        notesOut = sidecarNotes,
-                    )
-                }
-                low.endsWith(".sqlite") || low.endsWith(".db") || looksLikeSqlite(bytes) -> {
-                    parseSqliteNoteSidecar(context, bytes, sidecarBookmarks, sidecarNotes)
-                }
-            }
-        }
-
-        // 3. If no embedded PDF existed, build pages from embedded page images (e.g. Samsung Notes / GoodNotes / Flexcil note export)
-        if (pages.isEmpty()) {
-            val imageEntries = entries.entries
-                .filter { (name, data) ->
-                    val low = name.lowercase(Locale.US)
-                    val isImgExt = low.endsWith(".png") || low.endsWith(".jpg") || low.endsWith(".jpeg") || low.endsWith(".webp")
-                    val notThumb = !low.contains("thumb") && !low.contains("icon") && !low.contains("preview")
-                    isImgExt && notThumb && data.size > 4_096
-                }
-                .sortedWith(compareBy { naturalSortKey(it.key) })
-
-            if (imageEntries.isNotEmpty()) {
-                for ((idx, entry) in imageEntries.withIndex()) {
-                    onProgress?.invoke(title, idx + 1, imageEntries.size)
-                    val imgExt = entry.key.substringAfterLast('.', "png").lowercase(Locale.US)
-                    val savedName = saveAssetBytes(entry.value, imgExt) ?: continue
-                    val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    BitmapFactory.decodeByteArray(entry.value, 0, entry.value.size, opts)
-                    val bw = opts.outWidth.coerceAtLeast(100).toFloat()
-                    val bh = opts.outHeight.coerceAtLeast(100).toFloat()
-                    val scale = (PageSize.WIDTH / minOf(bw, bh)).coerceIn(0.4f, 4f)
-                    val pw = (bw * scale).coerceIn(600f, 2600f)
-                    val ph = (bh * scale).coerceIn(600f, 3400f)
-                    pages += PageDoc(
-                        id = UUID.randomUUID().toString(),
-                        width = pw,
-                        height = ph,
-                        paper = PaperStyle.BLANK,
-                        items = listOf(ItemDoc.Image(savedName, 0f, 0f, pw, ph)),
-                    )
-                }
-            }
-        }
-
-        // Ensure enough pages exist for any sidecar ink/bookmarks/notes
-        val maxNeededPage = maxOf(
-            sidecarBookmarks.keys.maxOrNull() ?: -1,
-            sidecarInks.keys.maxOrNull() ?: -1,
-            sidecarNotes.keys.maxOrNull() ?: -1,
-        )
-        while (pages.size <= maxNeededPage && pages.size < 200) {
-            pages += PageDoc(UUID.randomUUID().toString(), PageSize.WIDTH, PageSize.HEIGHT, PaperStyle.RULED)
-        }
-        if (pages.isEmpty()) {
-            pages += PageDoc(UUID.randomUUID().toString(), PageSize.WIDTH, PageSize.HEIGHT, PaperStyle.RULED)
-        }
-
-        // 4. Overlay extracted sidecar bookmarks, editable strokes, and notes onto matching pages
-        var extraBookmarks = 0
-        var extraInks = 0
-        var extraNotes = 0
-        for (idx in pages.indices) {
-            var p = pages[idx]
-            val bm = sidecarBookmarks[idx]
-            if (bm != null && !p.bookmarked) {
-                p = p.copy(bookmarked = true, bookmarkTitle = bm)
-                extraBookmarks++
-            }
-            val addedInks = sidecarInks[idx].orEmpty()
-            val addedNotes = sidecarNotes[idx].orEmpty()
-            if (addedInks.isNotEmpty() || addedNotes.isNotEmpty()) {
-                p = p.copy(items = p.items + addedInks + addedNotes)
-                extraInks += addedInks.size
-                extraNotes += addedNotes.size
-            }
-            pages[idx] = p
-        }
-
-        return ExternalImportResult(
-            title = title,
-            pages = pages,
-            hasPdfBackground = hasPdf,
-            sourceApp = sourceApp,
-            stats = PdfEnrichmentStats(
-                bookmarkCount = stats.bookmarkCount + extraBookmarks,
-                inkCount = stats.inkCount + extraInks,
-                highlightCount = stats.highlightCount,
-                noteCount = stats.noteCount + extraNotes,
-            ),
-        )
     }
 
-    /** Lossless Xournal++ (.xopp / .xoj) XML parser: pages, paper style, strokes, highlights, text & base64 images. */
+    /** Lossless Xournal++ (.xopp / .xoj) XML parser from byte array (kept for tests). */
     internal fun parseXournalXml(
         xmlBytes: ByteArray,
         saveAssetBytes: (ByteArray, String) -> String?,
+    ): ExternalImportResult? = parseXournalXmlStream(ByteArrayInputStream(xmlBytes), saveAssetBytes)
+
+    /** Lossless streaming Xournal++ (.xopp / .xoj) XML parser: pages, paper style, strokes, highlights, text & base64 images. */
+    internal fun parseXournalXmlStream(
+        xmlStream: InputStream,
+        saveAssetBytes: (ByteArray, String) -> String?,
     ): ExternalImportResult? = runCatching {
         val parser = Xml.newPullParser()
-        parser.setInput(ByteArrayInputStream(xmlBytes), "UTF-8")
+        parser.setInput(xmlStream, "UTF-8")
 
         val pages = ArrayList<PageDoc>()
         var curW = PageSize.WIDTH
@@ -1079,16 +1383,31 @@ object ExternalNoteImporter {
         return null
     }
 
-    /** Safely reads bookmarks & text notes from embedded SQLite databases (used by Flexcil backups & Samsung Notes). */
-    private fun parseSqliteNoteSidecar(
+    /** Streams a SQLite sidecar entry directly to a temp file (no ByteArray RAM spike) and reads bookmarks/notes. */
+    private fun parseSqliteZipEntry(
         context: Context,
-        dbBytes: ByteArray,
+        zip: ZipFile,
+        entry: ZipEntry,
         bookmarksOut: MutableMap<Int, String>,
         notesOut: MutableMap<Int, MutableList<ItemDoc>>,
     ) {
         val tmp = File(context.cacheDir, "ext_import_${UUID.randomUUID()}.db")
         try {
-            tmp.writeBytes(dbBytes)
+            BufferedOutputStream(FileOutputStream(tmp), STREAM_BUF_SIZE).use { out ->
+                zip.getInputStream(entry).use { ins ->
+                    val buf = ByteArray(16 * 1024)
+                    var copied = 0L
+                    while (true) {
+                        val n = ins.read(buf)
+                        if (n <= 0) break
+                        copied += n
+                        if (copied > MAX_SQLITE_ENTRY_BYTES) return
+                        out.write(buf, 0, n)
+                    }
+                    out.flush()
+                }
+            }
+            if (!looksLikeSqlite(readHeaderBytes(tmp, 16))) return
             SQLiteDatabase.openDatabase(tmp.absolutePath, null, SQLiteDatabase.OPEN_READONLY).use { db ->
                 val tables = ArrayList<String>()
                 db.rawQuery("SELECT name FROM sqlite_master WHERE type='table'", null).use { c ->
@@ -1183,25 +1502,6 @@ object ExternalNoteImporter {
             brush = BrushDoc(family = family, color = color, size = size, epsilon = 0.1f),
         )
     }.getOrNull()
-
-    private fun readZipEntriesSafe(bytes: ByteArray): Map<String, ByteArray> {
-        val map = LinkedHashMap<String, ByteArray>()
-        var totalBytes = 0L
-        ZipInputStream(ByteArrayInputStream(bytes)).use { zis ->
-            var entry = zis.nextEntry
-            while (entry != null && map.size < 400) {
-                val safeName = entry.name.replace('\\', '/')
-                if (!entry.isDirectory && !safeName.contains("..") && entry.size < 60_000_000L && totalBytes < 140_000_000L) {
-                    val data = zis.readBytes()
-                    totalBytes += data.size
-                    map[safeName] = data
-                }
-                zis.closeEntry()
-                entry = zis.nextEntry
-            }
-        }
-        return map
-    }
 
     private fun looksLikeJson(bytes: ByteArray): Boolean {
         if (bytes.isEmpty() || bytes.size > 12_000_000) return false

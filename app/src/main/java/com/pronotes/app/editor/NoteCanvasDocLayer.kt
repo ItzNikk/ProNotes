@@ -431,6 +431,7 @@ internal class NoteCanvasDocLayer(
     private var activeParticleCount = 0
     private var puffs: List<RectF> = emptyList()
     private var puffT = 0f
+    private var puffAnimator: ValueAnimator? = null
     private val puffPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val puffRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -500,7 +501,8 @@ internal class NoteCanvasDocLayer(
             }
         }
 
-        ValueAnimator.ofFloat(0f, 1f).apply {
+        puffAnimator?.cancel()
+        puffAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 440
             interpolator = DecelerateInterpolator()
             addUpdateListener {
@@ -511,7 +513,13 @@ internal class NoteCanvasDocLayer(
                 override fun onAnimationEnd(animation: Animator) {
                     puffs = emptyList()
                     activeParticleCount = 0
+                    puffAnimator = null
                     invalidate()
+                }
+                override fun onAnimationCancel(animation: Animator) {
+                    puffs = emptyList()
+                    activeParticleCount = 0
+                    puffAnimator = null
                 }
             })
             start()
@@ -687,7 +695,17 @@ internal class NoteCanvasDocLayer(
 
     override fun onDetachedFromWindow() {
         textRevealAnimator?.cancel()
+        textRevealAnimator = null
+        morphAnimator?.cancel()
+        morphAnimator = null
+        selPopAnim?.cancel()
+        selPopAnim = null
+        puffAnimator?.cancel()
+        puffAnimator = null
         stopAnts()
+        cachedHoverBmp?.let { if (!it.isRecycled) it.recycle() }
+        cachedHoverBmp = null
+        cachedHoverPath = ""
         super.onDetachedFromWindow()
     }
 

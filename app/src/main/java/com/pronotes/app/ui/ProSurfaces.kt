@@ -414,13 +414,15 @@ fun AppDialogSurface(
 ) {
     val reduceEffects = LocalReduceEffects.current
     val studioPrism = LocalStudioPrismUi.current
+    val scheme = MaterialTheme.colorScheme
+    val dark = scheme.surface.luminance() < 0.45f
     val resolvedShape = if (studioPrism) RoundedCornerShape(30.dp) else shape
     AppSurface(
         modifier = modifier,
         role = SurfaceRole.Popover,
         shape = resolvedShape,
         shadowElevation = if (reduceEffects) 0.dp else if (studioPrism) 22.dp else 18.dp,
-        borderColor = if (studioPrism) null else MaterialTheme.colorScheme.onSurface.copy(alpha = if (reduceEffects) 0.18f else 0.08f),
+        borderColor = if (studioPrism) null else scheme.onSurface.copy(alpha = if (reduceEffects) 0.18f else if (dark) 0.13f else 0.09f),
         content = content,
     )
 }
@@ -437,6 +439,20 @@ fun ForceHighRefreshDialogWindow() {
         val disp = DisplayRefreshController.displayOf(view)
         val pref = com.pronotes.app.data.SettingsStore.get(view.context).settings.value.screenRefreshRate
         DisplayRefreshController.applyToWindow(window, disp, pref)
+    }
+}
+
+/**
+ * Requests the highest supported display refresh rate (120Hz/144Hz/165Hz) on any Compose Popup window,
+ * including attach-deferred retry so the Popup never drops an LTPO panel to 60Hz on first frame.
+ */
+@Composable
+fun ForceHighRefreshPopupWindow() {
+    val view = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(view) {
+        val pref = com.pronotes.app.data.SettingsStore.get(view.context).settings.value.screenRefreshRate
+        DisplayRefreshController.applyToPopupView(view, pref)
+        onDispose { }
     }
 }
 
@@ -637,12 +653,6 @@ fun AppPill(
     val shape = appPillShape()
     val waveKey = remember { Any() }
     val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val scaleState = animateFloatAsState(
-        targetValue = if (pressed && onClick != null && !reduceMotion) 0.96f else 1f,
-        animationSpec = ProMotion.snappySpring(reduceMotion, perfMode, motionStyle),
-        label = "pillScale",
-    )
     val borderCol by animateColorAsState(
         targetValue = when {
             selected -> activeTint
@@ -654,11 +664,7 @@ fun AppPill(
     )
     val scaledMod = modifier
         .then(if (onClick != null) Modifier.craftTouchWave(waveKey) else Modifier)
-        .graphicsLayer {
-            val s = scaleState.value
-            scaleX = s
-            scaleY = s
-        }
+        .tactilePressScale(interactionSource, enabled = onClick != null && !reduceMotion, pressedScale = 0.96f)
     val tonal = if (selected) 3.dp else 1.dp
     if (onClick != null) {
         Surface(
@@ -783,73 +789,74 @@ fun AnimatedGradientText(
     pulseAlpha: Boolean = true,
 ) {
     val reduceMotion = LocalReduceMotion.current
+    val maxPerf = LocalPerformanceMode.current == com.pronotes.app.data.PerformanceMode.MAXIMUM
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.4f
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     val lifecycleState = lifecycleOwner.lifecycle.currentStateFlow.collectAsStateWithLifecycle()
-    val animate = !reduceMotion && lifecycleState.value == androidx.lifecycle.Lifecycle.State.RESUMED
+    val animate = !reduceMotion && !maxPerf && pulseAlpha && lifecycleState.value == androidx.lifecycle.Lifecycle.State.RESUMED
 
     val palette = remember(colors, dark) {
         if (!colors.isNullOrEmpty()) {
-            if (colors.size >= 2) colors + colors.first() else listOf(colors.first(), colors.first())
+            if (colors.size >= 2) colors else listOf(colors.first(), colors.first())
         } else if (dark) {
             listOf(
-                Color(0xFFFF4D8D), // Vivid rose-magenta
-                Color(0xFFFF8A3D), // Warm tangerine
-                Color(0xFFFACC15), // Luminous gold
-                Color(0xFF34D399), // Radiant emerald
-                Color(0xFF22D3EE), // Bright cyan
-                Color(0xFF60A5FA), // Electric sky blue
-                Color(0xFFA855F7), // Vivid violet
-                Color(0xFFFF4D8D), // Seamless wrap
+                Color(0xFFFF4D8D),
+                Color(0xFFFF8A3D),
+                Color(0xFFFACC15),
+                Color(0xFF34D399),
+                Color(0xFF22D3EE),
+                Color(0xFF60A5FA),
+                Color(0xFFA855F7),
             )
         } else {
             listOf(
-                Color(0xFFE11D48), // Deep crimson-rose
-                Color(0xFFEA580C), // Vivid orange
-                Color(0xFFD97706), // Rich amber
-                Color(0xFF059669), // Rich emerald
-                Color(0xFF0891B2), // Vivid cyan-teal
-                Color(0xFF2563EB), // Electric cobalt
-                Color(0xFF7C3AED), // Deep violet
-                Color(0xFFE11D48), // Seamless wrap
+                Color(0xFFE11D48),
+                Color(0xFFEA580C),
+                Color(0xFFD97706),
+                Color(0xFF059669),
+                Color(0xFF0891B2),
+                Color(0xFF2563EB),
+                Color(0xFF7C3AED),
             )
         }
     }
 
-    val transition = if (animate) rememberInfiniteTransition(label = "animGradOmni") else null
-    val cycleMs = (durationMs * 3).coerceAtLeast(5400)
-    // Primary 360-degree directional sweep phase (sweeps left, top, right, bottom & every diagonal).
-    val anglePhaseState = transition?.animateFloat(
+    // Fast path for non-pulsing titles (GradientTitle / GradientText): native Compose TextStyle Brush
+    // renders in a single GPU pass with zero offscreen FBO allocation and zero idle 120Hz frame churn.
+    if (!animate) {
+        val staticBrush = remember(palette) { Brush.linearGradient(colors = palette) }
+        val styled = remember(style, staticBrush) { style.copy(brush = staticBrush) }
+        Text(
+            text = text,
+            style = styled,
+            maxLines = maxLines,
+            overflow = overflow,
+            modifier = modifier,
+        )
+        return
+    }
+
+    val seamlessPalette = remember(palette) { palette + palette.first() }
+    val transition = rememberInfiniteTransition(label = "animGradOmni")
+    val cycleMs = (durationMs * 2).coerceAtLeast(3600)
+    val sweepPhaseState = transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = cycleMs, easing = LinearEasing),
             repeatMode = RepeatMode.Restart,
         ),
-        label = "animGradAngle",
+        label = "animGradSweep",
     )
-    // Secondary incommensurate drift phase so top/bottom & diagonal color washes never feel repetitive.
-    val driftPhaseState = transition?.animateFloat(
-        initialValue = 0f,
+    val pulseState = transition.animateFloat(
+        initialValue = 0.88f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = (cycleMs * 1.45f).toInt(), easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
+            animation = tween(durationMillis = 1600, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
         ),
-        label = "animGradDrift",
+        label = "animGradPulse",
     )
-    val pulseState = if (transition != null && pulseAlpha) {
-        transition.animateFloat(
-            initialValue = 0.88f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 1600, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "animGradPulse",
-        )
-    } else null
-
     val solidStyle = remember(style) { style.copy(color = Color.White) }
 
     Text(
@@ -860,78 +867,28 @@ fun AnimatedGradientText(
         modifier = modifier
             .graphicsLayer {
                 compositingStrategy = CompositingStrategy.Offscreen
-                alpha = pulseState?.value ?: 1f
+                alpha = pulseState.value
             }
             .drawWithCache {
                 val w = size.width.coerceAtLeast(160f)
-                val h = size.height.coerceAtLeast(28f)
-                val field = maxOf(w, h) * 1.85f
-                val cx = size.width * 0.5f
-                val cy = size.height * 0.5f
-                // Pre-cached omnidirectional base field (rotated + 2D-translated purely on GPU).
+                val span = w * 2f
                 val baseBrush = Brush.linearGradient(
-                    colors = palette,
-                    start = Offset(-field, -field * 0.45f),
-                    end = Offset(field, field * 0.45f),
-                    tileMode = TileMode.Mirror,
-                )
-                val orbRadius = maxOf(w * 0.65f, h * 2.4f)
-                val topWashColor = palette[palette.size / 3]
-                val bottomWashColor = palette[(palette.size * 2) / 3]
-                val topOrbBrush = Brush.radialGradient(
-                    colors = listOf(topWashColor.copy(alpha = 0.72f), topWashColor.copy(alpha = 0.24f), Color.Transparent),
-                    center = Offset.Zero,
-                    radius = orbRadius,
-                )
-                val bottomOrbBrush = Brush.radialGradient(
-                    colors = listOf(bottomWashColor.copy(alpha = 0.68f), bottomWashColor.copy(alpha = 0.22f), Color.Transparent),
-                    center = Offset.Zero,
-                    radius = orbRadius,
+                    colors = seamlessPalette,
+                    start = Offset(0f, 0f),
+                    end = Offset(span, size.height.coerceAtLeast(16f) * 0.6f),
+                    tileMode = TileMode.Repeated,
                 )
                 onDrawWithContent {
                     drawContent()
-                    val t1 = anglePhaseState?.value ?: 0f
-                    val t2 = driftPhaseState?.value ?: 0f
-                    val rad1 = (t1 * 2.0 * PI)
-                    val rad2 = (t2 * 2.0 * PI)
-                    val angleDeg = t1 * 360f
-                    val shiftX = (cos(rad1) * w * 0.55f + sin(rad2) * w * 0.35f).toFloat()
-                    val shiftY = (sin(rad1) * h * 1.6f + cos(rad2) * h * 1.1f).toFloat()
-
-                    // 1. Rotating & 2D-drifting full-spectrum base fills the text glyphs cleanly.
+                    val shiftX = -sweepPhaseState.value * span
                     withTransform({
-                        rotate(degrees = angleDeg, pivot = Offset(cx, cy))
-                        translate(left = shiftX, top = shiftY)
+                        translate(left = shiftX, top = 0f)
                     }) {
                         drawRect(
                             brush = baseBrush,
-                            topLeft = Offset(cx - field, cy - field),
-                            size = androidx.compose.ui.geometry.Size(field * 2f, field * 2f),
+                            topLeft = Offset(-shiftX, 0f),
+                            size = size,
                             blendMode = BlendMode.SrcIn,
-                        )
-                    }
-
-                    // 2. Top-to-bottom & corner-sweeping radial color wash (clipped strictly to text glyphs via SrcAtop).
-                    val orb1X = cx + (cos(rad2) * w * 0.62f).toFloat()
-                    val orb1Y = cy + (sin(rad1 * 2.0) * h * 1.75f).toFloat()
-                    withTransform({ translate(left = orb1X, top = orb1Y) }) {
-                        drawCircle(
-                            brush = topOrbBrush,
-                            radius = orbRadius,
-                            center = Offset.Zero,
-                            blendMode = BlendMode.SrcAtop,
-                        )
-                    }
-
-                    // 3. Opposing bottom-to-top & reverse-diagonal color wash.
-                    val orb2X = cx - (sin(rad1) * w * 0.62f).toFloat()
-                    val orb2Y = cy - (cos(rad2 * 2.0) * h * 1.75f).toFloat()
-                    withTransform({ translate(left = orb2X, top = orb2Y) }) {
-                        drawCircle(
-                            brush = bottomOrbBrush,
-                            radius = orbRadius,
-                            center = Offset.Zero,
-                            blendMode = BlendMode.SrcAtop,
                         )
                     }
                 }
@@ -997,7 +954,7 @@ fun SoftEdgeBackdrop(
         HazeStyle(
             backgroundColor = surfaceColor.copy(alpha = 0.01f),
             tints = emptyList(),
-            blurRadius = 10.dp,
+            blurRadius = 7.dp,
             noiseFactor = 0f,
         )
     }
@@ -1534,36 +1491,42 @@ private val ContextMenuExpressiveRowShape = RoundedCornerShape(16.dp)
 internal fun ApplySmoothBlurredPopupWindow(enableBlur: Boolean) {
     val view = LocalView.current
     DisposableEffect(view, enableBlur) {
-        runCatching {
-            val root = view.rootView
-            val lp = root.layoutParams as? android.view.WindowManager.LayoutParams
-            if (lp != null) {
-                val wm = view.context.getSystemService(android.content.Context.WINDOW_SERVICE) as? android.view.WindowManager
+        fun apply() {
+            runCatching {
+                val root = view.rootView ?: return@runCatching
+                val lp = root.layoutParams as? android.view.WindowManager.LayoutParams
                 val pref = com.pronotes.app.data.SettingsStore.get(view.context).settings.value.screenRefreshRate
-                var changed = DisplayRefreshController.applyToLayoutParams(DisplayRefreshController.displayOf(view), lp, pref)
-                if (enableBlur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    if ((lp.flags and android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND) == 0) {
-                        lp.flags = lp.flags or android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND
-                        changed = true
+                if (lp != null) {
+                    val wm = view.context.getSystemService(android.content.Context.WINDOW_SERVICE) as? android.view.WindowManager
+                    var changed = DisplayRefreshController.applyToLayoutParams(DisplayRefreshController.displayOf(root) ?: DisplayRefreshController.displayOf(view), lp, pref)
+                    if (enableBlur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        if ((lp.flags and android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND) == 0) {
+                            lp.flags = lp.flags or android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+                            changed = true
+                        }
+                        if (lp.blurBehindRadius != 52) {
+                            lp.blurBehindRadius = 52
+                            changed = true
+                        }
+                        if ((lp.flags and android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND) == 0) {
+                            lp.flags = lp.flags or android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND
+                            changed = true
+                        }
+                        if (lp.dimAmount != 0.08f) {
+                            lp.dimAmount = 0.08f
+                            changed = true
+                        }
                     }
-                    if (lp.blurBehindRadius != 64) {
-                        lp.blurBehindRadius = 64
-                        changed = true
-                    }
-                    if ((lp.flags and android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND) == 0) {
-                        lp.flags = lp.flags or android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND
-                        changed = true
-                    }
-                    if (lp.dimAmount != 0.08f) {
-                        lp.dimAmount = 0.08f
-                        changed = true
+                    if (changed && root.isAttachedToWindow) {
+                        wm?.updateViewLayout(root, lp)
                     }
                 }
-                if (changed && root.isAttachedToWindow) {
-                    wm?.updateViewLayout(root, lp)
-                }
-                DisplayRefreshController.boostView(root, pref)
+                DisplayRefreshController.boostViewTree(root, pref)
             }
+        }
+        apply()
+        if (!view.isAttachedToWindow) {
+            view.post { apply() }
         }
         onDispose { }
     }
@@ -1794,7 +1757,7 @@ fun AppContextMenu(
                         translationY = (1f - p) * dy
                         transformOrigin = TransformOrigin(pivotX, pivotY)
                     }
-                    compositingStrategy = CompositingStrategy.Offscreen
+                    compositingStrategy = if (p < 0.995f) CompositingStrategy.ModulateAlpha else CompositingStrategy.Auto
                 },
         ) {
             @Composable
@@ -2366,9 +2329,10 @@ fun AppSheet(
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         sheetState = sheetState,
-        shape = if (studioPrism) RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp) else androidx.compose.material3.BottomSheetDefaults.ExpandedShape,
-        containerColor = if (studioPrism) scheme.surface.copy(alpha = if (dark) 0.96f else 0.98f) else scheme.surfaceContainerLow,
+        shape = if (studioPrism) RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp) else RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = if (studioPrism) scheme.surface.copy(alpha = if (dark) 0.97f else 0.99f) else scheme.surfaceContainerLow,
         contentColor = scheme.onSurface,
+        scrimColor = Color.Black.copy(alpha = if (dark) 0.56f else 0.34f),
         dragHandle = if (studioPrism) {
             {
                 Box(
@@ -2384,7 +2348,10 @@ fun AppSheet(
             { androidx.compose.material3.BottomSheetDefaults.DragHandle() }
         },
         modifier = modifier,
-        content = content,
+        content = {
+            ForceHighRefreshDialogWindow()
+            content()
+        },
     )
 }
 

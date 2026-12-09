@@ -1347,6 +1347,7 @@ fun ToolButton(
                 offset = IntOffset(0, (44 * density).toInt()),
                 properties = PopupProperties(focusable = false),
             ) {
+                com.pronotes.app.ui.ForceHighRefreshPopupWindow()
                 AppSurface(
                     role = SurfaceRole.Popover,
                     shape = appPillShape(),
