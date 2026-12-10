@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.LibraryAdd
 import androidx.compose.material3.Button
@@ -147,6 +148,24 @@ object ShelfCategoryCodec {
 
     fun removeCategory(raw: String, name: String): String {
         val existing = decode(raw).filterNot { it.name.equals(name.trim(), ignoreCase = true) }
+        return encode(existing)
+    }
+
+    fun renameCategory(raw: String, oldName: String, newName: String, accentArgb: Long): String {
+        val cleanedNew = newName.trim().take(28)
+        if (cleanedNew.isEmpty()) return raw
+        val existing = decode(raw).toMutableList()
+        val oldIdx = existing.indexOfFirst { it.name.equals(oldName.trim(), ignoreCase = true) }
+        if (oldIdx < 0) return addCategory(raw, cleanedNew, accentArgb)
+        val duplicateIdx = existing.indexOfFirst {
+            it.name.equals(cleanedNew, ignoreCase = true) && !it.name.equals(oldName.trim(), ignoreCase = true)
+        }
+        if (duplicateIdx >= 0) {
+            existing[duplicateIdx] = existing[duplicateIdx].copy(name = cleanedNew, accentArgb = accentArgb)
+            existing.removeAt(oldIdx)
+        } else {
+            existing[oldIdx] = existing[oldIdx].copy(name = cleanedNew, accentArgb = accentArgb)
+        }
         return encode(existing)
     }
 }
@@ -832,9 +851,11 @@ internal fun BookshelfCabinetSection(
     theme: LibraryShelfTheme,
     repo: Repository,
     savedPageOf: ((String) -> Int)? = null,
+    showReadingProgress: Boolean = false,
     showShelfCharm: Boolean = false,
     onShelfCharmEasterEgg: (() -> Unit)? = null,
     onAddBooksToShelf: (() -> Unit)? = null,
+    onEditCustomShelf: (() -> Unit)? = null,
     onDeleteCustomShelf: (() -> Unit)? = null,
     onOpenBook: (NotebookMeta) -> Unit,
     onLongPressBook: (NotebookMeta) -> Unit,
@@ -1010,6 +1031,24 @@ internal fun BookshelfCabinetSection(
                                             color = palette.plaqueText,
                                         )
                                     }
+                                }
+                            }
+                            if (section.isCustom && onEditCustomShelf != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(26.dp)
+                                        .clip(CircleShape)
+                                        .background(palette.plaqueBg.copy(alpha = 0.78f))
+                                        .border(0.8.dp, palette.plaqueBorder.copy(alpha = 0.42f), CircleShape)
+                                        .clickable(onClick = onEditCustomShelf),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Edit,
+                                        contentDescription = "Edit custom shelf ${section.categoryName}",
+                                        tint = palette.countText,
+                                        modifier = Modifier.size(13.dp),
+                                    )
                                 }
                             }
                             if (section.isCustom && onDeleteCustomShelf != null) {
@@ -1248,7 +1287,7 @@ internal fun BookshelfCabinetSection(
                                                     .size(14.dp),
                                             )
                                         }
-                                        if (frac > 0f) {
+                                        if (showReadingProgress && frac > 0f) {
                                             Box(
                                                 modifier = Modifier
                                                     .align(Alignment.BottomCenter)
@@ -1446,7 +1485,8 @@ internal fun BookshelfCabinetSection(
                                 )
                                 Text(
                                     text = when {
-                                        savedPageOf != null && savedPage > 0 -> "P.${savedPage + 1}/$total · $pct%"
+                                        showReadingProgress && savedPageOf != null && savedPage > 0 -> "P.${savedPage + 1}/$total · $pct%"
+                                        savedPageOf != null && savedPage > 0 -> "Page ${savedPage + 1} of $total"
                                         book.fromPdf -> "${total.toString().padStart(2, '0')} PAGES"
                                         else -> if (total == 1) "01 PAGE" else "${total.toString().padStart(2, '0')} PAGES"
                                     },
@@ -1562,13 +1602,16 @@ internal fun BookshelfFolderRow(
 internal fun CreateShelfCategoryDialog(
     theme: LibraryShelfTheme,
     availableBooks: List<NotebookMeta>,
+    initialName: String = "",
+    initialAccentArgb: Long = ShelfCategoryCodec.ACCENT_SWATCHES.first(),
+    isEditing: Boolean = false,
     onDismiss: () -> Unit,
     onCreate: (name: String, accentArgb: Long, selectedBookIds: Set<String>) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val palette = remember(theme) { paletteForShelfTheme(theme) }
-    var name by remember { mutableStateOf("") }
-    var accentArgb by remember { mutableLongStateOf(ShelfCategoryCodec.ACCENT_SWATCHES.first()) }
+    var name by remember(initialName) { mutableStateOf(initialName) }
+    var accentArgb by remember(initialAccentArgb) { mutableLongStateOf(initialAccentArgb) }
     var chosenBookIds by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     AppDialog(
@@ -1579,7 +1622,7 @@ internal fun CreateShelfCategoryDialog(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Icon(Icons.Rounded.Category, contentDescription = null, tint = Color(accentArgb), modifier = Modifier.size(20.dp))
-                Text("Build New Shelf", style = ProFontVoice.sectionEditorial())
+                Text(if (isEditing) "Edit Shelf Category" else "Build New Shelf", style = ProFontVoice.sectionEditorial())
             }
         },
         text = {
@@ -1591,7 +1634,7 @@ internal fun CreateShelfCategoryDialog(
                 ) {
                     MiniShelfCubbyObject(
                         title = name.trim().ifBlank { "New Shelf" },
-                        count = chosenBookIds.size,
+                        count = if (isEditing) availableBooks.count { it.shelfCategory.equals(initialName, ignoreCase = true) } else chosenBookIds.size,
                         accentColor = Color(accentArgb),
                         selected = true,
                         palette = palette,
@@ -1637,7 +1680,7 @@ internal fun CreateShelfCategoryDialog(
                     }
                 }
 
-                if (availableBooks.isNotEmpty()) {
+                if (!isEditing && availableBooks.isNotEmpty()) {
                     Text(
                         text = "PLACE VOLUMES NOW (OPTIONAL · ${chosenBookIds.size} SELECTED)",
                         style = ProFontVoice.microMeta(),
@@ -1696,7 +1739,7 @@ internal fun CreateShelfCategoryDialog(
                 shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(containerColor = Color(accentArgb), contentColor = Color.White),
             ) {
-                Text("Create Shelf", style = ProFontVoice.actionLabel(), color = Color.White)
+                Text(if (isEditing) "Save Shelf" else "Create Shelf", style = ProFontVoice.actionLabel(), color = Color.White)
             }
         },
     )

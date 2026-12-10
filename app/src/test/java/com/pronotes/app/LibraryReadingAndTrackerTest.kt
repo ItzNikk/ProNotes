@@ -147,6 +147,12 @@ class LibraryReadingAndTrackerTest {
         assertEquals("Sci-Fi Classics", readerGroups.first().categoryName)
         assertTrue(readerGroups.first().isCustom)
 
+        val renamedJson = ShelfCategoryCodec.renameCategory(json, "Architecture", "Modern Design", 0xFF8B5CF6L)
+        val afterRename = ShelfCategoryCodec.decode(renamedJson)
+        assertEquals(2, afterRename.size)
+        assertTrue(afterRename.any { it.name == "Modern Design" && it.accentArgb == 0xFF8B5CF6L })
+        assertFalse(afterRename.any { it.name == "Architecture" })
+
         val afterRemove = ShelfCategoryCodec.decode(ShelfCategoryCodec.removeCategory(json, "Architecture"))
         assertEquals(1, afterRemove.size)
     }

@@ -31,6 +31,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.material3.Surface
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.calculatePan
@@ -304,9 +305,9 @@ enum class BookFlipStyle(val label: String) {
 }
 
 enum class BookFlipSpeed(val label: String, val durationMs: Int) {
-    FAST("Fast", 280),
-    NATURAL("Natural", 440),
-    RELAXED("Relaxed", 620),
+    FAST("Fast", 210),
+    NATURAL("Natural", 320),
+    RELAXED("Relaxed", 460),
 }
 
 enum class BookMargin(val label: String, val padDp: Int) {
@@ -347,6 +348,7 @@ fun BookReaderHubScreen(
     var selectedCategory by remember { mutableStateOf("All") }
     var categoryFor by remember { mutableStateOf<NotebookMeta?>(null) }
     var createShelfDialogOpen by remember { mutableStateOf(false) }
+    var editingCustomShelf by remember { mutableStateOf<com.pronotes.app.library.CustomShelfCategory?>(null) }
     var quickAddShelfSection by remember { mutableStateOf<com.pronotes.app.library.ShelfSectionGroup?>(null) }
     var query by remember { mutableStateOf("") }
     var lastSearchSecret by remember { mutableStateOf("") }
@@ -401,9 +403,6 @@ fun BookReaderHubScreen(
     // Strictly count & list ONLY imported PDF books — regular notes and whiteboards are ignored in Reading Mode!
     val pdfBooks = remember(library.notebooks) {
         com.pronotes.app.library.ShelfCategorizer.filterReadingPdfsOnly(library.notebooks)
-    }
-    val readingStats = remember(pdfBooks) {
-        com.pronotes.app.library.ShelfCategorizer.computeReadingStats(pdfBooks) { id -> store.readerPage(id) }
     }
     val allShelfSections = remember(pdfBooks, customShelfCategories) {
         com.pronotes.app.library.ShelfCategorizer.groupPdfsForReadingShelves(pdfBooks, customShelfCategories) { id -> store.readerPage(id) }
@@ -479,44 +478,29 @@ fun BookReaderHubScreen(
                     .padding(bottom = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                // Editorial Reading Metrics Ribbon (strictly counts imported PDFs only)
-                if (pdfBooks.isNotEmpty()) {
-                    Surface(
-                        shape = RoundedCornerShape(22.dp),
-                        color = readerScheme.surface.copy(alpha = if (dark) 0.88f else 0.96f),
-                        border = BorderStroke(1.dp, readerScheme.outlineVariant.copy(alpha = if (dark) 0.32f else 0.44f)),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            ReaderStatCell("PDF BOOKS", readingStats.totalPdfBooks.toString().padStart(2, '0'), Color(0xFFFF7A18))
-                            ReaderStatCell("READING", readingStats.inProgressCount.toString().padStart(2, '0'), Color(0xFF3B82F6))
-                            ReaderStatCell("FINISHED", readingStats.completedCount.toString().padStart(2, '0'), Color(0xFF10B981))
-                            ReaderStatCell("PAGES READ", "${readingStats.pagesRead}/${readingStats.totalPages}", Color(0xFF8B5CF6))
-                        }
-                    }
-                }
-
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = "Ex Libris · PDF Reading Room",
-                        style = com.pronotes.app.ui.ProFontVoice.signatureCursive(),
-                        color = readerScheme.onSurfaceVariant,
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Ex Libris · PDF Reading Room",
+                            style = com.pronotes.app.ui.ProFontVoice.signatureCursive(),
+                            color = readerScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = if (allShelfSections.size == 1) "01 CURATED SHELF"
+                            else "${allShelfSections.size.toString().padStart(2, '0')} CURATED SHELVES",
+                            style = com.pronotes.app.ui.ProFontVoice.microMeta().copy(fontSize = 9.5.sp),
+                            color = com.pronotes.app.ui.StudioPrism.tangerine(dark).copy(alpha = 0.90f),
+                        )
+                    }
                     AppPill(
                         selected = false,
                         tint = com.pronotes.app.ui.StudioPrism.tangerine(dark),
                         onClick = { catalog = true },
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        contentPadding = PaddingValues(horizontal = 13.dp, vertical = 7.dp),
                     ) {
                         Text("Online Books", style = com.pronotes.app.ui.ProFontVoice.actionLabel().copy(fontSize = 11.5.sp))
                     }
@@ -658,11 +642,19 @@ fun BookReaderHubScreen(
                             theme = readerShelfTheme,
                             repo = repo,
                             savedPageOf = { id -> store.readerPage(id) },
+                            showReadingProgress = false,
                             showShelfCharm = sec == displayedSections.firstOrNull(),
                             onShelfCharmEasterEgg = {
                                 eggStore.trigger(com.pronotes.app.ui.EasterEggCatalog.BOOKSHELF_CHARM_SECRET)
                             },
                             onAddBooksToShelf = { quickAddShelfSection = sec },
+                            onEditCustomShelf = if (sec.isCustom) {
+                                {
+                                    editingCustomShelf = customShelfCategories.firstOrNull {
+                                        it.name.equals(sec.categoryName, ignoreCase = true)
+                                    }
+                                }
+                            } else null,
                             onDeleteCustomShelf = if (sec.isCustom) {
                                 {
                                     store.update { s ->
@@ -735,6 +727,7 @@ fun BookReaderHubScreen(
                             savedPage = savedPage,
                             repo = repo,
                             onClick = { onOpenBook(book.id) },
+                            onLongClick = { categoryFor = book },
                             modifier = Modifier.gridEdgeDepthCard(
                                 gridState = shelfGridState,
                                 itemKey = book.id,
@@ -791,8 +784,8 @@ fun BookReaderHubScreen(
                     maxLines = 1,
                 )
                 Text(
-                    text = if (pdfBooks.size == 1) "01 PDF BOOK · ${readingStats.overallPercent}% READ"
-                    else "${pdfBooks.size.toString().padStart(2, '0')} PDF BOOKS · ${readingStats.overallPercent}% READ",
+                    text = if (pdfBooks.size == 1) "01 PDF VOLUME"
+                    else "${pdfBooks.size.toString().padStart(2, '0')} PDF VOLUMES",
                     style = com.pronotes.app.ui.ProFontVoice.microMeta(),
                     color = readerScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -925,6 +918,40 @@ fun BookReaderHubScreen(
             )
         }
 
+        editingCustomShelf?.let { targetCat ->
+            com.pronotes.app.library.CreateShelfCategoryDialog(
+                theme = readerShelfTheme,
+                availableBooks = pdfBooks,
+                initialName = targetCat.name,
+                initialAccentArgb = targetCat.accentArgb,
+                isEditing = true,
+                onDismiss = { editingCustomShelf = null },
+                onCreate = { updatedName, updatedAccent, _ ->
+                    editingCustomShelf = null
+                    store.update { s ->
+                        s.copy(
+                            customShelfCategoriesJson = com.pronotes.app.library.ShelfCategoryCodec.renameCategory(
+                                s.customShelfCategoriesJson,
+                                targetCat.name,
+                                updatedName,
+                                updatedAccent,
+                            ),
+                        )
+                    }
+                    if (selectedCategory.equals(targetCat.name, ignoreCase = true)) {
+                        selectedCategory = updatedName
+                    }
+                    if (!targetCat.name.equals(updatedName, ignoreCase = true)) {
+                        scope.launch {
+                            pdfBooks
+                                .filter { it.shelfCategory.equals(targetCat.name, ignoreCase = true) }
+                                .forEach { book -> repo.setNotebookCategory(book.id, updatedName) }
+                        }
+                    }
+                },
+            )
+        }
+
         quickAddShelfSection?.let { targetSec ->
             com.pronotes.app.library.QuickAddBooksToShelfDialog(
                 shelfName = targetSec.categoryName,
@@ -954,27 +981,6 @@ fun BookReaderHubScreen(
 }
 
 @Composable
-private fun ReaderStatCell(label: String, value: String, accent: Color) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        Text(
-            text = value,
-            style = com.pronotes.app.ui.ProFontVoice.metricMono().copy(fontSize = 14.sp),
-            color = accent,
-            maxLines = 1,
-        )
-        Text(
-            text = label,
-            style = com.pronotes.app.ui.ProFontVoice.microMeta().copy(fontSize = 9.sp),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-        )
-    }
-}
-
-@Composable
 private fun ContinueReadingCard(
     book: NotebookMeta,
     savedPage: Int,
@@ -982,15 +988,13 @@ private fun ContinueReadingCard(
     onOpen: () -> Unit,
 ) {
     val total = book.pageCount.coerceAtLeast(1)
-    val frac = ((savedPage + 1).toFloat() / total.toFloat()).coerceIn(0f, 1f)
-    val pct = (frac * 100f).roundToInt().coerceIn(1, 100)
     val studioPrism = com.pronotes.app.ui.LocalStudioPrismUi.current
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.45f
     val orangeAccent = com.pronotes.app.ui.StudioPrism.orangeFabContainer(dark)
     val orangeGlow = com.pronotes.app.ui.StudioPrism.orangeFabGlow(dark)
 
     if (studioPrism) {
-        val heroShape = RoundedCornerShape(30.dp)
+        val heroShape = RoundedCornerShape(28.dp)
         val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
         Box(
             modifier = Modifier
@@ -1006,10 +1010,10 @@ private fun ContinueReadingCard(
                 .background(com.pronotes.app.ui.StudioPrism.aiAmbientSurfaceWash(dark, orangeAccent))
                 .border(1.2.dp, com.pronotes.app.ui.StudioPrism.aiEnergyAuraBrush(dark, alpha = if (dark) 0.56f else 0.48f), heroShape)
                 .clickable(interactionSource = src, indication = androidx.compose.foundation.LocalIndication.current, onClick = onOpen)
-                .padding(18.dp),
+                .padding(16.dp),
         ) {
             com.pronotes.app.ui.StudioPrismDotMatrix(
-                color = orangeAccent.copy(alpha = if (dark) 0.16f else 0.12f),
+                color = orangeAccent.copy(alpha = if (dark) 0.15f else 0.11f),
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .size(width = 96.dp, height = 60.dp),
@@ -1023,11 +1027,11 @@ private fun ContinueReadingCard(
             ) {
                 Box(
                     Modifier
-                        .width(78.dp)
+                        .width(74.dp)
                         .aspectRatio(0.72f)
-                        .shadow(10.dp, RoundedCornerShape(16.dp))
-                        .clip(RoundedCornerShape(16.dp))
-                        .border(1.dp, Color.White.copy(alpha = if (dark) 0.18f else 0.45f), RoundedCornerShape(16.dp)),
+                        .shadow(10.dp, RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(14.dp))
+                        .border(1.dp, Color.White.copy(alpha = if (dark) 0.18f else 0.45f), RoundedCornerShape(14.dp)),
                 ) {
                     CoverArt(
                         spec = book.coverSpec,
@@ -1050,7 +1054,7 @@ private fun ContinueReadingCard(
                                 .background(orangeAccent),
                         )
                         Text(
-                            "CONTINUE READING",
+                            "RESUME READING",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontFamily = FontFamily.Monospace,
                                 letterSpacing = 1.2.sp,
@@ -1064,38 +1068,21 @@ private fun ContinueReadingCard(
                         style = MaterialTheme.typography.titleLarge.copy(
                             fontFamily = FontFamily.Serif,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 19.sp,
+                            fontSize = 18.5.sp,
                         ),
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        com.pronotes.app.ui.CircularReadingProgressRing(
-                            progress = frac,
-                            color = orangeAccent,
-                            size = 40.dp,
-                            strokeWidth = 3.6.dp,
-                            trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
-                            labelColor = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Text(
-                            "PAGE ${(savedPage + 1).toString().padStart(2, '0')} / ${total.toString().padStart(2, '0')}",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Bold,
-                                fontFeatureSettings = "tnum",
-                                letterSpacing = 0.6.sp,
-                            ),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                    Text(
+                        if (savedPage > 0) "Bookmark · Page ${savedPage + 1} of $total"
+                        else if (total == 1) "01 page volume" else "$total pages",
+                        style = com.pronotes.app.ui.ProFontVoice.microMeta(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
                 Box(
                     modifier = Modifier
-                        .size(48.dp)
+                        .size(46.dp)
                         .shadow(10.dp, CircleShape, ambientColor = orangeGlow, spotColor = orangeGlow)
                         .clip(CircleShape)
                         .background(
@@ -1115,7 +1102,7 @@ private fun ContinueReadingCard(
                         Icons.AutoMirrored.Rounded.ArrowForward,
                         contentDescription = "Resume reading",
                         tint = Color.White,
-                        modifier = Modifier.size(22.dp),
+                        modifier = Modifier.size(21.dp),
                     )
                 }
             }
@@ -1142,12 +1129,12 @@ private fun ContinueReadingCard(
                 cacheKey = book.modified,
                 showTitle = false,
                 modifier = Modifier
-                    .width(74.dp)
+                    .width(72.dp)
                     .aspectRatio(0.72f),
             )
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    "CONTINUE READING",
+                    "RESUME READING",
                     style = MaterialTheme.typography.labelSmall,
                     color = ProButtonPalette.ElectricBlue,
                     fontWeight = FontWeight.Bold,
@@ -1161,24 +1148,11 @@ private fun ContinueReadingCard(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    com.pronotes.app.ui.CircularReadingProgressRing(
-                        progress = frac,
-                        color = Color(0xFF24483F),
-                        size = 38.dp,
-                        strokeWidth = 3.5.dp,
-                        labelColor = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        "Page ${savedPage + 1} of $total",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                Text(
+                    if (savedPage > 0) "Bookmark · Page ${savedPage + 1} of $total" else "$total pages",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
             AppPill(
                 selected = true,
@@ -1192,28 +1166,33 @@ private fun ContinueReadingCard(
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun BookShelfTile(
     book: NotebookMeta,
     savedPage: Int,
     repo: Repository,
     onClick: () -> Unit,
+    onLongClick: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val total = book.pageCount.coerceAtLeast(1)
-    val frac = ((savedPage + 1).toFloat() / total.toFloat()).coerceIn(0f, 1f)
-    val pct = (frac * 100f).roundToInt().coerceIn(0, 100)
     val studioPrism = com.pronotes.app.ui.LocalStudioPrismUi.current
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.45f
-    val coverShape = RoundedCornerShape(if (studioPrism) 22.dp else 12.dp)
+    val coverShape = RoundedCornerShape(if (studioPrism) 20.dp else 12.dp)
 
     val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     Column(
         modifier
             .fillMaxWidth()
             .tactilePressScale(src, pressedScale = 0.965f)
-            .clip(RoundedCornerShape(if (studioPrism) 24.dp else 14.dp))
-            .clickable(interactionSource = src, indication = androidx.compose.foundation.LocalIndication.current, onClick = onClick)
+            .clip(RoundedCornerShape(if (studioPrism) 22.dp else 14.dp))
+            .combinedClickable(
+                interactionSource = src,
+                indication = androidx.compose.foundation.LocalIndication.current,
+                onClick = onClick,
+                onLongClick = onLongClick,
+            )
             .padding(4.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -1221,15 +1200,20 @@ private fun BookShelfTile(
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(0.72f)
+                .shadow(
+                    elevation = if (dark) 6.dp else 8.dp,
+                    shape = coverShape,
+                    ambientColor = Color.Black.copy(alpha = if (dark) 0.42f else 0.14f),
+                    spotColor = Color.Black.copy(alpha = if (dark) 0.42f else 0.14f),
+                )
+                .clip(coverShape)
                 .then(
                     if (studioPrism) {
-                        Modifier
-                            .clip(coverShape)
-                            .border(
-                                1.1.dp,
-                                if (dark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f),
-                                coverShape,
-                            )
+                        Modifier.border(
+                            1.1.dp,
+                            if (dark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f),
+                            coverShape,
+                        )
                     } else {
                         Modifier
                     },
@@ -1266,23 +1250,21 @@ private fun BookShelfTile(
                     )
                 }
             }
-            if (savedPage > 0) {
+            if (book.shelfCategory.isNotBlank()) {
                 Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
+                    Modifier
+                        .align(Alignment.BottomStart)
                         .padding(8.dp)
                         .clip(CircleShape)
-                        .background(Color(0xD912141E))
-                        .padding(3.dp),
-                    contentAlignment = Alignment.Center,
+                        .background(Color(0xCC12141E))
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
                 ) {
-                    com.pronotes.app.ui.CircularReadingProgressRing(
-                        progress = frac,
-                        color = if (studioPrism) com.pronotes.app.ui.StudioPrism.orangeFabContainer(dark) else Color(0xFF34D399),
-                        size = 34.dp,
-                        strokeWidth = 3.2.dp,
-                        trackColor = Color.White.copy(alpha = 0.24f),
-                        labelColor = Color.White,
+                    Text(
+                        book.shelfCategory,
+                        style = com.pronotes.app.ui.ProFontVoice.microMeta().copy(fontSize = 9.sp),
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -1300,9 +1282,10 @@ private fun BookShelfTile(
             Spacer(Modifier.height(2.dp))
             Text(
                 if (studioPrism) {
-                    if (savedPage > 0) "P.${(savedPage + 1).toString().padStart(2, '0')}/$total · $pct%" else "${total.toString().padStart(2, '0')} PAGES"
+                    if (savedPage > 0) "PAGE ${(savedPage + 1).toString().padStart(2, '0')} OF $total"
+                    else "${total.toString().padStart(2, '0')} PAGES"
                 } else {
-                    if (savedPage > 0) "p.${savedPage + 1}/$total · $pct%" else "$total pages"
+                    if (savedPage > 0) "Page ${savedPage + 1} of $total" else "$total pages"
                 },
                 style = if (studioPrism) {
                     MaterialTheme.typography.labelSmall.copy(
@@ -1994,67 +1977,6 @@ fun BookReaderScreen(
         val studioPrismReader = com.pronotes.app.ui.LocalStudioPrismUi.current
         val readerOrange = com.pronotes.app.ui.StudioPrism.orangeFabContainer(theme.isDark)
 
-        // Subtle calm reading progress indicator pinned to bottom edge when chrome is hidden
-        if (!showChrome && totalPages > 1) {
-            val progressFrac = ((currentPage + 1).toFloat() / totalPages.toFloat()).coerceIn(0f, 1f)
-            if (studioPrismReader) {
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(horizontal = 24.dp, vertical = 10.dp)
-                        .clip(CircleShape)
-                        .background(theme.chromeBg.copy(alpha = 0.78f))
-                        .border(0.8.dp, theme.inkText.copy(alpha = if (theme.isDark) 0.14f else 0.10f), CircleShape)
-                        .padding(horizontal = 12.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .width(88.dp)
-                            .height(3.5.dp)
-                            .clip(CircleShape)
-                            .background(theme.mutedText.copy(alpha = 0.22f)),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxHeight()
-                                .fillMaxWidth(progressFrac)
-                                .clip(CircleShape)
-                                .background(readerOrange),
-                        )
-                    }
-                    Text(
-                        "%02d / %02d".format(currentPage + 1, totalPages),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 9.5.sp,
-                            fontFeatureSettings = "tnum",
-                        ),
-                        color = theme.mutedText,
-                    )
-                }
-            } else {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .padding(horizontal = 24.dp, vertical = 6.dp)
-                        .height(3.dp)
-                        .clip(CircleShape)
-                        .background(theme.mutedText.copy(alpha = 0.16f)),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .fillMaxWidth(progressFrac)
-                            .clip(CircleShape)
-                            .background(theme.accent.copy(alpha = 0.72f)),
-                    )
-                }
-            }
-        }
-
         // Top Reader Bar (Floating Editorial Capsule in Studio Prism, Opaque Frosted Capsule in Classic)
         AnimatedVisibility(
             visible = showChrome,
@@ -2067,10 +1989,10 @@ fun BookReaderScreen(
                 .padding(horizontal = 12.dp, vertical = 10.dp),
         ) {
             val topShape = if (studioPrismReader) RoundedCornerShape(28.dp) else readerBarShape
-            val topPct = (((currentPage + 1).toFloat() / totalPages) * 100f).roundToInt().coerceIn(1, 100)
+            val topBarHasImg = com.pronotes.app.ui.hasCraftBackgroundImage("Reader header")
             AppSurface(
                 role = SurfaceRole.Chrome,
-                containerColor = theme.chromeBg.copy(alpha = if (readerLiveBlur) 0.90f else 0.97f),
+                containerColor = if (topBarHasImg) Color.Transparent else theme.chromeBg.copy(alpha = if (readerLiveBlur) 0.90f else 0.97f),
                 contentColor = theme.inkText,
                 borderColor = when {
                     studioPrismReader -> Color.Transparent
@@ -2139,7 +2061,7 @@ fun BookReaderScreen(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                "P.%02d / %02d · %d%%".format(currentPage + 1, totalPages, topPct),
+                                "PAGE %02d / %02d".format(currentPage + 1, totalPages),
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontFamily = FontFamily.Monospace,
                                     fontSize = 9.5.sp,
@@ -2358,9 +2280,10 @@ fun BookReaderScreen(
         ) {
             val studioPrismBottom = studioPrismReader
             val bottomShape = if (studioPrismBottom) RoundedCornerShape(32.dp) else readerBarShape
+            val pageControlsHasImg = com.pronotes.app.ui.hasCraftBackgroundImage("Page controls")
             AppSurface(
                 role = SurfaceRole.Chrome,
-                containerColor = theme.chromeBg.copy(alpha = if (readerLiveBlur) 0.90f else 0.97f),
+                containerColor = if (pageControlsHasImg) Color.Transparent else theme.chromeBg.copy(alpha = if (readerLiveBlur) 0.90f else 0.97f),
                 contentColor = theme.inkText,
                 borderColor = when {
                     studioPrismBottom -> Color.Transparent
@@ -2390,7 +2313,6 @@ fun BookReaderScreen(
                     ),
             ) {
                 if (studioPrismBottom) {
-                    val pct = (((currentPage + 1).toFloat() / totalPages) * 100f).roundToInt().coerceIn(1, 100)
                     val navBtnBg = theme.inkText.copy(alpha = if (theme.isDark) 0.085f else 0.055f)
                     Column(
                         Modifier.fillMaxWidth(),
@@ -2485,7 +2407,7 @@ fun BookReaderScreen(
                                     }
                                 }
                                 Text(
-                                    "%02d / %02d · %d%%".format(currentPage + 1, totalPages, pct),
+                                    "%02d / %02d".format(currentPage + 1, totalPages),
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontFamily = FontFamily.Monospace,
                                         fontSize = 10.5.sp,
@@ -2579,7 +2501,6 @@ fun BookReaderScreen(
                             )
                         }
                         Column(Modifier.weight(1f).craftElement("Page slider")) {
-                            val pct = (((currentPage + 1).toFloat() / totalPages) * 100f).roundToInt().coerceIn(1, 100)
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text(
                                     "Page ${currentPage + 1} of $totalPages",
@@ -2587,11 +2508,13 @@ fun BookReaderScreen(
                                     color = theme.inkText,
                                     fontWeight = FontWeight.SemiBold,
                                 )
-                                Text(
-                                    if (zoom > 1.04f) "${(zoom * 100).roundToInt()}% · $pct%" else "$pct% read",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = theme.mutedText,
-                                )
+                                if (zoom > 1.04f) {
+                                    Text(
+                                        "${(zoom * 100).roundToInt()}%",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = theme.mutedText,
+                                    )
+                                }
                             }
                             if (totalPages > 1) {
                                 Slider(

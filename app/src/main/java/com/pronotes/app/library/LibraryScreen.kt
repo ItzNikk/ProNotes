@@ -333,11 +333,13 @@ internal fun LibraryDock(
     }
     val selectAction by androidx.compose.runtime.rememberUpdatedState<(LibraryDockAction) -> Unit>(::select)
 
+    val dockHasBgImage = com.pronotes.app.ui.hasCraftBackgroundImage("Navigation dock")
     AppSurface(
         modifier = modifier.craftElement("Navigation dock", isContainer = true).sharedDockElement("shared-bottom-dock"),
         role = SurfaceRole.Chrome,
         shape = RoundedCornerShape(30.dp),
         containerColor = when {
+            dockHasBgImage -> Color.Transparent
             studioPrism -> if (darkDock) Color(0xE6141926) else Color(0xF0FFFFFF)
             minimalMono -> scheme.surfaceContainerLow
             else -> scheme.surfaceContainerHigh
@@ -654,6 +656,7 @@ fun LibraryScreen(
     var selectedShelfCategory by rememberSaveable { mutableStateOf("All") }
     var categoryFor by remember { mutableStateOf<NotebookMeta?>(null) }
     var createShelfDialogOpen by remember { mutableStateOf(false) }
+    var editingCustomShelf by remember { mutableStateOf<CustomShelfCategory?>(null) }
     var quickAddShelfSection by remember { mutableStateOf<ShelfSectionGroup?>(null) }
     val eggStore = remember(context) { com.pronotes.app.ui.EasterEggStore.get(context) }
     val activeEgg by eggStore.activeOverlay.collectAsStateWithLifecycle()
@@ -1857,6 +1860,13 @@ fun LibraryScreen(
                                                   eggStore.trigger(com.pronotes.app.ui.EasterEggCatalog.BOOKSHELF_CHARM_SECRET)
                                               },
                                               onAddBooksToShelf = { quickAddShelfSection = sec },
+                                              onEditCustomShelf = if (sec.isCustom) {
+                                                  {
+                                                      editingCustomShelf = customShelfCategories.firstOrNull {
+                                                          it.name.equals(sec.categoryName, ignoreCase = true)
+                                                      }
+                                                  }
+                                              } else null,
                                               onDeleteCustomShelf = if (sec.isCustom) {
                                                   {
                                                       store.update { s ->
@@ -2372,6 +2382,41 @@ fun LibraryScreen(
                         if (chosenIds.isNotEmpty()) {
                             scope.launch {
                                 chosenIds.forEach { id -> repo.setNotebookCategory(id, newName) }
+                            }
+                        }
+                    },
+                )
+            }
+
+            editingCustomShelf?.let { targetCat ->
+                val allLiveNotes = remember(lib.notebooks) { lib.notebooks.filter { it.deletedAt == null } }
+                CreateShelfCategoryDialog(
+                    theme = shelfTheme,
+                    availableBooks = allLiveNotes,
+                    initialName = targetCat.name,
+                    initialAccentArgb = targetCat.accentArgb,
+                    isEditing = true,
+                    onDismiss = { editingCustomShelf = null },
+                    onCreate = { updatedName, updatedAccent, _ ->
+                        editingCustomShelf = null
+                        store.update { s ->
+                            s.copy(
+                                customShelfCategoriesJson = ShelfCategoryCodec.renameCategory(
+                                    s.customShelfCategoriesJson,
+                                    targetCat.name,
+                                    updatedName,
+                                    updatedAccent,
+                                ),
+                            )
+                        }
+                        if (selectedShelfCategory.equals(targetCat.name, ignoreCase = true)) {
+                            selectedShelfCategory = updatedName
+                        }
+                        if (!targetCat.name.equals(updatedName, ignoreCase = true)) {
+                            scope.launch {
+                                allLiveNotes
+                                    .filter { it.shelfCategory.equals(targetCat.name, ignoreCase = true) }
+                                    .forEach { book -> repo.setNotebookCategory(book.id, updatedName) }
                             }
                         }
                     },

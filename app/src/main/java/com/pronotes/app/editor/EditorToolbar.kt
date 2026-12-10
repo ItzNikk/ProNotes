@@ -212,7 +212,7 @@ fun AdaptiveFixedToolbar(
 
     AppSurface(
         role = SurfaceRole.Chrome,
-        containerColor = barBg,
+        containerColor = if (com.pronotes.app.ui.hasCraftBackgroundImage("Drawing toolbar")) Color.Transparent else barBg,
         contentColor = barFg,
         shape = barShape,
         shadowElevation = if (reduceEffects) 0.dp else if (studioPrism) 10.dp else 5.dp,
@@ -546,7 +546,7 @@ fun FloatingToolbarPill(
     }
     AppSurface(
         role = SurfaceRole.Chrome,
-        containerColor = pillBg,
+        containerColor = if (com.pronotes.app.ui.hasCraftBackgroundImage("Drawing toolbar")) Color.Transparent else pillBg,
         contentColor = dockFg,
         shape = pillShape,
         shadowElevation = if (reduceEffects) 0.dp else if (studioPrismPill) 16.dp else 14.dp,

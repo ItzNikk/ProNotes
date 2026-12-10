@@ -499,4 +499,81 @@ class InputGestureUnitTest {
             as com.pronotes.app.data.ItemDoc.Sticky
         assertTrue(legacy.attachedIndices.isEmpty())
     }
+
+    @Test
+    fun scribbleToErase_blockedWhileActivelyWritingAndResponsiveWhenPaused() {
+        val balanced = GestureConfig.fromSensitivity(ScribbleSensitivity.BALANCED)
+        // A clean 2-pass deliberate back-and-forth scrub over a word (~50dp wide)
+        val deliberateScrub = recordedScribble(startX = 120f, startY = 100f, spanX = 52f, stepY = 4f, swings = 4)
+
+        // When NOT writing (paused >= 460ms), balanced scribble triggers smoothly even at moderate speed
+        val pausedCadence = isActiveWritingCadence(
+            strokePoints = deliberateScrub,
+            downTimeMs = 2000L,
+            lastInkUpTimeMs = 1400L,
+            lastInkLeft = 80f,
+            lastInkTop = 90f,
+            lastInkRight = 115f,
+            lastInkBottom = 115f,
+            pageToDp = 1f,
+        )
+        assertFalse(pausedCadence)
+        assertTrue(
+            isDeliberateScribble(
+                points = deliberateScrub,
+                pageToDp = 1f,
+                durationMs = 520L,
+                config = balanced,
+                activeWritingCadence = pausedCadence,
+            ),
+        )
+
+        // While actively writing (only 140ms after the last letter finished), scribble MUST NOT trigger
+        val midWordCadence = isActiveWritingCadence(
+            strokePoints = deliberateScrub,
+            downTimeMs = 1540L,
+            lastInkUpTimeMs = 1400L,
+            lastInkLeft = 80f,
+            lastInkTop = 90f,
+            lastInkRight = 115f,
+            lastInkBottom = 115f,
+            pageToDp = 1f,
+        )
+        assertTrue(midWordCadence)
+        assertFalse(
+            isDeliberateScribble(
+                points = deliberateScrub,
+                pageToDp = 1f,
+                durationMs = 450L,
+                config = balanced,
+                activeWritingCadence = midWordCadence,
+            ),
+        )
+
+        // Continuing forward on the same line 340ms after the last letter is still writing cadence
+        val sameLineNextLetter = isActiveWritingCadence(
+            strokePoints = listOf(128f to 102f, 145f to 104f),
+            downTimeMs = 1740L,
+            lastInkUpTimeMs = 1400L,
+            lastInkLeft = 80f,
+            lastInkTop = 90f,
+            lastInkRight = 115f,
+            lastInkBottom = 115f,
+            pageToDp = 1f,
+        )
+        assertTrue(sameLineNextLetter)
+
+        // Backtracking left directly onto earlier ink 340ms after lifting is NOT forward writing -> allowed to erase
+        val backtrackingOverOldInk = isActiveWritingCadence(
+            strokePoints = listOf(40f to 102f, 70f to 104f),
+            downTimeMs = 1740L,
+            lastInkUpTimeMs = 1400L,
+            lastInkLeft = 80f,
+            lastInkTop = 90f,
+            lastInkRight = 115f,
+            lastInkBottom = 115f,
+            pageToDp = 1f,
+        )
+        assertFalse(backtrackingOverOldInk)
+    }
 }

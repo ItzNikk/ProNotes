@@ -1406,6 +1406,9 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
     private var holdShapeRefAngle: Float = 0f
     private var lastMovePt: Pt? = null
     private var downTime = 0L
+    private var lastCommittedInkUpTimeMs = 0L
+    private var lastCommittedInkPage = -1
+    private var lastCommittedInkBounds: RectF? = null
     private var downX = 0f
     private var downY = 0f
     private var sawStylus = false
@@ -3181,13 +3184,22 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                 return
             }
         }
-        // Scribble-to-erase: only active for Pen & Crayon (never Highlighter) with smooth fade-out animation.
+        // Scribble-to-erase: only active for Pen & Crayon (never Highlighter) and strictly paused during active writing cadence.
+        val writingCadenceActive = isInActiveWritingCadence(e.downTime, activePage, points)
         if (!isTap && (strokeTool == Tool.PEN || strokeTool == Tool.CRAYON) && settings.scribbleToErase &&
-            isDeliberateScribble(points, scale / density, e.eventTime - e.downTime, gestureConfig)) {
+            isDeliberateScribble(
+                points = points,
+                pageToDp = scale / density,
+                durationMs = e.eventTime - e.downTime,
+                config = gestureConfig,
+                activeWritingCadence = writingCadenceActive,
+            )) {
             val hit = scribbleHitIds(activePage, points)
             val wordErase = scribbleEraseTextWords(activePage, points)
             if (hit.isNotEmpty() || wordErase != null) {
                 cancelActiveWetStroke(e)
+                lastCommittedInkUpTimeMs = 0L
+                lastCommittedInkBounds = null
                 val erasedInkItems = if (hit.isNotEmpty()) p.items.filter { it.id in hit } else emptyList()
                 var updatedItems = wordErase?.items ?: p.items
                 if (hit.isNotEmpty()) {
@@ -3276,6 +3288,16 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                 }
             }
         }
+        if (!isTap && points.size >= 2 && (strokeTool == Tool.PEN || strokeTool == Tool.CRAYON || strokeTool == Tool.AUTO_TEXT)) {
+            lastCommittedInkUpTimeMs = e.eventTime
+            lastCommittedInkPage = activePage
+            lastCommittedInkBounds = RectF(
+                points.minOf { it.first },
+                points.minOf { it.second },
+                points.maxOf { it.first },
+                points.maxOf { it.second },
+            )
+        }
         if (compat != null) {
             compatLiveStroke = null
             val remapped = remapInkEvent(e, activePointer)
@@ -3303,6 +3325,21 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         } finally {
             if (remapped !== e) remapped.recycle()
         }
+    }
+
+    private fun isInActiveWritingCadence(strokeDownMs: Long, pageIdx: Int, strokePts: List<Pt>): Boolean {
+        val prevBox = lastCommittedInkBounds ?: return false
+        if (lastCommittedInkPage != pageIdx) return false
+        return isActiveWritingCadence(
+            strokePoints = strokePts,
+            downTimeMs = strokeDownMs,
+            lastInkUpTimeMs = lastCommittedInkUpTimeMs,
+            lastInkLeft = prevBox.left,
+            lastInkTop = prevBox.top,
+            lastInkRight = prevBox.right,
+            lastInkBottom = prevBox.bottom,
+            pageToDp = scale / density,
+        )
     }
 
     /** What a hand-drawn loop would select: anything mostly or partly inside. */
@@ -3440,7 +3477,13 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         if (spanScreenDp < 18f) return
         // A scribble that ends with a pause is still a scribble (erase), never a shape (Highlighter excluded).
         if ((strokeTool == Tool.PEN || strokeTool == Tool.CRAYON) && settings.scribbleToErase &&
-            isDeliberateScribble(points, scale / density, SystemClock.uptimeMillis() - downTime, gestureConfig) &&
+            isDeliberateScribble(
+                points = points,
+                pageToDp = scale / density,
+                durationMs = SystemClock.uptimeMillis() - downTime,
+                config = gestureConfig,
+                activeWritingCadence = isInActiveWritingCadence(downTime, activePage, points),
+            ) &&
             (scribbleHitIds(activePage, points).isNotEmpty() || scribbleEraseTextWords(activePage, points) != null)) return
 
         // Draw-and-hold snaps to shapes (never hijacks into lasso).

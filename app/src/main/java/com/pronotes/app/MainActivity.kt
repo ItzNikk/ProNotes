@@ -171,14 +171,14 @@ class MainActivity : ComponentActivity() {
                         androidx.compose.runtime.LaunchedEffect(activeRoute) {
                             if (prevRoute.isNotEmpty() && prevRoute != activeRoute) {
                                 routeSwitching = true
-                                kotlinx.coroutines.delay(240L)
+                                kotlinx.coroutines.delay(150L)
                                 routeSwitching = false
                             }
                             prevRoute = activeRoute
                         }
                         val backdropFlowBlur by androidx.compose.animation.core.animateDpAsState(
-                            targetValue = if (routeSwitching) 22.dp else 0.dp,
-                            animationSpec = androidx.compose.animation.core.tween(240),
+                            targetValue = if (routeSwitching) 14.dp else 0.dp,
+                            animationSpec = androidx.compose.animation.core.tween(150),
                             label = "backdropFlowBlur",
                         )
                         com.pronotes.app.ui.WorkspaceBackdropWallpaper(

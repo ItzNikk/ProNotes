@@ -45,9 +45,9 @@ import kotlinx.coroutines.launch
 object ProMotion {
 
     private fun stiffnessMultiplier(mode: PerformanceMode, style: MotionStyle): Float = when {
-        style == MotionStyle.MINIMAL_CRISP -> 1.25f
-        mode == PerformanceMode.MAXIMUM -> 1.15f
-        else -> 1.0f
+        style == MotionStyle.MINIMAL_CRISP -> 1.45f
+        mode == PerformanceMode.MAXIMUM -> 1.35f
+        else -> 1.18f
     }
 
     /** Snappy fluid spring for pills, chips, segmented indicators, and toolbar buttons. */
@@ -60,13 +60,13 @@ object ProMotion {
         if (reduceMotion) snap()
         else spring(
             dampingRatio = when {
-                expressive -> 0.58f
-                style == MotionStyle.MINIMAL_CRISP -> 0.88f
-                else -> 0.74f
+                expressive -> 0.66f
+                style == MotionStyle.MINIMAL_CRISP -> 0.90f
+                else -> 0.80f
             },
             stiffness = when {
-                expressive -> 420f
-                else -> 480f
+                expressive -> 540f
+                else -> 640f
             } * stiffnessMultiplier(mode, style),
         )
 
@@ -80,13 +80,13 @@ object ProMotion {
         if (reduceMotion) snap()
         else spring(
             dampingRatio = when {
-                expressive -> 0.64f
-                style == MotionStyle.MINIMAL_CRISP -> 0.90f
-                else -> 0.78f
+                expressive -> 0.72f
+                style == MotionStyle.MINIMAL_CRISP -> 0.92f
+                else -> 0.84f
             },
             stiffness = when {
-                expressive -> 360f
-                else -> 400f
+                expressive -> 480f
+                else -> 560f
             } * stiffnessMultiplier(mode, style),
         )
 
@@ -100,11 +100,11 @@ object ProMotion {
         if (reduceMotion) snap()
         else spring(
             dampingRatio = when {
-                expressive -> 0.60f
-                style == MotionStyle.MINIMAL_CRISP -> 0.88f
-                else -> 0.72f
+                expressive -> 0.68f
+                style == MotionStyle.MINIMAL_CRISP -> 0.90f
+                else -> 0.78f
             },
-            stiffness = 380f * stiffnessMultiplier(mode, style),
+            stiffness = 520f * stiffnessMultiplier(mode, style),
         )
 
     /** Smooth directional slide spring for screen and section transitions. */
@@ -117,18 +117,18 @@ object ProMotion {
         if (reduceMotion) snap()
         else spring(
             dampingRatio = when {
-                expressive -> 0.74f
+                expressive -> 0.80f
                 style == MotionStyle.MINIMAL_CRISP -> Spring.DampingRatioNoBouncy
-                else -> 0.92f
+                else -> 0.94f
             },
             stiffness = when {
-                expressive -> 360f
-                else -> 420f
+                expressive -> 480f
+                else -> 580f
             } * stiffnessMultiplier(mode, style),
         )
 
     /** Fast non-blocking color/opacity transition. */
-    fun <T> quickTween(reduceMotion: Boolean, durationMs: Int = 210): FiniteAnimationSpec<T> =
+    fun <T> quickTween(reduceMotion: Boolean, durationMs: Int = 145): FiniteAnimationSpec<T> =
         if (reduceMotion) snap() else tween(durationMillis = durationMs, easing = FastOutSlowInEasing)
 
     private var lastDocumentOrigin: androidx.compose.ui.graphics.TransformOrigin =
@@ -158,14 +158,14 @@ object ProMotion {
     ): EnterTransition {
         if (reduceMotion) return EnterTransition.None
         val origin = captureDocumentOrigin()
-        val fade = fadeIn(tween(125, easing = FastOutSlowInEasing))
+        val fade = fadeIn(tween(90, easing = FastOutSlowInEasing))
         return if (reduceEffects) {
             fade
         } else {
             fade + scaleIn(
-                initialScale = 0.96f,
+                initialScale = 0.965f,
                 transformOrigin = origin,
-                animationSpec = tween(155, easing = FastOutSlowInEasing),
+                animationSpec = tween(115, easing = FastOutSlowInEasing),
             )
         }
     }
@@ -174,14 +174,14 @@ object ProMotion {
     fun documentPopExit(reduceMotion: Boolean, reduceEffects: Boolean): ExitTransition {
         if (reduceMotion) return ExitTransition.None
         val origin = lastDocumentOrigin
-        val fade = fadeOut(tween(115, easing = FastOutLinearInEasing))
+        val fade = fadeOut(tween(80, easing = FastOutLinearInEasing))
         return if (reduceEffects) {
             fade
         } else {
             fade + scaleOut(
-                targetScale = 0.96f,
+                targetScale = 0.965f,
                 transformOrigin = origin,
-                animationSpec = tween(135, easing = FastOutLinearInEasing),
+                animationSpec = tween(100, easing = FastOutLinearInEasing),
             )
         }
     }
@@ -189,11 +189,11 @@ object ProMotion {
     /** Subtle depth recession on Library / Books shelf while a document opens forward. */
     fun libraryToDocumentExit(reduceMotion: Boolean, reduceEffects: Boolean): ExitTransition {
         if (reduceMotion) return ExitTransition.None
-        val fade = fadeOut(tween(130, easing = FastOutSlowInEasing))
+        val fade = fadeOut(tween(90, easing = FastOutSlowInEasing))
         return if (reduceEffects) fade else fade + scaleOut(
-            targetScale = 0.975f,
+            targetScale = 0.98f,
             transformOrigin = lastDocumentOrigin,
-            animationSpec = tween(155, easing = FastOutSlowInEasing),
+            animationSpec = tween(110, easing = FastOutSlowInEasing),
         )
     }
 
@@ -205,11 +205,11 @@ object ProMotion {
         style: MotionStyle = MotionStyle.SPRING,
     ): EnterTransition {
         if (reduceMotion) return EnterTransition.None
-        val fade = fadeIn(tween(135, easing = FastOutSlowInEasing))
+        val fade = fadeIn(tween(95, easing = FastOutSlowInEasing))
         return if (reduceEffects) fade else fade + scaleIn(
-            initialScale = 0.975f,
+            initialScale = 0.98f,
             transformOrigin = lastDocumentOrigin,
-            animationSpec = tween(165, easing = FastOutSlowInEasing),
+            animationSpec = tween(120, easing = FastOutSlowInEasing),
         )
     }
 
@@ -220,8 +220,8 @@ object ProMotion {
         style: MotionStyle = MotionStyle.SPRING,
         expressive: Boolean = false,
     ): EnterTransition {
-        if (reduceMotion) return fadeIn(tween(95, easing = FastOutSlowInEasing))
-        return fadeIn(tween(130, easing = FastOutSlowInEasing))
+        if (reduceMotion) return fadeIn(tween(70, easing = FastOutSlowInEasing))
+        return fadeIn(tween(95, easing = FastOutSlowInEasing))
     }
 
     /** Forward screen navigation exit (zero-lag fade). */
@@ -231,8 +231,8 @@ object ProMotion {
         style: MotionStyle = MotionStyle.SPRING,
         expressive: Boolean = false,
     ): ExitTransition {
-        if (reduceMotion) return fadeOut(tween(80, easing = FastOutLinearInEasing))
-        return fadeOut(tween(110, easing = FastOutLinearInEasing))
+        if (reduceMotion) return fadeOut(tween(60, easing = FastOutLinearInEasing))
+        return fadeOut(tween(80, easing = FastOutLinearInEasing))
     }
 
     /** Back navigation re-enter (instant connected fade). */
@@ -242,8 +242,8 @@ object ProMotion {
         style: MotionStyle = MotionStyle.SPRING,
         expressive: Boolean = false,
     ): EnterTransition {
-        if (reduceMotion) return fadeIn(tween(95, easing = FastOutSlowInEasing))
-        return fadeIn(tween(125, easing = FastOutSlowInEasing))
+        if (reduceMotion) return fadeIn(tween(70, easing = FastOutSlowInEasing))
+        return fadeIn(tween(90, easing = FastOutSlowInEasing))
     }
 
     /** Back navigation exit (crisp zero-delay fade). */
@@ -253,8 +253,8 @@ object ProMotion {
         style: MotionStyle = MotionStyle.SPRING,
         expressive: Boolean = false,
     ): ExitTransition {
-        if (reduceMotion) return fadeOut(tween(80, easing = FastOutLinearInEasing))
-        return fadeOut(tween(110, easing = FastOutLinearInEasing))
+        if (reduceMotion) return fadeOut(tween(60, easing = FastOutLinearInEasing))
+        return fadeOut(tween(80, easing = FastOutLinearInEasing))
     }
 
     /** Instant connected content swap for Library views, Settings categories, and sub-panels. */
@@ -262,27 +262,27 @@ object ProMotion {
         reduceMotion: Boolean,
         mode: PerformanceMode = PerformanceMode.BALANCED,
         style: MotionStyle = MotionStyle.SPRING,
-        horizontalShiftFraction: Float = 0.03f,
+        horizontalShiftFraction: Float = 0.025f,
     ): ContentTransform {
-        if (reduceMotion) return fadeIn(tween(95, easing = FastOutSlowInEasing)) togetherWith fadeOut(tween(75, easing = FastOutLinearInEasing))
-        val spec = spring<IntOffset>(dampingRatio = 0.92f, stiffness = 840f * stiffnessMultiplier(mode, style))
-        val enter = fadeIn(tween(125, easing = FastOutSlowInEasing)) +
+        if (reduceMotion) return fadeIn(tween(70, easing = FastOutSlowInEasing)) togetherWith fadeOut(tween(55, easing = FastOutLinearInEasing))
+        val spec = spring<IntOffset>(dampingRatio = 0.94f, stiffness = 1080f * stiffnessMultiplier(mode, style))
+        val enter = fadeIn(tween(90, easing = FastOutSlowInEasing)) +
             slideInHorizontally(animationSpec = spec) { (it * horizontalShiftFraction).toInt() }
-        val exit = fadeOut(tween(90, easing = FastOutLinearInEasing))
+        val exit = fadeOut(tween(65, easing = FastOutLinearInEasing))
         return enter togetherWith exit
     }
 
     /** Smooth spring top/bottom bar chrome reveal for Reader & Editor overlays. */
     fun barEnter(fromTop: Boolean, reduceMotion: Boolean, mode: PerformanceMode = PerformanceMode.BALANCED): EnterTransition {
-        if (reduceMotion) return fadeIn(tween(100, easing = FastOutSlowInEasing))
-        return fadeIn(tween(200, easing = FastOutSlowInEasing)) +
+        if (reduceMotion) return fadeIn(tween(75, easing = FastOutSlowInEasing))
+        return fadeIn(tween(135, easing = FastOutSlowInEasing)) +
             slideInVertically(animationSpec = navOffsetSpring(false, mode)) { if (fromTop) -(it / 2) else (it / 2) }
     }
 
     fun barExit(fromTop: Boolean, reduceMotion: Boolean): ExitTransition {
-        if (reduceMotion) return fadeOut(tween(85, easing = FastOutLinearInEasing))
-        return fadeOut(tween(160, easing = FastOutLinearInEasing)) +
-            slideOutVertically(animationSpec = tween(180, easing = FastOutLinearInEasing)) { if (fromTop) -(it / 2) else (it / 2) }
+        if (reduceMotion) return fadeOut(tween(65, easing = FastOutLinearInEasing))
+        return fadeOut(tween(110, easing = FastOutLinearInEasing)) +
+            slideOutVertically(animationSpec = tween(125, easing = FastOutLinearInEasing)) { if (fromTop) -(it / 2) else (it / 2) }
     }
 
     /** Crisp GPU scale + fade opening animation anchored to its edge so it opens from & returns to the same position. */
@@ -353,12 +353,12 @@ object ProMotion {
         shiftYFraction: Float = 0f,
         initialScale: Float = 0.84f,
     ): EnterTransition {
-        if (reduceMotion) return fadeIn(tween(95, easing = FastOutSlowInEasing))
+        if (reduceMotion) return fadeIn(tween(70, easing = FastOutSlowInEasing))
         val origin = androidx.compose.ui.graphics.TransformOrigin(
             pivotFractionX = pivotX.coerceIn(0f, 1f),
             pivotFractionY = pivotY.coerceIn(0f, 1f),
         )
-        var t = fadeIn(tween(165, easing = FastOutSlowInEasing)) +
+        var t = fadeIn(tween(115, easing = FastOutSlowInEasing)) +
             scaleIn(
                 initialScale = initialScale,
                 transformOrigin = origin,
@@ -385,22 +385,22 @@ object ProMotion {
         shiftYFraction: Float = 0f,
         targetScale: Float = 0.84f,
     ): ExitTransition {
-        if (reduceMotion) return fadeOut(tween(80, easing = FastOutLinearInEasing))
+        if (reduceMotion) return fadeOut(tween(60, easing = FastOutLinearInEasing))
         val origin = androidx.compose.ui.graphics.TransformOrigin(
             pivotFractionX = pivotX.coerceIn(0f, 1f),
             pivotFractionY = pivotY.coerceIn(0f, 1f),
         )
-        var t = fadeOut(tween(130, easing = FastOutLinearInEasing)) +
+        var t = fadeOut(tween(90, easing = FastOutLinearInEasing)) +
             scaleOut(
                 targetScale = targetScale,
                 transformOrigin = origin,
-                animationSpec = tween(145, easing = FastOutLinearInEasing),
+                animationSpec = tween(105, easing = FastOutLinearInEasing),
             )
         if (shiftXFraction != 0f) {
-            t += slideOutHorizontally(animationSpec = tween(145, easing = FastOutLinearInEasing)) { (it * shiftXFraction).toInt() }
+            t += slideOutHorizontally(animationSpec = tween(105, easing = FastOutLinearInEasing)) { (it * shiftXFraction).toInt() }
         }
         if (shiftYFraction != 0f) {
-            t += slideOutVertically(animationSpec = tween(145, easing = FastOutLinearInEasing)) { (it * shiftYFraction).toInt() }
+            t += slideOutVertically(animationSpec = tween(105, easing = FastOutLinearInEasing)) { (it * shiftYFraction).toInt() }
         }
         return t
     }
@@ -498,9 +498,9 @@ private class TactilePressScaleNode(
             if (expressive) (pressedScale - 0.03f).coerceAtLeast(0.87f) else pressedScale
         } else 1f
         val scaleSpec = if (pressed) {
-            spring<Float>(dampingRatio = 0.86f, stiffness = 780f)
+            spring<Float>(dampingRatio = 0.88f, stiffness = 980f)
         } else if (expressive) {
-            spring<Float>(dampingRatio = 0.54f, stiffness = 420f)
+            spring<Float>(dampingRatio = 0.62f, stiffness = 560f)
         } else {
             ProMotion.snappySpring(false, mode, style)
         }
@@ -509,7 +509,7 @@ private class TactilePressScaleNode(
         animJob?.cancel()
         animJob = coroutineScope.launch {
             launch { sAnim.animateTo(targetValue = target, animationSpec = scaleSpec) }
-            launch { dAnim.animateTo(targetValue = if (pressed) 1f else 0f, animationSpec = tween(if (pressed) 75 else 160)) }
+            launch { dAnim.animateTo(targetValue = if (pressed) 1f else 0f, animationSpec = tween(if (pressed) 50 else 110)) }
         }
     }
 

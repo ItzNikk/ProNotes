@@ -1,10 +1,18 @@
 package com.pronotes.app.ui
 
+import android.content.Context
 import android.content.SharedPreferences
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.util.LruCache
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -43,6 +51,7 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DragHandle
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.outlined.KeyboardArrowRight
@@ -78,7 +87,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -91,13 +102,17 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -112,6 +127,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -119,10 +135,16 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.zIndex
 import com.pronotes.app.data.LibraryDockAction
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
 import kotlin.math.abs
 import kotlin.math.hypot
+import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
@@ -139,7 +161,54 @@ private data class ElementStyle(
     val rotation: Float = 0f,
     val cornerDp: Float = -1f, // -1f = Auto / element default
     val tintStrength: Float = 0.38f,
+    val bgImagePath: String = "",
+    val bgImageAlpha: Float = 0.88f,
 )
+
+private object CraftBgImageCache {
+    private val cache = LruCache<String, ImageBitmap>(12)
+
+    fun get(path: String): ImageBitmap? = if (path.isBlank()) null else cache.get(path)
+
+    fun load(path: String): ImageBitmap? {
+        if (path.isBlank()) return null
+        cache.get(path)?.let { return it }
+        val file = File(path)
+        if (!file.exists() || !file.isFile) return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, bounds)
+        val maxEdge = max(bounds.outWidth, bounds.outHeight)
+        if (maxEdge <= 0) return null
+        var sample = 1
+        while (maxEdge / sample > 1280) sample *= 2
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        val bmp = BitmapFactory.decodeFile(path, opts) ?: return null
+        val img = bmp.asImageBitmap()
+        cache.put(path, img)
+        return img
+    }
+}
+
+private suspend fun copyCraftBgImage(context: Context, uri: Uri): String? = withContext(Dispatchers.IO) {
+    runCatching {
+        val dir = File(context.filesDir, "workbench_bg").apply { mkdirs() }
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        val maxEdge = max(bounds.outWidth, bounds.outHeight)
+        if (maxEdge <= 0) return@runCatching null
+        var sample = 1
+        while (maxEdge / sample > 1280) sample *= 2
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        val decoded = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+            ?: return@runCatching null
+        val outFile = File(dir, "craft_bg_${System.currentTimeMillis()}.jpg")
+        FileOutputStream(outFile).use { fos ->
+            decoded.compress(Bitmap.CompressFormat.JPEG, 90, fos)
+        }
+        decoded.recycle()
+        outFile.absolutePath
+    }.getOrNull()
+}
 
 private enum class ResizeHandle {
     TOP_LEFT, TOP_RIGHT, BOTTOM_LEFT, BOTTOM_RIGHT,
@@ -492,6 +561,8 @@ private class CraftScreen(
             rotation = json.optDouble("rotation", 0.0).toFloat().coerceIn(-45f, 45f),
             cornerDp = json.optDouble("cornerDp", -1.0).toFloat().let { if (it < 0f) -1f else it.coerceIn(0f, 32f) },
             tintStrength = json.optDouble("tintStrength", 0.38).toFloat().coerceIn(0.15f, 0.75f),
+            bgImagePath = json.optString("bgImagePath", ""),
+            bgImageAlpha = json.optDouble("bgImageAlpha", 0.88).toFloat().coerceIn(0.20f, 1f),
         )
     }
 
@@ -509,6 +580,8 @@ private class CraftScreen(
             .put("rotation", value.rotation.toDouble())
             .put("cornerDp", value.cornerDp.toDouble())
             .put("tintStrength", value.tintStrength.toDouble())
+            .put("bgImagePath", value.bgImagePath)
+            .put("bgImageAlpha", value.bgImageAlpha.toDouble())
 
     fun register(name: String) {
         instances[name] = (instances[name] ?: 0) + 1
@@ -533,23 +606,7 @@ private class CraftScreen(
                 alpha = 1f,
             )
         } else if (json == null) ElementStyle() else {
-            val baseScale = json.optDouble("scale", 1.0).toFloat().coerceIn(0.5f, 2.0f)
-            val sx = json.optDouble("scaleX", baseScale.toDouble()).toFloat().coerceIn(0.5f, 2.0f)
-            val sy = json.optDouble("scaleY", baseScale.toDouble()).toFloat().coerceIn(0.5f, 2.0f)
-            ElementStyle(
-                x = json.optDouble("x", 0.0).toFloat(),
-                y = json.optDouble("y", 0.0).toFloat(),
-                scale = ((sx + sy) * 0.5f).coerceIn(0.5f, 2.0f),
-                scaleX = sx,
-                scaleY = sy,
-                lockAspect = json.optBoolean("lockAspect", abs(sx - sy) < 0.01f),
-                tint = json.optLong("tint"),
-                hidden = json.optBoolean("hidden"),
-                alpha = json.optDouble("alpha", 1.0).toFloat().coerceIn(0.35f, 1f),
-                rotation = json.optDouble("rotation", 0.0).toFloat().coerceIn(-45f, 45f),
-                cornerDp = json.optDouble("cornerDp", -1.0).toFloat().let { if (it < 0f) -1f else it.coerceIn(0f, 32f) },
-                tintStrength = json.optDouble("tintStrength", 0.38).toFloat().coerceIn(0.15f, 0.75f),
-            )
+            parseStyleJson(json)
         }
     }
 
@@ -708,6 +765,12 @@ private class CraftScreen(
 }
 
 private val LocalCraft = staticCompositionLocalOf<CraftScreen?> { null }
+
+@Composable
+internal fun hasCraftBackgroundImage(name: String): Boolean {
+    val screen = LocalCraft.current ?: return false
+    return screen.elements[name]?.bgImagePath?.isNotBlank() == true
+}
 
 @Composable
 internal fun craftDockActions(actions: List<LibraryDockAction>): List<LibraryDockAction> {
@@ -1007,10 +1070,34 @@ internal fun Modifier.craftElement(
         rotationZ = (style.rotation.coerceIn(-45f, 45f) + wave.rotationZ).coerceIn(-49f, 49f)
         alpha = (style.alpha.coerceIn(0.35f, 1f) * wave.alpha).coerceIn(0.25f, 1f)
     }
-    val clipMod = if (style.cornerDp >= 0f) {
-        Modifier.clip(RoundedCornerShape(style.cornerDp.coerceIn(0f, 32f).dp))
-    } else Modifier
-    val outlineShape = if (style.cornerDp >= 0f) RoundedCornerShape(style.cornerDp.coerceIn(0f, 32f).dp) else RoundedCornerShape(10.dp)
+    val bgImageBitmap by produceState<ImageBitmap?>(
+        initialValue = CraftBgImageCache.get(style.bgImagePath),
+        key1 = style.bgImagePath,
+    ) {
+        value = if (style.bgImagePath.isBlank()) {
+            null
+        } else {
+            CraftBgImageCache.get(style.bgImagePath) ?: withContext(Dispatchers.IO) {
+                CraftBgImageCache.load(style.bgImagePath)
+            }
+        }
+    }
+    val hasBgImage = bgImageBitmap != null
+    val defaultClipDp = when {
+        name == "Navigation dock" -> 30f
+        isContainer -> 22f
+        else -> 14f
+    }
+    val clipMod = when {
+        style.cornerDp >= 0f -> Modifier.clip(RoundedCornerShape(style.cornerDp.coerceIn(0f, 32f).dp))
+        hasBgImage -> Modifier.clip(RoundedCornerShape(defaultClipDp.dp))
+        else -> Modifier
+    }
+    val outlineShape = if (style.cornerDp >= 0f) {
+        RoundedCornerShape(style.cornerDp.coerceIn(0f, 32f).dp)
+    } else {
+        RoundedCornerShape(if (hasBgImage) defaultClipDp.dp else 10.dp)
+    }
     val showOutline = editMode && (!isContainer || screen.selected == name)
     val outline = if (showOutline) Modifier.border(
         width = if (screen.selected == name) 2.dp else 1.dp,
@@ -1033,12 +1120,40 @@ internal fun Modifier.craftElement(
     val touchObserver = if (!isContainer && !editMode) {
         Modifier.craftPointerWaveEmitter(screen, name, holder)
     } else Modifier
+    val darkSurface = MaterialTheme.colorScheme.surface.luminance() < 0.45f
+    val bgImageMod = if (bgImageBitmap == null) Modifier else Modifier.drawWithContent {
+        val img = bgImageBitmap
+        if (img != null && size.width > 1f && size.height > 1f) {
+            val srcW = img.width.toFloat()
+            val srcH = img.height.toFloat()
+            val dstW = size.width
+            val dstH = size.height
+            val scaleFactor = max(dstW / srcW, dstH / srcH)
+            val cropW = (dstW / scaleFactor).roundToInt().coerceIn(1, img.width)
+            val cropH = (dstH / scaleFactor).roundToInt().coerceIn(1, img.height)
+            val cropX = ((img.width - cropW) / 2).coerceIn(0, (img.width - cropW).coerceAtLeast(0))
+            val cropY = ((img.height - cropH) / 2).coerceIn(0, (img.height - cropH).coerceAtLeast(0))
+            drawImage(
+                image = img,
+                srcOffset = IntOffset(cropX, cropY),
+                srcSize = IntSize(cropW, cropH),
+                dstOffset = IntOffset.Zero,
+                dstSize = IntSize(dstW.roundToInt().coerceAtLeast(1), dstH.roundToInt().coerceAtLeast(1)),
+                alpha = style.bgImageAlpha.coerceIn(0.20f, 1f),
+            )
+            // Subtle legibility veil so icons & labels remain effortless to read on bright or dark photos
+            drawRect(
+                color = if (darkSurface) Color.Black.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.14f),
+            )
+        }
+        drawContent()
+    }
     val tint = if (style.tint == 0L) Modifier else Modifier.drawWithContent {
         drawContent()
         drawRect(Color(style.tint).copy(alpha = style.tintStrength.coerceIn(0.15f, 0.75f)), blendMode = BlendMode.SrcAtop)
     }
     val elevationLayer = if (wave.isSelfActive) Modifier.zIndex(2.5f) else Modifier
-    this.then(elevationLayer).then(position).then(track).then(touchObserver).then(clipMod).then(outline).then(tint)
+    this.then(elevationLayer).then(position).then(track).then(touchObserver).then(clipMod).then(bgImageMod).then(outline).then(tint)
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -1878,6 +1993,8 @@ private fun WorkbenchControls(
                                         tintStrength = clipStyle.tintStrength,
                                         rotation = clipStyle.rotation,
                                         cornerDp = clipStyle.cornerDp,
+                                        bgImagePath = clipStyle.bgImagePath,
+                                        bgImageAlpha = clipStyle.bgImageAlpha,
                                     ),
                                 )
                             }
@@ -2362,6 +2479,108 @@ private fun WorkbenchControls(
                                 modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
                             )
                             Text("${(style.tintStrength * 100).roundToInt()}%", Modifier.width(42.dp), style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+
+                    // Custom background image picker for bottom dock, headers, toolbars, and controls
+                    val craftScope = rememberCoroutineScope()
+                    val bgPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+                        if (uri != null) {
+                            val targetEl = selected
+                            craftScope.launch {
+                                val savedPath = copyCraftBgImage(context, uri)
+                                if (savedPath != null) {
+                                    val latest = screen.elements[targetEl] ?: style
+                                    screen.save(targetEl, latest.copy(bgImagePath = savedPath))
+                                    Toast.makeText(context, "Background image applied to $targetEl", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    Toast.makeText(context, "Could not load selected image", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }
+                    }
+                    val previewImg by produceState<ImageBitmap?>(
+                        initialValue = CraftBgImageCache.get(style.bgImagePath),
+                        key1 = style.bgImagePath,
+                    ) {
+                        value = if (style.bgImagePath.isBlank()) null
+                        else CraftBgImageCache.get(style.bgImagePath) ?: withContext(Dispatchers.IO) {
+                            CraftBgImageCache.load(style.bgImagePath)
+                        }
+                    }
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 4.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.32f),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (previewImg != null) {
+                            Image(
+                                bitmap = previewImg!!,
+                                contentDescription = "Selected background image",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp)),
+                            )
+                        } else {
+                            Icon(
+                                Icons.Outlined.Image,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        Text(
+                            text = "Background image",
+                            style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        OutlinedButton(
+                            onClick = { bgPicker.launch("image/*") },
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        ) {
+                            Text(
+                                if (style.bgImagePath.isNotBlank()) "Change" else "Pick image",
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
+                        if (style.bgImagePath.isNotBlank()) {
+                            TextButton(
+                                onClick = { screen.save(selected, style.copy(bgImagePath = "")) },
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            ) {
+                                Text("Clear", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                    if (style.bgImagePath.isNotBlank()) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Image", Modifier.width(56.dp), style = MaterialTheme.typography.labelMedium)
+                            Slider(
+                                value = style.bgImageAlpha,
+                                valueRange = 0.20f..1.0f,
+                                onValueChange = {
+                                    if (!sliderUndoPushed) {
+                                        screen.recordUndoPoint()
+                                        sliderUndoPushed = true
+                                    }
+                                    screen.elements[selected] = style.copy(bgImageAlpha = it)
+                                },
+                                onValueChangeFinished = {
+                                    sliderUndoPushed = false
+                                    screen.elements[selected]?.let { screen.save(selected, it, recordUndo = false) }
+                                },
+                                modifier = Modifier.weight(1f).padding(horizontal = 6.dp)
+                                    .semantics { contentDescription = "Background image opacity" },
+                            )
+                            Text("${(style.bgImageAlpha * 100).roundToInt()}%", Modifier.width(42.dp), style = MaterialTheme.typography.labelMedium)
                         }
                     }
                 }
