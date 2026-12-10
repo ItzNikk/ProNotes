@@ -184,13 +184,18 @@ class MainActivity : ComponentActivity() {
                         com.pronotes.app.ui.WorkspaceBackdropWallpaper(
                             modifier = androidx.compose.ui.Modifier
                                 .fillMaxSize()
-                                .then(
-                                    if (backdropFlowBlur > 0.5.dp && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-                                        Modifier.blur(backdropFlowBlur)
+                                .graphicsLayer {
+                                    val blurPx = backdropFlowBlur.toPx()
+                                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S && blurPx > 0.5f) {
+                                        renderEffect = androidx.compose.ui.graphics.BlurEffect(
+                                            blurPx,
+                                            blurPx,
+                                            androidx.compose.ui.graphics.TileMode.Clamp,
+                                        )
                                     } else {
-                                        Modifier
-                                    },
-                                ),
+                                        renderEffect = null
+                                    }
+                                },
                             paused = inDocumentView,
                         )
                         com.pronotes.app.ui.UpdateDialogHost()

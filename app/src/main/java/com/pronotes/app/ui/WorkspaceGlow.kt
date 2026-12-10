@@ -275,7 +275,7 @@ fun GlowingWorkspace(
 ) {
     BoxWithConstraints(modifier.fillMaxSize()) {
         WorkspaceGlow(intensity = intensity, paused = paused)
-        WorkspaceBackdropWallpaper(Modifier.fillMaxSize())
+        WorkspaceBackdropWallpaper(Modifier.fillMaxSize(), paused = paused)
         content()
     }
 }

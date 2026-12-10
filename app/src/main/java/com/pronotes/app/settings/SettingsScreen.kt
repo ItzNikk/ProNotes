@@ -273,6 +273,7 @@ private val SettingsSearchIndex = listOf(
     SettingSearchEntry("Theme & color schemes", "Light, dark, Minimal Dark, accent themes", Category.LOOK, "dark mode minimal monochrome red black palette"),
     SettingSearchEntry("Custom app icon & dark icon", "Switch launcher icon and dark mode adaptive icon", Category.LOOK, "launcher icon dark mode custom"),
     SettingSearchEntry("Screen background wallpaper", "Set a custom background photo for Documents and Settings", Category.LOOK, "wallpaper photo background image documents"),
+    SettingSearchEntry("Progress tracker", "Optional in-app study and reading progress tracker on Documents home", Category.LOOK, "tracker goals milestones progress home optional"),
     SettingSearchEntry("Workbench (Experimental)", "Long-press pickaxe in top bar to customize UI elements", Category.LOOK, "procraft pickaxe layout"),
     SettingSearchEntry("Studio Prism UI (Experimental)", "Modern, colorful, connected redesign with mixed fonts and calm motion", Category.LOOK, "studio prism new ui redesign modern google colorful fonts experimental"),
     SettingSearchEntry("Material 3 Expressive", "Playful spring physics, extra-rounded pill containers, expressive typography", Category.LOOK, "material3 expressive experimental rounded spring"),
@@ -1949,6 +1950,12 @@ private fun Detail(
                             }
                         }
                         Info("Store your documents and PDF books on warm timber, mahogany, birch, or midnight shelves organized by category.")
+                        HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                        Toggle(
+                            "Progress tracker on home",
+                            "Show the optional goal & reading progress tracker on Documents (off by default)",
+                            s.showProgressTracker,
+                        ) { v -> up { it.copy(showProgressTracker = v) } }
                     }
                     Section("Typography") {
                         FlowRow(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

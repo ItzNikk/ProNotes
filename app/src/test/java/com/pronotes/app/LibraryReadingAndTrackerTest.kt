@@ -1,9 +1,12 @@
 package com.pronotes.app
 
+import com.pronotes.app.data.AppSettings
 import com.pronotes.app.data.NotebookMeta
 import com.pronotes.app.data.ProgressTrackerEngine
 import com.pronotes.app.data.TrackerCategory
+import com.pronotes.app.library.CustomShelfCategory
 import com.pronotes.app.library.ShelfCategorizer
+import com.pronotes.app.library.ShelfCategoryCodec
 import com.pronotes.app.ui.EasterEggCatalog
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -114,7 +117,46 @@ class LibraryReadingAndTrackerTest {
     }
 
     @Test
-    fun progressTrackerEngineUpdatesClampsAndPersistsCleanly() {
+    fun customShelfCategoriesPersistAndAppearEvenWhenEmpty() {
+        var json = ShelfCategoryCodec.addCategory("", "  Philosophy  ", 0xFF8B5CF6L)
+        json = ShelfCategoryCodec.addCategory(json, "Architecture", 0xFF10B981L)
+        // Case-insensitive update replaces accent instead of duplicating
+        json = ShelfCategoryCodec.addCategory(json, "philosophy", 0xFFEF4444L)
+
+        val decoded = ShelfCategoryCodec.decode(json)
+        assertEquals(2, decoded.size)
+        assertEquals("philosophy", decoded[0].name)
+        assertEquals(0xFFEF4444L, decoded[0].accentArgb)
+        assertEquals("Architecture", decoded[1].name)
+
+        val libGroups = ShelfCategorizer.groupLibraryForShelves(
+            notes = listOf(sampleNote(id = "n1", title = "Sketchbook")),
+            customCategories = decoded,
+        )
+        val archShelf = libGroups.firstOrNull { it.categoryName == "Architecture" }
+        assertNotNull(archShelf)
+        assertTrue(archShelf!!.isCustom)
+        assertTrue(archShelf.books.isEmpty())
+        assertEquals("EMPTY SHELF", archShelf.subtitle)
+
+        val readerGroups = ShelfCategorizer.groupPdfsForReadingShelves(
+            pdfBooks = emptyList(),
+            customCategories = listOf(CustomShelfCategory("Sci-Fi Classics", 0xFF3B82F6L)),
+        ) { 0 }
+        assertEquals(1, readerGroups.size)
+        assertEquals("Sci-Fi Classics", readerGroups.first().categoryName)
+        assertTrue(readerGroups.first().isCustom)
+
+        val afterRemove = ShelfCategoryCodec.decode(ShelfCategoryCodec.removeCategory(json, "Architecture"))
+        assertEquals(1, afterRemove.size)
+    }
+
+    @Test
+    fun progressTrackerIsOptionalOffByDefaultAndSupportsToggleAndNotes() {
+        val defaults = AppSettings()
+        assertFalse(defaults.showProgressTracker)
+        assertEquals("", defaults.customShelfCategoriesJson)
+
         val initial = ProgressTrackerEngine.starterGoals(nowMs = 100L)
         assertEquals(2, initial.size)
 
@@ -125,13 +167,20 @@ class LibraryReadingAndTrackerTest {
             target = 20,
             unit = "topics",
             current = 5,
+            note = "Finish spectroscopy review",
             nowMs = 200L,
         )
         assertEquals(3, added.size)
         val created = added.first()
         assertEquals("Organic Chemistry", created.title)
+        assertEquals("Finish spectroscopy review", created.note)
         assertEquals(25, created.percent)
         assertFalse(created.isCompleted)
+
+        val toggledDone = ProgressTrackerEngine.toggleComplete(added, created.id, nowMs = 250L)
+        assertTrue(toggledDone.first { it.id == created.id }.isCompleted)
+        val toggledBack = ProgressTrackerEngine.toggleComplete(toggledDone, created.id, nowMs = 260L)
+        assertEquals(0, toggledBack.first { it.id == created.id }.current)
 
         val stepped = ProgressTrackerEngine.stepProgress(added, created.id, +20, nowMs = 300L)
         val completedGoal = stepped.first { it.id == created.id }

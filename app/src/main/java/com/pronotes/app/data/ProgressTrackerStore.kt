@@ -30,6 +30,7 @@ data class TrackerGoal(
     val accentArgb: Long = category.defaultAccentArgb,
     val updatedAt: Long = System.currentTimeMillis(),
     val linkedPdfId: String? = null,
+    val note: String = "",
 ) {
     val safeTarget: Int get() = target.coerceAtLeast(1)
     val safeCurrent: Int get() = current.coerceIn(0, safeTarget)
@@ -86,6 +87,7 @@ object ProgressTrackerEngine {
         current: Int = 0,
         accentArgb: Long = category.defaultAccentArgb,
         linkedPdfId: String? = null,
+        note: String = "",
         nowMs: Long = System.currentTimeMillis(),
     ): List<TrackerGoal> {
         val cleanTitle = title.trim().ifBlank { "New Goal" }.take(60)
@@ -101,6 +103,7 @@ object ProgressTrackerEngine {
             accentArgb = accentArgb,
             updatedAt = nowMs,
             linkedPdfId = linkedPdfId?.takeIf { it.isNotBlank() },
+            note = note.trim().take(120),
         )
         return listOf(goal) + goals
     }
@@ -131,6 +134,18 @@ object ProgressTrackerEngine {
         )
     }
 
+    fun toggleComplete(
+        goals: List<TrackerGoal>,
+        id: String,
+        nowMs: Long = System.currentTimeMillis(),
+    ): List<TrackerGoal> = goals.map { g ->
+        if (g.id != id) g
+        else g.copy(
+            current = if (g.isCompleted) 0 else g.safeTarget,
+            updatedAt = nowMs,
+        )
+    }
+
     fun updateGoal(
         goals: List<TrackerGoal>,
         id: String,
@@ -140,6 +155,7 @@ object ProgressTrackerEngine {
         target: Int,
         unit: String,
         accentArgb: Long,
+        note: String = "",
         nowMs: Long = System.currentTimeMillis(),
     ): List<TrackerGoal> {
         val cleanTarget = target.coerceIn(1, 100_000)
@@ -152,6 +168,7 @@ object ProgressTrackerEngine {
                 target = cleanTarget,
                 unit = unit.trim().ifBlank { g.unit }.take(20),
                 accentArgb = accentArgb,
+                note = note.trim().take(120),
                 updatedAt = nowMs,
             )
         }
@@ -167,7 +184,7 @@ object ProgressTrackerEngine {
 }
 
 /**
- * Persistent SharedPreferences store for in-app Progress Tracker goals.
+ * Persistent SharedPreferences store for optional in-app Progress Tracker goals.
  */
 class ProgressTrackerStore private constructor(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("progress_trackers", Context.MODE_PRIVATE)
@@ -175,16 +192,8 @@ class ProgressTrackerStore private constructor(context: Context) {
     val goals: StateFlow<List<TrackerGoal>> = _goals
 
     private fun loadInitial(): List<TrackerGoal> {
-        val initialized = prefs.getBoolean("initialized_v1", false)
         val raw = prefs.getString("goals_json", "").orEmpty()
-        if (!initialized && raw.isBlank()) {
-            val seed = ProgressTrackerEngine.starterGoals()
-            prefs.edit()
-                .putBoolean("initialized_v1", true)
-                .putString("goals_json", ProgressTrackerEngine.encode(seed))
-                .apply()
-            return seed
-        }
+        if (raw.isBlank()) return emptyList()
         return ProgressTrackerEngine.decode(raw)
     }
 
@@ -204,6 +213,7 @@ class ProgressTrackerStore private constructor(context: Context) {
         current: Int = 0,
         accentArgb: Long = category.defaultAccentArgb,
         linkedPdfId: String? = null,
+        note: String = "",
     ) {
         persist(
             ProgressTrackerEngine.addGoal(
@@ -215,6 +225,7 @@ class ProgressTrackerStore private constructor(context: Context) {
                 current = current,
                 accentArgb = accentArgb,
                 linkedPdfId = linkedPdfId,
+                note = note,
             ),
         )
     }
@@ -235,6 +246,14 @@ class ProgressTrackerStore private constructor(context: Context) {
         return before != null && !before.isCompleted && after?.isCompleted == true
     }
 
+    fun toggleComplete(id: String): Boolean {
+        val before = _goals.value.firstOrNull { it.id == id }
+        val next = ProgressTrackerEngine.toggleComplete(_goals.value, id)
+        persist(next)
+        val after = next.firstOrNull { it.id == id }
+        return before != null && !before.isCompleted && after?.isCompleted == true
+    }
+
     fun updateGoal(
         id: String,
         title: String,
@@ -243,6 +262,7 @@ class ProgressTrackerStore private constructor(context: Context) {
         target: Int,
         unit: String,
         accentArgb: Long,
+        note: String = "",
     ) {
         persist(
             ProgressTrackerEngine.updateGoal(
@@ -254,6 +274,7 @@ class ProgressTrackerStore private constructor(context: Context) {
                 target = target,
                 unit = unit,
                 accentArgb = accentArgb,
+                note = note,
             ),
         )
     }

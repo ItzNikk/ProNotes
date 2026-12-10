@@ -570,6 +570,10 @@ data class AppSettings(
     val libraryShelfTheme: LibraryShelfTheme = LibraryShelfTheme.GALLERY_GRID,
     /** Dedicated Reading Mode shelf theme (defaults to Warm Oak Bookshelf). */
     val readerShelfTheme: LibraryShelfTheme = LibraryShelfTheme.WARM_OAK_SHELF,
+    /** Optional in-app Progress Tracker on Documents home screen (OFF by default so workspace stays clean). */
+    val showProgressTracker: Boolean = false,
+    /** User-created custom bookshelf categories (JSON list of name + accentArgb). */
+    val customShelfCategoriesJson: String = "",
 ) {
     fun animationsRemoved(): Boolean =
         removeAnimations || performanceMode == PerformanceMode.BATTERY_SAVER || motionStyle == MotionStyle.REDUCED
@@ -918,6 +922,8 @@ class SettingsStore private constructor(context: Context, file: String = "settin
             libraryListView = b("libraryListView", d.libraryListView),
             libraryShelfTheme = enumOf("libraryShelfTheme", d.libraryShelfTheme),
             readerShelfTheme = enumOf("readerShelfTheme", d.readerShelfTheme),
+            showProgressTracker = b("showProgressTracker", d.showProgressTracker),
+            customShelfCategoriesJson = prefs.getString("customShelfCategoriesJson", "") ?: "",
         )
     }
 
@@ -1110,6 +1116,8 @@ class SettingsStore private constructor(context: Context, file: String = "settin
         putB("libraryListView", prev.libraryListView, s.libraryListView)
         putS("libraryShelfTheme", prev.libraryShelfTheme.name, s.libraryShelfTheme.name)
         putS("readerShelfTheme", prev.readerShelfTheme.name, s.readerShelfTheme.name)
+        putB("showProgressTracker", prev.showProgressTracker, s.showProgressTracker)
+        putS("customShelfCategoriesJson", prev.customShelfCategoriesJson, s.customShelfCategoriesJson)
 
         if (dirty) ed.apply()
     }

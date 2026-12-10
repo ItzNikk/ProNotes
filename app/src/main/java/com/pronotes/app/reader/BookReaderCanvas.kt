@@ -521,19 +521,27 @@ internal fun BookCurlStage(
     nextLeftBookmarked: Boolean = false,
     nextRightBookmarked: Boolean = false,
     turnDir: Int,
-    curlProgress: Float,
-    curlTouchY: Float,
+    curlProgressProvider: () -> Float,
+    curlTouchYProvider: () -> Float,
     colorFilter: ColorFilter?,
     shimmer: Float,
     modifier: Modifier = Modifier,
 ) {
-    val activeCurl = turnDir != 0 && curlProgress > 0.005f
     val meshVertices = remember { FloatArray((46 + 1) * (52 + 1) * 2) }
     val meshPaint = remember {
         android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
     }
-    Box(modifier) {
-        if (activeCurl) {
+    val roundedStageShape = remember { RoundedCornerShape(16.dp) }
+    val showUnderlying = turnDir != 0 && flipStyle != BookFlipStyle.INSTANT
+
+    Box(
+        modifier = modifier.graphicsLayer {
+            clip = true
+            shape = roundedStageShape
+        },
+    ) {
+        // Underlying destination sheet stays mounted throughout the entire turn (zero mount/unmount flash).
+        if (showUnderlying) {
             BookSheetFrame(
                 theme = theme,
                 spread = spread,
@@ -547,263 +555,332 @@ internal fun BookCurlStage(
                 shimmer = shimmer,
                 leftBookmarked = nextLeftBookmarked,
                 rightBookmarked = nextRightBookmarked,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val p = curlProgressProvider().coerceIn(0f, 1f)
+                        if (flipStyle == BookFlipStyle.CRISP_SLIDE) {
+                            // Subtle parallax glide-in for crisp slide transitions
+                            val dir = if (turnDir > 0) 1f else -1f
+                            translationX = dir * size.width * 0.14f * (1f - p)
+                            val sc = 0.975f + 0.025f * p
+                            scaleX = sc
+                            scaleY = sc
+                        } else if (flipStyle == BookFlipStyle.SPINE_FLIP) {
+                            val sc = 0.985f + 0.015f * p
+                            scaleX = sc
+                            scaleY = sc
+                        } else {
+                            translationX = 0f
+                            scaleX = 1f
+                            scaleY = 1f
+                        }
+                    },
+            )
+        }
+
+        // Front sheet uses ONE persistent graphicsLayer node that NEVER tears down or swaps modifier identity.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val p = if (turnDir == 0 || flipStyle == BookFlipStyle.INSTANT) 0f else curlProgressProvider().coerceIn(0f, 1f)
+                    if (turnDir == 0 || p <= 0.001f || flipStyle == BookFlipStyle.INSTANT) {
+                        alpha = 1f
+                        translationX = 0f
+                        rotationY = 0f
+                        clip = false
+                        shape = roundedStageShape
+                    } else {
+                        when (flipStyle) {
+                            BookFlipStyle.REALISTIC_CURL -> {
+                                translationX = 0f
+                                rotationY = 0f
+                                if (p >= 0.992f) {
+                                    // Pixel-exact handoff: completely hide peeled front leaf right before atomic commit
+                                    alpha = 0f
+                                    clip = false
+                                } else {
+                                    alpha = 1f
+                                    clip = true
+                                    val touchY = curlTouchYProvider()
+                                    shape = CurvedPageClipShape(
+                                        spread = spread,
+                                        turnDir = turnDir,
+                                        progress = p,
+                                        touchY = touchY,
+                                    )
+                                }
+                            }
+                            BookFlipStyle.SPINE_FLIP -> {
+                                clip = false
+                                translationX = 0f
+                                cameraDistance = 28f * density
+                                transformOrigin = TransformOrigin(if (turnDir > 0) 0f else 1f, 0.5f)
+                                rotationY = if (turnDir > 0) -102f * p else 102f * p
+                                alpha = (1f - ((p - 0.52f) / 0.38f).coerceIn(0f, 1f))
+                            }
+                            BookFlipStyle.CRISP_SLIDE -> {
+                                clip = false
+                                rotationY = 0f
+                                translationX = (if (turnDir > 0) -1f else 1f) * size.width * p
+                                alpha = if (p >= 0.995f) 0f else 1f
+                            }
+                            BookFlipStyle.INSTANT -> {
+                                alpha = 1f
+                                translationX = 0f
+                                rotationY = 0f
+                                clip = false
+                            }
+                        }
+                    }
+                },
+        ) {
+            BookSheetFrame(
+                theme = theme,
+                spread = spread,
+                leftBmp = curLeftBmp,
+                rightBmp = curRightBmp,
+                leftPageNum = curPageNum,
+                rightPageNum = if (spread && curPageNum < totalPages) curPageNum + 1 else null,
+                totalPages = totalPages,
+                title = title,
+                colorFilter = colorFilter,
+                shimmer = shimmer,
+                leftBookmarked = curLeftBookmarked,
+                rightBookmarked = curRightBookmarked,
                 modifier = Modifier.fillMaxSize(),
             )
         }
 
-        Box(
-            Modifier
-                .fillMaxSize()
-                .graphicsLayer { clip = true; shape = RoundedCornerShape(16.dp) },
-        ) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .let { base ->
-                        when {
-                            !activeCurl -> base
-                            flipStyle == BookFlipStyle.REALISTIC_CURL -> base.drawCurvedPageClip(
-                                spread = spread,
-                                turnDir = turnDir,
-                                progress = curlProgress,
-                                touchY = curlTouchY,
-                            )
-                            flipStyle == BookFlipStyle.SPINE_FLIP -> base.graphicsLayer {
-                                val p = curlProgress.coerceIn(0f, 1f)
-                                cameraDistance = 28f * density
-                                transformOrigin = TransformOrigin(if (turnDir > 0) 0f else 1f, 0.5f)
-                                rotationY = if (turnDir > 0) -105f * p else 105f * p
-                                alpha = (1f - (p - 0.55f).coerceAtLeast(0f) * 2.2f).coerceIn(0f, 1f)
-                            }
-                            flipStyle == BookFlipStyle.CRISP_SLIDE -> base.graphicsLayer {
-                                val p = curlProgress.coerceIn(0f, 1f)
-                                translationX = (if (turnDir > 0) -1f else 1f) * size.width * p
-                            }
-                            else -> base
-                        }
-                    },
-            ) {
-                BookSheetFrame(
-                    theme = theme,
-                    spread = spread,
-                    leftBmp = curLeftBmp,
-                    rightBmp = curRightBmp,
-                    leftPageNum = curPageNum,
-                    rightPageNum = if (spread && curPageNum < totalPages) curPageNum + 1 else null,
-                    totalPages = totalPages,
-                    title = title,
-                    colorFilter = colorFilter,
-                    shimmer = shimmer,
-                    leftBookmarked = curLeftBookmarked,
-                    rightBookmarked = curRightBookmarked,
-                    modifier = Modifier.fillMaxSize(),
-                )
+        // Subtle moving edge shadow during CRISP_SLIDE so the sliding leaf feels tactile
+        if (showUnderlying && flipStyle == BookFlipStyle.CRISP_SLIDE) {
+            Canvas(Modifier.fillMaxSize()) {
+                val p = curlProgressProvider().coerceIn(0f, 1f)
+                if (p <= 0.002f || p >= 0.995f) return@Canvas
+                val w = size.width
+                val h = size.height
+                val edgeX = if (turnDir > 0) w * (1f - p) else w * p
+                val shadowW = 28.dp.toPx()
+                val fade = (kotlin.math.sin(p * kotlin.math.PI.toFloat())).coerceIn(0f, 1f)
+                if (turnDir > 0) {
+                    drawRect(
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(Color.Black.copy(alpha = 0.24f * fade), Color.Transparent),
+                            startX = edgeX,
+                            endX = edgeX + shadowW,
+                        ),
+                        topLeft = Offset(edgeX, 0f),
+                        size = Size(shadowW, h),
+                    )
+                } else {
+                    drawRect(
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.24f * fade)),
+                            startX = edgeX - shadowW,
+                            endX = edgeX,
+                        ),
+                        topLeft = Offset(edgeX - shadowW, 0f),
+                        size = Size(shadowW, h),
+                    )
+                }
+            }
+        }
+
+        if (showUnderlying && flipStyle == BookFlipStyle.REALISTIC_CURL) {
+            // On 2-page spreads, the underside of the turning leaf displays the real next facing page.
+            // On single-page sheets, the underside displays warm paper with subtle mirrored bleed-through.
+            val backBmp = when {
+                spread && turnDir > 0 -> nextLeftBmp
+                spread && turnDir < 0 -> nextRightBmp
+                else -> curLeftBmp
+            }
+            val mirrorBackUv = spread
+            val backAlpha = when {
+                spread && backBmp != null -> 248
+                theme.isDark -> 34
+                else -> 46
             }
 
-            if (activeCurl && flipStyle == BookFlipStyle.REALISTIC_CURL) {
-                // On 2-page spreads, the underside of the turning leaf displays the real next facing page!
-                // On single-page sheets, the underside displays warm paper with subtle mirrored bleed-through.
-                val backBmp = when {
-                    spread && turnDir > 0 -> nextLeftBmp
-                    spread && turnDir < 0 -> nextRightBmp
-                    else -> curLeftBmp
-                }
-                // Flipping an opaque page around a vertical spine reverses UVs so text reads left-to-right upright.
-                val mirrorBackUv = spread
-                val backAlpha = when {
-                    spread && backBmp != null -> 248
-                    theme.isDark -> 34
-                    else -> 46
-                }
+            Canvas(Modifier.fillMaxSize()) {
+                val p = curlProgressProvider().coerceIn(0f, 1f)
+                if (p <= 0.002f || p >= 0.992f) return@Canvas
+                val touchY = curlTouchYProvider()
+                val w = size.width
+                val h = size.height
+                if (w < 4f || h < 4f) return@Canvas
+                val curl = computeCylindricalCurl(w, h, spread, turnDir, p, touchY)
+                val nx = curl.normal.x
+                val ny = curl.normal.y
+                val arcSin = curl.arcSin
+                val r = curl.radius
+                // Smooth fade envelope: reaches 0 cleanly at p = 0 and p = 1 so shadows/rims never flash or snap.
+                val edgeFade = (arcSin * 2.2f).coerceIn(0f, 1f)
 
-                Canvas(Modifier.fillMaxSize()) {
-                    val w = size.width
-                    val h = size.height
-                    if (w < 4f || h < 4f) return@Canvas
-                    val curl = computeCylindricalCurl(w, h, spread, turnDir, curlProgress, curlTouchY)
-                    val nx = curl.normal.x
-                    val ny = curl.normal.y
-                    val arcSin = curl.arcSin
-                    val r = curl.radius
-                    // Smooth fade envelope: reaches 0 cleanly at p = 0 and p = 1 so shadows/rims never flash or snap.
-                    val edgeFade = (arcSin * 2.2f).coerceIn(0f, 1f)
-
-                    // 1) Cast shadow onto the REVEALED next page underneath the lifted cylinder crest
-                    if (curl.hasValidCrest && edgeFade > 0.01f && curl.revealedPoly.size >= 3) {
-                        val revealedPath = polygonToPath(curl.revealedPoly)
-                        val shadowReach = (r * 3.1f + 26f).coerceAtMost(w * 0.36f)
-                        val s0 = curl.crestMid
-                        val s1 = Offset(s0.x + nx * shadowReach, s0.y + ny * shadowReach)
-                        clipPath(revealedPath) {
-                            drawRect(
-                                brush = Brush.linearGradient(
-                                    colorStops = arrayOf(
-                                        0.00f to Color.Black.copy(alpha = 0.44f * edgeFade),
-                                        0.28f to Color.Black.copy(alpha = 0.20f * edgeFade),
-                                        0.68f to Color.Black.copy(alpha = 0.05f * edgeFade),
-                                        1.00f to Color.Transparent,
-                                    ),
-                                    start = s0,
-                                    end = s1,
+                // 1) Cast shadow onto the REVEALED next page underneath the lifted cylinder crest
+                if (curl.hasValidCrest && edgeFade > 0.01f && curl.revealedPoly.size >= 3) {
+                    val revealedPath = polygonToPath(curl.revealedPoly)
+                    val shadowReach = (r * 3.1f + 26f).coerceAtMost(w * 0.36f)
+                    val s0 = curl.crestMid
+                    val s1 = Offset(s0.x + nx * shadowReach, s0.y + ny * shadowReach)
+                    clipPath(revealedPath) {
+                        drawRect(
+                            brush = Brush.linearGradient(
+                                colorStops = arrayOf(
+                                    0.00f to Color.Black.copy(alpha = 0.44f * edgeFade),
+                                    0.28f to Color.Black.copy(alpha = 0.20f * edgeFade),
+                                    0.68f to Color.Black.copy(alpha = 0.05f * edgeFade),
+                                    1.00f to Color.Transparent,
                                 ),
-                            )
-                        }
+                                start = s0,
+                                end = s1,
+                            ),
+                        )
                     }
+                }
 
-                    // 2) Subtle curved roll-off shading on the front cylinder lip (`lineOffset .. lineOffset + R`)
-                    if (curl.hasValidCrest && edgeFade > 0.01f && curl.keptFrontPoly.size >= 3) {
+                // 2) Subtle curved roll-off shading on the front cylinder lip (`lineOffset .. lineOffset + R`)
+                if (curl.hasValidCrest && edgeFade > 0.01f && curl.keptFrontPoly.size >= 3) {
+                    val keptPath = polygonToPath(curl.keptFrontPoly)
+                    val lipStart = Offset(curl.crestMid.x - nx * r, curl.crestMid.y - ny * r)
+                    val lipEnd = curl.crestMid
+                    clipPath(keptPath) {
+                        drawRect(
+                            brush = Brush.linearGradient(
+                                colorStops = arrayOf(
+                                    0.00f to Color.Transparent,
+                                    0.55f to Color.Black.copy(alpha = 0.06f * edgeFade),
+                                    1.00f to Color.Black.copy(alpha = 0.20f * edgeFade),
+                                ),
+                                start = lipStart,
+                                end = lipEnd,
+                            ),
+                        )
+                    }
+                }
+
+                // 3) True 3D cylindrical rolled back-side paper sheet with drawBitmapMesh & specular tube lighting
+                if (curl.hasValidCrest && edgeFade > 0.01f && curl.backSilhouettePts.size >= 3) {
+                    val backPath = polygonToPath(curl.backSilhouettePts)
+
+                    if (curl.keptFrontPoly.size >= 3) {
                         val keptPath = polygonToPath(curl.keptFrontPoly)
-                        val lipStart = Offset(curl.crestMid.x - nx * r, curl.crestMid.y - ny * r)
-                        val lipEnd = curl.crestMid
+                        val backReach = ((curl.maxD - curl.halfPiR) + r * 1.4f).coerceAtLeast(r * 2f)
+                        val k0 = curl.crestMid
+                        val k1 = Offset(k0.x - nx * backReach, k0.y - ny * backReach)
                         clipPath(keptPath) {
                             drawRect(
                                 brush = Brush.linearGradient(
                                     colorStops = arrayOf(
-                                        0.00f to Color.Transparent,
-                                        0.55f to Color.Black.copy(alpha = 0.06f * edgeFade),
-                                        1.00f to Color.Black.copy(alpha = 0.20f * edgeFade),
+                                        0.00f to Color.Black.copy(alpha = 0.26f * edgeFade),
+                                        0.35f to Color.Black.copy(alpha = 0.13f * edgeFade),
+                                        0.75f to Color.Black.copy(alpha = 0.04f * edgeFade),
+                                        1.00f to Color.Transparent,
                                     ),
-                                    start = lipStart,
-                                    end = lipEnd,
+                                    start = k0,
+                                    end = k1,
                                 ),
                             )
                         }
                     }
 
-                    // 3) True 3D cylindrical rolled back-side paper sheet with drawBitmapMesh & specular tube lighting
-                    if (curl.hasValidCrest && edgeFade > 0.01f && curl.backSilhouettePts.size >= 3) {
-                        val backPath = polygonToPath(curl.backSilhouettePts)
+                    drawPath(
+                        path = backPath,
+                        color = Color.Black.copy(alpha = 0.16f * edgeFade),
+                        style = Stroke(width = 18f),
+                    )
+                    drawPath(
+                        path = backPath,
+                        color = Color.Black.copy(alpha = 0.06f * edgeFade),
+                        style = Stroke(width = 34f),
+                    )
 
-                        // Soft wide cast shadow under the overhanging rolled back leaf onto the underlying flat page
-                        if (curl.keptFrontPoly.size >= 3) {
-                            val keptPath = polygonToPath(curl.keptFrontPoly)
-                            val backReach = ((curl.maxD - curl.halfPiR) + r * 1.4f).coerceAtLeast(r * 2f)
-                            val k0 = curl.crestMid
-                            val k1 = Offset(k0.x - nx * backReach, k0.y - ny * backReach)
-                            clipPath(keptPath) {
-                                drawRect(
-                                    brush = Brush.linearGradient(
-                                        colorStops = arrayOf(
-                                            0.00f to Color.Black.copy(alpha = 0.26f * edgeFade),
-                                            0.35f to Color.Black.copy(alpha = 0.13f * edgeFade),
-                                            0.75f to Color.Black.copy(alpha = 0.04f * edgeFade),
-                                            1.00f to Color.Transparent,
-                                        ),
-                                        start = k0,
-                                        end = k1,
-                                    ),
+                    clipPath(backPath) {
+                        drawRect(theme.pageBg)
+
+                        if (backBmp != null && !backBmp.isRecycled) {
+                            drawIntoCanvas { canvas ->
+                                drawCylindricalBackBitmapMesh(
+                                    nativeCanvas = canvas.nativeCanvas,
+                                    bmp = backBmp,
+                                    curl = curl,
+                                    mirrorHorizontal = mirrorBackUv,
+                                    alpha = backAlpha,
+                                    colorFilter = colorFilter,
+                                    verts = meshVertices,
+                                    paint = meshPaint,
                                 )
                             }
                         }
 
-                        // Soft feathered drop-shadow rim framing the curved 3D outer leaf edge
-                        drawPath(
-                            path = backPath,
-                            color = Color.Black.copy(alpha = 0.16f * edgeFade),
-                            style = Stroke(width = 18f),
-                        )
-                        drawPath(
-                            path = backPath,
-                            color = Color.Black.copy(alpha = 0.06f * edgeFade),
-                            style = Stroke(width = 34f),
-                        )
-
-                        clipPath(backPath) {
-                            // Base backside paper colour
-                            drawRect(theme.pageBg)
-
-                            // Warped 3D cylindrical bitmap mesh of back-side page content
-                            if (backBmp != null && !backBmp.isRecycled) {
-                                drawIntoCanvas { canvas ->
-                                    drawCylindricalBackBitmapMesh(
-                                        nativeCanvas = canvas.nativeCanvas,
-                                        bmp = backBmp,
-                                        curl = curl,
-                                        mirrorHorizontal = mirrorBackUv,
-                                        alpha = backAlpha,
-                                        colorFilter = colorFilter,
-                                        verts = meshVertices,
-                                        paint = meshPaint,
-                                    )
-                                }
-                            }
-
-                            // Deep 3D cylindrical roll lighting: crisp dark curl edge, bright paper-sheen crest, and rich valley shadow
-                            val tubeStart = curl.crestMid
-                            val tubeSpan = (r * 1.85f).coerceAtLeast(30f)
-                            val tubeEnd = Offset(tubeStart.x - nx * tubeSpan, tubeStart.y - ny * tubeSpan)
-                            val hiAlpha = if (theme.isDark) 0.28f else 0.82f
-                            drawRect(
-                                brush = Brush.linearGradient(
-                                    colorStops = arrayOf(
-                                        0.00f to Color.Black.copy(alpha = 0.36f * edgeFade),
-                                        0.14f to Color.Black.copy(alpha = 0.13f * edgeFade),
-                                        0.34f to Color.White.copy(alpha = hiAlpha * edgeFade),
-                                        0.52f to Color.White.copy(alpha = hiAlpha * 0.45f * edgeFade),
-                                        0.72f to Color.Black.copy(alpha = 0.25f * edgeFade),
-                                        0.90f to Color.Black.copy(alpha = 0.08f * edgeFade),
-                                        1.00f to Color.Transparent,
-                                    ),
-                                    start = tubeStart,
-                                    end = tubeEnd,
+                        val tubeStart = curl.crestMid
+                        val tubeSpan = (r * 1.85f).coerceAtLeast(30f)
+                        val tubeEnd = Offset(tubeStart.x - nx * tubeSpan, tubeStart.y - ny * tubeSpan)
+                        val hiAlpha = if (theme.isDark) 0.28f else 0.82f
+                        drawRect(
+                            brush = Brush.linearGradient(
+                                colorStops = arrayOf(
+                                    0.00f to Color.Black.copy(alpha = 0.36f * edgeFade),
+                                    0.14f to Color.Black.copy(alpha = 0.13f * edgeFade),
+                                    0.34f to Color.White.copy(alpha = hiAlpha * edgeFade),
+                                    0.52f to Color.White.copy(alpha = hiAlpha * 0.45f * edgeFade),
+                                    0.72f to Color.Black.copy(alpha = 0.25f * edgeFade),
+                                    0.90f to Color.Black.copy(alpha = 0.08f * edgeFade),
+                                    1.00f to Color.Transparent,
                                 ),
-                            )
-                        }
-
-                        // Crisp subtle paper rim along the curved 3D silhouette & soft highlight along crest
-                        drawPath(
-                            path = backPath,
-                            color = theme.mutedText.copy(alpha = 0.24f * edgeFade),
-                            style = Stroke(width = 1.4f),
-                        )
-                        drawLine(
-                            color = Color.White.copy(alpha = (if (theme.isDark) 0.14f else 0.40f) * edgeFade),
-                            start = curl.crestStart,
-                            end = curl.crestEnd,
-                            strokeWidth = 1.8f,
+                                start = tubeStart,
+                                end = tubeEnd,
+                            ),
                         )
                     }
+
+                    drawPath(
+                        path = backPath,
+                        color = theme.mutedText.copy(alpha = 0.24f * edgeFade),
+                        style = Stroke(width = 1.4f),
+                    )
+                    drawLine(
+                        color = Color.White.copy(alpha = (if (theme.isDark) 0.14f else 0.40f) * edgeFade),
+                        start = curl.crestStart,
+                        end = curl.crestEnd,
+                        strokeWidth = 1.8f,
+                    )
                 }
             }
         }
     }
 }
 
-private fun Modifier.drawCurvedPageClip(
-    spread: Boolean,
-    turnDir: Int,
-    progress: Float,
-    touchY: Float,
-): Modifier = this.then(
-    Modifier.graphicsLayer {
-        clip = true
-        shape = object : Shape {
-            override fun createOutline(
-                size: Size,
-                layoutDirection: LayoutDirection,
-                density: Density,
-            ): Outline {
-                val w = size.width
-                val h = size.height
-                val curl = computeCylindricalCurl(w, h, spread, turnDir, progress, touchY)
-                val keptPath = polygonToPath(curl.keptFrontPoly)
-                if (!spread) return Outline.Generic(keptPath)
-                val stationaryPts = if (turnDir > 0) {
-                    listOf(Offset(0f, 0f), Offset(w * 0.5f, 0f), Offset(w * 0.5f, h), Offset(0f, h))
-                } else {
-                    listOf(Offset(w * 0.5f, 0f), Offset(w, 0f), Offset(w, h), Offset(w * 0.5f, h))
-                }
-                val stationaryPath = polygonToPath(stationaryPts)
-                val combined = if (curl.keptFrontPoly.size >= 3) {
-                    Path.combine(PathOperation.Union, stationaryPath, keptPath)
-                } else {
-                    stationaryPath
-                }
-                return Outline.Generic(combined)
-            }
+private class CurvedPageClipShape(
+    private val spread: Boolean,
+    private val turnDir: Int,
+    private val progress: Float,
+    private val touchY: Float,
+) : Shape {
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ): Outline {
+        val w = size.width
+        val h = size.height
+        val curl = computeCylindricalCurl(w, h, spread, turnDir, progress, touchY)
+        val keptPath = polygonToPath(curl.keptFrontPoly)
+        if (!spread) return Outline.Generic(keptPath)
+        val stationaryPts = if (turnDir > 0) {
+            listOf(Offset(0f, 0f), Offset(w * 0.5f, 0f), Offset(w * 0.5f, h), Offset(0f, h))
+        } else {
+            listOf(Offset(w * 0.5f, 0f), Offset(w, 0f), Offset(w, h), Offset(w * 0.5f, h))
         }
-    },
-)
+        val stationaryPath = polygonToPath(stationaryPts)
+        val combined = if (curl.keptFrontPoly.size >= 3) {
+            Path.combine(PathOperation.Union, stationaryPath, keptPath)
+        } else {
+            stationaryPath
+        }
+        return Outline.Generic(combined)
+    }
+}
 
 @Composable
 internal fun BookSheetFrame(
@@ -891,15 +968,18 @@ private fun BookPageSurface(
     shimmer: Float,
     modifier: Modifier = Modifier,
 ) {
+    val imageBitmap = remember(bmp) {
+        bmp?.takeUnless { it.isRecycled }?.asImageBitmap()
+    }
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(8.dp))
             .background(theme.pageBg),
         contentAlignment = Alignment.Center,
     ) {
-        if (bmp != null && !bmp.isRecycled) {
+        if (imageBitmap != null) {
             Image(
-                bitmap = bmp.asImageBitmap(),
+                bitmap = imageBitmap,
                 contentDescription = "Book page $pageNum",
                 contentScale = ContentScale.Fit,
                 colorFilter = colorFilter,

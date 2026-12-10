@@ -177,6 +177,8 @@ internal fun StudioPrismHeroDesk(
     pdfBooks: List<NotebookMeta>,
     repo: Repository,
     wide: Boolean,
+    showProgressTracker: Boolean = false,
+    onHideProgressTracker: () -> Unit = {},
     onOpenRecent: (NotebookMeta) -> Unit,
     onNewNotebook: () -> Unit,
     onQuickNote: () -> Unit,
@@ -317,8 +319,13 @@ internal fun StudioPrismHeroDesk(
             )
         }
 
-        // Interactive In-App Progress Tracker Card
-        ProgressTrackerDashboardCard(pdfBooks = pdfBooks)
+        // Optional Interactive In-App Progress Tracker Card (OFF by default; toggle in Settings or hide directly)
+        if (showProgressTracker) {
+            ProgressTrackerDashboardCard(
+                pdfBooks = pdfBooks,
+                onHideTracker = onHideProgressTracker,
+            )
+        }
     }
 }
 

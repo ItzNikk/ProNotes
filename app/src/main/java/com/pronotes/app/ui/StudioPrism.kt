@@ -543,14 +543,13 @@ fun SpectralHorizonAuroraBackdrop(
     intensity: Float = 1f,
     paused: Boolean = false,
 ) {
-    if (paused) return
     val scheme = MaterialTheme.colorScheme
     val dark = scheme.background.luminance() < 0.5f
     val reduceMotion = LocalReduceMotion.current
     val maxPerf = LocalPerformanceMode.current == com.pronotes.app.data.PerformanceMode.MAXIMUM
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     val lifecycleState = lifecycleOwner.lifecycle.currentStateFlow.collectAsStateWithLifecycle()
-    val animate = !reduceMotion && !maxPerf && lifecycleState.value == androidx.lifecycle.Lifecycle.State.RESUMED
+    val animate = !paused && !reduceMotion && !maxPerf && lifecycleState.value == androidx.lifecycle.Lifecycle.State.RESUMED
 
     val transition = if (animate) {
         androidx.compose.animation.core.rememberInfiniteTransition(label = "auroraWave")
@@ -592,11 +591,10 @@ fun SpectralHorizonAuroraBackdrop(
 
             val bandH = (h * 0.24f).coerceIn(110f, 340f)
             val baseY = h - bandH * 0.22f
-            val clipTop = (h - bandH * 1.85f).coerceAtLeast(0f)
-            val gain = intensity.coerceIn(0.25f, 1.8f) * (if (dark) 0.42f else 0.22f)
-            val rad = (w * 0.36f).coerceAtLeast(bandH * 1.35f)
+            val gain = intensity.coerceIn(0.25f, 1.8f) * (if (dark) 0.34f else 0.16f)
+            val rad = (w * 0.34f).coerceIn(bandH * 0.9f, h * 0.42f)
 
-            // Pre-build radial glow brushes ONCE centered at Offset.Zero (moved on GPU via translate).
+            // Pre-build smooth 6-stop radial glow brushes so there is NEVER a hard horizontal cutoff seam.
             val glowColors = listOf(
                 Color(0xFF3B82F6) to 1.0f,
                 Color(0xFFA855F7) to 0.90f,
@@ -605,11 +603,14 @@ fun SpectralHorizonAuroraBackdrop(
                 Color(0xFF22C55E) to 0.88f,
             )
             val glowBrushes = glowColors.map { (col, weight) ->
+                val peak = (gain * weight * 0.62f).coerceIn(0f, 0.45f)
                 Brush.radialGradient(
-                    colors = listOf(
-                        col.copy(alpha = (gain * weight * 0.70f).coerceIn(0f, 0.85f)),
-                        col.copy(alpha = (gain * weight * 0.20f).coerceIn(0f, 0.42f)),
-                        Color.Transparent,
+                    colorStops = arrayOf(
+                        0.00f to col.copy(alpha = peak),
+                        0.25f to col.copy(alpha = peak * 0.62f),
+                        0.52f to col.copy(alpha = peak * 0.24f),
+                        0.78f to col.copy(alpha = peak * 0.06f),
+                        1.00f to Color.Transparent,
                     ),
                     center = Offset.Zero,
                     radius = rad,
@@ -617,15 +618,15 @@ fun SpectralHorizonAuroraBackdrop(
             }
 
             val ribbonColors = listOf(
-                Color(0xFF3B82F6).copy(alpha = (gain * 1.35f).coerceIn(0f, 0.92f)),
-                Color(0xFF8B5CF6).copy(alpha = (gain * 1.30f).coerceIn(0f, 0.90f)),
-                Color(0xFFEC4899).copy(alpha = (gain * 1.25f).coerceIn(0f, 0.88f)),
-                Color(0xFFFACC15).copy(alpha = (gain * 1.28f).coerceIn(0f, 0.90f)),
-                Color(0xFF10B981).copy(alpha = (gain * 1.25f).coerceIn(0f, 0.88f)),
-                Color(0xFF06B6D4).copy(alpha = (gain * 1.20f).coerceIn(0f, 0.85f)),
+                Color(0xFF3B82F6).copy(alpha = (gain * 1.10f).coerceIn(0f, 0.72f)),
+                Color(0xFF8B5CF6).copy(alpha = (gain * 1.05f).coerceIn(0f, 0.70f)),
+                Color(0xFFEC4899).copy(alpha = (gain * 1.00f).coerceIn(0f, 0.68f)),
+                Color(0xFFFACC15).copy(alpha = (gain * 1.02f).coerceIn(0f, 0.70f)),
+                Color(0xFF10B981).copy(alpha = (gain * 1.00f).coerceIn(0f, 0.68f)),
+                Color(0xFF06B6D4).copy(alpha = (gain * 0.96f).coerceIn(0f, 0.65f)),
             )
             val bloomBrush = Brush.horizontalGradient(
-                colors = ribbonColors.map { it.copy(alpha = it.alpha * 0.42f) },
+                colors = ribbonColors.map { it.copy(alpha = it.alpha * 0.36f) },
                 startX = 0f,
                 endX = w,
             )
@@ -639,7 +640,7 @@ fun SpectralHorizonAuroraBackdrop(
                 cap = androidx.compose.ui.graphics.StrokeCap.Round,
             )
             val crestStroke = androidx.compose.ui.graphics.drawscope.Stroke(
-                width = 2.4.dp.toPx(),
+                width = 2.2.dp.toPx(),
                 cap = androidx.compose.ui.graphics.StrokeCap.Round,
             )
             val wavePath = androidx.compose.ui.graphics.Path()
@@ -650,40 +651,38 @@ fun SpectralHorizonAuroraBackdrop(
             onDrawBehind {
                 val phase = phaseState?.value ?: 0.25f
                 val drift = driftState?.value ?: 0.5f
-                val cy = h - bandH * (0.14f + 0.14f * drift)
+                val cy = h - bandH * (0.12f + 0.12f * drift)
 
-                clipRect(top = clipTop) {
-                    xFracs[0] = 0.16f + 0.08f * kotlin.math.sin(phase)
-                    xFracs[1] = 0.36f + 0.06f * kotlin.math.cos(phase * 0.8f)
-                    xFracs[2] = 0.54f + 0.07f * kotlin.math.sin(phase + 1.3f)
-                    xFracs[3] = 0.70f + 0.06f * kotlin.math.cos(phase + 2.1f)
-                    xFracs[4] = 0.86f + 0.05f * kotlin.math.sin(phase + 3.0f)
-                    for (idx in glowBrushes.indices) {
-                        val cx = (w * xFracs[idx]).coerceIn(0f, w)
-                        withTransform({
-                            translate(left = cx, top = cy)
-                        }) {
-                            drawCircle(
-                                brush = glowBrushes[idx],
-                                radius = rad,
-                                center = Offset.Zero,
-                            )
-                        }
+                xFracs[0] = 0.16f + 0.08f * kotlin.math.sin(phase)
+                xFracs[1] = 0.36f + 0.06f * kotlin.math.cos(phase * 0.8f)
+                xFracs[2] = 0.54f + 0.07f * kotlin.math.sin(phase + 1.3f)
+                xFracs[3] = 0.70f + 0.06f * kotlin.math.cos(phase + 2.1f)
+                xFracs[4] = 0.86f + 0.05f * kotlin.math.sin(phase + 3.0f)
+                for (idx in glowBrushes.indices) {
+                    val cx = (w * xFracs[idx]).coerceIn(0f, w)
+                    withTransform({
+                        translate(left = cx, top = cy)
+                    }) {
+                        drawCircle(
+                            brush = glowBrushes[idx],
+                            radius = rad,
+                            center = Offset.Zero,
+                        )
                     }
-
-                    wavePath.rewind()
-                    for (i in 0..steps) {
-                        val frac = i.toFloat() / steps
-                        val x = frac * w
-                        val y = baseY -
-                            kotlin.math.sin(frac * 5.2f + phase) * amp -
-                            kotlin.math.cos(frac * 2.8f - phase * 0.7f) * (amp * 0.55f)
-                        if (i == 0) wavePath.moveTo(x, y) else wavePath.lineTo(x, y)
-                    }
-
-                    drawPath(path = wavePath, brush = bloomBrush, style = bloomStroke)
-                    drawPath(path = wavePath, brush = crestBrush, style = crestStroke)
                 }
+
+                wavePath.rewind()
+                for (i in 0..steps) {
+                    val frac = i.toFloat() / steps
+                    val x = frac * w
+                    val y = baseY -
+                        kotlin.math.sin(frac * 5.2f + phase) * amp -
+                        kotlin.math.cos(frac * 2.8f - phase * 0.7f) * (amp * 0.55f)
+                    if (i == 0) wavePath.moveTo(x, y) else wavePath.lineTo(x, y)
+                }
+
+                drawPath(path = wavePath, brush = bloomBrush, style = bloomStroke)
+                drawPath(path = wavePath, brush = crestBrush, style = crestStroke)
             }
         },
     )

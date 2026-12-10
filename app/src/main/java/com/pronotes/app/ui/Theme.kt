@@ -561,7 +561,6 @@ fun WorkspaceBackdropWallpaper(
     modifier: Modifier = Modifier,
     paused: Boolean = false,
 ) {
-    if (paused) return
     val context = LocalContext.current
     val store = remember(context) { SettingsStore.get(context) }
     val bgSpec by remember(store) {
@@ -570,7 +569,7 @@ fun WorkspaceBackdropWallpaper(
     val path = bgSpec.first
     val opacity = bgSpec.second.coerceIn(0.1f, 0.85f)
     if (path.isBlank()) {
-        SpectralHorizonAuroraBackdrop(modifier = modifier, paused = paused)
+        // WorkspaceGlow renders the clean, seamless ambient backdrop without double-layering seams.
         return
     }
     val isVideo = remember(path) {
@@ -585,8 +584,15 @@ fun WorkspaceBackdropWallpaper(
                     setOnPreparedListener { mp ->
                         mp.isLooping = true
                         mp.setVolume(0f, 0f)
-                        start()
+                        if (!paused) start()
                     }
+                }
+            },
+            update = { view ->
+                if (paused) {
+                    if (view.isPlaying) view.pause()
+                } else if (!view.isPlaying) {
+                    runCatching { view.start() }
                 }
             },
             modifier = modifier.alpha(opacity),

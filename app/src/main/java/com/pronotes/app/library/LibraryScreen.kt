@@ -642,8 +642,19 @@ fun LibraryScreen(
     val shelfTheme by remember(store) {
         store.select { it.libraryShelfTheme }
     }.collectAsStateWithLifecycle(initialValue = remember(store) { store.settings.value.libraryShelfTheme })
+    val showProgressTracker by remember(store) {
+        store.select { it.showProgressTracker }
+    }.collectAsStateWithLifecycle(initialValue = remember(store) { store.settings.value.showProgressTracker })
+    val customShelfCategoriesJson by remember(store) {
+        store.select { it.customShelfCategoriesJson }
+    }.collectAsStateWithLifecycle(initialValue = remember(store) { store.settings.value.customShelfCategoriesJson })
+    val customShelfCategories = remember(customShelfCategoriesJson) {
+        ShelfCategoryCodec.decode(customShelfCategoriesJson)
+    }
     var selectedShelfCategory by rememberSaveable { mutableStateOf("All") }
     var categoryFor by remember { mutableStateOf<NotebookMeta?>(null) }
+    var createShelfDialogOpen by remember { mutableStateOf(false) }
+    var quickAddShelfSection by remember { mutableStateOf<ShelfSectionGroup?>(null) }
     val eggStore = remember(context) { com.pronotes.app.ui.EasterEggStore.get(context) }
     val activeEgg by eggStore.activeOverlay.collectAsStateWithLifecycle()
     val discoveredEggs by eggStore.discovered.collectAsStateWithLifecycle()
@@ -1190,6 +1201,8 @@ fun LibraryScreen(
                                 pdfBooks = livePdfBooks,
                                 repo = repo,
                                 wide = wide,
+                                showProgressTracker = showProgressTracker,
+                                onHideProgressTracker = { store.update { it.copy(showProgressTracker = false) } },
                                 onOpenRecent = { onOpen(it.id) },
                                 onNewNotebook = { newNotebook = true },
                                 onQuickNote = {
@@ -1793,7 +1806,9 @@ fun LibraryScreen(
                               if (viewMode.startsWith("shelf_")) {
                                   val folderEntries = remember(entries) { entries.filterIsInstance<Entry.F>() }
                                   val noteEntries = remember(entries) { entries.filterIsInstance<Entry.N>().map { it.note } }
-                                  val allSections = remember(noteEntries) { ShelfCategorizer.groupLibraryForShelves(noteEntries) }
+                                  val allSections = remember(noteEntries, customShelfCategories) {
+                                      ShelfCategorizer.groupLibraryForShelves(noteEntries, customShelfCategories)
+                                  }
                                   val categoryNames = remember(allSections) { listOf("All") + allSections.map { it.categoryName } }
                                   val activeCat = if (selectedShelfCategory in categoryNames) selectedShelfCategory else "All"
                                   val shownSections = remember(allSections, activeCat) {
@@ -1808,39 +1823,15 @@ fun LibraryScreen(
                                       item(key = "lib-header", contentType = "header") {
                                           libraryScrollHeader()
                                       }
-                                      if (categoryNames.size > 2) {
-                                          item(key = "shelf-categories", contentType = "shelf_cats") {
-                                              Row(
-                                                  modifier = Modifier
-                                                      .fillMaxWidth()
-                                                      .horizontalScroll(rememberScrollState()),
-                                                  horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                  verticalAlignment = Alignment.CenterVertically,
-                                              ) {
-                                                  categoryNames.forEach { cat ->
-                                                      val isSel = cat == activeCat
-                                                      val catColor = if (cat == "All") MaterialTheme.colorScheme.primary else ShelfCategorizer.shelfAccentForCategory(cat)
-                                                      Box(
-                                                          modifier = Modifier
-                                                              .clip(CircleShape)
-                                                              .background(if (isSel) catColor else MaterialTheme.colorScheme.surfaceContainerHigh)
-                                                              .border(
-                                                                  1.dp,
-                                                                  if (isSel) catColor else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-                                                                  CircleShape,
-                                                              )
-                                                              .clickable { selectedShelfCategory = cat }
-                                                              .padding(horizontal = 13.dp, vertical = 7.dp),
-                                                      ) {
-                                                          Text(
-                                                              text = if (cat == "All") "All Shelves" else cat,
-                                                              style = com.pronotes.app.ui.ProFontVoice.actionLabel().copy(fontSize = 12.sp),
-                                                              color = if (isSel) Color.White else MaterialTheme.colorScheme.onSurface,
-                                                          )
-                                                      }
-                                                  }
-                                              }
-                                          }
+                                      item(key = "shelf-categories", contentType = "shelf_cats") {
+                                          BookshelfCategoryRail(
+                                              sections = allSections,
+                                              totalCount = noteEntries.size,
+                                              activeCategory = activeCat,
+                                              theme = shelfTheme,
+                                              onSelectCategory = { selectedShelfCategory = it },
+                                              onCreateCategory = { createShelfDialogOpen = true },
+                                          )
                                       }
                                       if (folderEntries.isNotEmpty() && activeCat == "All") {
                                           item(key = "shelf-folders", contentType = "shelf_folders") {
@@ -1865,6 +1856,22 @@ fun LibraryScreen(
                                               onShelfCharmEasterEgg = {
                                                   eggStore.trigger(com.pronotes.app.ui.EasterEggCatalog.BOOKSHELF_CHARM_SECRET)
                                               },
+                                              onAddBooksToShelf = { quickAddShelfSection = sec },
+                                              onDeleteCustomShelf = if (sec.isCustom) {
+                                                  {
+                                                      store.update { s ->
+                                                          s.copy(customShelfCategoriesJson = ShelfCategoryCodec.removeCategory(s.customShelfCategoriesJson, sec.categoryName))
+                                                      }
+                                                      if (selectedShelfCategory.equals(sec.categoryName, ignoreCase = true)) {
+                                                          selectedShelfCategory = "All"
+                                                      }
+                                                      scope.launch {
+                                                          sec.books.filter { it.shelfCategory.equals(sec.categoryName, ignoreCase = true) }.forEach { book ->
+                                                              repo.setNotebookCategory(book.id, "")
+                                                          }
+                                                      }
+                                                  }
+                                              } else null,
                                               onOpenBook = { note -> actions.onOpenNote(note) },
                                               onLongPressBook = { note -> categoryFor = note },
                                           )
@@ -2335,10 +2342,55 @@ fun LibraryScreen(
                 AssignShelfCategoryDialog(
                     bookTitle = targetNote.title,
                     currentCategory = targetNote.shelfCategory,
+                    customCategories = customShelfCategories,
                     onDismiss = { categoryFor = null },
                     onSave = { nextCat ->
                         categoryFor = null
-                        scope.launch { repo.setNotebookCategory(targetNote.id, nextCat) }
+                        val cleaned = nextCat.trim()
+                        if (cleaned.isNotEmpty() && ShelfCategorizer.PRESET_CATEGORIES.none { it.equals(cleaned, ignoreCase = true) }) {
+                            store.update { s ->
+                                s.copy(customShelfCategoriesJson = ShelfCategoryCodec.addCategory(s.customShelfCategoriesJson, cleaned))
+                            }
+                        }
+                        scope.launch { repo.setNotebookCategory(targetNote.id, cleaned) }
+                    },
+                )
+            }
+
+            if (createShelfDialogOpen) {
+                val allLiveNotes = remember(lib.notebooks) { lib.notebooks.filter { it.deletedAt == null } }
+                CreateShelfCategoryDialog(
+                    theme = shelfTheme,
+                    availableBooks = allLiveNotes,
+                    onDismiss = { createShelfDialogOpen = false },
+                    onCreate = { newName, accentArgb, chosenIds ->
+                        createShelfDialogOpen = false
+                        store.update { s ->
+                            s.copy(customShelfCategoriesJson = ShelfCategoryCodec.addCategory(s.customShelfCategoriesJson, newName, accentArgb))
+                        }
+                        selectedShelfCategory = newName
+                        if (chosenIds.isNotEmpty()) {
+                            scope.launch {
+                                chosenIds.forEach { id -> repo.setNotebookCategory(id, newName) }
+                            }
+                        }
+                    },
+                )
+            }
+
+            quickAddShelfSection?.let { targetSec ->
+                val allLiveNotes = remember(lib.notebooks) { lib.notebooks.filter { it.deletedAt == null } }
+                QuickAddBooksToShelfDialog(
+                    shelfName = targetSec.categoryName,
+                    accentColor = targetSec.accentColor,
+                    availableBooks = allLiveNotes,
+                    onDismiss = { quickAddShelfSection = null },
+                    onApply = { toAssign, toClear ->
+                        quickAddShelfSection = null
+                        scope.launch {
+                            toAssign.forEach { id -> repo.setNotebookCategory(id, targetSec.categoryName) }
+                            toClear.forEach { id -> repo.setNotebookCategory(id, "") }
+                        }
                     },
                 )
             }
