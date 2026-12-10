@@ -24,7 +24,7 @@ typealias Pt = Pair<Float, Float>
 /** Tunable thresholds for hold gestures, loop selection, scribble-to-erase, and palm rejection. */
 @Immutable
 data class GestureConfig(
-    val holdDelayMs: Long = 420L,
+    val holdDelayMs: Long = 380L,
     val holdSlopDp: Float = 14f,
     val circleWindowMs: Long = 12_000L,
     val circleHoldDelayMs: Long = 680L,
@@ -349,11 +349,15 @@ object ShapeRecognizer {
      * Recognizes a hand-drawn stroke and returns one or more crisp strokes (e.g. two strokes for a
      * single-stroke hand-drawn arrow: shaft + arrowhead).
      */
-    fun recognizeMulti(rawInput: List<Pt>, forceNearest: Boolean = false): List<List<Pt>>? {
+    fun recognizeMulti(
+        rawInput: List<Pt>,
+        forceNearest: Boolean = false,
+        isHoldSnap: Boolean = false,
+    ): List<List<Pt>>? {
         if (rawInput.size < 4) return null
         val bxRaw = box(rawInput)
         val diagRaw = bxRaw.diag.coerceAtLeast(1f)
-        if (forceNearest && diagRaw < 14f) return null
+        if ((forceNearest || isHoldSnap) && diagRaw < 16f) return null
 
         // Strip stationary stylus hold-dwell tremor points at the stroke end & gently smooth micro-jitter
         val cleaned = trimHoldDwellTail(rawInput, diagRaw)
@@ -371,7 +375,10 @@ object ShapeRecognizer {
 
         // 1. Straight line (with 90th-percentile perpendicular deviation check + 8° axis snapping).
         val p90LineDev = percentileLineDeviation(raw, start, end, 0.90f)
-        if (straightRatio > 0.90f || (straightRatio > 0.84f && p90LineDev < max(diag0 * 0.048f, 10f))) {
+        val lineRatioThresh = if (isHoldSnap) 0.87f else 0.90f
+        val lineSoftRatio = if (isHoldSnap) 0.80f else 0.84f
+        val lineSoftDev = if (isHoldSnap) max(diag0 * 0.062f, 13f) else max(diag0 * 0.048f, 10f)
+        if (straightRatio > lineRatioThresh || (straightRatio > lineSoftRatio && p90LineDev < lineSoftDev)) {
             return listOf(densify(listOf(start, snapAxisEnd(start, end))))
         }
 
@@ -379,13 +386,19 @@ object ShapeRecognizer {
         detectSingleStrokeArrow(raw, len, diag0)?.let { return it }
 
         val closed = isClosedLoop(raw)
-        val nearlyClosed = closed || (endDist < max(bx0.w, bx0.h) * 0.58f && len > max(bx0.w, bx0.h) * 1.75f)
+        val gapFactor = if (isHoldSnap || forceNearest) 0.65f else 0.58f
+        val minPerimFactor = if (isHoldSnap || forceNearest) 1.62f else 1.75f
+        val nearlyClosed = closed || (endDist < max(bx0.w, bx0.h) * gapFactor && len > max(bx0.w, bx0.h) * minPerimFactor)
 
         if (!nearlyClosed) {
             // Open elbow or zig-zag made of 2–3 straight segments.
             val pts = simplify(raw, diag0 * 0.06f)
             if (pts.size in 3..4 && abs(pathLength(pts) - len) / len < 0.14f) return listOf(densify(pts))
-            if (forceNearest) {
+            // Smooth open circular arc (curved line / parenthesis / dome) when user deliberately holds
+            if (isHoldSnap || forceNearest) {
+                fitCircularArc(raw, diag0)?.let { return listOf(it) }
+            }
+            if (forceNearest || isHoldSnap) {
                 if (straightRatio >= 0.72f && endDist >= 20f) {
                     return listOf(densify(listOf(start, snapAxisEnd(start, end))))
                 }
@@ -628,7 +641,11 @@ object ShapeRecognizer {
         }
 
         val best = candidates.minByOrNull { it.score } ?: return null
-        val maxErr = if (forceNearest) 0.135f else 0.088f
+        val maxErr = when {
+            forceNearest -> 0.135f
+            isHoldSnap -> 0.112f
+            else -> 0.088f
+        }
         if (best.rawErr <= maxErr) {
             return listOf(best.build())
         }
@@ -637,6 +654,69 @@ object ShapeRecognizer {
 
     fun recognize(raw: List<Pt>, forceNearest: Boolean = false): List<Pt>? =
         recognizeMulti(raw, forceNearest)?.firstOrNull()
+
+    /**
+     * Fits a smooth circular arc through an open curved stroke using the circumcircle of
+     * (start, arc-length midpoint, end). Rejects S-curves, jagged strokes, and nearly straight lines.
+     */
+    private fun fitCircularArc(raw: List<Pt>, diag: Float): List<Pt>? {
+        if (raw.size < 8 || diag < 28f) return null
+        val sample = resampleUniform(raw, 48)
+        val p1 = sample.first()
+        val p2 = sample[sample.size / 2]
+        val p3 = sample.last()
+        val chord = dist(p1, p3)
+        if (chord < diag * 0.30f) return null
+
+        // Check sagitta (perpendicular bow height of midpoint from chord): must be a noticeable curve
+        val sagitta = segDist(p2, p1, p3)
+        if (sagitta < chord * 0.10f) return null
+
+        // Circumcenter of (p1, p2, p3)
+        val ax = p1.first.toDouble(); val ay = p1.second.toDouble()
+        val bx = p2.first.toDouble(); val by = p2.second.toDouble()
+        val cx = p3.first.toDouble(); val cy = p3.second.toDouble()
+        val d = 2.0 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by))
+        if (abs(d) < 1e-3) return null
+        val a2 = ax * ax + ay * ay
+        val b2 = bx * bx + by * by
+        val c2 = cx * cx + cy * cy
+        val ux = (a2 * (by - cy) + b2 * (cy - ay) + c2 * (ay - by)) / d
+        val uy = (a2 * (cx - bx) + b2 * (ax - cx) + c2 * (bx - ax)) / d
+        val r = hypot(ax - ux, ay - uy)
+        if (r < diag * 0.25 || r > diag * 6.5) return null
+
+        // Verify all sampled points lie close to the fitted circle & sweep monotonically in one angular direction
+        var errSum = 0.0
+        for ((x, y) in sample) {
+            errSum += abs(hypot(x - ux, y - uy) - r)
+        }
+        val meanRadialErr = (errSum / sample.size) / diag
+        if (meanRadialErr > 0.055) return null
+
+        val aStart = atan2(ay - uy, ax - ux)
+        val aMid = atan2(by - uy, bx - ux)
+        val aEnd = atan2(cy - uy, cx - ux)
+
+        fun normPos(a: Double): Double {
+            var v = a % (2.0 * Math.PI)
+            if (v < 0.0) v += 2.0 * Math.PI
+            return v
+        }
+        val ccwMid = normPos(aMid - aStart)
+        val ccwEnd = normPos(aEnd - aStart)
+        val sweep = if (ccwMid < ccwEnd) ccwEnd else ccwEnd - 2.0 * Math.PI
+        if (abs(sweep) < Math.toRadians(28.0) || abs(sweep) > Math.toRadians(315.0)) return null
+
+        // Verify curve doesn't zig-zag backwards along the arc
+        val steps = 48
+        val arcPts = List(steps + 1) { i ->
+            val ang = aStart + sweep * (i.toDouble() / steps)
+            (ux + r * cos(ang)).toFloat() to (uy + r * sin(ang)).toFloat()
+        }
+        val curveErr = meanCurveDist(sample, arcPts, diag)
+        return if (curveErr <= 0.062f) arcPts else null
+    }
 
     /** Trims clustered stationary stylus-hold dwell jitter at the stroke tail so Hold-to-Snap sees clean geometry. */
     private fun trimHoldDwellTail(raw: List<Pt>, diag: Float): List<Pt> {
@@ -1210,71 +1290,203 @@ private data class ScribbleThresholds(
 
 private fun scribbleThresholds(config: GestureConfig): ScribbleThresholds = when (config.scribbleSensitivity) {
     ScribbleSensitivity.GENTLE -> ScribbleThresholds(
-        minPts = 15,
-        minLen = config.scribbleMinLengthPx.coerceIn(68f, 92f),
-        maxNetRatio = config.scribbleMaxNetDispRatio.coerceAtMost(0.36f).coerceAtLeast(0.28f),
-        minRev = 5,
-        minAxisRatio = 2.45f,
-        minSharp = 5,
-        minZigRatio = 2.55f,
-        minLoopTurns = 2.25f,
-        minLoopRatio = 3.00f,
+        minPts = 18,
+        minLen = config.scribbleMinLengthPx.coerceIn(84f, 112f),
+        maxNetRatio = config.scribbleMaxNetDispRatio.coerceAtMost(0.32f).coerceAtLeast(0.24f),
+        minRev = 6,
+        minAxisRatio = 2.65f,
+        minSharp = 6,
+        minZigRatio = 2.75f,
+        minLoopTurns = 2.60f,
+        minLoopRatio = 3.30f,
     )
     ScribbleSensitivity.BALANCED -> ScribbleThresholds(
-        minPts = 12,
-        minLen = config.scribbleMinLengthPx.coerceIn(52f, 72f),
-        maxNetRatio = config.scribbleMaxNetDispRatio.coerceAtMost(0.42f).coerceAtLeast(0.34f),
-        minRev = 4,
-        minAxisRatio = 2.15f,
-        minSharp = 4,
-        minZigRatio = 2.25f,
-        minLoopTurns = 1.95f,
-        minLoopRatio = 2.60f,
+        minPts = 14,
+        minLen = config.scribbleMinLengthPx.coerceIn(66f, 88f),
+        maxNetRatio = config.scribbleMaxNetDispRatio.coerceAtMost(0.36f).coerceAtLeast(0.28f),
+        minRev = 5,
+        minAxisRatio = 2.35f,
+        minSharp = 5,
+        minZigRatio = 2.45f,
+        minLoopTurns = 2.25f,
+        minLoopRatio = 2.90f,
     )
     ScribbleSensitivity.INSTANT -> ScribbleThresholds(
-        minPts = 9,
-        minLen = config.scribbleMinLengthPx.coerceIn(40f, 56f),
-        maxNetRatio = config.scribbleMaxNetDispRatio.coerceAtMost(0.48f).coerceAtLeast(0.38f),
-        minRev = 3,
-        minAxisRatio = 1.85f,
-        minSharp = 3,
-        minZigRatio = 1.95f,
-        minLoopTurns = 1.65f,
-        minLoopRatio = 2.25f,
+        minPts = 10,
+        minLen = config.scribbleMinLengthPx.coerceIn(46f, 64f),
+        maxNetRatio = config.scribbleMaxNetDispRatio.coerceAtMost(0.42f).coerceAtLeast(0.34f),
+        minRev = 4,
+        minAxisRatio = 2.00f,
+        minSharp = 4,
+        minZigRatio = 2.15f,
+        minLoopTurns = 1.90f,
+        minLoopRatio = 2.50f,
     )
 }
 
 /**
+ * Returns true when a stroke marches progressively across the page like normal handwriting
+ * (e.g. "m", "w", "M", "W", "minimum", cursive words, or zig-zag baselines) rather than
+ * folding back and forth over the same localized spot to erase it.
+ */
+internal fun isHandwritingProgression(pts: List<Pt>): Boolean {
+    if (pts.size < 9) return false
+    val bx = box(pts)
+    val majorSpan = max(bx.w, bx.h)
+    if (majorSpan < 14f) return false
+
+    val n = pts.size
+    val t1 = (n / 3).coerceAtLeast(1)
+    val t2 = ((n * 2) / 3).coerceAtLeast(t1 + 1)
+
+    fun centroid(from: Int, to: Int): Pt {
+        var sx = 0f
+        var sy = 0f
+        var count = 0
+        for (i in from until to.coerceAtMost(n)) {
+            sx += pts[i].first
+            sy += pts[i].second
+            count++
+        }
+        if (count == 0) return pts.first()
+        return (sx / count) to (sy / count)
+    }
+
+    val c0 = centroid(0, t1)
+    val c1 = centroid(t1, t2)
+    val c2 = centroid(t2, n)
+
+    // Project centroids onto the stroke's major axis so gentle perpendicular row-stepping
+    // during a horizontal/vertical scrub doesn't look like forward writing progression.
+    val horizontal = bx.w >= bx.h
+    val c0Maj = if (horizontal) c0.first else c0.second
+    val c1Maj = if (horizontal) c1.first else c1.second
+    val c2Maj = if (horizontal) c2.first else c2.second
+    val d1 = c1Maj - c0Maj
+    val d2 = c2Maj - c1Maj
+    val majorDrift = abs(c2Maj - c0Maj)
+
+    // Steady forward march along the writing line (first -> middle -> last third advance consistently)
+    if (d1 * d2 > 0f && majorDrift >= majorSpan * 0.36f) return true
+
+    // In normal writing ("m", "w", cursive words), the first half and second half occupy mostly
+    // disjoint regions along the major axis. A true scribble-to-erase retraces the SAME region
+    // repeatedly, so first-half and second-half spans overlap heavily (>= 45%).
+    val midIdx = n / 2
+    var min1 = Float.MAX_VALUE; var max1 = -Float.MAX_VALUE
+    var min2 = Float.MAX_VALUE; var max2 = -Float.MAX_VALUE
+    for (i in 0 until midIdx) {
+        val v = if (horizontal) pts[i].first else pts[i].second
+        if (v < min1) min1 = v
+        if (v > max1) max1 = v
+    }
+    for (i in midIdx until n) {
+        val v = if (horizontal) pts[i].first else pts[i].second
+        if (v < min2) min2 = v
+        if (v > max2) max2 = v
+    }
+    val overlap = (min(max1, max2) - max(min1, min2)).coerceAtLeast(0f)
+    if (majorSpan > 22f && overlap < majorSpan * 0.45f) return true
+
+    return false
+}
+
+/**
+ * Counts how many distinct passes cross back and forth through the central band of the stroke's
+ * principal axis. True scribbles cross their own center repeatedly; normal letters do not.
+ */
+private fun coreAxisPasses(pts: List<Pt>): Int {
+    if (pts.size < 6) return 0
+    var mx = 0.0
+    var my = 0.0
+    for ((x, y) in pts) { mx += x; my += y }
+    mx /= pts.size
+    my /= pts.size
+    var sxx = 0.0
+    var syy = 0.0
+    var sxy = 0.0
+    for ((x, y) in pts) {
+        val dx = x - mx
+        val dy = y - my
+        sxx += dx * dx
+        syy += dy * dy
+        sxy += dx * dy
+    }
+    val theta = 0.5 * atan2(2 * sxy, sxx - syy)
+    val ux = cos(theta).toFloat()
+    val uy = sin(theta).toFloat()
+    val proj = pts.map { (x, y) -> x * ux + y * uy }
+    val minP = proj.minOrNull() ?: return 0
+    val maxP = proj.maxOrNull() ?: return 0
+    val extent = maxP - minP
+    if (extent < 16f) return 0
+    val mid = (minP + maxP) * 0.5f
+    val deadBand = extent * 0.14f
+    var side = 0
+    var passes = 0
+    for (v in proj) {
+        when {
+            v > mid + deadBand -> {
+                if (side == -1) passes++
+                side = 1
+            }
+            v < mid - deadBand -> {
+                if (side == 1) passes++
+                side = -1
+            }
+        }
+    }
+    return passes
+}
+
+/**
  * Recognizes deliberate horizontal, diagonal, vertical, zig-zag, or dense swirl scrub gestures at screen scale.
- * Back-and-forth zig-zags and cross-outs do not need to self-intersect (parallel strokes over a word still trigger
- * reliably), while circular swirl scrubs require tight self-crossing density so letters like o/e/8 never erase.
+ * Strictly guards against accidental triggering during normal handwriting (m, w, 8, B, S, cursive words,
+ * slow shading, or tiny letters) by enforcing minimum energetic scrub speed, localized core-band overlap,
+ * sharp hairpin reversals, and forward-progression rejection.
  */
 internal fun isDeliberateScribble(points: List<Pt>, pageToDp: Float, durationMs: Long, config: GestureConfig): Boolean {
     val t = scribbleThresholds(config)
-    if (durationMs !in 110L..4800L || points.size < t.minPts) return false
+    if (durationMs !in 130L..3800L || points.size < t.minPts) return false
     val path = points.map { (x, y) -> x * pageToDp to y * pageToDp }
     val width = path.maxOf { it.first } - path.minOf { it.first }
     val height = path.maxOf { it.second } - path.minOf { it.second }
     val span = maxOf(width, height)
-    if (span !in 18f..860f) return false
+    // Reject tiny single letters or giant whole-page strokes
+    if (span !in 26f..860f) return false
     val length = pathLength(path)
     // A deliberate scrub covers multiple back-and-forth passes across its own bounding span
     if (length < maxOf(t.minLen, span * t.minAxisRatio)) return false
+
+    // Careful writing or shading moves slower than an energetic deliberate scrub-out
+    val minSpeedDpPerSec = when (config.scribbleSensitivity) {
+        ScribbleSensitivity.GENTLE -> 145f
+        ScribbleSensitivity.BALANCED -> 115f
+        ScribbleSensitivity.INSTANT -> 85f
+    }
     val speedDpPerSec = length * 1000f / durationMs.coerceAtLeast(1L)
-    if (speedDpPerSec < 48f) return false
+    if (speedDpPerSec < minSpeedDpPerSec) return false
+
+    // Reject strokes that progress steadily across a writing line (m/w/cursive/words)
+    if (isHandwritingProgression(path)) return false
+
     // A true scribble stays localized over the target instead of progressing forward like a written word
     val netDisp = dist(path.first(), path.last())
     if (netDisp / length > t.maxNetRatio) return false
 
+    // Require genuine back-and-forth passes across the stroke's own center band
+    val minCorePasses = t.minRev
+    val passes = coreAxisPasses(path)
+
     val minLoopCrossings = when (config.scribbleSensitivity) {
-        ScribbleSensitivity.GENTLE -> 4
-        ScribbleSensitivity.BALANCED -> 3
-        ScribbleSensitivity.INSTANT -> 2
+        ScribbleSensitivity.GENTLE -> 5
+        ScribbleSensitivity.BALANCED -> 4
+        ScribbleSensitivity.INSTANT -> 3
     }
-    return axisScribble(path, t.minRev, t.minAxisRatio) ||
-        zigZagScribble(path, t.minSharp, t.minZigRatio) ||
+    return (passes >= minCorePasses && axisScribble(path, t.minRev, t.minAxisRatio)) ||
+        (passes >= minCorePasses && zigZagScribble(path, t.minSharp, t.minZigRatio, minTurnDeg = 122.0)) ||
         (loopScrubScribble(path, t.minLoopTurns, t.minLoopRatio) &&
-            selfCrossingScribble(path, minCrossings = minLoopCrossings, minDensityRatio = t.minAxisRatio * 0.92f))
+            selfCrossingScribble(path, minCrossings = minLoopCrossings, minDensityRatio = t.minAxisRatio * 0.98f))
 }
 
 /** Detects dense scratch-outs that cross over their own path repeatedly within a compact region. */
@@ -1297,15 +1509,18 @@ private fun selfCrossingScribble(pts: List<Pt>, minCrossings: Int, minDensityRat
     return false
 }
 
-private fun matchesAnyScribblePattern(pts: List<Pt>, t: ScribbleThresholds): Boolean =
-    axisScribble(pts, t.minRev, t.minAxisRatio) ||
-        zigZagScribble(pts, t.minSharp, t.minZigRatio) ||
+private fun matchesAnyScribblePattern(pts: List<Pt>, t: ScribbleThresholds): Boolean {
+    if (isHandwritingProgression(pts)) return false
+    val passes = coreAxisPasses(pts)
+    return (passes >= t.minRev && axisScribble(pts, t.minRev, t.minAxisRatio)) ||
+        (passes >= t.minRev && zigZagScribble(pts, t.minSharp, t.minZigRatio, minTurnDeg = 118.0)) ||
         (loopScrubScribble(pts, t.minLoopTurns, t.minLoopRatio) && selfCrossingScribble(pts, minCrossings = maxOf(4, t.minRev), minDensityRatio = t.minAxisRatio))
+}
 
 /**
  * A fast back-and-forth zig-zag, diagonal cross-out, or tight circular scrub means "erase this".
- * Normal handwriting advances along a baseline and is filtered by net-displacement, axis reversal,
- * and canvas-ink-underneath checks.
+ * Normal handwriting advances along a baseline and is filtered by net-displacement, progression,
+ * core-band overlap, and canvas-ink-underneath checks.
  */
 fun isScribble(
     pts: List<Pt>,
@@ -1315,6 +1530,7 @@ fun isScribble(
     if (pts.size < t.minPts) return false
     val totalLen = pathLength(pts)
     if (totalLen < t.minLen) return false
+    if (isHandwritingProgression(pts)) return false
     val netDisp = dist(pts.first(), pts.last())
     if (netDisp / totalLen > t.maxNetRatio) return false
 
@@ -1353,9 +1569,9 @@ fun isLiveScribble(
         if (win.size < t.minPts) continue
         val bx = box(win)
         val diag = bx.diag
-        if (diag < 14f) continue
+        if (diag < 16f) continue
         val len = pathLength(win)
-        if (len < t.minLen * 0.85f || len < diag * t.minAxisRatio) continue
+        if (len < t.minLen * 0.90f || len < diag * t.minAxisRatio) continue
         val netDisp = dist(win.first(), win.last())
         if (netDisp / len > t.maxNetRatio) continue
 
@@ -1370,26 +1586,31 @@ fun isLiveScribble(
 ): Boolean = isLiveScribble(pts, GestureConfig.fromSensitivity(sensitivity))
 
 /** Dense scrubbing that does not follow a single axis, e.g. diagonal zig-zags over a word. */
-private fun zigZagScribble(pts: List<Pt>, minSharp: Int = 4, minRatio: Float = 2.40f): Boolean {
+private fun zigZagScribble(
+    pts: List<Pt>,
+    minSharp: Int = 4,
+    minRatio: Float = 2.40f,
+    minTurnDeg: Double = 118.0,
+): Boolean {
     val bx = box(pts)
     val diag = bx.diag
-    if (diag < 12f) return false
+    if (diag < 16f) return false
     if (pathLength(pts) < diag * minRatio) return false
-    val s = simplify(pts, max(1.4f, diag * 0.035f))
+    val s = simplify(pts, max(1.6f, diag * 0.038f))
     if (s.size < 5) return false
     var sharp = 0
-    for (i in 1 until s.size - 1) if (turnAngle(s[i - 1], s[i], s[i + 1]) > 85.0) sharp++
+    for (i in 1 until s.size - 1) if (turnAngle(s[i - 1], s[i], s[i + 1]) > minTurnDeg) sharp++
     return sharp >= minSharp
 }
 
 /** Tight circular/oval swirling scrub over a word or symbol to erase it. */
-private fun loopScrubScribble(pts: List<Pt>, minTurns: Float = 1.45f, minRatio: Float = 2.25f): Boolean {
+private fun loopScrubScribble(pts: List<Pt>, minTurns: Float = 1.90f, minRatio: Float = 2.50f): Boolean {
     val bx = box(pts)
     val diag = bx.diag
-    if (diag < 14f) return false
+    if (diag < 18f) return false
     if (pathLength(pts) < diag * minRatio) return false
     val minSide = min(bx.w, bx.h)
-    if (minSide < diag * 0.16f) return false
+    if (minSide < diag * 0.18f) return false
     val cx = bx.cx
     val cy = bx.cy
     var accum = 0.0
@@ -1420,7 +1641,7 @@ private fun axisScribble(pts: List<Pt>, minReversals: Int = 4, minRatio: Float =
     val extent = (proj.maxOrNull() ?: 0f) - (proj.minOrNull() ?: 0f)
     if (extent < 16f) return false
     if (pathLength(pts) < extent * minRatio) return false
-    val thresh = max(4.2f, extent * 0.16f)
+    val thresh = max(4.2f, extent * 0.18f)
     var dir = 0; var anchor = proj[0]; var reversals = 0
     for (v in proj) {
         when (dir) {

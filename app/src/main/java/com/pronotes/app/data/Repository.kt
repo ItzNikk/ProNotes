@@ -1026,6 +1026,11 @@ class Repository private constructor(private val context: Context) {
         it.copy(notebooks = it.notebooks.map { n -> if (n.id == id) n.copy(favorite = !n.favorite) else n })
     }
 
+    suspend fun setNotebookCategory(id: String, category: String) = updateIndex {
+        val clean = category.trim().take(32)
+        it.copy(notebooks = it.notebooks.map { n -> if (n.id == id) n.copy(shelfCategory = clean) else n })
+    }
+
     /** Moves a notebook to the trash. It stays there for 30 days. */
     suspend fun deleteNotebook(id: String) = updateIndex {
         it.copy(notebooks = it.notebooks.map { n -> if (n.id == id) n.copy(deletedAt = System.currentTimeMillis()) else n })
@@ -1559,17 +1564,235 @@ class Repository private constructor(private val context: Context) {
         }
     }
 
-    /** Writes the notebook as a PDF: original PDF pages as backgrounds, ink on top. */
+    /**
+     * Writes the notebook as a high-fidelity PDF.
+     * For PDF-backed notebooks, imports original PDF pages losslessly via PDFBox so original
+     * vector text, fonts, paths, and embedded images retain 100% of their true quality, and
+     * composites user annotations cleanly on top at crisp 300 DPI.
+     */
     suspend fun exportPdf(id: String, pages: List<Page>, out: OutputStream) = withContext(Dispatchers.IO) {
+        val srcPdfFile = pdfFile(id)
+        val hasSourcePdf = srcPdfFile.exists() && pages.any { it.pdfPage >= 0 }
+        if (hasSourcePdf) {
+            val exportedLosslessly = runCatching {
+                exportPdfLossless(id, srcPdfFile, pages, out)
+                true
+            }.getOrElse { false }
+            if (exportedLosslessly) return@withContext
+        }
+        exportPdfViaAndroidDocument(id, pages, out)
+    }
+
+    private fun exportPdfLossless(id: String, srcPdfFile: File, pages: List<Page>, out: OutputStream) {
+        com.pronotes.app.editor.PdfColorPipeline.ensurePdfBoxInitialized()
+        val memSetting = com.tom_roush.pdfbox.io.MemoryUsageSetting.setupTempFileOnly()
+        val srcDoc = com.tom_roush.pdfbox.pdmodel.PDDocument.load(srcPdfFile, memSetting)
+        val outDoc = com.tom_roush.pdfbox.pdmodel.PDDocument(memSetting)
+        val tempDocs = ArrayList<com.tom_roush.pdfbox.pdmodel.PDDocument>()
+        val renderer = PageRenderer(noteDir(id), isBackgroundRenderer = true)
+        try {
+            val layerUtility = com.tom_roush.pdfbox.multipdf.LayerUtility(outDoc)
+            for (page in pages) {
+                val hasValidSrcPage = page.pdfPage in 0 until srcDoc.numberOfPages
+                when {
+                    hasValidSrcPage && !page.hasExtension -> {
+                        val imported = outDoc.importPage(srcDoc.getPage(page.pdfPage))
+                        if (page.items.isNotEmpty()) {
+                            overlayAnnotationsOnImportedPdfPage(outDoc, imported, page, renderer)
+                        }
+                    }
+                    hasValidSrcPage && page.hasExtension -> {
+                        val srcPage = srcDoc.getPage(page.pdfPage)
+                        val box = srcPage.cropBox ?: srcPage.mediaBox
+                        val rot = ((srcPage.rotation % 360) + 360) % 360
+                        val visW = if (rot == 90 || rot == 270) box.height else box.width
+                        val visH = if (rot == 90 || rot == 270) box.width else box.height
+                        val ptPerUnit = visW / page.baseWidth.coerceAtLeast(1f)
+                        val extPtW = (page.width * ptPerUnit).coerceAtLeast(visW)
+                        val extPtH = (page.height * ptPerUnit).coerceAtLeast(visH)
+                        val extPage = com.tom_roush.pdfbox.pdmodel.PDPage(
+                            com.tom_roush.pdfbox.pdmodel.common.PDRectangle(extPtW, extPtH),
+                        )
+                        outDoc.addPage(extPage)
+                        val form = layerUtility.importPageAsForm(srcDoc, page.pdfPage)
+                        val offsetX = page.extLeft * ptPerUnit
+                        val offsetY = (extPtH - page.extTop * ptPerUnit - visH).coerceAtLeast(0f)
+                        com.tom_roush.pdfbox.pdmodel.PDPageContentStream(
+                            outDoc,
+                            extPage,
+                            com.tom_roush.pdfbox.pdmodel.PDPageContentStream.AppendMode.APPEND,
+                            true,
+                            true,
+                        ).use { cs ->
+                            cs.saveGraphicsState()
+                            cs.transform(com.tom_roush.pdfbox.util.Matrix.getTranslateInstance(offsetX, offsetY))
+                            cs.drawForm(form)
+                            cs.restoreGraphicsState()
+                        }
+                        if (page.items.isNotEmpty()) {
+                            overlayAnnotationsOnRect(outDoc, extPage, page, renderer, extPtW, extPtH)
+                        }
+                    }
+                    else -> {
+                        // Added blank/ruled note page inside a PDF notebook: render vector via Android PdfDocument
+                        // and import cleanly into the PDFBox output document.
+                        val vectorBytes = renderStandaloneVectorPageBytes(page, renderer)
+                        if (vectorBytes != null) {
+                            val tmpDoc = com.tom_roush.pdfbox.pdmodel.PDDocument.load(vectorBytes)
+                            tempDocs += tmpDoc
+                            if (tmpDoc.numberOfPages > 0) {
+                                outDoc.importPage(tmpDoc.getPage(0))
+                            }
+                        } else {
+                            outDoc.addPage(
+                                com.tom_roush.pdfbox.pdmodel.PDPage(
+                                    com.tom_roush.pdfbox.pdmodel.common.PDRectangle(
+                                        (page.width / 2f).coerceAtLeast(72f),
+                                        (page.height / 2f).coerceAtLeast(72f),
+                                    ),
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
+            outDoc.save(out)
+        } finally {
+            runCatching { outDoc.close() }
+            for (td in tempDocs) runCatching { td.close() }
+            runCatching { srcDoc.close() }
+            runCatching { renderer.evictCaches() }
+        }
+    }
+
+    private fun overlayAnnotationsOnImportedPdfPage(
+        outDoc: com.tom_roush.pdfbox.pdmodel.PDDocument,
+        imported: com.tom_roush.pdfbox.pdmodel.PDPage,
+        page: Page,
+        renderer: PageRenderer,
+    ) {
+        val box = imported.cropBox ?: imported.mediaBox
+        val rot = ((imported.rotation % 360) + 360) % 360
+        val visW = if (rot == 90 || rot == 270) box.height else box.width
+        val visH = if (rot == 90 || rot == 270) box.width else box.height
+        val bmp = renderAnnotationOverlayBitmap(page, renderer, visW, visH, page.baseWidth) ?: return
+        try {
+            val pdImg = com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory.createFromImage(outDoc, bmp)
+            com.tom_roush.pdfbox.pdmodel.PDPageContentStream(
+                outDoc,
+                imported,
+                com.tom_roush.pdfbox.pdmodel.PDPageContentStream.AppendMode.APPEND,
+                true,
+                true,
+            ).use { cs ->
+                when (rot) {
+                    90 -> {
+                        cs.saveGraphicsState()
+                        cs.transform(com.tom_roush.pdfbox.util.Matrix(0f, box.height, -box.width, 0f, box.upperRightX, box.lowerLeftY))
+                        cs.drawImage(pdImg, 0f, 0f, 1f, 1f)
+                        cs.restoreGraphicsState()
+                    }
+                    180 -> {
+                        cs.saveGraphicsState()
+                        cs.transform(com.tom_roush.pdfbox.util.Matrix(-box.width, 0f, 0f, -box.height, box.upperRightX, box.upperRightY))
+                        cs.drawImage(pdImg, 0f, 0f, 1f, 1f)
+                        cs.restoreGraphicsState()
+                    }
+                    270 -> {
+                        cs.saveGraphicsState()
+                        cs.transform(com.tom_roush.pdfbox.util.Matrix(0f, -box.height, box.width, 0f, box.lowerLeftX, box.upperRightY))
+                        cs.drawImage(pdImg, 0f, 0f, 1f, 1f)
+                        cs.restoreGraphicsState()
+                    }
+                    else -> {
+                        cs.drawImage(pdImg, box.lowerLeftX, box.lowerLeftY, box.width, box.height)
+                    }
+                }
+            }
+        } finally {
+            bmp.recycle()
+        }
+    }
+
+    private fun overlayAnnotationsOnRect(
+        outDoc: com.tom_roush.pdfbox.pdmodel.PDDocument,
+        pdPage: com.tom_roush.pdfbox.pdmodel.PDPage,
+        page: Page,
+        renderer: PageRenderer,
+        ptW: Float,
+        ptH: Float,
+    ) {
+        val bmp = renderAnnotationOverlayBitmap(page, renderer, ptW, ptH, page.width) ?: return
+        try {
+            val pdImg = com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory.createFromImage(outDoc, bmp)
+            com.tom_roush.pdfbox.pdmodel.PDPageContentStream(
+                outDoc,
+                pdPage,
+                com.tom_roush.pdfbox.pdmodel.PDPageContentStream.AppendMode.APPEND,
+                true,
+                true,
+            ).use { cs ->
+                cs.drawImage(pdImg, 0f, 0f, ptW, ptH)
+            }
+        } finally {
+            bmp.recycle()
+        }
+    }
+
+    private fun renderAnnotationOverlayBitmap(
+        page: Page,
+        renderer: PageRenderer,
+        visWpt: Float,
+        visHpt: Float,
+        pageCoordWidth: Float,
+    ): Bitmap? {
+        if (page.items.isEmpty()) return null
+        val dpiScale = 300f / 72f
+        val rawW = (visWpt * dpiScale).coerceAtLeast(1f)
+        val rawH = (visHpt * dpiScale).coerceAtLeast(1f)
+        val dimScale = minOf(
+            1f,
+            3200f / maxOf(rawW, rawH),
+            kotlin.math.sqrt(9_000_000f / (rawW * rawH)),
+        )
+        val bmpW = (rawW * dimScale).toInt().coerceAtLeast(1)
+        val bmpH = (rawH * dimScale).toInt().coerceAtLeast(1)
+        val bmp = runCatching { Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888) }.getOrNull() ?: return null
+        bmp.eraseColor(android.graphics.Color.TRANSPARENT)
+        val scale = bmpW / pageCoordWidth.coerceAtLeast(1f)
+        renderer.renderAnnotationsOnly(Canvas(bmp), page, scale)
+        return bmp
+    }
+
+    private fun renderStandaloneVectorPageBytes(page: Page, renderer: PageRenderer): ByteArray? = runCatching {
+        val wPt = (page.width / 2f).toInt().coerceAtLeast(72)
+        val hPt = (page.height / 2f).toInt().coerceAtLeast(72)
         val doc = PdfDocument()
-        val renderer = PageRenderer(noteDir(id))
+        try {
+            val pdfPage = doc.startPage(PdfDocument.PageInfo.Builder(wPt, hPt, 1).create())
+            renderer.renderPage(pdfPage.canvas, page, 0.5f, null)
+            doc.finishPage(pdfPage)
+            java.io.ByteArrayOutputStream().also { doc.writeTo(it) }.toByteArray()
+        } finally {
+            doc.close()
+        }
+    }.getOrNull()
+
+    private fun exportPdfViaAndroidDocument(id: String, pages: List<Page>, out: OutputStream) {
+        val doc = PdfDocument()
+        val renderer = PageRenderer(noteDir(id), isBackgroundRenderer = true)
         val pdfPages = PdfPages(pdfFile(id))
         try {
             pages.forEachIndexed { i, page ->
-                val wPt = (page.width / 2f).toInt(); val hPt = (page.height / 2f).toInt()
+                val wPt = (page.width / 2f).toInt().coerceAtLeast(72)
+                val hPt = (page.height / 2f).toInt().coerceAtLeast(72)
                 val pdfPage = doc.startPage(PdfDocument.PageInfo.Builder(wPt, hPt, i + 1).create())
                 val bg = if (page.pdfPage >= 0 && pdfPages.exists) {
-                    pdfPages.render(page.pdfPage, page.width.toInt(), page.height.toInt(), useCache = false)
+                    // Fallback raster export still targets crisp 300-DPI class quality instead of 144 DPI.
+                    val aspect = page.baseHeight / page.baseWidth.coerceAtLeast(1f)
+                    val targetW = (page.baseWidth * 2.1f).toInt().coerceIn(1600, 3200)
+                    val targetH = (targetW * aspect).toInt().coerceAtLeast(1)
+                    pdfPages.render(page.pdfPage, targetW, targetH, useCache = false)
                 } else null
                 try {
                     renderer.renderPage(pdfPage.canvas, page, 0.5f, bg)
@@ -1582,6 +1805,7 @@ class Repository private constructor(private val context: Context) {
         } finally {
             doc.close()
             pdfPages.close()
+            renderer.evictCaches()
         }
     }
 

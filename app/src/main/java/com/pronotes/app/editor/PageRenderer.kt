@@ -248,6 +248,58 @@ object PdfColorPipeline {
     }
 }
 
+/**
+ * Central resolution and tile-sizing policy ensuring PDFs retain crisp native sharpness
+ * across editor views, deep zoom, Reader Mode, and Book Reader without OOM.
+ */
+object PdfQualityPolicy {
+    const val CACHE_SHARPNESS_THRESHOLD = 0.95f
+    const val EDITOR_MIN_BASE_WIDTH_PX = 1080
+    const val EDITOR_MAX_BASE_WIDTH_PX = 2688
+    const val EDITOR_BASE_PIXEL_BUDGET = 9_500_000f
+    const val EDITOR_DETAIL_MAX_DIM_PX = 3840f
+    const val EDITOR_DETAIL_PIXEL_BUDGET = 12_000_000f
+    const val READER_MIN_WIDTH_PX = 960
+    const val READER_MAX_WIDTH_PX = 2800
+    const val BOOK_READER_MIN_WIDTH_PX = 1080
+    const val BOOK_READER_MAX_WIDTH_PX = 2880
+
+    fun editorBaseRenderWidth(displayedWidthPx: Int, aspectRatio: Float): Int {
+        val safeAspect = aspectRatio.coerceIn(0.2f, 8f)
+        var want = (((displayedWidthPx.coerceAtLeast(1) + 127) / 128) * 128)
+            .coerceIn(EDITOR_MIN_BASE_WIDTH_PX, EDITOR_MAX_BASE_WIDTH_PX)
+        if (want.toFloat() * want.toFloat() * safeAspect > EDITOR_BASE_PIXEL_BUDGET) {
+            want = kotlin.math.sqrt(EDITOR_BASE_PIXEL_BUDGET / safeAspect).toInt()
+                .coerceAtLeast(768)
+        }
+        return want
+    }
+
+    fun editorDetailTileSize(regionWidth: Float, regionHeight: Float, screenScale: Float): Pair<Int, Int> {
+        val rawW = (regionWidth * screenScale).coerceAtLeast(1f)
+        val rawH = (regionHeight * screenScale).coerceAtLeast(1f)
+        var k = minOf(1f, EDITOR_DETAIL_MAX_DIM_PX / rawW, EDITOR_DETAIL_MAX_DIM_PX / rawH)
+        val px = rawW * k * rawH * k
+        if (px > EDITOR_DETAIL_PIXEL_BUDGET) {
+            k *= kotlin.math.sqrt(EDITOR_DETAIL_PIXEL_BUDGET / px)
+        }
+        val ow = (rawW * k).toInt().coerceAtLeast(1)
+        val oh = (rawH * k).toInt().coerceAtLeast(1)
+        return ow to oh
+    }
+
+    fun shouldRequestDetailTile(displayedPdfWidthPx: Float, cachedBitmapWidth: Int?): Boolean {
+        if (displayedPdfWidthPx < 1350f) return false
+        if (cachedBitmapWidth == null) return displayedPdfWidthPx >= 2400f
+        return displayedPdfWidthPx > cachedBitmapWidth * 1.04f
+    }
+
+    fun bookReaderRenderWidth(perPagePx: Float, zoom: Float): Int {
+        val raw = (perPagePx.coerceAtLeast(320f) * zoom.coerceIn(1f, 2.5f) * 1.15f).toInt()
+        return (((raw + 159) / 160) * 160).coerceIn(BOOK_READER_MIN_WIDTH_PX, BOOK_READER_MAX_WIDTH_PX)
+    }
+}
+
 /** Renders PDF backgrounds with color-accurate sRGB output and keeps a bounded bitmap cache. */
 class PdfPages(private val file: File) {
     private var renderer: PdfRenderer? = null
@@ -256,7 +308,7 @@ class PdfPages(private val file: File) {
     @Volatile private var closed = false
     // Bounded memory cache of rendered ARGB_8888 sRGB PDF pages.
     private val cache = object : LruCache<Int, Bitmap>(
-        (Runtime.getRuntime().maxMemory() / 10).coerceIn(18L * 1024 * 1024, 80L * 1024 * 1024).toInt(),
+        (Runtime.getRuntime().maxMemory() / 8).coerceIn(32L * 1024 * 1024, 128L * 1024 * 1024).toInt(),
     ) {
         override fun sizeOf(key: Int, value: Bitmap) = value.allocationByteCount
     }
@@ -298,7 +350,8 @@ class PdfPages(private val file: File) {
             }.getOrNull() ?: return null
             pdDoc = doc
             pdRenderer = com.tom_roush.pdfbox.rendering.PDFRenderer(doc).apply {
-                isSubsamplingAllowed = true
+                // Keep full embedded image detail instead of downsampling PDF photos/diagrams.
+                isSubsamplingAllowed = false
             }
         }
         return pdRenderer
@@ -319,13 +372,18 @@ class PdfPages(private val file: File) {
             val box = pdPage.cropBox ?: pdPage.mediaBox
             val rot = ((pdPage.rotation % 360) + 360) % 360
             val pageW = if (rot == 90 || rot == 270) box.height else box.width
-            val scale = (width.coerceAtLeast(1) / pageW.coerceAtLeast(1f)).coerceIn(0.15f, 4.5f)
+            val scale = (width.coerceAtLeast(1) / pageW.coerceAtLeast(1f)).coerceIn(0.15f, 6.5f)
             val rendered = pr.renderImage(index, scale, com.tom_roush.pdfbox.rendering.ImageType.RGB)
             if (rendered.width == width && rendered.height == height) {
                 rendered
             } else {
                 val out = PdfColorPipeline.createSrgbWhiteBitmap(width, height)
-                Canvas(out).drawBitmap(rendered, null, RectF(0f, 0f, width.toFloat(), height.toFloat()), Paint(Paint.FILTER_BITMAP_FLAG))
+                Canvas(out).drawBitmap(
+                    rendered,
+                    null,
+                    RectF(0f, 0f, width.toFloat(), height.toFloat()),
+                    Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG),
+                )
                 rendered.recycle()
                 out
             }
@@ -336,8 +394,10 @@ class PdfPages(private val file: File) {
     @Synchronized
     fun render(index: Int, width: Int, height: Int, useCache: Boolean = true): Bitmap? {
         if (closed) return null
-        // Reuse a cached page when it is already sharp enough for this size.
-        if (useCache) cache.get(index)?.let { if (!it.isRecycled && it.width >= width * 0.85f) return it }
+        // Reuse a cached page only when it matches the requested sharpness closely.
+        if (useCache) cache.get(index)?.let {
+            if (!it.isRecycled && it.width >= width * PdfQualityPolicy.CACHE_SHARPNESS_THRESHOLD) return it
+        }
         val strategy = PdfColorPipeline.effectiveStrategy(file.parentFile)
         if (strategy == PdfColorPipeline.Strategy.PDFBOX_ACCURATE) {
             val boxBmp = renderViaPdfBox(index, width, height)
@@ -391,7 +451,7 @@ class PdfPages(private val file: File) {
                     val rot = ((pdPage.rotation % 360) + 360) % 360
                     val ptW = if (rot == 90 || rot == 270) box.height else box.width
                     val u2p = ptW / pageW.coerceAtLeast(1f)
-                    val s = (outW / (region.width() * u2p).coerceAtLeast(1f)).coerceIn(0.2f, 5f)
+                    val s = (outW / (region.width() * u2p).coerceAtLeast(1f)).coerceIn(0.2f, 8.0f)
                     val bmp = PdfColorPipeline.createSrgbWhiteBitmap(outW, outH)
                     val canvas = Canvas(bmp)
                     canvas.scale(s, s)
@@ -629,7 +689,7 @@ class PageRenderer(
     private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val labelPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 26f }
     private val boxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 3f }
-    private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+    private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG)
     private val tapePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
     private val tapeStripe = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x22FFFFFF; strokeWidth = 10f }
     private val stickyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -3376,6 +3436,33 @@ class PageRenderer(
         drawPaper(canvas, page, pdf, shadow = false)
         drawItems(canvas, page.items.map { if (it is TapeItem && it.revealed) it.copy(revealed = false) else it }, m)
         canvas.restore()
+    }
+
+    /**
+     * Renders only user annotations (ink, translucent highlights, text, shapes, images, stickies,
+     * tapes) onto a transparent overlay canvas so lossless PDF export can keep the underlying PDF
+     * page completely vector and untouched.
+     */
+    fun renderAnnotationsOnly(canvas: Canvas, page: Page, scale: Float, offsetX: Float = 0f, offsetY: Float = 0f) {
+        if (page.items.isEmpty()) return
+        val prevBehind = highlighterBehind
+        val prevBg = currentBg
+        // Draw highlights with their native translucency instead of MULTIPLY against empty transparent pixels.
+        highlighterBehind = false
+        currentBg = Color.WHITE
+        try {
+            val m = Matrix().apply {
+                setTranslate(offsetX, offsetY)
+                postScale(scale, scale)
+            }
+            canvas.save()
+            canvas.concat(m)
+            drawItems(canvas, page.items.map { if (it is TapeItem && it.revealed) it.copy(revealed = false) else it }, m)
+            canvas.restore()
+        } finally {
+            highlighterBehind = prevBehind
+            currentBg = prevBg
+        }
     }
 
     private fun drawPdfLoaderPreview(canvas: Canvas, page: Page, loaderPhase: Float) {

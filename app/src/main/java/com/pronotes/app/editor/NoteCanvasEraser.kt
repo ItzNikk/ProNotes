@@ -379,7 +379,7 @@ internal fun NoteCanvasView.scribbleEraseTextWords(page: Int, pts: List<Pt>): Sc
 internal fun NoteCanvasView.scribbleHitIds(page: Int, pts: List<Pt>): Set<Long> {
     if (pts.size < 6) return emptySet()
     val sheet = pages.getOrNull(page) ?: return emptySet()
-    val padding = (9f * density / scale).coerceIn(5f, 22f)
+    val padding = (6.5f * density / scale).coerceIn(3.5f, 15f)
     val envelope = RectF(
         pts.minOf { it.first },
         pts.minOf { it.second },
@@ -399,10 +399,9 @@ internal fun NoteCanvasView.scribbleHitIds(page: Int, pts: List<Pt>): Set<Long> 
             val bArea = (b.width() * b.height()).coerceAtLeast(1f)
             val overlapRatio = (insideX * insideY) / bArea
 
-            // Small marks/dots (e.g., dot on i/j, accent, short punctuation) enclosed inside the scrub envelope
-            val isSmallMark = max(b.width(), b.height()) <= (28f / scale).coerceIn(14f, 44f)
-            if (isSmallMark && overlapRatio >= 0.70f) return@filter true
-            if (overlapRatio >= 0.78f && envelope.contains(b.centerX(), b.centerY())) return@filter true
+            // Small marks/dots (e.g., dot on i/j, accent, short punctuation) enclosed strictly inside the scrub envelope
+            val isSmallMark = max(b.width(), b.height()) <= (24f / scale).coerceIn(12f, 36f)
+            if (isSmallMark && overlapRatio >= 0.85f && envelope.contains(b.centerX(), b.centerY())) return@filter true
 
             var hits = 0
             var touching = false
@@ -418,11 +417,11 @@ internal fun NoteCanvasView.scribbleHitIds(page: Int, pts: List<Pt>): Set<Long> 
                 val hit = item.stroke.shape.intersects(sweep, AffineTransform.IDENTITY)
                 if (hit && !touching) hits++
                 if (hits >= 2) return@filter true
-                if (hits >= 1 && overlapRatio >= 0.30f) return@filter true
+                if (hits >= 1 && overlapRatio >= 0.72f) return@filter true
                 touching = hit
                 i += step
             }
-            hits >= 2 || (hits >= 1 && overlapRatio >= 0.30f)
+            hits >= 2 || (hits >= 1 && overlapRatio >= 0.72f)
         }.map { it.id }.toSet()
 }
 

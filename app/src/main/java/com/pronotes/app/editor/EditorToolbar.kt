@@ -173,6 +173,8 @@ fun AdaptiveFixedToolbar(
     activePopoverTool: Tool?,
     onTogglePopover: (Tool) -> Unit,
     onVideo: () -> Unit = {},
+    calculatorOpen: Boolean = false,
+    onToggleCalculator: () -> Unit = {},
     onSelectDock: (ToolbarDock) -> Unit,
     onSelectStyle: (ToolbarStyle) -> Unit,
     onResetPosition: () -> Unit,
@@ -287,9 +289,14 @@ fun AdaptiveFixedToolbar(
                     ) {
                         if (settings.videoInToolbar) {
                             IconButton(onClick = onVideo) {
-                                Icon(Icons.Outlined.PlayCircleOutline, "Floating video", tint = Color.White)
+                                Icon(Icons.Outlined.PlayCircleOutline, "Floating video", tint = barFg)
                             }
                         }
+                        QuickCalculatorToolbarButton(
+                            active = calculatorOpen,
+                            fgColor = barFg,
+                            onClick = onToggleCalculator,
+                        )
                         layout.pinnedTools.forEach { t ->
                             ToolButton(
                                 vm = vm,
@@ -354,9 +361,14 @@ fun AdaptiveFixedToolbar(
                                     onClick = onVideo,
                                     modifier = Modifier.size(42.dp),
                                 ) {
-                                    Icon(Icons.Outlined.PlayCircleOutline, "Floating video", tint = Color.White, modifier = Modifier.size(21.dp))
+                                    Icon(Icons.Outlined.PlayCircleOutline, "Floating video", tint = barFg, modifier = Modifier.size(21.dp))
                                 }
                             }
+                            QuickCalculatorToolbarButton(
+                                active = calculatorOpen,
+                                fgColor = barFg,
+                                onClick = onToggleCalculator,
+                            )
                             layout.pinnedTools.forEach { t ->
                                 ToolButton(
                                     vm = vm,
@@ -449,6 +461,8 @@ fun FloatingToolbarPill(
     activePopoverTool: Tool?,
     onTogglePopover: (Tool) -> Unit,
     onVideo: () -> Unit = {},
+    calculatorOpen: Boolean = false,
+    onToggleCalculator: () -> Unit = {},
     onDragStart: () -> Unit,
     onDragDelta: (Offset) -> Unit,
     onDragEnd: () -> Unit,
@@ -596,9 +610,14 @@ fun FloatingToolbarPill(
                 StudioHairline(vertical = false, color = hairlineColor)
                 if (settings.videoInToolbar) {
                     IconButton(onClick = onVideo) {
-                        Icon(Icons.Outlined.PlayCircleOutline, "Floating video", tint = Color.White)
+                        Icon(Icons.Outlined.PlayCircleOutline, "Floating video", tint = dockFg)
                     }
                 }
+                QuickCalculatorToolbarButton(
+                    active = calculatorOpen,
+                    fgColor = dockFg,
+                    onClick = onToggleCalculator,
+                )
                 layout.pinnedTools.forEach { t ->
                     ToolButton(
                         vm = vm,
@@ -650,9 +669,14 @@ fun FloatingToolbarPill(
                 ) {
                     if (settings.videoInToolbar) {
                         IconButton(onClick = onVideo) {
-                            Icon(Icons.Outlined.PlayCircleOutline, "Floating video", tint = Color.White)
+                            Icon(Icons.Outlined.PlayCircleOutline, "Floating video", tint = dockFg)
                         }
                     }
+                    QuickCalculatorToolbarButton(
+                        active = calculatorOpen,
+                        fgColor = dockFg,
+                        onClick = onToggleCalculator,
+                    )
                     layout.pinnedTools.forEach { t ->
                         ToolButton(
                             vm = vm,

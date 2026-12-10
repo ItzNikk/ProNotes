@@ -337,6 +337,20 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
     @Synchronized
     internal fun thumbPdf(): PdfPages = thumbPdfInstance ?: PdfPages(repo.pdfFile(noteId)).also { thumbPdfInstance = it }
 
+    internal fun reloadPdfSources() {
+        detailJob?.cancel()
+        details = emptyList()
+        pendingPdf.clear()
+        pdfWant.clear()
+        runCatching { pdf?.close() }
+        runCatching { detailPdfInstance?.close() }
+        runCatching { thumbPdfInstance?.close() }
+        detailPdfInstance = null
+        thumbPdfInstance = null
+        val f = repo.pdfFile(noteId)
+        pdf = if (f.exists()) PdfPages(f) else null
+    }
+
     // ------------------------------------------------------- flashcards + ink links (must be initialized before init)
     internal val study = com.pronotes.app.data.StudyStore(repo.noteDir(noteId))
     var cards by mutableStateOf<List<com.pronotes.app.data.Flashcard>>(emptyList())
@@ -3068,6 +3082,150 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         }
     }
 
+    /** Inserts a calculated result or equation from the floating Quick Calculator onto the current page. */
+    fun insertCalculatedText(text: String): Pair<Int, Long>? {
+        val clean = text.trim()
+        if (clean.isEmpty()) return null
+        val p = currentPage ?: return null
+        val item = TextItem(
+            id = ItemIds.next(),
+            text = clean,
+            x = (p.width * 0.28f).coerceAtLeast(36f),
+            y = (p.height * 0.22f).coerceAtLeast(64f),
+            size = 38f,
+            color = penStyle.color,
+            style = TextStyleSpec(font = TextFont.MONO, bold = true),
+        )
+        beginEdit(pageIndex)
+        applyItems(pageIndex, p.items + item)
+        say("Inserted calculation")
+        return pageIndex to item.id
+    }
+
+    /** Multi-select image insertion onto the current page with tidy non-overlapping grid placement. */
+    fun insertImages(
+        uris: List<Uri>,
+        targetPage: Int = pageIndex,
+        targetX: Float? = null,
+        targetY: Float? = null,
+        onPlaced: (Int, Set<Long>) -> Unit,
+    ): Job {
+        if (uris.isEmpty()) return viewModelScope.launch {}
+        if (uris.size == 1) {
+            return insertImage(uris.first(), targetPage, targetX, targetY) { pg, id ->
+                onPlaced(pg, setOf(id))
+            }
+        }
+        val destination = pages.getOrNull(targetPage)?.id
+        val td = settingsFlow.value.toolDefaults
+        return viewModelScope.launch {
+            activeLoaderLabel = "Importing ${uris.size} images…"
+            try {
+                val prepared = mutableListOf<Triple<String, Float, Float>>()
+                for (uri in uris) {
+                    val savedName = runCatching { repo.saveImage(noteId, uri) }.getOrNull() ?: continue
+                    val savedFile = File(repo.noteDir(noteId), savedName)
+                    val (bw, bh) = withContext(Dispatchers.IO) { repo.orientedImageBounds(savedFile) }
+                    if (bw <= 1f || bh <= 1f) continue
+                    val finalName = if (td.imageOpacity < 0.99f || td.imageBorder) {
+                        val rawBmp = withContext(Dispatchers.IO) { renderer().image(savedName, 8192) }
+                        if (rawBmp != null) {
+                            val processed = withContext(Dispatchers.Default) {
+                                applyBitmapEffects(rawBmp, td.imageOpacity, td.imageBorder)
+                            }
+                            val styledName = "img_styled_${UUID.randomUUID()}.png"
+                            withContext(Dispatchers.IO) {
+                                AtomicFiles.writeBytesAtomic(File(repo.noteDir(noteId), styledName)) { out ->
+                                    processed.compress(Bitmap.CompressFormat.PNG, 100, out)
+                                }
+                            }
+                            styledName
+                        } else savedName
+                    } else savedName
+                    prepared += Triple(finalName, bw, bh)
+                }
+                if (prepared.isEmpty()) {
+                    say("Could not read selected images.")
+                    return@launch
+                }
+                val idx = pages.indexOfFirst { it.id == destination }
+                val p = pages.getOrNull(idx) ?: return@launch
+                val rects = ImageLayoutPlanner.planMultiImageRects(
+                    imageSizes = prepared.map { it.second to it.third },
+                    pageWidth = p.width,
+                    pageHeight = p.height,
+                    widthRatio = td.imageWidthRatio,
+                    lockAspect = td.imageLockAspect,
+                )
+                val newItems = prepared.zip(rects).map { (prep, rect) ->
+                    ImageItem(ItemIds.next(), prep.first, rect.left, rect.top, rect.width, rect.height)
+                }
+                beginEdit(idx)
+                applyItems(idx, p.items + newItems)
+                say("Inserted ${newItems.size} images")
+                onPlaced(idx, newItems.map { it.id }.toSet())
+            } finally {
+                if (activeLoaderLabel.startsWith("Importing")) activeLoaderLabel = ""
+            }
+        }
+    }
+
+    /**
+     * "Image as Page" multi-select action: adds each selected photo as its own crisp full-resolution
+     * page right after the current page, optionally matching each photo's natural aspect ratio.
+     */
+    fun addImagesAsPages(
+        uris: List<Uri>,
+        matchImageAspect: Boolean = true,
+    ): Job {
+        if (uris.isEmpty()) return viewModelScope.launch {}
+        return viewModelScope.launch {
+            activeLoaderLabel = if (uris.size == 1) "Creating image page…" else "Creating ${uris.size} image pages…"
+            try {
+                val base = newPage()
+                val createdPages = mutableListOf<Page>()
+                for (uri in uris) {
+                    val savedName = runCatching { repo.saveImage(noteId, uri) }.getOrNull() ?: continue
+                    val savedFile = File(repo.noteDir(noteId), savedName)
+                    val (bw, bh) = withContext(Dispatchers.IO) { repo.orientedImageBounds(savedFile) }
+                    if (bw <= 1f || bh <= 1f) continue
+                    val (pw, ph) = ImageLayoutPlanner.computeImagePageSize(
+                        imgWidth = bw,
+                        imgHeight = bh,
+                        basePageWidth = base.width,
+                        basePageHeight = base.height,
+                        matchImageAspect = matchImageAspect,
+                    )
+                    createdPages += Page(
+                        id = UUID.randomUUID().toString(),
+                        width = pw,
+                        height = ph,
+                        paper = PaperStyle.BLANK,
+                        bgImage = savedName,
+                        paperColor = 0xFFFFFFFF.toInt(),
+                        isWhiteboard = false,
+                    )
+                }
+                if (createdPages.isEmpty()) {
+                    say("Could not import image as page.")
+                    return@launch
+                }
+                val insertAt = (pageIndex + 1).coerceIn(0, pages.size)
+                pages.addAll(insertAt, createdPages)
+                createdPages.forEach { dirtyPageIds += it.id }
+                structureDirty = true
+                undoStack.clear(); redoStack.clear(); refreshUndo()
+                thumbs.evictAll()
+                scheduleSave()
+                onPagesChanged?.invoke()
+                onScrollTo?.invoke(insertAt)
+                say(if (createdPages.size == 1) "Added image as page" else "Added ${createdPages.size} images as pages")
+            } finally {
+                if (activeLoaderLabel.startsWith("Creating")) activeLoaderLabel = ""
+            }
+        }
+    }
+
     // --------------------------------------------------------------- pages
 
     fun goToPage(i: Int) { if (i in pages.indices) onScrollTo?.invoke(i) }
@@ -3389,23 +3547,24 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
     fun pdfBitmap(page: Page, widthPx: Int, onReady: () -> Unit): Bitmap? {
         val src = pdf ?: return null
         val have = src.cached(page.pdfPage)
-        var want = ((widthPx + 255) / 256 * 256).coerceIn(768, 1600)
-        val aspect = page.baseHeight / page.baseWidth
-        // Keep very tall pages within a sane pixel budget.
-        if (want * want * aspect > 4_500_000f) want = kotlin.math.sqrt(4_500_000f / aspect).toInt()
+        val aspect = page.baseHeight / page.baseWidth.coerceAtLeast(1f)
+        val want = PdfQualityPolicy.editorBaseRenderWidth(widthPx, aspect)
         val key = page.pdfPage
         pdfSeen[key] = android.os.SystemClock.uptimeMillis()
         pdfWant[key] = want
-        if ((have == null || have.width < want * 0.85f) && pendingPdf.add(key)) {
+        if ((have == null || have.width < want * PdfQualityPolicy.CACHE_SHARPNESS_THRESHOLD) && pendingPdf.add(key)) {
             viewModelScope.launch {
-                // First sight of a page: render immediately at crisp display width (~920px) so it appears fast.
-                // High-res sharpening waits briefly until zoom/scroll settles so pinching stays silky.
-                if (have != null) kotlinx.coroutines.delay(110)
+                // First sight renders immediately at full native target width so pages never get stuck blurry.
+                // Subsequent zoom upgrades wait briefly so pinch-to-zoom remains silky smooth.
+                if (have != null) kotlinx.coroutines.delay(90)
                 val seen = pdfSeen[key] ?: 0L
-                if (android.os.SystemClock.uptimeMillis() - seen < 700) {
-                    val w = if (have == null) minOf(pdfWant[key] ?: want, 920) else (pdfWant[key] ?: want)
+                if (android.os.SystemClock.uptimeMillis() - seen < 900) {
+                    val w = pdfWant[key] ?: want
+                    val h = (w * aspect).toInt().coerceAtLeast(1)
                     withContext(Dispatchers.IO) {
-                        if (android.os.SystemClock.uptimeMillis() - (pdfSeen[key] ?: 0L) < 700) src.render(key, w, (w * aspect).toInt())
+                        if (android.os.SystemClock.uptimeMillis() - (pdfSeen[key] ?: 0L) < 900) {
+                            src.render(key, w, h)
+                        }
                     }
                 }
                 pendingPdf.remove(key)
@@ -3414,6 +3573,8 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         }
         return have
     }
+
+    fun pdfCachedWidth(pdfPage: Int): Int? = pdf?.cached(pdfPage)?.width
 
     fun pdfDetail(page: Int): Detail? = details.firstOrNull { it.page == page }
 
@@ -3427,16 +3588,14 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         if (wants.isEmpty()) { if (details.isNotEmpty()) { details = emptyList(); onReady() }; return }
         // Keep what still matches; it is redrawn in place until the new detail is ready.
         detailJob = viewModelScope.launch {
-            delay(140)
+            delay(100)
             val out = ArrayList<Detail>()
             for ((pi, region, screenScale) in wants) {
                 val page = pages.getOrNull(pi) ?: continue
                 if (page.pdfPage < 0) continue
                 val pdfRegion = RectF(region).apply { offset(-page.extLeft, -page.extTop) }
                 if (!pdfRegion.intersect(0f, 0f, page.baseWidth, page.baseHeight)) continue
-                val k = minOf(1f, 2600f / (pdfRegion.width() * screenScale), 2600f / (pdfRegion.height() * screenScale))
-                val ow = (pdfRegion.width() * screenScale * k).toInt().coerceAtLeast(1)
-                val oh = (pdfRegion.height() * screenScale * k).toInt().coerceAtLeast(1)
+                val (ow, oh) = PdfQualityPolicy.editorDetailTileSize(pdfRegion.width(), pdfRegion.height(), screenScale)
                 val bmp = withContext(Dispatchers.IO) { runCatching { detailPdf().renderRegion(page.pdfPage, page.baseWidth, pdfRegion, ow, oh) }.getOrNull() } ?: continue
                 val drawRegion = RectF(pdfRegion).apply { offset(page.extLeft, page.extTop) }
                 out += Detail(pi, drawRegion, bmp, screenScale)
@@ -3454,7 +3613,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
     }
 
     suspend fun renderReaderPage(index: Int, width: Int): Bitmap? {
-        val clampedW = width.coerceIn(640, 1480)
+        val clampedW = width.coerceIn(PdfQualityPolicy.READER_MIN_WIDTH_PX, PdfQualityPolicy.READER_MAX_WIDTH_PX)
         return thumbnail(index, clampedW)
     }
 
@@ -3466,10 +3625,14 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
             thumbPdf().render(page.pdfPage, width, h, useCache = false)
         } else null
         // One shared renderer keeps decoded images warm; its paints are not thread-safe, so take turns.
-        thumbLock.withLock {
-            val r = thumbRenderer ?: renderer().also { thumbRenderer = it }
-            r.paperColor = settingsFlow.value.paperTint.argb
-            r.renderPage(Canvas(bmp), page, scale, bg)
+        try {
+            thumbLock.withLock {
+                val r = thumbRenderer ?: renderer().also { thumbRenderer = it }
+                r.paperColor = settingsFlow.value.paperTint.argb
+                r.renderPage(Canvas(bmp), page, scale, bg)
+            }
+        } finally {
+            bg?.recycle()
         }
         bmp
     }

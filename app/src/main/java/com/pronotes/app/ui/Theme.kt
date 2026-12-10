@@ -113,8 +113,13 @@ private fun typographyFor(
     }
     val headingFamily = when (font) {
         AppFont.EDITORIAL_SERIF -> FontFamily.Serif
-        AppFont.MODERN_SANS, AppFont.ROUNDED -> FontFamily.SansSerif
+        AppFont.MODERN_SANS -> FontFamily.Serif // Editorial serif display paired with modern sans body for rich contrast
+        AppFont.ROUNDED -> FontFamily.SansSerif
         AppFont.STUDIO_MONO -> FontFamily.Monospace
+    }
+    val metaFamily = when (font) {
+        AppFont.STUDIO_MONO -> FontFamily.Monospace
+        else -> FontFamily.Monospace // Crisp tabular monospace for counters, dates, badges & telemetry-free metadata
     }
     val trackingBoost = (if (font == AppFont.ROUNDED) 0.18f else 0f) + (if (expressive) -0.15f else 0f)
     val headWeight = if (expressive) FontWeight.Black else FontWeight.ExtraBold
@@ -122,21 +127,21 @@ private fun typographyFor(
     val headBrush = headingGradient?.let { Brush.linearGradient(it) }
     val subBrush = subGradient?.let { Brush.linearGradient(it) }
 
-    // Varied, expressive typographic hierarchy with vibrant gradient headings and high-contrast readable body/button text.
+    // Rich multi-font typographic hierarchy: Editorial Serif display/titles, Clean Sans body/actions, Technical Mono metadata/counters.
     return Typography(
         displaySmall = TextStyle(fontFamily = headingFamily, fontSize = if (expressive) 40.sp else 38.sp, lineHeight = 46.sp, fontWeight = headWeight, letterSpacing = (-0.7 + trackingBoost).sp, brush = headBrush),
         headlineLarge = TextStyle(fontFamily = headingFamily, fontSize = if (expressive) 35.sp else 33.sp, lineHeight = 41.sp, fontWeight = headWeight, letterSpacing = (-0.5 + trackingBoost).sp, brush = headBrush),
         headlineMedium = TextStyle(fontFamily = headingFamily, fontSize = if (expressive) 28.sp else 27.sp, lineHeight = 34.sp, fontWeight = titleWeight, letterSpacing = (-0.35 + trackingBoost).sp, brush = headBrush),
         headlineSmall = TextStyle(fontFamily = headingFamily, fontSize = 23.sp, lineHeight = 29.sp, fontWeight = titleWeight, letterSpacing = (-0.2 + trackingBoost).sp, brush = headBrush),
-        titleLarge = TextStyle(fontFamily = headingFamily, fontSize = 22.sp, lineHeight = 28.sp, fontWeight = titleWeight, letterSpacing = (-0.15 + trackingBoost).sp, brush = headBrush),
-        titleMedium = TextStyle(fontFamily = bodyFamily, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold, letterSpacing = trackingBoost.sp, brush = subBrush),
+        titleLarge = TextStyle(fontFamily = headingFamily, fontSize = 21.5.sp, lineHeight = 28.sp, fontWeight = titleWeight, letterSpacing = (-0.15 + trackingBoost).sp, brush = headBrush),
+        titleMedium = TextStyle(fontFamily = bodyFamily, fontSize = 16.5.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold, letterSpacing = trackingBoost.sp, brush = subBrush),
         titleSmall = TextStyle(fontFamily = bodyFamily, fontSize = 14.5.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold, letterSpacing = (0.12 + trackingBoost).sp, brush = subBrush),
-        bodyLarge = TextStyle(fontFamily = bodyFamily, fontSize = 16.5.sp, lineHeight = 24.sp, fontWeight = FontWeight.Normal),
+        bodyLarge = TextStyle(fontFamily = bodyFamily, fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.Normal),
         bodyMedium = TextStyle(fontFamily = bodyFamily, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Normal),
-        bodySmall = TextStyle(fontFamily = bodyFamily, fontSize = 12.sp, lineHeight = 17.sp, fontWeight = FontWeight.Normal),
-        labelLarge = TextStyle(fontFamily = bodyFamily, fontSize = 13.5.sp, lineHeight = 18.sp, fontWeight = if (expressive) FontWeight.Bold else FontWeight.SemiBold, letterSpacing = (0.12 + trackingBoost).sp),
-        labelMedium = TextStyle(fontFamily = bodyFamily, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (0.2 + trackingBoost).sp),
-        labelSmall = TextStyle(fontFamily = bodyFamily, fontSize = 10.5.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold, letterSpacing = (0.35 + trackingBoost).sp),
+        bodySmall = TextStyle(fontFamily = bodyFamily, fontSize = 12.5.sp, lineHeight = 18.sp, fontWeight = FontWeight.Normal, fontFeatureSettings = "tnum"),
+        labelLarge = TextStyle(fontFamily = bodyFamily, fontSize = 13.5.sp, lineHeight = 18.sp, fontWeight = if (expressive) FontWeight.Bold else FontWeight.SemiBold, letterSpacing = (0.12 + trackingBoost).sp, fontFeatureSettings = "tnum"),
+        labelMedium = TextStyle(fontFamily = metaFamily, fontSize = 11.5.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (0.30 + trackingBoost).sp, fontFeatureSettings = "tnum"),
+        labelSmall = TextStyle(fontFamily = metaFamily, fontSize = 10.5.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold, letterSpacing = (0.45 + trackingBoost).sp, fontFeatureSettings = "tnum"),
     )
 }
 

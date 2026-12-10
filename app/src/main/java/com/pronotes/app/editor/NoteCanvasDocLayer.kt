@@ -836,7 +836,7 @@ internal class NoteCanvasDocLayer(
             }
             canvas.save()
             canvas.concat(m)
-            val pdf = if (p.pdfPage >= 0) owner.host.pdfBitmap(p, (p.width * owner.scale).toInt()) { postInvalidate() } else null
+            val pdf = if (p.pdfPage >= 0) owner.host.pdfBitmap(p, (p.baseWidth * owner.scale).toInt().coerceAtLeast(1)) { postInvalidate() } else null
             if (p.pdfPage >= 0 && pdf == null) anyPdfLoading = true
             if (!p.isWhiteboard) {
                 r.drawPaper(canvas, p, pdf, shadow = !owner.isFullPageMode, loaderPhase = loaderPhase)

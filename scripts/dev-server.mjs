@@ -1,9 +1,13 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const PORT = 3000;
-const ROOT = process.cwd() || '/app/applet';
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const PORT = Number(process.env.PORT) || 3000;
+const HOST = process.env.HOST || '0.0.0.0';
+const ROOT = path.resolve(__dirname, '..');
 
 function findApkPath() {
   const candidates = [
@@ -407,7 +411,13 @@ const MIME_TYPES = {
 };
 
 function resolveStaticFile(reqPath) {
-  const cleanPath = decodeURIComponent(reqPath).replace(/^\/+/, '');
+  let decodedPath = '';
+  try {
+    decodedPath = decodeURIComponent(reqPath);
+  } catch (_) {
+    return null;
+  }
+  const cleanPath = decodedPath.replace(/^\/+/, '');
   const candidates = [];
   if (!cleanPath || cleanPath === 'index.html') {
     candidates.push(path.join(DOCS_DIR, 'index.html'));
@@ -432,50 +442,100 @@ function resolveStaticFile(reqPath) {
   return null;
 }
 
+function streamFile(filePath, headers, req, res) {
+  res.writeHead(200, headers);
+  if (req.method === 'HEAD') {
+    res.end();
+    return;
+  }
+  const stream = fs.createReadStream(filePath);
+  stream.on('error', (err) => {
+    console.error('[dev-server] Stream error:', err?.message || err);
+    if (!res.headersSent) {
+      res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
+    }
+    if (!res.writableEnded) {
+      res.end('Internal server error');
+    }
+  });
+  stream.pipe(res);
+}
+
 const server = http.createServer((req, res) => {
-  const url = (req.url || '/').split('?')[0];
-  if (url.endsWith('.apk') || url === '/download-apk') {
-    const apk = findApkPath();
-    if (!apk) {
-      res.writeHead(404, { 'Content-Type': 'text/plain' });
-      res.end('APK not found');
+  try {
+    const url = (req.url || '/').split('?')[0];
+    if (url.endsWith('.apk') || url === '/download-apk') {
+      const apk = findApkPath();
+      if (!apk) {
+        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('APK not found');
+        return;
+      }
+      const stat = fs.statSync(apk);
+      streamFile(
+        apk,
+        {
+          'Content-Type': 'application/vnd.android.package-archive',
+          'Content-Length': stat.size,
+          'Content-Disposition': 'attachment; filename="ProNotes-debug.apk"',
+        },
+        req,
+        res
+      );
       return;
     }
-    const stat = fs.statSync(apk);
-    res.writeHead(200, {
-      'Content-Type': 'application/vnd.android.package-archive',
-      'Content-Length': stat.size,
-      'Content-Disposition': 'attachment; filename="ProNotes-debug.apk"',
-    });
-    fs.createReadStream(apk).pipe(res);
-    return;
-  }
 
-  if (url === '/health' || url === '/api/health') {
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ status: 'ok', apkAvailable: Boolean(findApkPath()) }));
-    return;
-  }
+    if (url === '/health' || url === '/api/health') {
+      const body = JSON.stringify({ status: 'ok', apkAvailable: Boolean(findApkPath()) });
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(req.method === 'HEAD' ? undefined : body);
+      return;
+    }
 
-  if (url === '/preview') {
+    if (url === '/preview') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(req.method === 'HEAD' ? undefined : HTML);
+      return;
+    }
+
+    const staticFile = resolveStaticFile(url);
+    if (staticFile) {
+      const ext = path.extname(staticFile).toLowerCase();
+      const contentType = MIME_TYPES[ext] || 'application/octet-stream';
+      const stat = fs.statSync(staticFile);
+      streamFile(
+        staticFile,
+        {
+          'Content-Type': contentType,
+          'Content-Length': stat.size,
+        },
+        req,
+        res
+      );
+      return;
+    }
+
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-    res.end(HTML);
-    return;
+    res.end(req.method === 'HEAD' ? undefined : HTML);
+  } catch (err) {
+    console.error('[dev-server] Request error:', err?.message || err);
+    if (!res.headersSent) {
+      res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
+    }
+    if (!res.writableEnded) {
+      res.end('Internal server error');
+    }
   }
-
-  const staticFile = resolveStaticFile(url);
-  if (staticFile) {
-    const ext = path.extname(staticFile).toLowerCase();
-    const contentType = MIME_TYPES[ext] || 'application/octet-stream';
-    res.writeHead(200, { 'Content-Type': contentType });
-    fs.createReadStream(staticFile).pipe(res);
-    return;
-  }
-
-  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-  res.end(HTML);
 });
 
-server.listen(PORT, '0.0.0.0', () => {
-  console.log('Pro Notes preview & APK server listening on http://0.0.0.0:' + PORT);
+server.on('error', (err) => {
+  console.error('[dev-server] Server error:', err?.message || err);
+});
+
+process.on('uncaughtException', (err) => {
+  console.error('[dev-server] Uncaught exception:', err?.message || err);
+});
+
+server.listen(PORT, HOST, () => {
+  console.log(`Pro Notes preview & APK server listening on http://${HOST}:${PORT}`);
 });

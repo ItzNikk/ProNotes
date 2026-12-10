@@ -8,7 +8,8 @@ import kotlin.math.hypot
 
 internal fun NoteCanvasView.select(page: Int, lasso: Lasso, outline: List<Pt>? = null) {
     val p = pages.getOrNull(page) ?: return
-    val matchedIds = p.items.filter { lassoAllows(it) && lasso.selects(it) }.map { it.id }.toSet()
+    val rawMatchedIds = p.items.filter { lassoAllows(it) && lasso.selects(it) }.map { it.id }.toSet()
+    val matchedIds = LassoShapeEditEngine.expandWithCompanionShapeParts(p.items, rawMatchedIds)
     if (matchedIds.isNotEmpty()) {
         selectItems(page, matchedIds, outline)
         return

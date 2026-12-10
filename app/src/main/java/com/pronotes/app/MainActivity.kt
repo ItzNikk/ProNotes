@@ -38,6 +38,7 @@ import com.pronotes.app.library.LibraryScreen
 import com.pronotes.app.reader.BookReaderHubScreen
 import com.pronotes.app.reader.BookReaderScreen
 import com.pronotes.app.settings.SettingsScreen
+import com.pronotes.app.ui.OneFlowScreenStage
 import com.pronotes.app.ui.ProNotesTheme
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
@@ -165,8 +166,31 @@ class MainActivity : ComponentActivity() {
                         val craftRoute by nav.currentBackStackEntryAsState()
                         val activeRoute = craftRoute?.destination?.route.orEmpty()
                         val inDocumentView = activeRoute.startsWith("editor/") || activeRoute.startsWith("reader/")
+                        var routeSwitching by androidx.compose.runtime.remember { mutableStateOf(false) }
+                        var prevRoute by androidx.compose.runtime.remember { mutableStateOf("") }
+                        androidx.compose.runtime.LaunchedEffect(activeRoute) {
+                            if (prevRoute.isNotEmpty() && prevRoute != activeRoute) {
+                                routeSwitching = true
+                                kotlinx.coroutines.delay(240L)
+                                routeSwitching = false
+                            }
+                            prevRoute = activeRoute
+                        }
+                        val backdropFlowBlur by androidx.compose.animation.core.animateDpAsState(
+                            targetValue = if (routeSwitching) 22.dp else 0.dp,
+                            animationSpec = androidx.compose.animation.core.tween(240),
+                            label = "backdropFlowBlur",
+                        )
                         com.pronotes.app.ui.WorkspaceBackdropWallpaper(
-                            modifier = androidx.compose.ui.Modifier.fillMaxSize(),
+                            modifier = androidx.compose.ui.Modifier
+                                .fillMaxSize()
+                                .then(
+                                    if (backdropFlowBlur > 0.5.dp && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                                        Modifier.blur(backdropFlowBlur)
+                                    } else {
+                                        Modifier
+                                    },
+                                ),
                             paused = inDocumentView,
                         )
                         com.pronotes.app.ui.UpdateDialogHost()
@@ -304,168 +328,132 @@ class MainActivity : ComponentActivity() {
                                 NavHost(
                                     navController = nav,
                                     startDestination = "library",
-                                    enterTransition = { com.pronotes.app.ui.ProMotion.screenEnter(reduceMotion, perfMode, motionStyle, expressive) },
-                                    exitTransition = { com.pronotes.app.ui.ProMotion.screenExit(reduceMotion, perfMode, motionStyle, expressive) },
-                                    popEnterTransition = { com.pronotes.app.ui.ProMotion.screenPopEnter(reduceMotion, perfMode, motionStyle, expressive) },
-                                    popExitTransition = { com.pronotes.app.ui.ProMotion.screenPopExit(reduceMotion, perfMode, motionStyle, expressive) },
+                                    enterTransition = { com.pronotes.app.ui.OneFlowMotion.continuousEnter(reduceMotion, perfMode, motionStyle) },
+                                    exitTransition = { com.pronotes.app.ui.OneFlowMotion.continuousExit(reduceMotion, perfMode) },
+                                    popEnterTransition = { com.pronotes.app.ui.OneFlowMotion.continuousPopEnter(reduceMotion, perfMode) },
+                                    popExitTransition = { com.pronotes.app.ui.OneFlowMotion.continuousPopExit(reduceMotion, perfMode) },
                                 ) {
                                     composable("support") {
                                         androidx.compose.runtime.CompositionLocalProvider(
                                             com.pronotes.app.ui.LocalAnimatedVisibilityScope provides this,
                                         ) {
-                                            com.pronotes.app.support.SupportScreen(onBack = { nav.popBackStack() })
+                                            OneFlowScreenStage {
+                                                com.pronotes.app.support.SupportScreen(onBack = { nav.popBackStack() })
+                                            }
                                         }
                                     }
                                     composable(
                                         route = "library",
                                         exitTransition = {
-                                            val target = targetState.destination.route.orEmpty()
-                                            if (target.startsWith("editor/") || target.startsWith("reader/")) {
-                                                com.pronotes.app.ui.ProMotion.libraryToDocumentExit(
-                                                    reduceMotion,
-                                                    reduceEffects || perfMode == com.pronotes.app.data.PerformanceMode.MAXIMUM,
-                                                )
-                                            } else {
-                                                com.pronotes.app.ui.ProMotion.screenExit(reduceMotion, perfMode, motionStyle, expressive)
-                                            }
+                                            com.pronotes.app.ui.OneFlowMotion.continuousExit(reduceMotion, perfMode)
                                         },
                                         popEnterTransition = {
-                                            val initial = initialState.destination.route.orEmpty()
-                                            if (initial.startsWith("editor/") || initial.startsWith("reader/")) {
-                                                com.pronotes.app.ui.ProMotion.libraryFromDocumentPopEnter(
-                                                    reduceMotion,
-                                                    reduceEffects || perfMode == com.pronotes.app.data.PerformanceMode.MAXIMUM,
-                                                    perfMode,
-                                                    motionStyle,
-                                                )
-                                            } else {
-                                                com.pronotes.app.ui.ProMotion.screenPopEnter(reduceMotion, perfMode, motionStyle, expressive)
-                                            }
+                                            com.pronotes.app.ui.OneFlowMotion.continuousPopEnter(reduceMotion, perfMode)
                                         },
                                     ) {
                                         androidx.compose.runtime.CompositionLocalProvider(
                                             com.pronotes.app.ui.LocalAnimatedVisibilityScope provides this,
                                         ) {
-                                            LibraryScreen(
-                                                onOpen = { id -> nav.navigate("editor/$id") },
-                                                onSettings = openSettings,
-                                                pendingImport = pendingImport,
-                                                onImportConsumed = { pendingImport = null },
-                                                onSupport = { nav.navigate("support") },
-                                                onOpenBookReader = { nav.navigate("books") { launchSingleTop = true } },
-                                            )
+                                            OneFlowScreenStage {
+                                                LibraryScreen(
+                                                    onOpen = { id -> nav.navigate("editor/$id") { launchSingleTop = true } },
+                                                    onSettings = openSettings,
+                                                    pendingImport = pendingImport,
+                                                    onImportConsumed = { pendingImport = null },
+                                                    onSupport = { nav.navigate("support") { launchSingleTop = true } },
+                                                    onOpenBookReader = { nav.navigate("books") { launchSingleTop = true } },
+                                                )
+                                            }
                                         }
                                     }
                                     composable(
                                         route = "books",
                                         exitTransition = {
-                                            if (targetState.destination.route.orEmpty().startsWith("reader/")) {
-                                                com.pronotes.app.ui.ProMotion.libraryToDocumentExit(
-                                                    reduceMotion,
-                                                    reduceEffects || perfMode == com.pronotes.app.data.PerformanceMode.MAXIMUM,
-                                                )
-                                            } else {
-                                                com.pronotes.app.ui.ProMotion.screenExit(reduceMotion, perfMode, motionStyle, expressive)
-                                            }
+                                            com.pronotes.app.ui.OneFlowMotion.continuousExit(reduceMotion, perfMode)
                                         },
                                         popEnterTransition = {
-                                            if (initialState.destination.route.orEmpty().startsWith("reader/")) {
-                                                com.pronotes.app.ui.ProMotion.libraryFromDocumentPopEnter(
-                                                    reduceMotion,
-                                                    reduceEffects || perfMode == com.pronotes.app.data.PerformanceMode.MAXIMUM,
-                                                    perfMode,
-                                                    motionStyle,
-                                                )
-                                            } else {
-                                                com.pronotes.app.ui.ProMotion.screenPopEnter(reduceMotion, perfMode, motionStyle, expressive)
-                                            }
+                                            com.pronotes.app.ui.OneFlowMotion.continuousPopEnter(reduceMotion, perfMode)
                                         },
                                     ) {
                                         androidx.compose.runtime.CompositionLocalProvider(
                                             com.pronotes.app.ui.LocalAnimatedVisibilityScope provides this,
                                         ) {
-                                            BookReaderHubScreen(
-                                                onOpenBook = { id -> nav.navigate("reader/$id") },
-                                                onBackToLibrary = { nav.popBackStack("library", inclusive = false) },
-                                                onSettings = openSettings,
-                                            )
+                                            OneFlowScreenStage {
+                                                BookReaderHubScreen(
+                                                    onOpenBook = { id -> nav.navigate("reader/$id") { launchSingleTop = true } },
+                                                    onBackToLibrary = { nav.popBackStack("library", inclusive = false) },
+                                                    onSettings = openSettings,
+                                                )
+                                            }
                                         }
                                     }
                                     composable(
                                         route = "reader/{id}",
                                         enterTransition = {
-                                            com.pronotes.app.ui.ProMotion.documentEnter(
-                                                reduceMotion,
-                                                reduceEffects || perfMode == com.pronotes.app.data.PerformanceMode.MAXIMUM,
-                                                perfMode,
-                                                motionStyle,
-                                            )
+                                            com.pronotes.app.ui.OneFlowMotion.continuousEnter(reduceMotion, perfMode, motionStyle)
                                         },
                                         popExitTransition = {
-                                            com.pronotes.app.ui.ProMotion.documentPopExit(
-                                                reduceMotion,
-                                                reduceEffects || perfMode == com.pronotes.app.data.PerformanceMode.MAXIMUM,
-                                            )
+                                            com.pronotes.app.ui.OneFlowMotion.continuousPopExit(reduceMotion, perfMode)
                                         },
                                     ) { entry ->
                                         val id = entry.arguments?.getString("id") ?: return@composable
                                         androidx.compose.runtime.CompositionLocalProvider(
                                             com.pronotes.app.ui.LocalAnimatedVisibilityScope provides this,
                                         ) {
-                                            BookReaderScreen(
-                                                bookId = id,
-                                                onBack = { nav.popBackStack() },
-                                            )
+                                            OneFlowScreenStage {
+                                                BookReaderScreen(
+                                                    bookId = id,
+                                                    onBack = { nav.popBackStack() },
+                                                )
+                                            }
                                         }
                                     }
                                     composable(
                                         route = "editor/{id}",
                                         enterTransition = {
-                                            com.pronotes.app.ui.ProMotion.documentEnter(
-                                                reduceMotion,
-                                                reduceEffects || perfMode == com.pronotes.app.data.PerformanceMode.MAXIMUM,
-                                                perfMode,
-                                                motionStyle,
-                                            )
+                                            com.pronotes.app.ui.OneFlowMotion.continuousEnter(reduceMotion, perfMode, motionStyle)
                                         },
                                         popExitTransition = {
-                                            com.pronotes.app.ui.ProMotion.documentPopExit(
-                                                reduceMotion,
-                                                reduceEffects || perfMode == com.pronotes.app.data.PerformanceMode.MAXIMUM,
-                                            )
+                                            com.pronotes.app.ui.OneFlowMotion.continuousPopExit(reduceMotion, perfMode)
                                         },
                                     ) { entry ->
                                         val id = entry.arguments?.getString("id") ?: return@composable
                                         androidx.compose.runtime.CompositionLocalProvider(
                                             com.pronotes.app.ui.LocalAnimatedVisibilityScope provides this,
                                         ) {
-                                            EditorScreen(
-                                                noteId = id,
-                                                onBack = { nav.popBackStack("library", inclusive = false) },
-                                                onOpenSettings = openSettings,
-                                                onSwitchNote = { other -> nav.navigate("editor/$other") { popUpTo("library") } },
-                                            )
+                                            OneFlowScreenStage {
+                                                EditorScreen(
+                                                    noteId = id,
+                                                    onBack = { nav.popBackStack("library", inclusive = false) },
+                                                    onOpenSettings = openSettings,
+                                                    onSwitchNote = { other -> nav.navigate("editor/$other") { popUpTo("library") } },
+                                                )
+                                            }
                                         }
                                     }
                                     composable("settings") {
                                         androidx.compose.runtime.CompositionLocalProvider(
                                             com.pronotes.app.ui.LocalAnimatedVisibilityScope provides this,
                                         ) {
-                                            SettingsScreen(
-                                                onBack = { nav.popBackStack() },
-                                                onSupport = { nav.navigate("support") },
-                                                onOpenGuide = { nav.navigate("guide") { launchSingleTop = true } },
-                                            )
+                                            OneFlowScreenStage {
+                                                SettingsScreen(
+                                                    onBack = { nav.popBackStack() },
+                                                    onSupport = { nav.navigate("support") { launchSingleTop = true } },
+                                                    onOpenGuide = { nav.navigate("guide") { launchSingleTop = true } },
+                                                )
+                                            }
                                         }
                                     }
                                     composable("guide") {
-                                        com.pronotes.app.ui.FeatureGuideScreen(
-                                            isBeginnerFlow = false,
-                                            onFinish = {
-                                                settingsStore.update { it.copy(featureGuideSeen = true) }
-                                                nav.popBackStack()
-                                            },
-                                        )
+                                        OneFlowScreenStage {
+                                            com.pronotes.app.ui.FeatureGuideScreen(
+                                                isBeginnerFlow = false,
+                                                onFinish = {
+                                                    settingsStore.update { it.copy(featureGuideSeen = true) }
+                                                    nav.popBackStack()
+                                                },
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -477,81 +465,33 @@ class MainActivity : ComponentActivity() {
                             val onboardingSettings by androidx.compose.runtime.remember(settingsStore) {
                                 settingsStore.settings
                             }.collectAsStateWithLifecycle(initialValue = settingsStore.settings.value)
-                            com.pronotes.app.ui.AppDialog(
-                                onDismissRequest = {
+                            com.pronotes.app.ui.FirstTimeWelcomeScreen(
+                                settings = onboardingSettings,
+                                onToggleExpressive = { v ->
+                                    settingsStore.update { it.copy(material3ExpressiveExperimental = v) }
+                                },
+                                onToggleMinimalDark = { v ->
+                                    settingsStore.update {
+                                        it.copy(
+                                            uiColorScheme = if (v) com.pronotes.app.data.UiColorScheme.MINIMAL_DARK else com.pronotes.app.data.UiColorScheme.SLATE_STUDIO,
+                                        )
+                                    }
+                                },
+                                onToggleStylusOnly = { v ->
+                                    settingsStore.update { it.copy(stylusOnly = v) }
+                                },
+                                onStartGuide = {
                                     settingsStore.update {
                                         it.copy(onboardingDone = true, lastSeenVersionCode = BuildConfig.VERSION_CODE)
                                     }
                                 },
-                                title = { androidx.compose.material3.Text("Welcome to ProNotes") },
-                                confirmButton = {
-                                    androidx.compose.material3.TextButton(
-                                        onClick = {
-                                            settingsStore.update {
-                                                it.copy(onboardingDone = true, lastSeenVersionCode = BuildConfig.VERSION_CODE)
-                                            }
-                                        },
-                                    ) {
-                                        androidx.compose.material3.Text("Continue to Guide")
-                                    }
-                                },
-                                text = {
-                                    androidx.compose.foundation.layout.Column(
-                                        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
-                                    ) {
-                                        androidx.compose.material3.Text(
-                                            "Pick your workspace look before you start writing:",
-                                            style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
-                                            color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
+                                onSkipToApp = {
+                                    settingsStore.update {
+                                        it.copy(
+                                            onboardingDone = true,
+                                            featureGuideSeen = true,
+                                            lastSeenVersionCode = BuildConfig.VERSION_CODE,
                                         )
-                                        androidx.compose.foundation.layout.Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                                        ) {
-                                            androidx.compose.material3.Text(
-                                                "Material 3 Expressive",
-                                                modifier = Modifier.weight(1f),
-                                                style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
-                                            )
-                                            com.pronotes.app.ui.AppToggle(
-                                                checked = onboardingSettings.material3ExpressiveExperimental,
-                                                onCheckedChange = { v -> settingsStore.update { it.copy(material3ExpressiveExperimental = v) } },
-                                            )
-                                        }
-                                        androidx.compose.foundation.layout.Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                                        ) {
-                                            androidx.compose.material3.Text(
-                                                "Minimal Dark Mode",
-                                                modifier = Modifier.weight(1f),
-                                                style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
-                                            )
-                                            com.pronotes.app.ui.AppToggle(
-                                                checked = onboardingSettings.uiColorScheme == com.pronotes.app.data.UiColorScheme.MINIMAL_DARK,
-                                                onCheckedChange = { v ->
-                                                    settingsStore.update {
-                                                        it.copy(
-                                                            uiColorScheme = if (v) com.pronotes.app.data.UiColorScheme.MINIMAL_DARK else com.pronotes.app.data.UiColorScheme.SLATE_STUDIO,
-                                                        )
-                                                    }
-                                                },
-                                            )
-                                        }
-                                        androidx.compose.foundation.layout.Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                                        ) {
-                                            androidx.compose.material3.Text(
-                                                "Stylus-only drawing",
-                                                modifier = Modifier.weight(1f),
-                                                style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
-                                            )
-                                            com.pronotes.app.ui.AppToggle(
-                                                checked = onboardingSettings.stylusOnly,
-                                                onCheckedChange = { v -> settingsStore.update { it.copy(stylusOnly = v) } },
-                                            )
-                                        }
                                     }
                                 },
                             )

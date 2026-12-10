@@ -133,16 +133,23 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.TextButton
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material.icons.outlined.CropSquare
 import com.pronotes.app.ui.AppChip
 import com.pronotes.app.ui.AppDialog
 import com.pronotes.app.ui.AppPill
+import com.pronotes.app.ui.AppSliderRow
 import com.pronotes.app.ui.AppContextMenu
 import com.pronotes.app.ui.AppMenuItem
 import com.pronotes.app.ui.AppSurface
+import com.pronotes.app.ui.AppToggle
 import com.pronotes.app.ui.ColorEditorDialog
 import com.pronotes.app.ui.LocalReduceEffects
 import com.pronotes.app.ui.LocalReduceMotion
 import com.pronotes.app.ui.LocalStudioPrismUi
+import com.pronotes.app.ui.ShapeGlyph
 import com.pronotes.app.ui.ProButtonPalette
 import com.pronotes.app.ui.ProIcon
 import com.pronotes.app.ui.ProIconView
@@ -180,11 +187,13 @@ fun SelectionMenu(
     keep: (() -> Unit) -> Unit,
     onShareImage: () -> Unit,
     onConvertToText: (Long) -> Unit = {},
+    onUpdateSelectionIds: (Set<Long>) -> Unit = {},
     transformEnabled: Boolean = false,
     onToggleTransform: () -> Unit = {},
 ) {
     var colors by remember { mutableStateOf(false) }
     var fontPickerOpen by remember { mutableStateOf(false) }
+    var shapeEditorOpen by remember { mutableStateOf(false) }
     var moreOpen by remember { mutableStateOf(false) }
     var pendingDelete by remember(vm) { mutableStateOf<Pair<String, Set<Long>>?>(null) }
     pendingDelete?.let { (pageId, ids) ->
@@ -212,6 +221,9 @@ fun SelectionMenu(
     val editableText = vm.selectedTextItem()
     val hasInkSelected = remember(vm.selection, vm.selectionPage, vm.pages) {
         vm.pages.getOrNull(vm.selectionPage)?.items?.any { it.id in vm.selection && it is InkItem } == true
+    }
+    val hasEditableShape = remember(vm.selection, vm.selectionPage, vm.pages, vm.readOnly) {
+        vm.selectionHasEditableShape()
     }
     val hasClipboard = vm.hasAnyClipboardContent()
     val quickRecolorDots = remember {
@@ -275,6 +287,38 @@ fun SelectionMenu(
                             )
                             if (transformEnabled) {
                                 Text("Done", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = Color.White)
+                            }
+                        }
+                    }
+                }
+                if (hasEditableShape) {
+                    SelectionActionIcon(
+                        label = "Edit shape",
+                        onClick = {
+                            tick()
+                            shapeEditorOpen = true
+                        },
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .height(34.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(ProButtonPalette.Violet.copy(alpha = 0.14f))
+                                .padding(horizontal = 9.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                ShapeGlyph(
+                                    kind = ShapeKind.STAR,
+                                    tint = ProButtonPalette.Violet,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    "Shape",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = ProButtonPalette.Violet,
+                                )
                             }
                         }
                     }
@@ -477,6 +521,381 @@ fun SelectionMenu(
             onConvertToText = onConvertToText,
             onDismiss = { fontPickerOpen = false },
         )
+    }
+    if (shapeEditorOpen) {
+        LassoShapeEditorDialog(
+            vm = vm,
+            transformEnabled = transformEnabled,
+            onToggleTransform = onToggleTransform,
+            keep = keep,
+            onUpdateSelectionIds = onUpdateSelectionIds,
+            onDismiss = { shapeEditorOpen = false },
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LassoShapeEditorDialog(
+    vm: EditorViewModel,
+    transformEnabled: Boolean,
+    onToggleTransform: () -> Unit,
+    keep: (() -> Unit) -> Unit,
+    onUpdateSelectionIds: (Set<Long>) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val info = vm.selectionShapeInfo()
+    if (info == null) {
+        LaunchedEffect(Unit) { onDismiss() }
+        return
+    }
+    var strokeColorPickerOpen by remember { mutableStateOf(false) }
+    var fillColorPickerOpen by remember { mutableStateOf(false) }
+    var activeKind by remember { mutableStateOf<ShapeKind?>(null) }
+
+    val fg = MaterialTheme.colorScheme.onSurface
+    val mutedFg = MaterialTheme.colorScheme.onSurfaceVariant
+    val strokeSwatches = remember {
+        listOf(
+            0xFF18181B.toInt(),
+            0xFF2563EB.toInt(),
+            0xFFDC2626.toInt(),
+            0xFF16A34A.toInt(),
+            0xFF7C3AED.toInt(),
+            0xFFF97316.toInt(),
+            0xFFEC4899.toInt(),
+        )
+    }
+    val fillSwatches = remember {
+        listOf(
+            0xFFCDE2FB.toInt(),
+            0xFFCAEAC7.toInt(),
+            0xFFFAD6D6.toInt(),
+            0xFFF9DCA4.toInt(),
+            0xFFDFDBFD.toInt(),
+            0xFFFCE7F3.toInt(),
+            0x661B1F2A,
+        )
+    }
+    val editableShapes = remember { ShapeKind.entries.filter { it != ShapeKind.AUTO } }
+
+    AppDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Edit Shape", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text(
+                    text = "Change shape type, outline, fill, or snap proportions",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = mutedFg,
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 520.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                // Quick geometry & canvas-handle shortcuts
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AppPill(
+                        onClick = {
+                            val ids = vm.squareSelectedShape()
+                            onUpdateSelectionIds(ids)
+                        },
+                        tint = ProButtonPalette.ElectricBlue,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp),
+                    ) {
+                        Icon(Icons.Outlined.CropSquare, contentDescription = null, Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("1:1", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    }
+                    AppPill(
+                        onClick = { keep { vm.rotateSelection(90f) } },
+                        tint = ProButtonPalette.Violet,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp),
+                    ) {
+                        Icon(Icons.Outlined.RotateRight, contentDescription = null, Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("90°", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    }
+                    AppPill(
+                        onClick = { keep { vm.flipSelection() } },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp),
+                    ) {
+                        Icon(Icons.Outlined.Flip, contentDescription = null, Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Flip", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    }
+                    AppPill(
+                        onClick = {
+                            if (!transformEnabled) onToggleTransform()
+                            onDismiss()
+                        },
+                        tint = ProButtonPalette.Emerald,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp),
+                    ) {
+                        Text("Handles", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+
+                // Morph / change shape type
+                Text(
+                    "Shape type",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = mutedFg,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    editableShapes.forEach { kind ->
+                        val isSelected = activeKind == kind
+                        Column(
+                            modifier = Modifier
+                                .size(62.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    if (isSelected) ProButtonPalette.Violet.copy(alpha = 0.18f)
+                                    else fg.copy(alpha = 0.06f),
+                                )
+                                .border(
+                                    width = if (isSelected) 1.5.dp else 0.dp,
+                                    color = if (isSelected) ProButtonPalette.Violet else Color.Transparent,
+                                    shape = RoundedCornerShape(14.dp),
+                                )
+                                .clickable(role = Role.RadioButton, onClickLabel = kind.label) {
+                                    activeKind = kind
+                                    val newIds = vm.morphSelectedShape(kind)
+                                    onUpdateSelectionIds(newIds)
+                                },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            ShapeGlyph(
+                                kind = kind,
+                                tint = if (isSelected) ProButtonPalette.Violet else Color(info.strokeColor),
+                                modifier = Modifier.size(24.dp),
+                                fill = if (info.hasFill && kind.closed) Color(info.fillColor) else null,
+                            )
+                            Text(
+                                text = kind.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = fg,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+
+                // Stroke colour, thickness, opacity & dashed toggle
+                Text(
+                    "Outline",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = mutedFg,
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    strokeSwatches.forEach { argb ->
+                        val selected = (info.strokeColor and 0x00FFFFFF) == (argb and 0x00FFFFFF)
+                        Box(
+                            modifier = Modifier
+                                .size(26.dp)
+                                .clip(CircleShape)
+                                .background(Color(argb))
+                                .border(
+                                    width = if (selected) 2.5.dp else 1.dp,
+                                    color = if (selected) ProButtonPalette.ElectricBlue else fg.copy(alpha = 0.25f),
+                                    shape = CircleShape,
+                                )
+                                .clickable {
+                                    val ids = vm.updateSelectedShapeStyle(strokeColor = argb)
+                                    onUpdateSelectionIds(ids)
+                                },
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(fg.copy(alpha = 0.08f))
+                            .clickable { strokeColorPickerOpen = true },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Outlined.Palette, contentDescription = "Custom outline colour", Modifier.size(16.dp), tint = fg)
+                    }
+                }
+
+                AppSliderRow(
+                    title = "Thickness",
+                    valueText = "%.1f pt".format(info.strokeSize),
+                    value = info.strokeSize.coerceIn(0.5f, 20f),
+                    valueRange = 0.5f..20f,
+                    onValueChange = { v ->
+                        val ids = vm.updateSelectedShapeStyle(strokeSize = v)
+                        onUpdateSelectionIds(ids)
+                    },
+                )
+                AppSliderRow(
+                    title = "Outline opacity",
+                    valueText = "${(info.strokeOpacity * 100).toInt()}%",
+                    value = info.strokeOpacity.coerceIn(0.15f, 1f),
+                    valueRange = 0.15f..1f,
+                    onValueChange = { v ->
+                        val ids = vm.updateSelectedShapeStyle(strokeOpacity = v)
+                        onUpdateSelectionIds(ids)
+                    },
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 44.dp)
+                        .clickable(role = Role.Switch) {
+                            val ids = vm.updateSelectedShapeStyle(dashed = !info.isDashed)
+                            onUpdateSelectionIds(ids)
+                        },
+                ) {
+                    Text(
+                        "Dashed border",
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = fg,
+                    )
+                    AppToggle(
+                        checked = info.isDashed,
+                        onCheckedChange = { checked ->
+                            val ids = vm.updateSelectedShapeStyle(dashed = checked)
+                            onUpdateSelectionIds(ids)
+                        },
+                    )
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+
+                // Fill toggle, fill colour & fill opacity
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 44.dp)
+                        .clickable(role = Role.Switch) {
+                            val ids = vm.updateSelectedShapeStyle(
+                                fillEnabled = !info.hasFill,
+                                fillColor = if (!info.hasFill) info.fillColor else null,
+                            )
+                            onUpdateSelectionIds(ids)
+                        },
+                ) {
+                    Text(
+                        "Fill",
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = fg,
+                    )
+                    AppToggle(
+                        checked = info.hasFill,
+                        onCheckedChange = { checked ->
+                            val ids = vm.updateSelectedShapeStyle(
+                                fillEnabled = checked,
+                                fillColor = if (checked) info.fillColor else null,
+                            )
+                            onUpdateSelectionIds(ids)
+                        },
+                    )
+                }
+                AnimatedVisibility(visible = info.hasFill) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            fillSwatches.forEach { argb ->
+                                val selected = (info.fillColor and 0x00FFFFFF) == (argb and 0x00FFFFFF)
+                                Box(
+                                    modifier = Modifier
+                                        .size(26.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(argb))
+                                        .border(
+                                            width = if (selected) 2.5.dp else 1.dp,
+                                            color = if (selected) ProButtonPalette.ElectricBlue else fg.copy(alpha = 0.25f),
+                                            shape = CircleShape,
+                                        )
+                                        .clickable {
+                                            val keepAlpha = info.fillColor and 0xFF000000.toInt()
+                                            val nextFill = (argb and 0x00FFFFFF) or (if (keepAlpha == 0) (argb and 0xFF000000.toInt()) else keepAlpha)
+                                            val ids = vm.updateSelectedShapeStyle(fillEnabled = true, fillColor = nextFill)
+                                            onUpdateSelectionIds(ids)
+                                        },
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(fg.copy(alpha = 0.08f))
+                                    .clickable { fillColorPickerOpen = true },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.Outlined.Palette, contentDescription = "Custom fill colour", Modifier.size(16.dp), tint = fg)
+                            }
+                        }
+                        AppSliderRow(
+                            title = "Fill opacity",
+                            valueText = "${(info.fillOpacity * 100).toInt()}%",
+                            value = info.fillOpacity.coerceIn(0.1f, 1f),
+                            valueRange = 0.1f..1f,
+                            onValueChange = { alpha ->
+                                val aByte = (alpha.coerceIn(0.1f, 1f) * 255f).toInt()
+                                val nextFill = (info.fillColor and 0x00FFFFFF) or (aByte shl 24)
+                                val ids = vm.updateSelectedShapeStyle(fillEnabled = true, fillColor = nextFill)
+                                onUpdateSelectionIds(ids)
+                            },
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Done", fontWeight = FontWeight.Bold)
+            }
+        },
+    )
+
+    if (strokeColorPickerOpen) {
+        ColorEditorDialog(info.strokeColor, PenPalette, vm.recentColors(), onDismiss = { strokeColorPickerOpen = false }) { picked ->
+            val ids = vm.updateSelectedShapeStyle(strokeColor = picked)
+            onUpdateSelectionIds(ids)
+            strokeColorPickerOpen = false
+        }
+    }
+    if (fillColorPickerOpen) {
+        ColorEditorDialog(info.fillColor, PenPalette, vm.recentColors(), onDismiss = { fillColorPickerOpen = false }) { picked ->
+            val nextFill = (picked and 0x00FFFFFF) or (info.fillColor and 0xFF000000.toInt())
+            val ids = vm.updateSelectedShapeStyle(fillEnabled = true, fillColor = nextFill)
+            onUpdateSelectionIds(ids)
+            fillColorPickerOpen = false
+        }
     }
 }
 

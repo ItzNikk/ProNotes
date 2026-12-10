@@ -97,6 +97,8 @@ data class NotebookMeta(
     val deletedAt: Long? = null,
     val isWhiteboard: Boolean = false,
     val tags: List<String> = emptyList(),
+    /** Optional bookshelf section / category label (e.g., Study, Research, Literature, Reference). */
+    val shelfCategory: String = "",
 ) {
     val coverSpec: String get() = cover.ifBlank { if (fromPdf) "thumb" else "solid:$coverColor" }
 }
@@ -289,13 +291,13 @@ data class PageDoc(
 @Serializable
 data class NoteDoc(val version: Int = 2, val pages: List<PageDoc>)
 
-/** Standard page size in world units (roughly A4 at 150 dpi). */
+/** Standard page size in world units matching Samsung Notes Individual Page (spacious A4 1:1.414 at ~174 dpi). */
 object PageSize {
-    const val WIDTH = 1240f
-    const val HEIGHT = 1754f
+    const val WIDTH = 1440f
+    const val HEIGHT = 2036f
 }
 
-/** Page size presets in millimetres; world units are 150 dpi (5.906 per mm). */
+/** Page size presets in millimetres; world units match Samsung Notes spacious canvas scale (1440 / 210 per mm). */
 enum class PagePreset(
     val label: String,
     val wMm: Float,
@@ -303,7 +305,9 @@ enum class PagePreset(
     val recommended: Boolean = false,
     val isWhiteboard: Boolean = false,
 ) {
-    A4("A4", 210f, 297f, recommended = true),
+    SAMSUNG_NOTES("Samsung Notes", 210f, 297f, recommended = true),
+    SAMSUNG_LONG("Samsung Long", 210f, 420f),
+    A4("A4", 210f, 297f),
     LETTER("Letter", 215.9f, 279.4f),
     TABLOID("Tabloid", 279.4f, 431.8f),
     A5("A5", 148f, 210f),
@@ -315,7 +319,7 @@ enum class PagePreset(
     CUSTOM("Custom", 210f, 297f);
 
     companion object {
-        const val UNITS_PER_MM = 1240f / 210f
+        const val UNITS_PER_MM = PageSize.WIDTH / 210f
     }
 }
 

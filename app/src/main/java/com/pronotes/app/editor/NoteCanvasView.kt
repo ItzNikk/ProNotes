@@ -120,6 +120,7 @@ interface CanvasHost {
     fun undo()
     fun redo()
     fun pdfBitmap(page: Page, widthPx: Int, onReady: () -> Unit): Bitmap?
+    fun pdfCachedWidth(pdfPage: Int): Int? = null
     fun highlights(page: Int): List<RectF>
     fun activeHighlight(): Pair<Int, RectF>?
     /** Fill colour for new closed shapes, or null for outline only. */
@@ -1034,7 +1035,7 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         for (i in vis) {
             val p = pages[i]
             val pdfRect = p.baseRect
-            if (p.pdfPage < 0 || pdfRect.width() * scale < 1700f) continue
+            if (p.pdfPage < 0 || !PdfQualityPolicy.shouldRequestDetailTile(pdfRect.width() * scale, host.pdfCachedWidth(p.pdfPage))) continue
             val pm = pageMatrix(i, detailPageMatrix)
             detailPageRect.set(pdfRect)
             pm.mapRect(detailPageRect)
@@ -3418,19 +3419,25 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
 
     private fun trackHold(cur: Pt) {
         val last = lastMovePt
-        if (last == null || hypot(cur.first - last.first, cur.second - last.second) * scale > 2f * density) {
+        val jitterSlopDp = if (strokeTool == Tool.SHAPE) 8.5f else 6.5f
+        if (last == null || hypot(cur.first - last.first, cur.second - last.second) * scale > jitterSlopDp * density) {
             lastMovePt = cur
             removeCallbacks(holdRunnable)
             if (shouldTrackHold()) postDelayed(holdRunnable, gestureConfig.holdDelayMs)
         }
     }
 
-    /** Pen held still at the end of a stroke: circle-to-lasso or snap to a shape. */
+    /** Pen held still at the end of a stroke: snap cleanly into a crisp adjustable geometric shape. */
     private fun onHold() {
         if (mode != Mode.INK || holdFired || SystemClock.uptimeMillis() - downTime < gestureConfig.holdDelayMs) return
         if ((strokeId == null && compatLiveStroke == null) || tool != strokeTool) return
         pages.getOrNull(activePage) ?: return
-        if (points.size < 5 || pathLength(points) < 24f) return
+        if (points.size < 5 || pathLength(points) < 28f) return
+        val spanScreenDp = max(
+            points.maxOf { it.first } - points.minOf { it.first },
+            points.maxOf { it.second } - points.minOf { it.second },
+        ) * scale / density
+        if (spanScreenDp < 18f) return
         // A scribble that ends with a pause is still a scribble (erase), never a shape (Highlighter excluded).
         if ((strokeTool == Tool.PEN || strokeTool == Tool.CRAYON) && settings.scribbleToErase &&
             isDeliberateScribble(points, scale / density, SystemClock.uptimeMillis() - downTime, gestureConfig) &&
@@ -3466,7 +3473,11 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
             return
         }
         if (strokeTool == Tool.SHAPE || (settings.holdToShape && strokeTool in setOf(Tool.PEN, Tool.CRAYON, Tool.AUTO_TEXT))) {
-            val shapes = ShapeRecognizer.recognizeMulti(points, forceNearest = (strokeTool == Tool.SHAPE)) ?: return
+            val shapes = ShapeRecognizer.recognizeMulti(
+                rawInput = points,
+                forceNearest = (strokeTool == Tool.SHAPE),
+                isHoldSnap = true,
+            ) ?: return
             holdFired = true
             cancelActiveWetStroke()
             enterHoldShapeAdjust(
@@ -3565,8 +3576,10 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
             val curDist = hypot(cx - ax, cy - ay).coerceAtLeast(12f)
             val s = (curDist / holdShapeRefDist).coerceIn(0.25f, 5.5f)
             val rawDelta = kotlin.math.atan2(cy - ay, cx - ax) - holdShapeRefAngle
-            // Small angular deadzone (~4 deg) so pure outward/inward resizing stays perfectly level
-            val dAngle = if (abs(rawDelta) < 0.07f) 0f else rawDelta
+            // Soft magnetic angular detents at 0°, ±45°, ±90°, ±135°, ±180° (~5° capture window)
+            val deg = Math.toDegrees(rawDelta.toDouble())
+            val nearest45 = kotlin.math.round(deg / 45.0) * 45.0
+            val dAngle = if (abs(deg - nearest45) < 5.0) Math.toRadians(nearest45).toFloat() else rawDelta
             val cosA = kotlin.math.cos(dAngle)
             val sinA = kotlin.math.sin(dAngle)
             layer.shapePreview = holdShapeBasePts.map { poly ->

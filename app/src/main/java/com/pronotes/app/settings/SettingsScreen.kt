@@ -1915,6 +1915,41 @@ private fun Detail(
                             }
                         }
                     }
+                    Section("Library & bookshelf themes") {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                "DOCUMENTS LIBRARY SHELF",
+                                style = com.pronotes.app.ui.ProFontVoice.microMeta(),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                com.pronotes.app.data.LibraryShelfTheme.entries.forEach { theme ->
+                                    AppChip(
+                                        selected = s.libraryShelfTheme == theme,
+                                        onClick = { up { it.copy(libraryShelfTheme = theme, libraryListView = false) } },
+                                        label = theme.label,
+                                        tint = ProButtonPalette.VibrantOrange,
+                                    )
+                                }
+                            }
+                            Text(
+                                "READING ROOM BOOKSHELF",
+                                style = com.pronotes.app.ui.ProFontVoice.microMeta(),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                com.pronotes.app.data.LibraryShelfTheme.entries.forEach { theme ->
+                                    AppChip(
+                                        selected = s.readerShelfTheme == theme,
+                                        onClick = { up { it.copy(readerShelfTheme = theme) } },
+                                        label = theme.label,
+                                        tint = ProButtonPalette.Emerald,
+                                    )
+                                }
+                            }
+                        }
+                        Info("Store your documents and PDF books on warm timber, mahogany, birch, or midnight shelves organized by category.")
+                    }
                     Section("Typography") {
                         FlowRow(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             AppFont.entries.forEach { f ->
@@ -1926,7 +1961,7 @@ private fun Detail(
                                 )
                             }
                         }
-                        Info("Applies across titles, studio panels, and interface controls.")
+                        Info("Pairs editorial serif titles, crisp sans actions, and tabular monospace metrics across the workspace.")
                     }
                     Section("Performance") {
                         Segmented(PerformanceMode.entries.map { it.label }, s.performanceMode.ordinal) { i ->
@@ -2484,15 +2519,64 @@ private fun Detail(
                 }
                 Category.ABOUT -> {
                     var showFeedback by remember { mutableStateOf(false) }
+                    val eggStore = remember(context) { com.pronotes.app.ui.EasterEggStore.get(context) }
+                    val discoveredEggs by eggStore.discovered.collectAsStateWithLifecycle()
+                    val activeEgg by eggStore.activeOverlay.collectAsStateWithLifecycle()
+                    var versionTapCount by remember { mutableIntStateOf(0) }
                     Section("Pro Notes") {
-                        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    versionTapCount++
+                                    if (versionTapCount >= 7) {
+                                        versionTapCount = 0
+                                        eggStore.trigger(com.pronotes.app.ui.EasterEggCatalog.VERSION_ARCHITECT_SECRET)
+                                    }
+                                }
+                                .padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             ProIconView(ProIcon.INFO, ProButtonPalette.ElectricBlue, Modifier.size(22.dp))
                             Spacer(Modifier.size(16.dp))
                             Column(Modifier.weight(1f)) {
                                 GradientTitle("Pro Notes", MaterialTheme.typography.titleLarge)
-                                Text("Version ${BuildConfigInfo.versionName(context)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text("Precision Note-Taking & PDF Studio · Apache License 2.0", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(
+                                    "Version ${BuildConfigInfo.versionName(context)}",
+                                    style = com.pronotes.app.ui.ProFontVoice.microMeta(),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    "Precision Note-Taking & PDF Studio · Apache License 2.0",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                if (discoveredEggs.isNotEmpty()) {
+                                    Text(
+                                        "✦ Hidden Secrets Found: ${discoveredEggs.size} / ${com.pronotes.app.ui.EasterEggCatalog.TOTAL_SECRETS}",
+                                        style = com.pronotes.app.ui.ProFontVoice.signatureCursive().copy(fontSize = 15.sp),
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
                             }
+                        }
+                        if (activeEgg != null) {
+                            com.pronotes.app.ui.AppDialog(
+                                onDismissRequest = { eggStore.dismiss() },
+                                title = { Text(activeEgg!!.title, style = com.pronotes.app.ui.ProFontVoice.sectionEditorial()) },
+                                text = {
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text(activeEgg!!.motto, style = com.pronotes.app.ui.ProFontVoice.signatureCursive(), color = Color(activeEgg!!.accentColor))
+                                        Text(activeEgg!!.message, style = com.pronotes.app.ui.ProFontVoice.bodyClean())
+                                        Text(
+                                            "SECRET ${discoveredEggs.size} OF ${com.pronotes.app.ui.EasterEggCatalog.TOTAL_SECRETS}",
+                                            style = com.pronotes.app.ui.ProFontVoice.microMeta(),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                },
+                                confirmButton = { TextButton(onClick = { eggStore.dismiss() }) { Text("Awesome") } },
+                            )
                         }
                         HorizontalDivider(Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
                         Row(

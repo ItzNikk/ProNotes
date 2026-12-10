@@ -397,6 +397,8 @@ fun EditorScreen(
         }
     }
     var showTemplates by remember { mutableStateOf(false) }
+    var calculatorOpen by remember { mutableStateOf(false) }
+    var imageAsPageMatchAspect by remember { mutableStateOf(true) }
     var videoUrl by remember { mutableStateOf<String?>(null) }
     var activeVideoUrl by remember { mutableStateOf<String?>(null) }
     videoUrl?.let { value ->
@@ -508,15 +510,26 @@ fun EditorScreen(
     val importFilesLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) vm.importFilesIntoCurrent(uris)
     }
-    val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+    val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(30)) { uris ->
         val coords = pendingInsertCoords
         pendingInsertCoords = null
-        if (uri != null) {
-            if (coords != null) {
-                vm.insertImage(uri, coords.first, coords.second, coords.third) { page, id -> canvas?.selectItems(page, setOf(id)) }
+        if (uris.isNotEmpty()) {
+            if (coords != null && uris.size == 1) {
+                vm.insertImage(uris.first(), coords.first, coords.second, coords.third) { page, id -> canvas?.selectItems(page, setOf(id)) }
             } else {
-                vm.insertImage(uri) { page, id -> canvas?.selectItems(page, setOf(id)) }
+                vm.insertImages(
+                    uris = uris,
+                    targetPage = coords?.first ?: vm.pageIndex,
+                    targetX = coords?.second,
+                    targetY = coords?.third,
+                ) { page, ids -> canvas?.selectItems(page, ids) }
             }
+        }
+        vm.tool = Tool.LASSO
+    }
+    val pickImagesAsPages = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(30)) { uris ->
+        if (uris.isNotEmpty()) {
+            vm.addImagesAsPages(uris, matchImageAspect = imageAsPageMatchAspect)
         }
         vm.tool = Tool.LASSO
     }
@@ -546,13 +559,14 @@ fun EditorScreen(
 
     var predictiveBackProgress by remember { mutableFloatStateOf(0f) }
     var predictiveBackEdge by remember { mutableIntStateOf(0) }
-    val hasEditorOverlay = quickInsert != null || wheelAt != null || colorWheelAt != null || activePopoverTool != null || focus || showPages
+    val hasEditorOverlay = quickInsert != null || wheelAt != null || colorWheelAt != null || activePopoverTool != null || calculatorOpen || focus || showPages
     BackHandler(enabled = hasEditorOverlay) {
         when {
             quickInsert != null -> quickInsert = null
             wheelAt != null -> wheelAt = null
             colorWheelAt != null -> colorWheelAt = null
             activePopoverTool != null -> activePopoverTool = null
+            calculatorOpen -> calculatorOpen = false
             focus -> focus = false
             showPages -> showPages = false
         }
@@ -600,7 +614,7 @@ fun EditorScreen(
     LaunchedEffect(vm.reopenTool) {
         if (vm.reopenTool == 0) return@LaunchedEffect
         when (vm.tool) {
-            Tool.IMAGE -> pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            Tool.IMAGE -> activePopoverTool = Tool.IMAGE
             Tool.STICKER -> showStickers = true
             else -> Unit
         }
@@ -608,7 +622,7 @@ fun EditorScreen(
     LaunchedEffect(vm.tool, canvas) {
         canvas?.tool = vm.tool
         when (vm.tool) {
-            Tool.IMAGE -> pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            Tool.IMAGE -> activePopoverTool = Tool.IMAGE
             Tool.STICKER -> showStickers = true
             else -> Unit
         }
@@ -942,6 +956,8 @@ fun EditorScreen(
                             onSelectStyle = selectStyle,
                             onResetPosition = resetToolbarPos,
                             onVideo = { videoUrl = "" },
+                            calculatorOpen = calculatorOpen,
+                            onToggleCalculator = { calculatorOpen = !calculatorOpen },
                         )
                     }
                     val editorReduceMotion = LocalReduceMotion.current
@@ -987,6 +1003,8 @@ fun EditorScreen(
                         onSelectStyle = selectStyle,
                         onResetPosition = resetToolbarPos,
                         onVideo = { videoUrl = "" },
+                        calculatorOpen = calculatorOpen,
+                        onToggleCalculator = { calculatorOpen = !calculatorOpen },
                     )
                 }
 
@@ -1080,6 +1098,7 @@ fun EditorScreen(
                                     override fun undo() = vm.undo()
                                     override fun redo() = vm.redo()
                                     override fun pdfBitmap(page: Page, widthPx: Int, onReady: () -> Unit) = vm.pdfBitmap(page, widthPx, onReady)
+                                    override fun pdfCachedWidth(pdfPage: Int) = vm.pdfCachedWidth(pdfPage)
                                     override fun pdfDetail(page: Int) = vm.pdfDetail(page)
                                     override fun tapePattern() = vm.tapePattern
                                     override fun onPenActive(active: Boolean) { vm.penActive = active }
@@ -1344,6 +1363,8 @@ fun EditorScreen(
                             onSelectStyle = selectStyle,
                             onResetPosition = resetToolbarPos,
                             onVideo = { videoUrl = "" },
+                            calculatorOpen = calculatorOpen,
+                            onToggleCalculator = { calculatorOpen = !calculatorOpen },
                             modifier = Modifier
                                 .offset { animatedDockOffset.value }
                                 .onSizeChanged { dockSize = it },
@@ -1456,6 +1477,10 @@ fun EditorScreen(
                                         anchorInPopup = anchorInPopup,
                                         onBrowseStickers = { showStickers = true },
                                         onPickImage = { pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                                        onPickImageAsPage = { matchAspect ->
+                                            imageAsPageMatchAspect = matchAspect
+                                            pickImagesAsPages.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                        },
                                         onSelectionConverted = { newId ->
                                             canvas?.selectItems(vm.selectionPage, setOf(newId))
                                         },
@@ -2290,6 +2315,18 @@ fun EditorScreen(
                             )
                         }
                     }
+                    // Floating Quick Calculator triggered from toolbar
+                    FloatingQuickCalculator(
+                        visible = calculatorOpen && !focus,
+                        areaSize = areaSize,
+                        darkUi = darkUi,
+                        onInsertToCanvas = { text ->
+                            vm.insertCalculatedText(text)?.let { (pg, id) ->
+                                canvas?.selectItems(pg, setOf(id))
+                            }
+                        },
+                        onClose = { calculatorOpen = false },
+                    )
                 }
 
                 if (!hideTools && isFixedBar && settings.toolbarDock == ToolbarDock.RIGHT) {
@@ -2303,6 +2340,8 @@ fun EditorScreen(
                         onSelectStyle = selectStyle,
                         onResetPosition = resetToolbarPos,
                         onVideo = { videoUrl = "" },
+                        calculatorOpen = calculatorOpen,
+                        onToggleCalculator = { calculatorOpen = !calculatorOpen },
                     )
                 }
             }
@@ -2318,6 +2357,8 @@ fun EditorScreen(
                     onSelectStyle = selectStyle,
                     onResetPosition = resetToolbarPos,
                     onVideo = { videoUrl = "" },
+                    calculatorOpen = calculatorOpen,
+                    onToggleCalculator = { calculatorOpen = !calculatorOpen },
                 )
             }
         }
@@ -2640,6 +2681,9 @@ private fun EditorSelectionMenuOverlay(
             onShareImage = onShareImage,
             onConvertToText = { newId ->
                 canvas?.selectItems(vm.selectionPage, setOf(newId))
+            },
+            onUpdateSelectionIds = { newIds ->
+                canvas?.selectItems(vm.selectionPage, newIds)
             },
         )
     }

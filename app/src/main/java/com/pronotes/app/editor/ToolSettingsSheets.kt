@@ -47,6 +47,7 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.TextFields
@@ -163,6 +164,7 @@ fun ToolPopoverCard(
     anchorInPopup: Offset? = null,
     onBrowseStickers: () -> Unit,
     onPickImage: () -> Unit,
+    onPickImageAsPage: (matchAspect: Boolean) -> Unit = {},
     onSelectionConverted: (Long) -> Unit = {},
     visible: Boolean = true,
     onDismiss: () -> Unit,
@@ -445,10 +447,17 @@ fun ToolPopoverCard(
                             onDismiss()
                             onBrowseStickers()
                         })
-                        Tool.IMAGE -> ImageCardContent(vm, onPickImage = {
-                            onDismiss()
-                            onPickImage()
-                        })
+                        Tool.IMAGE -> ImageCardContent(
+                            vm = vm,
+                            onPickImage = {
+                                onDismiss()
+                                onPickImage()
+                            },
+                            onPickImageAsPage = { matchAspect ->
+                                onDismiss()
+                                onPickImageAsPage(matchAspect)
+                            },
+                        )
                         Tool.TAPE -> {
                             SheetSegments(
                                 listOf("Straight", "Rectangle", "Freehand"),
@@ -1795,13 +1804,17 @@ private fun StickerCardContent(vm: EditorViewModel, onBrowseStickers: () -> Unit
 }
 
 @Composable
-private fun ImageCardContent(vm: EditorViewModel, onPickImage: () -> Unit) {
-    val context = LocalContext.current
+private fun ImageCardContent(
+    vm: EditorViewModel,
+    onPickImage: () -> Unit,
+    onPickImageAsPage: (matchAspect: Boolean) -> Unit,
+) {
     val store = vm.notebookSettings
     val fgColor = LocalContentColor.current
     val td by remember(store) {
         store.select { it.toolDefaults }
     }.collectAsStateWithLifecycle(initialValue = store.settings.value.toolDefaults)
+    var matchPhotoAspect by remember { mutableStateOf(true) }
 
     AppPill(
         selected = true,
@@ -1812,7 +1825,46 @@ private fun ImageCardContent(vm: EditorViewModel, onPickImage: () -> Unit) {
     ) {
         Icon(Icons.Outlined.Image, contentDescription = null, modifier = Modifier.size(18.dp), tint = Color.White)
         Spacer(Modifier.width(8.dp))
-        Text(stringResource(R.string.sheet_choose_image), style = MaterialTheme.typography.labelLarge, color = Color.White, fontWeight = FontWeight.SemiBold)
+        Column {
+            Text(
+                "Insert image(s) on page",
+                style = MaterialTheme.typography.labelLarge,
+                color = Color.White,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                "Multi-select supported",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.80f),
+            )
+        }
+    }
+    Spacer(Modifier.height(6.dp))
+    AppPill(
+        selected = true,
+        tint = Color(0xFF0D9488),
+        onClick = { onPickImageAsPage(matchPhotoAspect) },
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
+    ) {
+        Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp), tint = Color.White)
+        Spacer(Modifier.width(8.dp))
+        Column {
+            Text(
+                "Add image(s) as page(s)",
+                style = MaterialTheme.typography.labelLarge,
+                color = Color.White,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                "Each selected photo becomes a full page",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.82f),
+            )
+        }
+    }
+    SheetToggleLine("Match photo aspect ratio (Image as page)", matchPhotoAspect, fgColor) {
+        matchPhotoAspect = it
     }
     SheetSliderRow(stringResource(R.string.sheet_default_width), "%.0f%% of page".format(td.imageWidthRatio * 100), td.imageWidthRatio, 0.2f..0.95f) { v ->
         store.update { it.copy(toolDefaults = it.toolDefaults.copy(imageWidthRatio = v)) }
@@ -1827,7 +1879,7 @@ private fun ImageCardContent(vm: EditorViewModel, onPickImage: () -> Unit) {
         store.update { it.copy(toolDefaults = it.toolDefaults.copy(imageBorder = v)) }
     }
     Text(
-        stringResource(R.string.sheet_image_hint),
+        "Tip: Select multiple photos at once to place them in a neat grid or turn each photo into its own full-resolution page.",
         style = MaterialTheme.typography.labelSmall,
         color = fgColor.copy(alpha = 0.68f),
     )

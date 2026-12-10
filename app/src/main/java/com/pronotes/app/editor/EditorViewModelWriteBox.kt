@@ -268,49 +268,67 @@ fun EditorViewModel.importFilesIntoCurrent(uris: List<Uri>) {
                 mime == "application/pdf" || name.endsWith(".pdf") -> {
                     val res = runCatching {
                         withContext(Dispatchers.IO) {
+                            PdfColorPipeline.ensurePdfBoxInitialized()
                             val tmp = File(getApplication<Application>().cacheDir, "imp_${System.currentTimeMillis()}.pdf")
                             try {
                                 val input = getApplication<Application>().contentResolver.openInputStream(uri)
                                     ?: error("Cannot open PDF")
                                 input.use { src -> tmp.outputStream().use { dst -> src.copyTo(dst) } }
+                                val memSetting = com.tom_roush.pdfbox.io.MemoryUsageSetting.setupTempFileOnly()
+                                val targetPdf = repo.pdfFile(noteId)
+                                val baseIndex = if (targetPdf.exists() && targetPdf.length() > 0L) {
+                                    com.tom_roush.pdfbox.pdmodel.PDDocument.load(targetPdf, memSetting).use { it.numberOfPages }
+                                } else {
+                                    0
+                                }
                                 val importedPages = ArrayList<Page>()
-                                ParcelFileDescriptor.open(tmp, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
-                                    PdfRenderer(pfd).use { doc ->
-                                        for (i in 0 until doc.pageCount) {
-                                            doc.openPage(i).use { pdfPage ->
-                                                val pw = 2400
-                                                val ph = (pw * pdfPage.height / pdfPage.width.coerceAtLeast(1)).coerceIn(400, 4800)
-                                                val bmp = Bitmap.createBitmap(pw, ph, Bitmap.Config.ARGB_8888)
-                                                bmp.eraseColor(Color.WHITE)
-                                                val imgName = "pdf_${UUID.randomUUID().toString().take(8)}.png"
-                                                val outFile = File(repo.noteDir(noteId), imgName)
-                                                try {
-                                                    pdfPage.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                                                    outFile.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
-                                                } finally {
-                                                    bmp.recycle()
-                                                }
-                                                val w = 1000f
-                                                val h = (1000f * ph / pw.toFloat()).coerceAtLeast(240f)
-                                                importedPages += Page(
-                                                    id = UUID.randomUUID().toString(),
-                                                    width = w,
-                                                    height = h,
-                                                    paper = PaperStyle.BLANK,
-                                                    items = listOf(ImageItem(ItemIds.next(), imgName, 0f, 0f, w, h)),
-                                                )
-                                            }
+                                com.tom_roush.pdfbox.pdmodel.PDDocument.load(tmp, memSetting).use { doc ->
+                                    for (i in 0 until doc.numberOfPages) {
+                                        val pdPage = doc.getPage(i)
+                                        val box = pdPage.cropBox ?: pdPage.mediaBox
+                                        val rot = ((pdPage.rotation % 360) + 360) % 360
+                                        val wPt = (if (rot == 90 || rot == 270) box.height else box.width).coerceAtLeast(72f)
+                                        val hPt = (if (rot == 90 || rot == 270) box.width else box.height).coerceAtLeast(72f)
+                                        importedPages += Page(
+                                            id = UUID.randomUUID().toString(),
+                                            width = wPt * 2f,
+                                            height = hPt * 2f,
+                                            paper = PaperStyle.BLANK,
+                                            pdfPage = baseIndex + i,
+                                        )
+                                    }
+                                }
+                                if (importedPages.isNotEmpty()) {
+                                    targetPdf.parentFile?.mkdirs()
+                                    if (baseIndex == 0) {
+                                        val staged = File(targetPdf.parentFile, "${targetPdf.name}.tmp")
+                                        tmp.copyTo(staged, overwrite = true)
+                                        if (!staged.renameTo(targetPdf)) {
+                                            staged.copyTo(targetPdf, overwrite = true)
+                                            staged.delete()
+                                        }
+                                    } else {
+                                        val merged = File(targetPdf.parentFile, "${targetPdf.name}.merge.tmp")
+                                        val ok = PdfToolsPack.mergePdfFiles(listOf(targetPdf, tmp), merged)
+                                        if (!ok) {
+                                            merged.delete()
+                                            error("Could not merge PDF losslessly")
+                                        }
+                                        if (!merged.renameTo(targetPdf)) {
+                                            merged.copyTo(targetPdf, overwrite = true)
+                                            merged.delete()
                                         }
                                     }
                                 }
                                 importedPages
                             } finally {
-                                tmp.delete()
+                                runCatching { tmp.delete() }
                             }
                         }
                     }
                     res.onSuccess { newPages ->
                         if (newPages.isNotEmpty()) {
+                            reloadPdfSources()
                             pages.addAll(newPages)
                             structureDirty = true
                             addedPages += newPages.size

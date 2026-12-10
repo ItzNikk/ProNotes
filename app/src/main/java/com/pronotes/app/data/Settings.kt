@@ -88,7 +88,20 @@ enum class HighlighterMode(val label: String) { FREEHAND("Freehand"), AUTO("Auto
 enum class LaserMode(val label: String) { TRAIL("Trail"), DOT("Dot pointer") }
 enum class LassoMode(val label: String) { FREEFORM("Freeform"), RECT("Rectangle") }
 enum class ThemeMode(val label: String) { SYSTEM("System"), LIGHT("Light"), DARK("Dark") }
-enum class AppFont(val label: String) { MODERN_SANS("Modern Sans"), EDITORIAL_SERIF("Editorial Serif"), STUDIO_MONO("Studio Mono"), ROUNDED("Soft Rounded") }
+enum class AppFont(val label: String) { MODERN_SANS("Editorial Mix"), EDITORIAL_SERIF("Classic Serif"), STUDIO_MONO("Studio Mono"), ROUNDED("Soft Rounded") }
+
+/** Selectable visual themes for the Library & Reading Room shelves. */
+enum class LibraryShelfTheme(
+    val label: String,
+    val subtitle: String,
+    val isBookshelf: Boolean,
+) {
+    GALLERY_GRID("Gallery Grid", "Clean architectural cover grid", isBookshelf = false),
+    WARM_OAK_SHELF("Oak Bookshelf", "Warm honey oak planks & brass plaques", isBookshelf = true),
+    MAHOGANY_STUDY("Mahogany Study", "Deep walnut library shelves & gold trim", isBookshelf = true),
+    NORDIC_BIRCH("Nordic Birch", "Airy pale birch minimalist shelving", isBookshelf = true),
+    MIDNIGHT_LIBRARY("Midnight Shelf", "Dark obsidian slate shelves & soft glow", isBookshelf = true),
+}
 enum class MotionStyle(val label: String) { SPRING("Spring"), MINIMAL_CRISP("Crisp"), REDUCED("Reduced") }
 enum class PerformanceMode(
     val label: String,
@@ -444,7 +457,7 @@ data class AppSettings(
     /** Pause when nothing was written or scrolled for this many minutes (0 = never). */
     val studyIdleMinutes: Int = 0,
     // new notebooks
-    val defaultPreset: PagePreset = PagePreset.A4,
+    val defaultPreset: PagePreset = PagePreset.SAMSUNG_NOTES,
     val defaultLandscape: Boolean = false,
     val defaultCoverPage: Boolean = true,
     val toolbarSize: ToolbarSize = ToolbarSize.REGULAR,
@@ -553,6 +566,10 @@ data class AppSettings(
     /** Remembered Library sort order ("MODIFIED", "CREATED", "NAME") and view style across restarts. */
     val librarySort: String = "MODIFIED",
     val libraryListView: Boolean = false,
+    /** Library shelf theme (Gallery Grid or styled Bookshelf themes with categorized sections). */
+    val libraryShelfTheme: LibraryShelfTheme = LibraryShelfTheme.GALLERY_GRID,
+    /** Dedicated Reading Mode shelf theme (defaults to Warm Oak Bookshelf). */
+    val readerShelfTheme: LibraryShelfTheme = LibraryShelfTheme.WARM_OAK_SHELF,
 ) {
     fun animationsRemoved(): Boolean =
         removeAnimations || performanceMode == PerformanceMode.BATTERY_SAVER || motionStyle == MotionStyle.REDUCED
@@ -899,6 +916,8 @@ class SettingsStore private constructor(context: Context, file: String = "settin
             pdfAccurateColors = b("pdfAccurateColors", d.pdfAccurateColors),
             librarySort = prefs.getString("librarySort", d.librarySort) ?: d.librarySort,
             libraryListView = b("libraryListView", d.libraryListView),
+            libraryShelfTheme = enumOf("libraryShelfTheme", d.libraryShelfTheme),
+            readerShelfTheme = enumOf("readerShelfTheme", d.readerShelfTheme),
         )
     }
 
@@ -1089,6 +1108,8 @@ class SettingsStore private constructor(context: Context, file: String = "settin
         }
         putS("librarySort", prev.librarySort, s.librarySort)
         putB("libraryListView", prev.libraryListView, s.libraryListView)
+        putS("libraryShelfTheme", prev.libraryShelfTheme.name, s.libraryShelfTheme.name)
+        putS("readerShelfTheme", prev.readerShelfTheme.name, s.readerShelfTheme.name)
 
         if (dirty) ed.apply()
     }

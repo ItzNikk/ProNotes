@@ -155,14 +155,32 @@ class ThemeStyleScreenshotTest {
         }
     }
 
+    private fun assertAnyTextDisplayed(text: String) {
+        val nodes = rule.onAllNodesWithText(text)
+        val count = nodes.fetchSemanticsNodes().size
+        assertTrue("Expected at least one node with text '$text'", count > 0)
+        var anyVisible = false
+        for (i in 0 until count) {
+            try {
+                nodes[i].assertIsDisplayed()
+                anyVisible = true
+                break
+            } catch (_: AssertionError) {
+                // Keep checking remaining nodes (e.g. visible nav/header instance)
+            }
+        }
+        assertTrue("Expected at least one displayed node with text '$text'", anyVisible)
+    }
+
     @Test
     fun libraryScreen_rendersLightAndDark() {
         renderScreenVariants(
             screenName = "library",
             variants = listOf(AppearanceVariant(ThemeMode.LIGHT), AppearanceVariant(ThemeMode.DARK)),
         ) {
-            rule.onAllNodesWithText("Documents")[0].assertIsDisplayed()
-            rule.onAllNodesWithText("Favorites")[0].assertIsDisplayed()
+            rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Documents"))[0].assertIsDisplayed()
+            rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Favorites"))[0].assertIsDisplayed()
+            assertAnyTextDisplayed("Quick Note")
         }
     }
 
@@ -182,7 +200,7 @@ class ThemeStyleScreenshotTest {
             screenName = "books",
             variants = listOf(AppearanceVariant(ThemeMode.LIGHT), AppearanceVariant(ThemeMode.DARK)),
         ) {
-            rule.onAllNodesWithText("Kindle Mode")[0].assertIsDisplayed()
+            assertAnyTextDisplayed("Reading Room")
         }
     }
 

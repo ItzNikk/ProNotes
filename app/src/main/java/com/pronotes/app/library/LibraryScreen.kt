@@ -639,6 +639,27 @@ fun LibraryScreen(
         )
     }
     var listView by rememberSaveable { mutableStateOf(store.settings.value.libraryListView) }
+    val shelfTheme by remember(store) {
+        store.select { it.libraryShelfTheme }
+    }.collectAsStateWithLifecycle(initialValue = remember(store) { store.settings.value.libraryShelfTheme })
+    var selectedShelfCategory by rememberSaveable { mutableStateOf("All") }
+    var categoryFor by remember { mutableStateOf<NotebookMeta?>(null) }
+    val eggStore = remember(context) { com.pronotes.app.ui.EasterEggStore.get(context) }
+    val activeEgg by eggStore.activeOverlay.collectAsStateWithLifecycle()
+    val discoveredEggs by eggStore.discovered.collectAsStateWithLifecycle()
+    var lastTriggeredSearchSecret by remember { mutableStateOf("") }
+    LaunchedEffect(query) {
+        val cleanQ = query.trim().lowercase()
+        if (cleanQ != lastTriggeredSearchSecret) {
+            val hit = com.pronotes.app.ui.EasterEggCatalog.matchSearchSecret(cleanQ)
+            if (hit != null) {
+                lastTriggeredSearchSecret = cleanQ
+                eggStore.trigger(hit)
+            } else if (cleanQ.isEmpty()) {
+                lastTriggeredSearchSecret = ""
+            }
+        }
+    }
     fun updateSort(next: SortBy) {
         sort = next
         store.update { it.copy(librarySort = next.name) }
@@ -646,6 +667,9 @@ fun LibraryScreen(
     fun updateListView(next: Boolean) {
         listView = next
         store.update { it.copy(libraryListView = next) }
+    }
+    fun updateShelfTheme(next: com.pronotes.app.data.LibraryShelfTheme) {
+        store.update { it.copy(libraryShelfTheme = next) }
     }
     var wideSidebar by rememberSaveable { mutableStateOf(false) }
     var compactSidebar by rememberSaveable { mutableStateOf(false) }
@@ -921,8 +945,9 @@ fun LibraryScreen(
 
     val studioPrism = com.pronotes.app.ui.LocalStudioPrismUi.current
     val showBottomNav = LocalIosBottomNavBarExperimental.current || studioPrism
-    val prismHomeMode = studioPrism && section == Section.DOCUMENTS && folderId == null && query.isBlank()
+    val prismHomeMode = section == Section.DOCUMENTS && folderId == null && query.isBlank()
     val totalLiveNotebooks = remember(lib.notebooks) { lib.notebooks.count { it.deletedAt == null } }
+    val livePdfBooks = remember(lib.notebooks) { ShelfCategorizer.filterReadingPdfsOnly(lib.notebooks) }
     val recentSpotlightNote = remember(lib.notebooks, prismHomeMode) {
         if (prismHomeMode) lib.notebooks.filter { it.deletedAt == null }.maxByOrNull { it.opened } else null
     }
@@ -1036,6 +1061,7 @@ fun LibraryScreen(
                         onRestore = { scope.launch { repo.restoreNotebook(it.id) } },
                         onDeleteForever = { forever = it },
                         onDrop = { payload, target -> dropInto(payload, target) },
+                        onAssignCategory = { categoryFor = it },
                     )
                 }
 
@@ -1161,6 +1187,7 @@ fun LibraryScreen(
                                 totalNotebooks = totalLiveNotebooks,
                                 totalFolders = lib.folders.size,
                                 recentNote = recentSpotlightNote,
+                                pdfBooks = livePdfBooks,
                                 repo = repo,
                                 wide = wide,
                                 onOpenRecent = { onOpen(it.id) },
@@ -1200,12 +1227,14 @@ fun LibraryScreen(
                                 onOpenTemplates = { destination = "Templates" },
                             )
                             StudioPrismGalleryHeader(
-                                title = "Library",
+                                title = if (shelfTheme.isBookshelf && !listView) shelfTheme.label else "Library",
                                 count = entries.size,
                                 sortLabel = sort.localizedLabel(appStrings),
                                 sortItems = sortItems,
                                 listView = listView,
+                                shelfTheme = shelfTheme,
                                 onListViewChange = { updateListView(it) },
+                                onShelfThemeChange = { updateShelfTheme(it) },
                                 selectionMode = selectionMode,
                                 selectedCount = selectedDocuments.size,
                                 onToggleSelection = {
@@ -1749,14 +1778,99 @@ fun LibraryScreen(
                       } else {
                           val gridPerfMode = com.pronotes.app.ui.LocalPerformanceMode.current
                           val gridMotionStyle = com.pronotes.app.ui.LocalMotionStyle.current
+                          val activeViewMode = when {
+                              listView -> "list"
+                              shelfTheme.isBookshelf && section != Section.TRASH -> "shelf_${shelfTheme.name}"
+                              else -> "grid"
+                          }
                           AnimatedContent(
-                              targetState = Triple(section, folderId, listView),
+                              targetState = Triple(section, folderId, activeViewMode),
                               transitionSpec = {
                                   com.pronotes.app.ui.ProMotion.contentSwap(reduceMotion, gridPerfMode, gridMotionStyle, 0.04f)
                               },
                               label = "grid",
-                          ) { (_, _, asList) ->
-                              if (asList) {
+                          ) { (_, _, viewMode) ->
+                              if (viewMode.startsWith("shelf_")) {
+                                  val folderEntries = remember(entries) { entries.filterIsInstance<Entry.F>() }
+                                  val noteEntries = remember(entries) { entries.filterIsInstance<Entry.N>().map { it.note } }
+                                  val allSections = remember(noteEntries) { ShelfCategorizer.groupLibraryForShelves(noteEntries) }
+                                  val categoryNames = remember(allSections) { listOf("All") + allSections.map { it.categoryName } }
+                                  val activeCat = if (selectedShelfCategory in categoryNames) selectedShelfCategory else "All"
+                                  val shownSections = remember(allSections, activeCat) {
+                                      if (activeCat == "All") allSections else allSections.filter { it.categoryName == activeCat }
+                                  }
+                                  LazyColumn(
+                                      state = listScrollState,
+                                      modifier = Modifier.fillMaxSize(),
+                                      contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = topHeaderInset, bottom = listBottomPad),
+                                      verticalArrangement = Arrangement.spacedBy(16.dp),
+                                  ) {
+                                      item(key = "lib-header", contentType = "header") {
+                                          libraryScrollHeader()
+                                      }
+                                      if (categoryNames.size > 2) {
+                                          item(key = "shelf-categories", contentType = "shelf_cats") {
+                                              Row(
+                                                  modifier = Modifier
+                                                      .fillMaxWidth()
+                                                      .horizontalScroll(rememberScrollState()),
+                                                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                  verticalAlignment = Alignment.CenterVertically,
+                                              ) {
+                                                  categoryNames.forEach { cat ->
+                                                      val isSel = cat == activeCat
+                                                      val catColor = if (cat == "All") MaterialTheme.colorScheme.primary else ShelfCategorizer.shelfAccentForCategory(cat)
+                                                      Box(
+                                                          modifier = Modifier
+                                                              .clip(CircleShape)
+                                                              .background(if (isSel) catColor else MaterialTheme.colorScheme.surfaceContainerHigh)
+                                                              .border(
+                                                                  1.dp,
+                                                                  if (isSel) catColor else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                                                  CircleShape,
+                                                              )
+                                                              .clickable { selectedShelfCategory = cat }
+                                                              .padding(horizontal = 13.dp, vertical = 7.dp),
+                                                      ) {
+                                                          Text(
+                                                              text = if (cat == "All") "All Shelves" else cat,
+                                                              style = com.pronotes.app.ui.ProFontVoice.actionLabel().copy(fontSize = 12.sp),
+                                                              color = if (isSel) Color.White else MaterialTheme.colorScheme.onSurface,
+                                                          )
+                                                      }
+                                                  }
+                                              }
+                                          }
+                                      }
+                                      if (folderEntries.isNotEmpty() && activeCat == "All") {
+                                          item(key = "shelf-folders", contentType = "shelf_folders") {
+                                              BookshelfFolderRow(
+                                                  folders = folderEntries,
+                                                  theme = shelfTheme,
+                                                  onOpenFolder = actions.onOpenFolder,
+                                              )
+                                          }
+                                      }
+                                      items(
+                                          shownSections,
+                                          key = { "shelf-sec-${it.categoryName}" },
+                                          contentType = { "shelf_section" },
+                                      ) { sec ->
+                                          BookshelfCabinetSection(
+                                              section = sec,
+                                              theme = shelfTheme,
+                                              repo = repo,
+                                              savedPageOf = { id -> if (sec.books.any { it.id == id && it.fromPdf }) store.readerPage(id) else 0 },
+                                              showShelfCharm = sec == shownSections.firstOrNull(),
+                                              onShelfCharmEasterEgg = {
+                                                  eggStore.trigger(com.pronotes.app.ui.EasterEggCatalog.BOOKSHELF_CHARM_SECRET)
+                                              },
+                                              onOpenBook = { note -> actions.onOpenNote(note) },
+                                              onLongPressBook = { note -> categoryFor = note },
+                                          )
+                                      }
+                                  }
+                              } else if (viewMode == "list") {
                                   val rowGapPx = with(density) { 10.dp.toPx() }
                                   val topStackAnchorOffsetPx = with(density) { 12.dp.toPx() }
                                   val bottomStackInsetPx = with(density) { (navBottom + 96.dp).toPx() }
@@ -2217,6 +2331,24 @@ fun LibraryScreen(
                 bottomPadding = if (hasVisibleBottomDock) 92.dp else 24.dp,
             )
 
+            categoryFor?.let { targetNote ->
+                AssignShelfCategoryDialog(
+                    bookTitle = targetNote.title,
+                    currentCategory = targetNote.shelfCategory,
+                    onDismiss = { categoryFor = null },
+                    onSave = { nextCat ->
+                        categoryFor = null
+                        scope.launch { repo.setNotebookCategory(targetNote.id, nextCat) }
+                    },
+                )
+            }
+
+            com.pronotes.app.ui.EasterEggCelebrationOverlay(
+                egg = activeEgg,
+                discoveredCount = discoveredEggs.size,
+                onDismiss = { eggStore.dismiss() },
+            )
+
             // In-window Notebook Creator overlay (instant 120Hz GPU opening, zero Dialog window stall)
             if (newNotebook) {
                 NewNotebookDialog(newBookPrefs, onDismiss = { newNotebook = false }) { b ->
@@ -2465,6 +2597,7 @@ internal class TileActions(
     val onRestore: (NotebookMeta) -> Unit,
     val onDeleteForever: (NotebookMeta) -> Unit,
     val onDrop: (String, String?) -> Boolean,
+    val onAssignCategory: (NotebookMeta) -> Unit = {},
 )
 
 @Composable
@@ -2722,6 +2855,7 @@ private fun noteMenuItems(note: NotebookMeta, a: TileActions): List<AppMenuItem>
                 icon = { Icon(if (note.favorite) Icons.Rounded.Star else Icons.Rounded.StarBorder, null, Modifier.size(18.dp)) },
             ) { a.onFavorite(note) },
             AppMenuItem("Change cover", icon = { Icon(Icons.Rounded.Palette, null, Modifier.size(18.dp)) }) { a.onCover(note) },
+            AppMenuItem("Shelf category", icon = { Icon(Icons.Rounded.LocalLibrary, null, Modifier.size(18.dp)) }) { a.onAssignCategory(note) },
             AppMenuItem("Rename", icon = { Icon(Icons.Rounded.Edit, null, Modifier.size(18.dp)) }) { a.onRename(Entry.N(note)) },
             AppMenuItem("Move", icon = { Icon(Icons.AutoMirrored.Rounded.DriveFileMove, null, Modifier.size(18.dp)) }) { a.onMove(Entry.N(note)) },
             AppMenuItem("Delete", destructive = true, icon = { Icon(Icons.Rounded.Delete, null, Modifier.size(18.dp)) }) { a.onDelete(Entry.N(note)) },
@@ -2740,10 +2874,10 @@ private fun FolderTile(e: Entry.F, a: TileActions) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         if (studioPrism) {
             Surface(
-                shape = RoundedCornerShape(26.dp),
+                shape = RoundedCornerShape(22.dp),
                 color = scheme.surface.copy(alpha = if (dark) 0.90f else 0.98f),
                 border = BorderStroke(
-                    width = if (dropHover) 2.dp else 1.25.dp,
+                    width = if (dropHover) 2.dp else 1.15.dp,
                     color = if (dropHover) com.pronotes.app.ui.StudioPrism.berry(dark) else folderColor.copy(alpha = if (dark) 0.42f else 0.30f),
                 ),
                 shadowElevation = if (dark) 2.dp else 3.dp,
@@ -2753,7 +2887,7 @@ private fun FolderTile(e: Entry.F, a: TileActions) {
                     .tactilePressScale(src, pressedScale = 0.962f)
                     .libraryDragSource("folder:${e.folder.id}", e.folder.name)
                     .libraryDropTarget(onHover = { dropHover = it }) { payload -> a.onDrop(payload, e.folder.id) }
-                    .clip(RoundedCornerShape(26.dp))
+                    .clip(RoundedCornerShape(22.dp))
                     .combinedClickable(interactionSource = src, indication = null, onClick = { a.onOpenFolder(e.folder) }),
             ) {
                 Box(
