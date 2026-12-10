@@ -215,4 +215,34 @@ class LibraryReadingAndTrackerTest {
         assertNull(EasterEggCatalog.matchSearchSecret("physics homework"))
         assertNull(EasterEggCatalog.matchSearchSecret(""))
     }
+
+    @Test
+    fun customShelfMoveCategoryReordersAndReadingPdfsHonorCustomCategoryPriority() {
+        var json = ShelfCategoryCodec.addCategory("", "First", 0xFFEF4444L)
+        json = ShelfCategoryCodec.addCategory(json, "Second", 0xFF10B981L)
+        json = ShelfCategoryCodec.addCategory(json, "Third", 0xFF3B82F6L)
+
+        val movedUp = ShelfCategoryCodec.decode(ShelfCategoryCodec.moveCategory(json, "Third", -1))
+        assertEquals(listOf("First", "Third", "Second"), movedUp.map { it.name })
+
+        val movedDown = ShelfCategoryCodec.decode(ShelfCategoryCodec.moveCategory(json, "First", +1))
+        assertEquals(listOf("Second", "First", "Third"), movedDown.map { it.name })
+
+        // Reading PDFs placed explicitly on a custom shelf appear first even if opened near completion
+        val completedButCategorized = sampleNote(
+            id = "p_custom",
+            title = "Categorized Treatise",
+            fromPdf = true,
+            pageCount = 40,
+            shelfCategory = "Physics",
+        )
+        val shelves = ShelfCategorizer.groupPdfsForReadingShelves(
+            pdfBooks = listOf(completedButCategorized),
+            customCategories = listOf(CustomShelfCategory("Physics", 0xFF6366F1L)),
+        ) { 39 }
+        val physicsShelf = shelves.first { it.categoryName == "Physics" }
+        assertTrue(physicsShelf.isCustom)
+        assertEquals(1, physicsShelf.books.size)
+        assertFalse(shelves.any { it.categoryName == "Completed Reads" })
+    }
 }

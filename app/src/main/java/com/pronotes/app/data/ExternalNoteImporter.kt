@@ -139,7 +139,11 @@ object ExternalNoteImporter {
         var strippedAnyAnnotation = false
 
         runCatching {
-            PDDocument.load(pdfFile).use { doc ->
+            PDDocument.load(
+                pdfFile,
+                "",
+                com.tom_roush.pdfbox.io.MemoryUsageSetting.setupTempFileOnly(),
+            ).use { doc ->
                 // 1. Extract PDF Bookmarks / Outlines -> PageDoc.bookmarked & bookmarkTitle
                 val outline = doc.documentCatalog?.documentOutline
                 if (outline != null) {
@@ -224,12 +228,17 @@ object ExternalNoteImporter {
                     }
                 }
 
-                // Persist the cleaned copy of the PDF only if interactive annotations were promoted to ProNotes items
+                // Persist the cleaned copy of the PDF only if interactive annotations were promoted AND the saved file validates cleanly
                 if (strippedAnyAnnotation && !doc.isEncrypted) {
                     val tempClean = File(pdfFile.parentFile, "${pdfFile.name}.clean.tmp")
                     runCatching {
                         doc.save(tempClean)
-                        if (tempClean.exists() && tempClean.length() > 128L) {
+                        val validClean = tempClean.exists() && tempClean.length() > 128L && runCatching {
+                            PdfRenderer(ParcelFileDescriptor.open(tempClean, ParcelFileDescriptor.MODE_READ_ONLY)).use { r ->
+                                r.pageCount > 0
+                            }
+                        }.getOrDefault(false)
+                        if (validClean) {
                             if (!tempClean.renameTo(pdfFile)) {
                                 tempClean.copyTo(pdfFile, overwrite = true)
                                 tempClean.delete()
@@ -721,28 +730,1005 @@ object ExternalNoteImporter {
         }
     }
 
-    private fun loadAndEnrichPdfFile(
+    /**
+     * Ensures [pdfFile] begins cleanly at `%PDF-` (stripping any leading Flexcil/app wrapper bytes),
+     * opens it via Android [PdfRenderer] — or repairs owner-locked/non-standard PDFs via PDFBox —
+     * and enriches pages with native bookmarks & editable annotations.
+     */
+    internal fun loadAndEnrichPdfFile(
         context: Context,
         pdfFile: File,
         title: String,
         onProgress: ((title: String, page: Int, total: Int) -> Unit)?,
     ): Pair<List<PageDoc>, PdfEnrichmentStats> {
-        val pages = ArrayList<PageDoc>()
-        PdfRenderer(ParcelFileDescriptor.open(pdfFile, ParcelFileDescriptor.MODE_READ_ONLY)).use { r ->
-            val total = r.pageCount.coerceAtLeast(1)
-            onProgress?.invoke(title, 0, total)
-            val step = if (total > 24) 8 else 4
-            for (i in 0 until r.pageCount) {
-                r.openPage(i).use { p ->
-                    val k = (PageSize.WIDTH / minOf(p.width, p.height).toFloat()).coerceIn(1f, 4f)
-                    pages += PageDoc(UUID.randomUUID().toString(), p.width * k, p.height * k, PaperStyle.BLANK, pdfPage = i)
-                }
-                if ((i + 1) % step == 0 || i == r.pageCount - 1) {
-                    onProgress?.invoke(title, i + 1, total)
+        if (!pdfFile.exists() || pdfFile.length() < 32L) error("Extracted PDF is empty")
+
+        // 1. Strip any leading non-PDF wrapper bytes before %PDF- (some Flexcil exports prepend a header)
+        val hdr = readHeaderBytes(pdfFile, 8)
+        if (!isPdfHeader(hdr)) {
+            val offset = findMagicOffset(pdfFile, "%PDF-".toByteArray(Charsets.US_ASCII), maxScanBytes = 64 * 1024L)
+            if (offset > 0L) {
+                val trimmed = File(pdfFile.parentFile ?: context.cacheDir, "${pdfFile.name}.trim.tmp")
+                try {
+                    copyFromOffset(pdfFile, offset, trimmed)
+                    streamCopyFileAtomic(trimmed, pdfFile)
+                } finally {
+                    runCatching { trimmed.delete() }
                 }
             }
         }
+
+        fun readPagesViaPdfRenderer(file: File): List<PageDoc> {
+            val pages = ArrayList<PageDoc>()
+            PdfRenderer(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)).use { r ->
+                val total = r.pageCount.coerceAtLeast(1)
+                onProgress?.invoke(title, 0, total)
+                val step = if (total > 24) 8 else 4
+                for (i in 0 until r.pageCount) {
+                    r.openPage(i).use { p ->
+                        val k = (PageSize.WIDTH / minOf(p.width, p.height).toFloat()).coerceIn(1f, 4f)
+                        pages += PageDoc(UUID.randomUUID().toString(), p.width * k, p.height * k, PaperStyle.BLANK, pdfPage = i)
+                    }
+                    if ((i + 1) % step == 0 || i == r.pageCount - 1) {
+                        onProgress?.invoke(title, i + 1, total)
+                    }
+                }
+            }
+            return pages
+        }
+
+        var pages = runCatching { readPagesViaPdfRenderer(pdfFile) }.getOrNull().orEmpty()
+
+        // 2. If Android PdfRenderer rejected the PDF (e.g. owner-password restriction or Flexcil xref quirk),
+        //    repair & normalize with PDFBox so PdfRenderer (or PdfPages' PDFBox fallback) loads it reliably.
+        if (pages.isEmpty()) {
+            ensurePdfBox(context)
+            val repairedTmp = File(pdfFile.parentFile ?: context.cacheDir, "${pdfFile.name}.repair.tmp")
+            var pdfBoxPages: List<PageDoc> = emptyList()
+            try {
+                PDDocument.load(
+                    pdfFile,
+                    "",
+                    com.tom_roush.pdfbox.io.MemoryUsageSetting.setupTempFileOnly(),
+                ).use { doc ->
+                    val count = doc.numberOfPages
+                    if (count > 0) {
+                        onProgress?.invoke(title, 0, count)
+                        val extracted = ArrayList<PageDoc>(count)
+                        for (i in 0 until count) {
+                            val pdPage = doc.getPage(i)
+                            val box = pdPage.cropBox ?: pdPage.mediaBox
+                            val rot = ((pdPage.rotation % 360) + 360) % 360
+                            val rawW = (if (rot == 90 || rot == 270) box.height else box.width).coerceAtLeast(72f)
+                            val rawH = (if (rot == 90 || rot == 270) box.width else box.height).coerceAtLeast(72f)
+                            val k = (PageSize.WIDTH / minOf(rawW, rawH)).coerceIn(1f, 4f)
+                            extracted += PageDoc(UUID.randomUUID().toString(), rawW * k, rawH * k, PaperStyle.BLANK, pdfPage = i)
+                        }
+                        pdfBoxPages = extracted
+                        if (doc.isEncrypted) {
+                            runCatching { doc.setAllSecurityToBeRemoved(true) }
+                        }
+                        runCatching {
+                            doc.save(repairedTmp)
+                            if (repairedTmp.exists() && repairedTmp.length() > 128L) {
+                                val reopened = runCatching { readPagesViaPdfRenderer(repairedTmp) }.getOrNull().orEmpty()
+                                if (reopened.isNotEmpty()) {
+                                    streamCopyFileAtomic(repairedTmp, pdfFile)
+                                    pages = reopened
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch (_: Throwable) {
+                // Keep pdfBoxPages if populated, otherwise propagate error below
+            } finally {
+                runCatching { repairedTmp.delete() }
+            }
+            if (pages.isEmpty() && pdfBoxPages.isNotEmpty()) {
+                pages = pdfBoxPages
+            }
+        }
+
+        if (pages.isEmpty()) error("PDF has no readable pages")
         return enrichPdfPagesWithAnnotationsAndBookmarks(context, pdfFile, pages)
+    }
+
+    data class ArchiveDocumentEntry(
+        val title: String,
+        val folderPath: List<String>,
+        val pages: List<PageDoc>,
+        val hasPdfBackground: Boolean,
+        val sourceApp: String,
+        val stats: PdfEnrichmentStats = PdfEnrichmentStats(),
+    )
+
+    data class MultiArchiveImportSummary(
+        val importedCount: Int,
+        val skippedCount: Int,
+        val archiveTitle: String,
+    )
+
+    internal data class ArchiveHierarchyMetadata(
+        val foldersById: MutableMap<String, FolderMetaRecord> = LinkedHashMap(),
+        val docsByKey: MutableMap<String, DocMetaRecord> = LinkedHashMap(),
+    ) {
+        data class FolderMetaRecord(val id: String, val name: String, val parentId: String?)
+        data class DocMetaRecord(val title: String, val folderId: String?, val folderPath: List<String> = emptyList())
+
+        fun resolveFolderPath(folderId: String?): List<String> {
+            if (folderId.isNullOrBlank()) return emptyList()
+            val chain = ArrayList<String>()
+            val seen = HashSet<String>()
+            var cur: String? = folderId.trim()
+            while (!cur.isNullOrBlank() && seen.add(cur.lowercase(Locale.US)) && chain.size < 12) {
+                val rec = foldersById[cur] ?: foldersById[cur.lowercase(Locale.US)] ?: break
+                val cleanName = rec.name.trim()
+                if (cleanName.isNotEmpty() && !isNoiseFolderSegment(cleanName) && !looksLikeUuid(cleanName)) {
+                    chain.add(cleanName)
+                }
+                cur = rec.parentId
+            }
+            chain.reverse()
+            return chain
+        }
+
+        fun findDoc(vararg candidateKeys: String): DocMetaRecord? {
+            for (raw in candidateKeys) {
+                val k = raw.trim()
+                if (k.isEmpty()) continue
+                docsByKey[k]?.let { return it }
+                docsByKey[k.lowercase(Locale.US)]?.let { return it }
+                val stem = k.substringAfterLast('/').substringBeforeLast('.').trim()
+                if (stem.isNotEmpty()) {
+                    docsByKey[stem]?.let { return it }
+                    docsByKey[stem.lowercase(Locale.US)]?.let { return it }
+                }
+            }
+            return null
+        }
+
+        fun mergeFrom(other: ArchiveHierarchyMetadata) {
+            other.foldersById.forEach { (k, v) -> foldersById.putIfAbsent(k, v) }
+            other.docsByKey.forEach { (k, v) -> docsByKey.putIfAbsent(k, v) }
+        }
+    }
+
+    /**
+     * Multi-document, folder-preserving archive importer for Flexcil (.flex / .flx / .flxbackup),
+     * GoodNotes, Notability, and backup .zip files.
+     *
+     * Discovers EVERY embedded PDF and EVERY nested .flex/.flx/.zip archive recursively,
+     * reconstructs folder trees and human-readable titles from Flexcil SQLite/JSON metadata
+     * and ZIP directory paths, and streams each PDF directly to disk one at a time.
+     */
+    fun importExternalArchiveMulti(
+        context: Context,
+        uri: Uri,
+        displayName: String,
+        createPdfTarget: () -> Pair<String, File>,
+        saveAssetBytes: (noteId: String, bytes: ByteArray, ext: String) -> String?,
+        onDocumentReady: (noteId: String, doc: ArchiveDocumentEntry) -> Unit,
+        onProgress: ((title: String, item: Int, total: Int) -> Unit)? = null,
+    ): MultiArchiveImportSummary {
+        val archiveTitle = displayName.substringBeforeLast('.').ifBlank { "Imported Archive" }
+        val ext = displayName.substringAfterLast('.', "").lowercase(Locale.US)
+        val sourceApp = sourceAppLabel(displayName)
+        onProgress?.invoke(archiveTitle, 0, 1)
+
+        val safeExt = ext.filter { it.isLetterOrDigit() }.ifBlank { "bin" }.take(12)
+        val stagedFile = File.createTempFile("ext_multi_", ".$safeExt", context.cacheDir)
+        try {
+            (context.contentResolver.openInputStream(uri) ?: error("Could not open $displayName")).use { input ->
+                BufferedOutputStream(FileOutputStream(stagedFile), STREAM_BUF_SIZE).use { out ->
+                    input.copyTo(out, STREAM_BUF_SIZE)
+                    out.flush()
+                }
+            }
+            if (!stagedFile.exists() || stagedFile.length() == 0L) {
+                error("Could not read $displayName")
+            }
+            return importExternalArchiveFileMulti(
+                context = context,
+                archiveFile = stagedFile,
+                archiveTitle = archiveTitle,
+                ext = ext,
+                sourceApp = sourceApp,
+                parentFolderPath = emptyList(),
+                createPdfTarget = createPdfTarget,
+                saveAssetBytes = saveAssetBytes,
+                onDocumentReady = onDocumentReady,
+                onProgress = onProgress,
+                depth = 0,
+            )
+        } finally {
+            runCatching { stagedFile.delete() }
+        }
+    }
+
+    internal fun importExternalArchiveFileMulti(
+        context: Context,
+        archiveFile: File,
+        archiveTitle: String,
+        ext: String,
+        sourceApp: String,
+        parentFolderPath: List<String>,
+        createPdfTarget: () -> Pair<String, File>,
+        saveAssetBytes: (noteId: String, bytes: ByteArray, ext: String) -> String?,
+        onDocumentReady: (noteId: String, doc: ArchiveDocumentEntry) -> Unit,
+        onProgress: ((title: String, item: Int, total: Int) -> Unit)? = null,
+        depth: Int = 0,
+    ): MultiArchiveImportSummary {
+        val header = readHeaderBytes(archiveFile, 16)
+
+        // Single-file non-ZIP formats (.xopp/.xoj or raw disguised PDF) -> delegate to single-note importer
+        if (ext == "xopp" || ext == "xoj" || isGzip(header) || isPdfHeader(header)) {
+            val (noteId, targetPdf) = createPdfTarget()
+            val single = importExternalArchiveFile(
+                context = context,
+                archiveFile = archiveFile,
+                title = archiveTitle,
+                ext = ext,
+                sourceApp = sourceApp,
+                targetPdfFile = targetPdf,
+                saveAssetBytes = { bytes, aExt -> saveAssetBytes(noteId, bytes, aExt) },
+                onProgress = onProgress,
+                depth = depth,
+            )
+            onDocumentReady(
+                noteId,
+                ArchiveDocumentEntry(
+                    title = single.title,
+                    folderPath = parentFolderPath,
+                    pages = single.pages,
+                    hasPdfBackground = single.hasPdfBackground,
+                    sourceApp = single.sourceApp,
+                    stats = single.stats,
+                ),
+            )
+            return MultiArchiveImportSummary(importedCount = 1, skippedCount = 0, archiveTitle = archiveTitle)
+        }
+
+        // Locate ZIP container (directly at offset 0 or after a binary Flexcil header prefix)
+        var slicedZip: File? = null
+        val zipFileToRead: File? = when {
+            isZip(header) -> archiveFile
+            else -> {
+                val zipOffset = findMagicOffset(archiveFile, byteArrayOf(0x50, 0x4B, 0x03, 0x04), maxScanBytes = 512 * 1024L)
+                if (zipOffset > 0L) {
+                    val tmp = File.createTempFile("ext_mzip_", ".zip", context.cacheDir)
+                    copyFromOffset(archiveFile, zipOffset, tmp)
+                    slicedZip = tmp
+                    tmp
+                } else null
+            }
+        }
+
+        if (zipFileToRead != null) {
+            try {
+                val multi = runCatching {
+                    importZipFileArchiveMulti(
+                        context = context,
+                        zipArchiveFile = zipFileToRead,
+                        archiveTitle = archiveTitle,
+                        sourceApp = sourceApp,
+                        parentFolderPath = parentFolderPath,
+                        createPdfTarget = createPdfTarget,
+                        saveAssetBytes = saveAssetBytes,
+                        onDocumentReady = onDocumentReady,
+                        onProgress = onProgress,
+                        depth = depth,
+                    )
+                }.getOrNull()
+                if (multi != null && multi.importedCount > 0) {
+                    return multi
+                }
+            } finally {
+                runCatching { slicedZip?.delete() }
+            }
+        }
+
+        // Fallback to single-archive importer (embedded raw PDF slice, images, or text fallback)
+        val (noteId, targetPdf) = createPdfTarget()
+        val fallback = importExternalArchiveFile(
+            context = context,
+            archiveFile = archiveFile,
+            title = archiveTitle,
+            ext = ext,
+            sourceApp = sourceApp,
+            targetPdfFile = targetPdf,
+            saveAssetBytes = { bytes, aExt -> saveAssetBytes(noteId, bytes, aExt) },
+            onProgress = onProgress,
+            depth = depth,
+        )
+        onDocumentReady(
+            noteId,
+            ArchiveDocumentEntry(
+                title = fallback.title,
+                folderPath = parentFolderPath,
+                pages = fallback.pages,
+                hasPdfBackground = fallback.hasPdfBackground,
+                sourceApp = fallback.sourceApp,
+                stats = fallback.stats,
+            ),
+        )
+        return MultiArchiveImportSummary(importedCount = 1, skippedCount = 0, archiveTitle = archiveTitle)
+    }
+
+    private fun importZipFileArchiveMulti(
+        context: Context,
+        zipArchiveFile: File,
+        archiveTitle: String,
+        sourceApp: String,
+        parentFolderPath: List<String>,
+        createPdfTarget: () -> Pair<String, File>,
+        saveAssetBytes: (noteId: String, bytes: ByteArray, ext: String) -> String?,
+        onDocumentReady: (noteId: String, doc: ArchiveDocumentEntry) -> Unit,
+        onProgress: ((title: String, item: Int, total: Int) -> Unit)?,
+        depth: Int,
+    ): MultiArchiveImportSummary {
+        ZipFile(zipArchiveFile).use { zip ->
+            val allEntries = ArrayList<ZipEntry>()
+            val enumeration = zip.entries()
+            while (enumeration.hasMoreElements()) {
+                val entry = enumeration.nextElement()
+                val safeName = entry.name.replace('\\', '/')
+                if (!entry.isDirectory && !safeName.contains("..") && !safeName.startsWith("__MACOSX/")) {
+                    allEntries += entry
+                }
+            }
+            if (allEntries.isEmpty()) {
+                return MultiArchiveImportSummary(0, 0, archiveTitle)
+            }
+
+            fun peekEntryBytes(entry: ZipEntry, maxBytes: Int): ByteArray = runCatching {
+                zip.getInputStream(entry).use { ins ->
+                    val buf = ByteArray(maxBytes)
+                    var total = 0
+                    while (total < maxBytes) {
+                        val n = ins.read(buf, total, maxBytes - total)
+                        if (n <= 0) break
+                        total += n
+                    }
+                    if (total == maxBytes) buf else buf.copyOf(total)
+                }
+            }.getOrDefault(ByteArray(0))
+
+            fun readEntryBytesCapped(entry: ZipEntry, maxBytes: Long): ByteArray? {
+                if (entry.size > maxBytes) return null
+                return runCatching {
+                    zip.getInputStream(entry).use { ins ->
+                        val baos = ByteArrayOutputStream(entry.size.coerceIn(1024L, 256 * 1024L).toInt())
+                        val buf = ByteArray(16 * 1024)
+                        var total = 0L
+                        while (true) {
+                            val r = ins.read(buf)
+                            if (r <= 0) break
+                            total += r
+                            if (total > maxBytes) return@use null
+                            baos.write(buf, 0, r)
+                        }
+                        baos.toByteArray()
+                    }
+                }.getOrNull()
+            }
+
+            // 1. Parse folder & document metadata from SQLite databases & JSON manifests inside the archive
+            val hierarchy = ArchiveHierarchyMetadata()
+            val jsonEntries = ArrayList<ZipEntry>()
+            val sqliteEntries = ArrayList<ZipEntry>()
+            var metaJsonParsed = 0L
+
+            for (entry in allEntries) {
+                val norm = entry.name.replace('\\', '/')
+                val low = norm.lowercase(Locale.US)
+                when {
+                    low.endsWith(".sqlite") || low.endsWith(".sqlite3") || low.endsWith(".db") || low.endsWith(".realm") -> {
+                        if (entry.size <= MAX_SQLITE_ENTRY_BYTES) {
+                            sqliteEntries += entry
+                            extractArchiveHierarchyFromSqlite(context, zip, entry, hierarchy)
+                        }
+                    }
+                    low.endsWith(".json") -> {
+                        jsonEntries += entry
+                        if (metaJsonParsed < 24 * 1024 * 1024L && entry.size <= MAX_JSON_ENTRY_BYTES) {
+                            val bytes = readEntryBytesCapped(entry, MAX_JSON_ENTRY_BYTES)
+                            if (bytes != null) {
+                                metaJsonParsed += bytes.size
+                                val text = runCatching { bytes.toString(Charsets.UTF_8) }.getOrNull()
+                                if (!text.isNullOrBlank()) {
+                                    extractArchiveHierarchyFromJson(text, norm, hierarchy)
+                                }
+                            }
+                        }
+                    }
+                    !low.substringAfterLast('/').contains('.') && entry.size in 16L..MAX_SQLITE_ENTRY_BYTES -> {
+                        val hdr = peekEntryBytes(entry, 16)
+                        if (looksLikeSqlite(hdr)) {
+                            sqliteEntries += entry
+                            extractArchiveHierarchyFromSqlite(context, zip, entry, hierarchy)
+                        } else if (looksLikeJson(hdr) && metaJsonParsed < 24 * 1024 * 1024L && entry.size <= MAX_JSON_ENTRY_BYTES) {
+                            jsonEntries += entry
+                            val bytes = readEntryBytesCapped(entry, MAX_JSON_ENTRY_BYTES)
+                            if (bytes != null) {
+                                metaJsonParsed += bytes.size
+                                val text = runCatching { bytes.toString(Charsets.UTF_8) }.getOrNull()
+                                if (!text.isNullOrBlank()) {
+                                    extractArchiveHierarchyFromJson(text, norm, hierarchy)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 2. Discover ALL PDF entries and ALL nested note archives (.flex/.flx/.flxbackup/.zip)
+            val pdfMagic = "%PDF-".toByteArray(Charsets.US_ASCII)
+            val pdfEntries = ArrayList<ZipEntry>()
+            val nestedArchiveEntries = ArrayList<ZipEntry>()
+
+            for (entry in allEntries) {
+                val norm = entry.name.replace('\\', '/')
+                val low = norm.lowercase(Locale.US)
+                val baseName = low.substringAfterLast('/')
+                if (baseName.startsWith("._") || baseName == ".ds_store") continue
+
+                val isNestedExt = low.endsWith(".flex") || low.endsWith(".flx") || low.endsWith(".flxbackup") ||
+                    low.endsWith(".goodnotes") || low.endsWith(".note") || low.endsWith(".zip")
+                if (isNestedExt && entry.size !in 0L..64L) {
+                    nestedArchiveEntries += entry
+                    continue
+                }
+
+                if (low.endsWith(".pdf")) {
+                    if (entry.size !in 0L..64L) pdfEntries += entry
+                    continue
+                }
+
+                // Skip known non-PDF/non-archive extensions before peeking
+                val skipPeek = low.endsWith(".png") || low.endsWith(".jpg") || low.endsWith(".jpeg") ||
+                    low.endsWith(".webp") || low.endsWith(".gif") || low.endsWith(".json") ||
+                    low.endsWith(".xml") || low.endsWith(".plist") || low.endsWith(".sqlite") ||
+                    low.endsWith(".sqlite3") || low.endsWith(".db") || low.endsWith(".txt") ||
+                    low.endsWith(".mp3") || low.endsWith(".m4a") || low.endsWith(".wav") ||
+                    low.endsWith(".ttf") || low.endsWith(".otf") || low.endsWith(".css") ||
+                    low.endsWith(".html") || low.endsWith(".svg") || low.endsWith(".docx") ||
+                    low.endsWith(".pptx") || low.endsWith(".xlsx") || low.endsWith(".epub")
+                if (skipPeek || entry.size in 0L..256L) continue
+
+                val probe = peekEntryBytes(entry, 1024)
+                if (containsBytes(probe, pdfMagic)) {
+                    pdfEntries += entry
+                } else if (depth < MAX_NESTED_DEPTH && isZip(probe) && !baseName.contains('.')) {
+                    // Extensionless nested ZIP archive (Flexcil sometimes stores inner document containers without extension)
+                    nestedArchiveEntries += entry
+                }
+            }
+
+            // Sort PDFs and nested archives deterministically
+            pdfEntries.sortWith(compareBy { naturalSortKey(it.name) })
+            nestedArchiveEntries.sortWith(compareBy { naturalSortKey(it.name) })
+
+            val totalWork = pdfEntries.size + nestedArchiveEntries.size
+            if (totalWork == 0) {
+                return MultiArchiveImportSummary(0, 0, archiveTitle)
+            }
+
+            // If there is ONLY 1 PDF and NO nested archives and NO discovered folder metadata/subfolders,
+            // run single-document import directly so all sidecar JSON/SQLite annotations attach to that single PDF!
+            if (pdfEntries.size == 1 && nestedArchiveEntries.isEmpty()) {
+                val onlyEntry = pdfEntries.first()
+                val (resolvedTitle, resolvedFolders) = resolveEntryTitleAndFolderPath(
+                    entryPath = onlyEntry.name.replace('\\', '/'),
+                    hierarchy = hierarchy,
+                    fallbackTitle = archiveTitle,
+                )
+                val fullFolderPath = parentFolderPath + resolvedFolders
+                val (noteId, targetPdf) = createPdfTarget()
+                val single = importZipFileNoteArchive(
+                    context = context,
+                    archiveFile = zipArchiveFile,
+                    title = resolvedTitle,
+                    sourceApp = sourceApp,
+                    targetPdfFile = targetPdf,
+                    saveAssetBytes = { bytes, aExt -> saveAssetBytes(noteId, bytes, aExt) },
+                    onProgress = onProgress,
+                    depth = depth,
+                )
+                onDocumentReady(
+                    noteId,
+                    ArchiveDocumentEntry(
+                        title = single.title,
+                        folderPath = fullFolderPath,
+                        pages = single.pages,
+                        hasPdfBackground = single.hasPdfBackground,
+                        sourceApp = single.sourceApp,
+                        stats = single.stats,
+                    ),
+                )
+                return MultiArchiveImportSummary(importedCount = 1, skippedCount = 0, archiveTitle = archiveTitle)
+            }
+
+            var importedCount = 0
+            var skippedCount = 0
+            var processed = 0
+
+            // 3. Extract EVERY discovered PDF entry, preserving its folder hierarchy & matching sidecar annotations
+            for ((idx, pdfEntry) in pdfEntries.withIndex()) {
+                val entryNorm = pdfEntry.name.replace('\\', '/')
+                val (docTitle, entryFolders) = resolveEntryTitleAndFolderPath(
+                    entryPath = entryNorm,
+                    hierarchy = hierarchy,
+                    fallbackTitle = if (pdfEntries.size == 1) archiveTitle else "$archiveTitle (${idx + 1})",
+                )
+                val fullFolderPath = parentFolderPath + entryFolders
+                onProgress?.invoke(docTitle, processed, totalWork)
+
+                val (noteId, targetPdf) = createPdfTarget()
+                val ok = runCatching {
+                    targetPdf.parentFile?.mkdirs()
+                    AtomicFiles.writeBytesAtomic(targetPdf) { out ->
+                        zip.getInputStream(pdfEntry).use { ins -> ins.copyTo(out, STREAM_BUF_SIZE) }
+                    }
+                    val (loadedPages, stats) = loadAndEnrichPdfFile(context, targetPdf, docTitle, null)
+                    val pages = loadedPages.toMutableList()
+
+                    // Overlay scoped sidecar JSON annotations/bookmarks that live in the same directory or match the PDF stem
+                    val entryDir = entryNorm.substringBeforeLast('/', "")
+                    val entryStem = entryNorm.substringAfterLast('/').substringBeforeLast('.').lowercase(Locale.US)
+                    val sidecarBookmarks = LinkedHashMap<Int, String>()
+                    val sidecarInks = LinkedHashMap<Int, MutableList<ItemDoc.Ink>>()
+                    val sidecarNotes = LinkedHashMap<Int, MutableList<ItemDoc>>()
+
+                    for (je in jsonEntries) {
+                        val jNorm = je.name.replace('\\', '/')
+                        val jDir = jNorm.substringBeforeLast('/', "")
+                        val jLow = jNorm.lowercase(Locale.US)
+                        val sameDir = entryDir.isNotEmpty() && jDir.equals(entryDir, ignoreCase = true)
+                        val sameStem = entryStem.length >= 6 && jLow.contains(entryStem)
+                        if (!sameDir && !sameStem) continue
+                        val jBytes = readEntryBytesCapped(je, MAX_JSON_ENTRY_BYTES) ?: continue
+                        val jText = runCatching { jBytes.toString(Charsets.UTF_8) }.getOrNull() ?: continue
+                        parseGenericNoteJson(
+                            rawJson = jText,
+                            pageWidth = pages.firstOrNull()?.width ?: PageSize.WIDTH,
+                            pageHeight = pages.firstOrNull()?.height ?: PageSize.HEIGHT,
+                            bookmarksOut = sidecarBookmarks,
+                            inksOut = sidecarInks,
+                            notesOut = sidecarNotes,
+                        )
+                    }
+
+                    var extraBm = 0
+                    var extraInk = 0
+                    var extraNotes = 0
+                    for (pi in pages.indices) {
+                        var p = pages[pi]
+                        val bm = sidecarBookmarks[pi]
+                        if (bm != null && !p.bookmarked) {
+                            p = p.copy(bookmarked = true, bookmarkTitle = bm)
+                            extraBm++
+                        }
+                        val addedInks = sidecarInks[pi].orEmpty()
+                        val addedNotes = sidecarNotes[pi].orEmpty()
+                        if (addedInks.isNotEmpty() || addedNotes.isNotEmpty()) {
+                            p = p.copy(items = p.items + addedInks + addedNotes)
+                            extraInk += addedInks.size
+                            extraNotes += addedNotes.size
+                        }
+                        pages[pi] = p
+                    }
+
+                    onDocumentReady(
+                        noteId,
+                        ArchiveDocumentEntry(
+                            title = docTitle,
+                            folderPath = fullFolderPath,
+                            pages = pages,
+                            hasPdfBackground = true,
+                            sourceApp = sourceApp,
+                            stats = PdfEnrichmentStats(
+                                bookmarkCount = stats.bookmarkCount + extraBm,
+                                inkCount = stats.inkCount + extraInk,
+                                highlightCount = stats.highlightCount,
+                                noteCount = stats.noteCount + extraNotes,
+                            ),
+                        ),
+                    )
+                    true
+                }.getOrElse {
+                    runCatching { targetPdf.delete() }
+                    runCatching { targetPdf.parentFile?.deleteRecursively() }
+                    false
+                }
+                if (ok) importedCount++ else skippedCount++
+                processed++
+                onProgress?.invoke(docTitle, processed, totalWork)
+            }
+
+            // 4. Recursively extract EVERY nested .flex / .flx / .flxbackup / .zip archive!
+            if (depth < MAX_NESTED_DEPTH) {
+                for (nestedEntry in nestedArchiveEntries) {
+                    val nestedNorm = nestedEntry.name.replace('\\', '/')
+                    val (nestedTitle, nestedFolders) = resolveEntryTitleAndFolderPath(
+                        entryPath = nestedNorm,
+                        hierarchy = hierarchy,
+                        fallbackTitle = nestedNorm.substringAfterLast('/').substringBeforeLast('.').ifBlank { archiveTitle },
+                    )
+                    val fullNestedFolderPath = parentFolderPath + nestedFolders
+                    onProgress?.invoke(nestedTitle, processed, totalWork)
+
+                    val nestedTmp = File.createTempFile("ext_nested_m_", ".zip", context.cacheDir)
+                    try {
+                        BufferedOutputStream(FileOutputStream(nestedTmp), STREAM_BUF_SIZE).use { out ->
+                            zip.getInputStream(nestedEntry).use { ins -> ins.copyTo(out, STREAM_BUF_SIZE) }
+                            out.flush()
+                        }
+                        val nestedExt = nestedNorm.substringAfterLast('.', "flex").lowercase(Locale.US)
+                        val sub = runCatching {
+                            importExternalArchiveFileMulti(
+                                context = context,
+                                archiveFile = nestedTmp,
+                                archiveTitle = nestedTitle,
+                                ext = nestedExt,
+                                sourceApp = sourceApp,
+                                parentFolderPath = fullNestedFolderPath,
+                                createPdfTarget = createPdfTarget,
+                                saveAssetBytes = saveAssetBytes,
+                                onDocumentReady = onDocumentReady,
+                                onProgress = null,
+                                depth = depth + 1,
+                            )
+                        }.getOrNull()
+                        if (sub != null && sub.importedCount > 0) {
+                            importedCount += sub.importedCount
+                            skippedCount += sub.skippedCount
+                        } else {
+                            skippedCount++
+                        }
+                    } finally {
+                        runCatching { nestedTmp.delete() }
+                    }
+                    processed++
+                    onProgress?.invoke(nestedTitle, processed, totalWork)
+                }
+            }
+
+            return MultiArchiveImportSummary(
+                importedCount = importedCount,
+                skippedCount = skippedCount,
+                archiveTitle = archiveTitle,
+            )
+        }
+    }
+
+    internal fun resolveEntryTitleAndFolderPath(
+        entryPath: String,
+        hierarchy: ArchiveHierarchyMetadata,
+        fallbackTitle: String,
+    ): Pair<String, List<String>> {
+        val norm = entryPath.replace('\\', '/').trim('/')
+        val segments = norm.split('/').filter { it.isNotBlank() }
+        val fileName = segments.lastOrNull().orEmpty()
+        val fileStem = fileName.substringBeforeLast('.').trim()
+        val dirSegments = if (segments.size > 1) segments.dropLast(1) else emptyList()
+        val immediateParent = dirSegments.lastOrNull().orEmpty()
+
+        // Try matching document metadata by full path, fileName, fileStem, or parent UUID directory
+        val docMeta = hierarchy.findDoc(
+            norm,
+            fileName,
+            fileStem,
+            immediateParent,
+            *dirSegments.asReversed().toTypedArray(),
+        )
+
+        val folderPath = when {
+            docMeta != null && docMeta.folderPath.isNotEmpty() -> docMeta.folderPath
+            docMeta != null && !docMeta.folderId.isNullOrBlank() -> hierarchy.resolveFolderPath(docMeta.folderId)
+            else -> {
+                // Fall back to meaningful ZIP directory segments (stripping noise roots & raw UUID directories)
+                val fromDirs = ArrayList<String>()
+                for (seg in dirSegments) {
+                    val trimmed = seg.trim()
+                    if (trimmed.isEmpty() || isNoiseFolderSegment(trimmed)) continue
+                    if (looksLikeUuid(trimmed)) {
+                        // Check if this UUID directory maps to a folder in metadata!
+                        val resolved = hierarchy.resolveFolderPath(trimmed)
+                        if (resolved.isNotEmpty()) {
+                            fromDirs.clear()
+                            fromDirs.addAll(resolved)
+                        }
+                        continue
+                    }
+                    fromDirs.add(trimmed)
+                }
+                fromDirs
+            }
+        }
+
+        val resolvedTitle = when {
+            docMeta != null && docMeta.title.isNotBlank() && !looksLikeUuid(docMeta.title) ->
+                docMeta.title.removeSuffix(".pdf").removeSuffix(".PDF").trim()
+            fileStem.isNotBlank() && !isGenericPdfFileStem(fileStem) && !looksLikeUuid(fileStem) ->
+                fileStem
+            immediateParent.isNotBlank() && !isNoiseFolderSegment(immediateParent) && !looksLikeUuid(immediateParent) ->
+                immediateParent
+            else -> fallbackTitle
+        }.ifBlank { fallbackTitle }.take(120)
+
+        return resolvedTitle to folderPath
+    }
+
+    private fun containsBytes(haystack: ByteArray, needle: ByteArray): Boolean {
+        if (needle.isEmpty() || haystack.size < needle.size) return false
+        val limit = haystack.size - needle.size
+        for (i in 0..limit) {
+            var match = true
+            for (j in needle.indices) {
+                if (haystack[i + j] != needle[j]) {
+                    match = false
+                    break
+                }
+            }
+            if (match) return true
+        }
+        return false
+    }
+
+    internal fun looksLikeUuid(s: String): Boolean {
+        val clean = s.trim()
+        if (clean.length < 16) return false
+        val hexOnly = clean.replace("-", "").replace("_", "")
+        return hexOnly.length >= 24 && hexOnly.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
+    }
+
+    private fun isNoiseFolderSegment(seg: String): Boolean {
+        val low = seg.trim().lowercase(Locale.US)
+        return low in setOf(
+            "backup", "backups", "flexcil", "flexcil_backup", "documents", "document",
+            "docs", "doc", "files", "file", "data", "pdfs", "pdf", "storage", "content",
+            "contents", "export", "exports", "items", "item", "notes", "note", "attachments",
+            "attachment", "resources", "resource", "media", "assets", "root", "library",
+            "user", "users", "default", "internal", "external", "temp", "tmp",
+        )
+    }
+
+    private fun isGenericPdfFileStem(stem: String): Boolean {
+        val low = stem.trim().lowercase(Locale.US)
+        return low in setOf(
+            "original", "source", "document", "doc", "pdf", "file", "content",
+            "main", "book", "paper", "attachment", "export", "annotated", "merged",
+        )
+    }
+
+    /** Extracts folder hierarchy & document titles from Flexcil / note-app SQLite metadata databases. */
+    internal fun extractArchiveHierarchyFromSqlite(
+        context: Context,
+        zip: ZipFile,
+        entry: ZipEntry,
+        out: ArchiveHierarchyMetadata,
+    ) {
+        val tmp = File(context.cacheDir, "ext_hier_${UUID.randomUUID()}.db")
+        try {
+            BufferedOutputStream(FileOutputStream(tmp), STREAM_BUF_SIZE).use { fos ->
+                zip.getInputStream(entry).use { ins ->
+                    val buf = ByteArray(16 * 1024)
+                    var copied = 0L
+                    while (true) {
+                        val n = ins.read(buf)
+                        if (n <= 0) break
+                        copied += n
+                        if (copied > MAX_SQLITE_ENTRY_BYTES) return
+                        fos.write(buf, 0, n)
+                    }
+                    fos.flush()
+                }
+            }
+            if (!looksLikeSqlite(readHeaderBytes(tmp, 16))) return
+            extractHierarchyFromSqliteFile(tmp, out)
+        } catch (_: Throwable) {
+            // Ignore unreadable or encrypted SQLite sidecars
+        } finally {
+            runCatching { tmp.delete() }
+        }
+    }
+
+    internal fun extractHierarchyFromSqliteFile(dbFile: File, out: ArchiveHierarchyMetadata) {
+        SQLiteDatabase.openDatabase(dbFile.absolutePath, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+            val tables = ArrayList<String>()
+            db.rawQuery("SELECT name FROM sqlite_master WHERE type='table'", null).use { c ->
+                while (c.moveToNext()) tables += c.getString(0)
+            }
+
+            fun cleanCol(col: String): String =
+                col.lowercase(Locale.US).removePrefix("z_").removePrefix("z").replace("_", "")
+
+            // Pass 1: Folder / Category tables
+            for (table in tables) {
+                val low = table.lowercase(Locale.US)
+                val looksLikeFolderTable = low.contains("folder") || low.contains("category") ||
+                    low.contains("directory") || low.contains("group") || low.contains("collection")
+                if (!looksLikeFolderTable) continue
+                runCatching {
+                    db.rawQuery("SELECT * FROM \"$table\" LIMIT 2000", null).use { c ->
+                        val normCols = c.columnNames.map { cleanCol(it) }
+                        val idIdx = normCols.indexOfFirst { it in setOf("uuid", "guid", "folderid", "categoryid", "id", "pk") }
+                        val altIdIdx = normCols.indexOfFirst { it in setOf("pk", "id") }
+                        val nameIdx = normCols.indexOfFirst { it in setOf("name", "title", "displayname", "foldername", "label") }
+                        val parentIdx = normCols.indexOfFirst { it in setOf("parentid", "parentuuid", "parentfolderid", "parent", "superfolder") }
+                        if (nameIdx >= 0 && (idIdx >= 0 || altIdIdx >= 0)) {
+                            while (c.moveToNext()) {
+                                val name = runCatching { c.getString(nameIdx) }.getOrNull().orEmpty().trim()
+                                if (name.isBlank()) continue
+                                val primaryId = if (idIdx >= 0) runCatching { c.getString(idIdx) }.getOrNull().orEmpty().trim() else ""
+                                val secondaryId = if (altIdIdx >= 0) runCatching { c.getString(altIdIdx) }.getOrNull().orEmpty().trim() else ""
+                                val parentId = if (parentIdx >= 0) runCatching { c.getString(parentIdx) }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() && it != "0" && it != "-1" } else null
+                                val rec = ArchiveHierarchyMetadata.FolderMetaRecord(
+                                    id = primaryId.ifBlank { secondaryId },
+                                    name = name,
+                                    parentId = parentId,
+                                )
+                                if (primaryId.isNotBlank()) {
+                                    out.foldersById[primaryId] = rec
+                                    out.foldersById[primaryId.lowercase(Locale.US)] = rec
+                                }
+                                if (secondaryId.isNotBlank() && secondaryId != primaryId) {
+                                    out.foldersById[secondaryId] = rec
+                                    out.foldersById[secondaryId.lowercase(Locale.US)] = rec
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Pass 2: Document / File / Book / PDF tables
+            for (table in tables) {
+                val low = table.lowercase(Locale.US)
+                val looksLikeDocTable = low.contains("doc") || low.contains("file") ||
+                    low.contains("book") || low.contains("pdf") || low.contains("item") || low.contains("note")
+                if (!looksLikeDocTable || low.contains("bookmark") || low.contains("annotation") || low.contains("stroke")) continue
+                runCatching {
+                    db.rawQuery("SELECT * FROM \"$table\" LIMIT 5000", null).use { c ->
+                        val normCols = c.columnNames.map { cleanCol(it) }
+                        val titleIdx = normCols.indexOfFirst { it in setOf("title", "name", "displayname", "docname", "originalfilename", "filename") }
+                        if (titleIdx < 0) return@use
+                        val folderIdx = normCols.indexOfFirst { it in setOf("folderid", "folderuuid", "parentid", "parentuuid", "categoryid", "folder", "parent", "group", "groupid") }
+                        val keyIndices = normCols.mapIndexedNotNull { idx, col ->
+                            if (col in setOf("uuid", "guid", "id", "pk", "docid", "documentid", "fileid", "filename", "filepath", "pdfpath", "path", "storagepath", "localpath", "contentid")) idx else null
+                        }
+                        while (c.moveToNext()) {
+                            val title = runCatching { c.getString(titleIdx) }.getOrNull().orEmpty().trim()
+                            if (title.isBlank()) continue
+                            val fId = if (folderIdx >= 0) runCatching { c.getString(folderIdx) }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() && it != "0" && it != "-1" } else null
+                            val rec = ArchiveHierarchyMetadata.DocMetaRecord(title = title, folderId = fId)
+                            for (ki in keyIndices) {
+                                val rawKey = runCatching { c.getString(ki) }.getOrNull().orEmpty().trim()
+                                if (rawKey.isBlank()) continue
+                                out.docsByKey.putIfAbsent(rawKey, rec)
+                                out.docsByKey.putIfAbsent(rawKey.lowercase(Locale.US), rec)
+                                val stem = rawKey.replace('\\', '/').substringAfterLast('/').substringBeforeLast('.').trim()
+                                if (stem.isNotBlank()) {
+                                    out.docsByKey.putIfAbsent(stem, rec)
+                                    out.docsByKey.putIfAbsent(stem.lowercase(Locale.US), rec)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /** Extracts folder trees & document titles from Flexcil JSON manifests or per-document metadata JSONs. */
+    internal fun extractArchiveHierarchyFromJson(
+        rawJson: String,
+        entryPath: String,
+        out: ArchiveHierarchyMetadata,
+    ) {
+        val trimmed = rawJson.trimStart()
+        val entryDirStem = entryPath.replace('\\', '/').substringBeforeLast('/', "").substringAfterLast('/')
+        val entryFileStem = entryPath.replace('\\', '/').substringAfterLast('/').substringBeforeLast('.')
+
+        fun optCleanStr(obj: JSONObject, vararg keys: String): String {
+            for (k in keys) {
+                if (obj.has(k) && !obj.isNull(k)) {
+                    val v = obj.optString(k, "").trim()
+                    if (v.isNotEmpty() && !v.equals("null", ignoreCase = true)) return v
+                }
+            }
+            return ""
+        }
+
+        fun walkObj(obj: JSONObject, currentFolderPath: List<String>, depth: Int, parentKey: String = "") {
+            if (depth > 14) return
+            val id = optCleanStr(obj, "uuid", "id", "documentId", "folderId")
+            val name = optCleanStr(obj, "title", "name", "displayName", "fileName")
+            val parentId = optCleanStr(obj, "parentId", "parent_id", "parentUuid", "folderId", "folder_id")
+                .takeIf { it.isNotEmpty() }
+            val typeStr = optCleanStr(obj, "type", "kind", "itemType").lowercase(Locale.US)
+            val filePath = optCleanStr(obj, "path", "filePath", "pdfPath", "file")
+            val pLow = parentKey.lowercase(Locale.US)
+            val fromFolderContainer = pLow == "folders" || pLow == "folder" || pLow == "subfolders" ||
+                pLow == "directories" || pLow == "dirs" || pLow == "categories"
+            val fromDocContainer = pLow == "documents" || pLow == "docs" || pLow == "files" || pLow == "notes"
+            val isFolderNode = typeStr.contains("folder") || typeStr.contains("dir") || typeStr.contains("category") ||
+                obj.has("children") || obj.has("subFolders") || obj.has("subfolders") ||
+                obj.has("documents") || obj.has("files") || (fromFolderContainer && !fromDocContainer)
+
+            var nextFolderPath = currentFolderPath
+            if (isFolderNode && name.isNotBlank() && !isNoiseFolderSegment(name) && !looksLikeUuid(name)) {
+                if (id.isNotBlank()) {
+                    val fRec = ArchiveHierarchyMetadata.FolderMetaRecord(id, name, parentId)
+                    out.foldersById.putIfAbsent(id, fRec)
+                    out.foldersById.putIfAbsent(id.lowercase(Locale.US), fRec)
+                }
+                if (obj.has("children") || obj.has("subFolders") || obj.has("subfolders") || obj.has("documents") || obj.has("files")) {
+                    nextFolderPath = currentFolderPath + name
+                }
+            } else if (name.isNotBlank() && !isFolderNode) {
+                val explicitFolderName = optCleanStr(obj, "folderName", "folder", "category")
+                val docFolders = when {
+                    explicitFolderName.isNotEmpty() && !isNoiseFolderSegment(explicitFolderName) && !looksLikeUuid(explicitFolderName) ->
+                        explicitFolderName.split('/').map { it.trim() }.filter { it.isNotEmpty() }
+                    currentFolderPath.isNotEmpty() -> currentFolderPath
+                    else -> emptyList()
+                }
+                val docRec = ArchiveHierarchyMetadata.DocMetaRecord(
+                    title = name,
+                    folderId = parentId,
+                    folderPath = docFolders,
+                )
+                val keys = buildList {
+                    if (id.isNotBlank()) add(id)
+                    if (filePath.isNotBlank()) add(filePath)
+                    // Per-document sibling metadata JSON (e.g. <uuid>/info.json or <uuid>.json)
+                    if (depth == 0) {
+                        if (entryDirStem.isNotBlank() && !isNoiseFolderSegment(entryDirStem)) add(entryDirStem)
+                        if (entryFileStem.isNotBlank() && !entryFileStem.equals("info", true) && !entryFileStem.equals("meta", true) && !entryFileStem.equals("metadata", true)) {
+                            add(entryFileStem)
+                        }
+                    }
+                }
+                for (k in keys) {
+                    out.docsByKey.putIfAbsent(k, docRec)
+                    out.docsByKey.putIfAbsent(k.lowercase(Locale.US), docRec)
+                    val stem = k.replace('\\', '/').substringAfterLast('/').substringBeforeLast('.').trim()
+                    if (stem.isNotBlank()) {
+                        out.docsByKey.putIfAbsent(stem, docRec)
+                        out.docsByKey.putIfAbsent(stem.lowercase(Locale.US), docRec)
+                    }
+                }
+            }
+
+            val it = obj.keys()
+            while (it.hasNext()) {
+                val k = it.next()
+                when (val v = obj.opt(k)) {
+                    is JSONObject -> walkObj(v, nextFolderPath, depth + 1, k)
+                    is JSONArray -> {
+                        for (i in 0 until v.length().coerceAtMost(5000)) {
+                            val el = v.opt(i)
+                            if (el is JSONObject) walkObj(el, nextFolderPath, depth + 1, k)
+                        }
+                    }
+                }
+            }
+        }
+
+        runCatching {
+            when {
+                trimmed.startsWith("{") -> walkObj(JSONObject(trimmed), emptyList(), 0, "")
+                trimmed.startsWith("[") -> {
+                    val arr = JSONArray(trimmed)
+                    for (i in 0 until arr.length().coerceAtMost(5000)) {
+                        val el = arr.opt(i)
+                        if (el is JSONObject) walkObj(el, emptyList(), 0, "")
+                    }
+                }
+            }
+        }
     }
 
     /**

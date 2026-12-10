@@ -180,7 +180,11 @@ class ThemeStyleScreenshotTest {
         ) {
             rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Documents"))[0].assertIsDisplayed()
             rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Favorites"))[0].assertIsDisplayed()
-            assertAnyTextDisplayed("Quick Note")
+            rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Reader"))[0].assertIsDisplayed()
+            val expectedGreeting = com.pronotes.app.library.studioPrismGreeting(
+                java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY),
+            )
+            assertAnyTextDisplayed(expectedGreeting)
         }
     }
 

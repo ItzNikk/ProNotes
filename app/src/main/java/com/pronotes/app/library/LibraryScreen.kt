@@ -656,6 +656,7 @@ fun LibraryScreen(
     var selectedShelfCategory by rememberSaveable { mutableStateOf("All") }
     var categoryFor by remember { mutableStateOf<NotebookMeta?>(null) }
     var createShelfDialogOpen by remember { mutableStateOf(false) }
+    var manageShelvesOpen by remember { mutableStateOf(false) }
     var editingCustomShelf by remember { mutableStateOf<CustomShelfCategory?>(null) }
     var quickAddShelfSection by remember { mutableStateOf<ShelfSectionGroup?>(null) }
     val eggStore = remember(context) { com.pronotes.app.ui.EasterEggStore.get(context) }
@@ -753,22 +754,37 @@ fun LibraryScreen(
     var supportCard by remember { mutableStateOf(false) }
     var emptyTrash by remember { mutableStateOf(false) }
     var pdfImportProgress by remember { mutableStateOf<Triple<String, Int, Int>?>(null) }
+    var pendingShelfImportCategory by remember { mutableStateOf<String?>(null) }
 
     val importFilesLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        val targetShelf = pendingShelfImportCategory
+        pendingShelfImportCategory = null
         if (uris.isNotEmpty()) scope.launch {
             try {
                 runCatching {
-                    repo.importFilesBatch(uris, folderId) { title, page, total ->
+                    repo.importFilesBatch(
+                        uris = uris,
+                        folderId = folderId,
+                        shelfCategory = targetShelf.orEmpty(),
+                    ) { title, page, total ->
                         pdfImportProgress = Triple(title, page, total)
                     }
                 }.onSuccess { result ->
+                    if (!targetShelf.isNullOrBlank() && result.createdNoteIds.isNotEmpty()) {
+                        selectedShelfCategory = targetShelf
+                    }
                     when {
-                        result.createdNoteIds.size == 1 && result.skippedCount == 0 -> onOpen(result.createdNoteIds.first())
+                        result.createdNoteIds.size == 1 && result.skippedCount == 0 && result.createdFoldersCount == 0 && targetShelf.isNullOrBlank() ->
+                            onOpen(result.createdNoteIds.first())
                         result.createdNoteIds.isNotEmpty() -> {
+                            val folderNote = if (result.createdFoldersCount > 0) {
+                                " across ${result.createdFoldersCount} folder${if (result.createdFoldersCount == 1) "" else "s"}"
+                            } else ""
+                            val shelfNote = if (!targetShelf.isNullOrBlank()) " on \"$targetShelf\"" else ""
                             val skippedNote = if (result.skippedCount > 0) " (${result.skippedCount} skipped)" else ""
                             android.widget.Toast.makeText(
                                 context,
-                                "Imported ${result.createdNoteIds.size} document${if (result.createdNoteIds.size == 1) "" else "s"}$skippedNote",
+                                "Imported ${result.createdNoteIds.size} document${if (result.createdNoteIds.size == 1) "" else "s"}$folderNote$shelfNote$skippedNote",
                                 android.widget.Toast.LENGTH_SHORT,
                             ).show()
                         }
@@ -1207,40 +1223,7 @@ fun LibraryScreen(
                                 showProgressTracker = showProgressTracker,
                                 onHideProgressTracker = { store.update { it.copy(showProgressTracker = false) } },
                                 onOpenRecent = { onOpen(it.id) },
-                                onNewNotebook = { newNotebook = true },
-                                onQuickNote = {
-                                    scope.launch {
-                                        val k = PagePreset.UNITS_PER_MM
-                                        val defaultPreset = newBookPrefs.defaultPreset
-                                        val defaultLandscape = newBookPrefs.defaultLandscape
-                                        val defaultPaper = newBookPrefs.defaultPaper
-                                        var w = defaultPreset.wMm * k
-                                        var h = defaultPreset.hMm * k
-                                        if (!defaultPreset.isWhiteboard && defaultLandscape != (w > h)) {
-                                            val t = w; w = h; h = t
-                                        }
-                                        onOpen(
-                                            repo.createNotebook(
-                                                appStrings.quickNote, folderId, CoverColors.random(), defaultPaper,
-                                                width = w, height = h, isWhiteboard = defaultPreset.isWhiteboard,
-                                            ),
-                                        )
-                                    }
-                                },
-                                onWhiteboard = {
-                                    scope.launch {
-                                        val k = PagePreset.UNITS_PER_MM
-                                        val p = PagePreset.WHITEBOARD
-                                        val id = repo.createNotebook(
-                                            "Whiteboard", folderId, 0xFF3D6CF4.toInt(), PaperStyle.DOTTED,
-                                            width = p.wMm * k, height = p.hMm * k, isWhiteboard = true,
-                                        )
-                                        onOpen(id)
-                                    }
-                                },
-                                onImportPdf = { importFilesLauncher.launch(arrayOf("*/*")) },
                                 onNewFolder = { newFolder = true },
-                                onOpenTemplates = { destination = "Templates" },
                             )
                             StudioPrismGalleryHeader(
                                 title = if (shelfTheme.isBookshelf && !listView) shelfTheme.label else "Library",
@@ -1402,9 +1385,9 @@ fun LibraryScreen(
                                         Text(
                                             text = summaryText,
                                             style = MaterialTheme.typography.labelSmall.copy(
-                                                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                                fontFamily = com.pronotes.app.ui.ProFonts.StudioMono,
                                                 fontFeatureSettings = "tnum",
-                                                letterSpacing = 0.9.sp,
+                                                letterSpacing = 0.85.sp,
                                             ),
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
@@ -1809,8 +1792,22 @@ fun LibraryScreen(
                               if (viewMode.startsWith("shelf_")) {
                                   val folderEntries = remember(entries) { entries.filterIsInstance<Entry.F>() }
                                   val noteEntries = remember(entries) { entries.filterIsInstance<Entry.N>().map { it.note } }
-                                  val allSections = remember(noteEntries, customShelfCategories) {
-                                      ShelfCategorizer.groupLibraryForShelves(noteEntries, customShelfCategories)
+                                  val shelfNotes = remember(noteEntries, lib.notebooks, folderId, section, query) {
+                                      if (folderId == null && section == Section.DOCUMENTS && query.isBlank()) {
+                                          val byId = LinkedHashMap<String, NotebookMeta>()
+                                          noteEntries.forEach { byId[it.id] = it }
+                                          lib.notebooks.forEach { n ->
+                                              if (n.deletedAt == null && n.shelfCategory.isNotBlank() && n.id !in byId) {
+                                                  byId[n.id] = n
+                                              }
+                                          }
+                                          byId.values.toList()
+                                      } else {
+                                          noteEntries
+                                      }
+                                  }
+                                  val allSections = remember(shelfNotes, customShelfCategories) {
+                                      ShelfCategorizer.groupLibraryForShelves(shelfNotes, customShelfCategories)
                                   }
                                   val categoryNames = remember(allSections) { listOf("All") + allSections.map { it.categoryName } }
                                   val activeCat = if (selectedShelfCategory in categoryNames) selectedShelfCategory else "All"
@@ -1829,11 +1826,12 @@ fun LibraryScreen(
                                       item(key = "shelf-categories", contentType = "shelf_cats") {
                                           BookshelfCategoryRail(
                                               sections = allSections,
-                                              totalCount = noteEntries.size,
+                                              totalCount = shelfNotes.size,
                                               activeCategory = activeCat,
                                               theme = shelfTheme,
                                               onSelectCategory = { selectedShelfCategory = it },
                                               onCreateCategory = { createShelfDialogOpen = true },
+                                              onManageCategories = { manageShelvesOpen = true },
                                           )
                                       }
                                       if (folderEntries.isNotEmpty() && activeCat == "All") {
@@ -1860,6 +1858,10 @@ fun LibraryScreen(
                                                   eggStore.trigger(com.pronotes.app.ui.EasterEggCatalog.BOOKSHELF_CHARM_SECRET)
                                               },
                                               onAddBooksToShelf = { quickAddShelfSection = sec },
+                                              onImportPdfToShelf = {
+                                                  pendingShelfImportCategory = sec.categoryName
+                                                  importFilesLauncher.launch(arrayOf("application/pdf", "*/*"))
+                                              },
                                               onEditCustomShelf = if (sec.isCustom) {
                                                   {
                                                       editingCustomShelf = customShelfCategories.firstOrNull {
@@ -2381,7 +2383,7 @@ fun LibraryScreen(
                         selectedShelfCategory = newName
                         if (chosenIds.isNotEmpty()) {
                             scope.launch {
-                                chosenIds.forEach { id -> repo.setNotebookCategory(id, newName) }
+                                repo.setNotebooksCategory(chosenIds, newName)
                             }
                         }
                     },
@@ -2414,9 +2416,11 @@ fun LibraryScreen(
                         }
                         if (!targetCat.name.equals(updatedName, ignoreCase = true)) {
                             scope.launch {
-                                allLiveNotes
+                                val matchingIds = allLiveNotes
                                     .filter { it.shelfCategory.equals(targetCat.name, ignoreCase = true) }
-                                    .forEach { book -> repo.setNotebookCategory(book.id, updatedName) }
+                                    .map { it.id }
+                                    .toSet()
+                                repo.setNotebooksCategory(matchingIds, updatedName)
                             }
                         }
                     },
@@ -2429,14 +2433,72 @@ fun LibraryScreen(
                     shelfName = targetSec.categoryName,
                     accentColor = targetSec.accentColor,
                     availableBooks = allLiveNotes,
+                    currentShelfBookIds = targetSec.books.map { it.id }.toSet(),
+                    onImportPdfToShelf = {
+                        quickAddShelfSection = null
+                        pendingShelfImportCategory = targetSec.categoryName
+                        importFilesLauncher.launch(arrayOf("application/pdf", "*/*"))
+                    },
                     onDismiss = { quickAddShelfSection = null },
                     onApply = { toAssign, toClear ->
                         quickAddShelfSection = null
                         scope.launch {
-                            toAssign.forEach { id -> repo.setNotebookCategory(id, targetSec.categoryName) }
-                            toClear.forEach { id -> repo.setNotebookCategory(id, "") }
+                            repo.updateShelfAssignments(toAssign, toClear, targetSec.categoryName)
                         }
                     },
+                )
+            }
+
+            if (manageShelvesOpen) {
+                val allLiveNotes = remember(lib.notebooks) { lib.notebooks.filter { it.deletedAt == null } }
+                val managedSections = remember(allLiveNotes, customShelfCategories) {
+                    ShelfCategorizer.groupLibraryForShelves(allLiveNotes, customShelfCategories)
+                }
+                ManageShelvesDialog(
+                    customCategories = customShelfCategories,
+                    sections = managedSections,
+                    onCreateShelf = {
+                        manageShelvesOpen = false
+                        createShelfDialogOpen = true
+                    },
+                    onEditShelf = { cat ->
+                        manageShelvesOpen = false
+                        editingCustomShelf = cat
+                    },
+                    onMoveCustomShelf = { name, delta ->
+                        store.update { s ->
+                            s.copy(customShelfCategoriesJson = ShelfCategoryCodec.moveCategory(s.customShelfCategoriesJson, name, delta))
+                        }
+                    },
+                    onDeleteCustomShelf = { name ->
+                        store.update { s ->
+                            s.copy(customShelfCategoriesJson = ShelfCategoryCodec.removeCategory(s.customShelfCategoriesJson, name))
+                        }
+                        if (selectedShelfCategory.equals(name, ignoreCase = true)) {
+                            selectedShelfCategory = "All"
+                        }
+                        scope.launch {
+                            val toClear = allLiveNotes
+                                .filter { it.shelfCategory.equals(name, ignoreCase = true) }
+                                .map { it.id }
+                                .toSet()
+                            if (toClear.isNotEmpty()) repo.setNotebooksCategory(toClear, "")
+                        }
+                    },
+                    onAssignBooksToShelf = { sec ->
+                        manageShelvesOpen = false
+                        quickAddShelfSection = sec
+                    },
+                    onResetCategoryOverrides = { catName ->
+                        scope.launch {
+                            val toClear = allLiveNotes
+                                .filter { it.shelfCategory.equals(catName, ignoreCase = true) }
+                                .map { it.id }
+                                .toSet()
+                            if (toClear.isNotEmpty()) repo.setNotebooksCategory(toClear, "")
+                        }
+                    },
+                    onDismiss = { manageShelvesOpen = false },
                 )
             }
 
@@ -2964,133 +3026,24 @@ private fun noteMenuItems(note: NotebookMeta, a: TileActions): List<AppMenuItem>
 private fun FolderTile(e: Entry.F, a: TileActions) {
     val src = remember { MutableInteractionSource() }
     var dropHover by remember { mutableStateOf(false) }
-    val studioPrism = com.pronotes.app.ui.LocalStudioPrismUi.current
-    val scheme = MaterialTheme.colorScheme
-    val dark = scheme.surface.luminance() < 0.45f
-    val folderColor = Color(e.folder.color)
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        if (studioPrism) {
-            Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = scheme.surface.copy(alpha = if (dark) 0.90f else 0.98f),
-                border = BorderStroke(
-                    width = if (dropHover) 2.dp else 1.15.dp,
-                    color = if (dropHover) com.pronotes.app.ui.StudioPrism.berry(dark) else folderColor.copy(alpha = if (dark) 0.42f else 0.30f),
-                ),
-                shadowElevation = if (dark) 2.dp else 3.dp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(0.75f)
-                    .tactilePressScale(src, pressedScale = 0.962f)
-                    .libraryDragSource("folder:${e.folder.id}", e.folder.name)
-                    .libraryDropTarget(onHover = { dropHover = it }) { payload -> a.onDrop(payload, e.folder.id) }
-                    .clip(RoundedCornerShape(22.dp))
-                    .combinedClickable(interactionSource = src, indication = null, onClick = { a.onOpenFolder(e.folder) }),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    folderColor.copy(alpha = if (dark) 0.24f else 0.14f),
-                                    folderColor.copy(alpha = if (dark) 0.08f else 0.04f),
-                                ),
-                            ),
-                        )
-                        .padding(14.dp),
-                ) {
-                    // Subtle Nothing-style folder count badge top-end
-                    Text(
-                        text = e.count.toString().padStart(2, '0'),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                        ),
-                        color = folderColor,
-                        modifier = Modifier.align(Alignment.TopEnd),
-                    )
-                    // Playful plush circular folder medallion (adapts cleanly for text labels like "Study")
-                    val folderTag = e.folder.emoji.trim()
-                    val isWordTag = folderTag.isNotEmpty() && !isSymbolFolderBadge(folderTag)
-                    if (isWordTag) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.Center)
-                                .widthIn(min = 64.dp, max = 120.dp)
-                                .height(42.dp)
-                                .clip(CircleShape)
-                                .background(folderColor.copy(alpha = if (dark) 0.28f else 0.18f))
-                                .border(1.2.dp, folderColor.copy(alpha = 0.42f), CircleShape)
-                                .padding(horizontal = 14.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = folderTag,
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                color = folderColor,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.Center)
-                                .size(64.dp)
-                                .clip(CircleShape)
-                                .background(folderColor.copy(alpha = if (dark) 0.28f else 0.18f))
-                                .border(1.2.dp, folderColor.copy(alpha = 0.42f), CircleShape),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (folderTag.isNotEmpty()) {
-                                Text(
-                                    text = folderTag,
-                                    style = MaterialTheme.typography.headlineSmall,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                )
-                            } else {
-                                ProIconView(ProIcon.FOLDER, folderColor, Modifier.size(30.dp))
-                            }
-                        }
-                    }
-                    // Bottom subtle accent bar
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth(0.42f)
-                            .height(4.dp)
-                            .clip(CircleShape)
-                            .background(folderColor.copy(alpha = 0.55f)),
-                    )
-                }
-            }
-            Caption(
-                e.folder.name,
-                if (e.count == 1) "01 ITEM" else "${e.count.toString().padStart(2, '0')} ITEMS",
-                menuItemsProvider = { folderMenuItems(e, a) },
-            )
-        } else {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(0.75f)
-                    .tactilePressScale(src, pressedScale = 0.962f)
-                    .libraryDragSource("folder:${e.folder.id}", e.folder.name)
-                    .libraryDropTarget(onHover = { dropHover = it }) { payload -> a.onDrop(payload, e.folder.id) }
-                    .then(
-                        if (dropHover) Modifier.border(2.dp, ProButtonPalette.ElectricBlue, RoundedCornerShape(14.dp))
-                        else Modifier,
-                    )
-                    .combinedClickable(interactionSource = src, indication = null, onClick = { a.onOpenFolder(e.folder) }),
-                contentAlignment = Alignment.BottomCenter,
-            ) {
-                FolderArt(e.folder.color, e.folder.emoji, Modifier.fillMaxWidth(0.88f).aspectRatio(1f))
-            }
-            Caption(e.folder.name, "${e.count} items", menuItemsProvider = { folderMenuItems(e, a) })
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(0.75f)
+                .tactilePressScale(src, pressedScale = 0.962f)
+                .libraryDragSource("folder:${e.folder.id}", e.folder.name)
+                .libraryDropTarget(onHover = { dropHover = it }) { payload -> a.onDrop(payload, e.folder.id) }
+                .then(
+                    if (dropHover) Modifier.border(2.dp, ProButtonPalette.ElectricBlue, RoundedCornerShape(14.dp))
+                    else Modifier,
+                )
+                .combinedClickable(interactionSource = src, indication = null, onClick = { a.onOpenFolder(e.folder) }),
+            contentAlignment = Alignment.BottomCenter,
+        ) {
+            FolderArt(e.folder.color, e.folder.emoji, Modifier.fillMaxWidth(0.88f).aspectRatio(1f))
         }
+        Caption(e.folder.name, "${e.count} items", menuItemsProvider = { folderMenuItems(e, a) })
     }
 }
 
@@ -3196,7 +3149,7 @@ private fun Caption(title: String, sub: String, menuItemsProvider: () -> List<Ap
                 title,
                 style = if (studioPrism) {
                     MaterialTheme.typography.titleMedium.copy(
-                        fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+                        fontFamily = com.pronotes.app.ui.ProFonts.EditorialSerif,
                         fontWeight = FontWeight.Bold,
                     )
                 } else {
@@ -3214,9 +3167,9 @@ private fun Caption(title: String, sub: String, menuItemsProvider: () -> List<Ap
         sub,
         style = if (studioPrism) {
             MaterialTheme.typography.labelSmall.copy(
-                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                fontFamily = com.pronotes.app.ui.ProFonts.StudioMono,
                 fontFeatureSettings = "tnum",
-                letterSpacing = 0.7.sp,
+                letterSpacing = 0.65.sp,
             )
         } else {
             MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum")
@@ -3293,25 +3246,12 @@ private fun ListRow(e: Entry, repo: Repository, a: TileActions) {
             val folderWordTag = if (e is Entry.F) {
                 e.folder.emoji.trim().takeIf { it.isNotEmpty() && !isSymbolFolderBadge(it) }
             } else null
-            if (studioPrism && e is Entry.F) {
-                val folderTag = e.folder.emoji.trim()
+            if (e is Entry.F) {
                 Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(accent.copy(alpha = if (dark) 0.28f else 0.18f)),
+                    modifier = Modifier.size(width = 48.dp, height = 52.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (folderTag.isNotEmpty() && isSymbolFolderBadge(folderTag)) {
-                        Text(
-                            text = folderTag,
-                            style = MaterialTheme.typography.titleLarge,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    } else {
-                        com.pronotes.app.ui.WorkspaceIcon(ProIcon.FOLDER, accent, Modifier.size(24.dp))
-                    }
+                    FolderArt(e.folder.color, if (folderWordTag != null) "" else e.folder.emoji, Modifier.size(44.dp))
                 }
             } else {
                 val thumbShape = RoundedCornerShape(if (studioPrism) 14.dp else 10.dp)
@@ -3321,10 +3261,7 @@ private fun ListRow(e: Entry, repo: Repository, a: TileActions) {
                         .clip(thumbShape)
                         .border(0.8.dp, if (dark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f), thumbShape),
                 ) {
-                    when (e) {
-                        is Entry.F -> FolderArt(e.folder.color, if (folderWordTag != null) "" else e.folder.emoji, Modifier.fillMaxSize())
-                        is Entry.N -> CoverArt(e.note.coverSpec, e.note.title, repo.noteDirPath(e.note.id), e.note.modified, Modifier.fillMaxSize(), showTitle = false)
-                    }
+                    CoverArt((e as Entry.N).note.coverSpec, e.note.title, repo.noteDirPath(e.note.id), e.note.modified, Modifier.fillMaxSize(), showTitle = false)
                 }
             }
             Spacer(Modifier.width(14.dp))
@@ -3334,7 +3271,7 @@ private fun ListRow(e: Entry, repo: Repository, a: TileActions) {
                         if (e is Entry.F) e.folder.name else (e as Entry.N).note.title,
                         style = if (studioPrism) {
                             MaterialTheme.typography.titleMedium.copy(
-                                fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+                                fontFamily = com.pronotes.app.ui.ProFonts.EditorialSerif,
                                 fontWeight = FontWeight.Bold,
                             )
                         } else {
@@ -3377,8 +3314,8 @@ private fun ListRow(e: Entry, repo: Repository, a: TileActions) {
                                 "PDF",
                                 style = if (studioPrism) {
                                     MaterialTheme.typography.labelSmall.copy(
-                                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                                        letterSpacing = 0.6.sp,
+                                        fontFamily = com.pronotes.app.ui.ProFonts.StudioMono,
+                                        letterSpacing = 0.55.sp,
                                     )
                                 } else {
                                     MaterialTheme.typography.labelSmall
@@ -3412,9 +3349,9 @@ private fun ListRow(e: Entry, repo: Repository, a: TileActions) {
                     subLabel,
                     style = if (studioPrism) {
                         MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                            fontFamily = com.pronotes.app.ui.ProFonts.StudioMono,
                             fontFeatureSettings = "tnum",
-                            letterSpacing = 0.7.sp,
+                            letterSpacing = 0.65.sp,
                         )
                     } else {
                         MaterialTheme.typography.labelSmall

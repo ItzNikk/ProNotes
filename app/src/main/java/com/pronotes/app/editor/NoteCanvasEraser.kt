@@ -379,7 +379,7 @@ internal fun NoteCanvasView.scribbleEraseTextWords(page: Int, pts: List<Pt>): Sc
 internal fun NoteCanvasView.scribbleHitIds(page: Int, pts: List<Pt>): Set<Long> {
     if (pts.size < 6) return emptySet()
     val sheet = pages.getOrNull(page) ?: return emptySet()
-    val padding = (6.5f * density / scale).coerceIn(3.5f, 15f)
+    val padding = (7.5f * density / scale).coerceIn(4f, 16f)
     val envelope = RectF(
         pts.minOf { it.first },
         pts.minOf { it.second },
@@ -401,7 +401,7 @@ internal fun NoteCanvasView.scribbleHitIds(page: Int, pts: List<Pt>): Set<Long> 
 
             // Small marks/dots (e.g., dot on i/j, accent, short punctuation) enclosed strictly inside the scrub envelope
             val isSmallMark = max(b.width(), b.height()) <= (24f / scale).coerceIn(12f, 36f)
-            if (isSmallMark && overlapRatio >= 0.85f && envelope.contains(b.centerX(), b.centerY())) return@filter true
+            if (isSmallMark && overlapRatio >= 0.72f && envelope.contains(b.centerX(), b.centerY())) return@filter true
 
             var hits = 0
             var touching = false
@@ -417,11 +417,11 @@ internal fun NoteCanvasView.scribbleHitIds(page: Int, pts: List<Pt>): Set<Long> 
                 val hit = item.stroke.shape.intersects(sweep, AffineTransform.IDENTITY)
                 if (hit && !touching) hits++
                 if (hits >= 2) return@filter true
-                if (hits >= 1 && overlapRatio >= 0.72f) return@filter true
+                if (hits >= 1 && overlapRatio >= 0.56f) return@filter true
                 touching = hit
                 i += step
             }
-            hits >= 2 || (hits >= 1 && overlapRatio >= 0.72f)
+            hits >= 2 || (hits >= 1 && overlapRatio >= 0.56f)
         }.map { it.id }.toSet()
 }
 

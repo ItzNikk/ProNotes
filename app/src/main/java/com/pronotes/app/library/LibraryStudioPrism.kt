@@ -1,5 +1,15 @@
 package com.pronotes.app.library
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -40,10 +50,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import com.pronotes.app.ui.LocalReduceMotion
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -148,26 +163,12 @@ internal val SoftHexagonShape: Shape = GenericShape { size, _ ->
     close()
 }
 
-internal enum class QuickShapeKind { SQUARE, CIRCLE, TRIANGLE, HEXAGON }
-
-private data class GeometricQuickAction(
-    val title: String,
-    val subtitle: String,
-    val shapeKind: QuickShapeKind,
-    val icon: ImageVector,
-    val fillStart: Color,
-    val fillEnd: Color,
-    val borderColor: Color,
-    val iconTint: Color,
-)
-
 /**
  * Editorial multi-font workspace hero for the Library Documents home screen.
  * Features:
  *  - Clean Serif greeting + Monospace day-of-week & count (zero glowing underline)
  *  - Continue Writing spotlight card
- *  - Sculptural geometric shape quick actions (Square, Circle, Triangle, Hexagon) with titles cleanly below
- *  - Interactive in-app Progress Tracker dashboard card
+ *  - Optional in-app Progress Tracker dashboard card
  */
 @Composable
 internal fun StudioPrismHeroDesk(
@@ -180,12 +181,7 @@ internal fun StudioPrismHeroDesk(
     showProgressTracker: Boolean = false,
     onHideProgressTracker: () -> Unit = {},
     onOpenRecent: (NotebookMeta) -> Unit,
-    onNewNotebook: () -> Unit,
-    onQuickNote: () -> Unit,
-    onWhiteboard: () -> Unit,
-    onImportPdf: () -> Unit,
     onNewFolder: () -> Unit,
-    onOpenTemplates: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -202,10 +198,100 @@ internal fun StudioPrismHeroDesk(
     }
     var greetingTapCount by remember { mutableIntStateOf(0) }
 
-    val summary = remember(totalNotebooks, totalFolders) {
+    val reduceMotion = LocalReduceMotion.current
+    var greetingRevealed by remember { mutableStateOf(reduceMotion) }
+    LaunchedEffect(reduceMotion) {
+        greetingRevealed = true
+    }
+    val headerAlpha by animateFloatAsState(
+        targetValue = if (greetingRevealed) 1f else 0f,
+        animationSpec = if (reduceMotion) tween(0) else tween(320, easing = FastOutSlowInEasing),
+        label = "greetingAlpha",
+    )
+    val headerLiftPx by animateFloatAsState(
+        targetValue = if (greetingRevealed) 0f else 18f,
+        animationSpec = if (reduceMotion) tween(0) else spring(dampingRatio = 0.78f, stiffness = 420f),
+        label = "greetingLift",
+    )
+    val animatedNotebooks by animateIntAsState(
+        targetValue = totalNotebooks,
+        animationSpec = if (reduceMotion) tween(0) else tween(420, easing = FastOutSlowInEasing),
+        label = "notebooksCount",
+    )
+    val animatedFolders by animateIntAsState(
+        targetValue = totalFolders,
+        animationSpec = if (reduceMotion) tween(0) else tween(420, easing = FastOutSlowInEasing),
+        label = "foldersCount",
+    )
+    val infiniteGreeting = rememberInfiniteTransition(label = "greetingMotion")
+    val iconBreath by if (reduceMotion) {
+        remember { mutableStateOf(1f) }
+    } else {
+        infiniteGreeting.animateFloat(
+            initialValue = 0.94f,
+            targetValue = 1.07f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(2200, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "greetingIconBreath",
+        )
+    }
+    val iconRock by if (reduceMotion) {
+        remember { mutableStateOf(0f) }
+    } else {
+        infiniteGreeting.animateFloat(
+            initialValue = if (isDaytime) -10f else -7f,
+            targetValue = if (isDaytime) 10f else 7f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(if (isDaytime) 3200 else 2800, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "greetingIconRock",
+        )
+    }
+    val shimmerShift by if (reduceMotion) {
+        remember { mutableStateOf(0f) }
+    } else {
+        infiniteGreeting.animateFloat(
+            initialValue = 0f,
+            targetValue = 520f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(4200, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "greetingShimmer",
+        )
+    }
+    val greetingGradient = remember(dark, shimmerShift, reduceMotion) {
+        val colors = if (dark) {
+            listOf(
+                Color(0xFFFF9B6A),
+                Color(0xFFF6C945),
+                Color(0xFFFF6CA8),
+                Color(0xFF9E8CFF),
+                Color(0xFFFF9B6A),
+            )
+        } else {
+            listOf(
+                Color(0xFFE95626),
+                Color(0xFFD97706),
+                Color(0xFFD62976),
+                Color(0xFF6B4EFF),
+                Color(0xFFE95626),
+            )
+        }
+        Brush.linearGradient(
+            colors = colors,
+            start = Offset(shimmerShift - 180f, 0f),
+            end = Offset(shimmerShift + 360f, 90f),
+        )
+    }
+
+    val summary = remember(animatedNotebooks, animatedFolders) {
         buildList {
-            add(if (totalNotebooks == 1) "01 NOTEBOOK" else "${totalNotebooks.toString().padStart(2, '0')} NOTEBOOKS")
-            if (totalFolders > 0) add(if (totalFolders == 1) "01 FOLDER" else "${totalFolders.toString().padStart(2, '0')} FOLDERS")
+            add(if (animatedNotebooks == 1) "01 NOTEBOOK" else "${animatedNotebooks.toString().padStart(2, '0')} NOTEBOOKS")
+            if (animatedFolders > 0) add(if (animatedFolders == 1) "01 FOLDER" else "${animatedFolders.toString().padStart(2, '0')} FOLDERS")
         }.joinToString(" · ")
     }
 
@@ -213,9 +299,14 @@ internal fun StudioPrismHeroDesk(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        // Clean Editorial Serif Greeting + Small Monospace Day-of-Week + Folder Button (no glowing line underneath)
+        // Animated Editorial Serif Greeting + Monospace Day-of-Week + Folder Button
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    alpha = headerAlpha
+                    translationY = headerLiftPx
+                },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -241,14 +332,30 @@ internal fun StudioPrismHeroDesk(
                     Icon(
                         imageVector = if (isDaytime) Icons.Rounded.WbSunny else Icons.Rounded.DarkMode,
                         contentDescription = if (isDaytime) "Daytime" else "Evening",
-                        tint = scheme.onSurface.copy(alpha = 0.80f),
-                        modifier = Modifier.size(20.dp),
+                        tint = if (isDaytime) StudioPrism.amber(dark) else StudioPrism.berry(dark),
+                        modifier = Modifier
+                            .size(21.dp)
+                            .graphicsLayer {
+                                scaleX = iconBreath
+                                scaleY = iconBreath
+                                rotationZ = iconRock
+                            },
                     )
-                    GradientTitle(
-                        text = greeting,
-                        style = ProFontVoice.heroDisplay(),
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
+                    if (reduceMotion) {
+                        GradientTitle(
+                            text = greeting,
+                            style = ProFontVoice.heroDisplay(),
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                    } else {
+                        Text(
+                            text = greeting,
+                            style = ProFontVoice.heroDisplay().copy(brush = greetingGradient),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                    }
                     Text(
                         text = "· $dayOfWeek",
                         style = ProFontVoice.microMeta(),
@@ -298,17 +405,6 @@ internal fun StudioPrismHeroDesk(
             }
         }
 
-        // Geometric Shape Quick Actions (Square, Circle, Triangle, Hexagon) with clean title below each shape
-        GeometricQuickActionsStrip(
-            dark = dark,
-            wide = wide,
-            onNewNotebook = onNewNotebook,
-            onQuickNote = onQuickNote,
-            onWhiteboard = onWhiteboard,
-            onImportPdf = onImportPdf,
-            onSecretLongPress = { eggStore.trigger(EasterEggCatalog.SHAPE_GEOMETRY_SECRET) },
-        )
-
         // Continue Writing Spotlight Card
         if (recentNote != null) {
             StudioPrismSpotlightCard(
@@ -324,170 +420,6 @@ internal fun StudioPrismHeroDesk(
             ProgressTrackerDashboardCard(
                 pdfBooks = pdfBooks,
                 onHideTracker = onHideProgressTracker,
-            )
-        }
-    }
-}
-
-/**
- * Reusable Geometric Shape Quick Actions strip (Rounded Square, Circle, Triangle, Hexagon)
- * with each action's crisp title cleanly positioned underneath its shape.
- */
-@Composable
-internal fun GeometricQuickActionsStrip(
-    dark: Boolean,
-    wide: Boolean,
-    onNewNotebook: () -> Unit,
-    onQuickNote: () -> Unit,
-    onWhiteboard: () -> Unit,
-    onImportPdf: () -> Unit,
-    onSecretLongPress: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val actions = remember(dark) {
-        listOf(
-            GeometricQuickAction(
-                title = "Notebook",
-                subtitle = "COVERED",
-                shapeKind = QuickShapeKind.SQUARE,
-                icon = Icons.Rounded.AutoStories,
-                fillStart = if (dark) Color(0xFF453615) else Color(0xFFFFF0A8),
-                fillEnd = if (dark) Color(0xFF2C220D) else Color(0xFFFDE067),
-                borderColor = if (dark) Color(0xFFD9A62E) else Color(0xFFE0B22B),
-                iconTint = if (dark) Color(0xFFFDE68A) else Color(0xFF6B4200),
-            ),
-            GeometricQuickAction(
-                title = "Quick Note",
-                subtitle = "INSTANT",
-                shapeKind = QuickShapeKind.CIRCLE,
-                icon = Icons.Rounded.Bolt,
-                fillStart = if (dark) Color(0xFF4B1E33) else Color(0xFFFFD6E7),
-                fillEnd = if (dark) Color(0xFF311121) else Color(0xFFFBB3D2),
-                borderColor = if (dark) Color(0xFFEC4899) else Color(0xFFE06C9F),
-                iconTint = if (dark) Color(0xFFFBCFE8) else Color(0xFF831843),
-            ),
-            GeometricQuickAction(
-                title = "Whiteboard",
-                subtitle = "INFINITE",
-                shapeKind = QuickShapeKind.TRIANGLE,
-                icon = Icons.Rounded.Gesture,
-                fillStart = if (dark) Color(0xFF133A2C) else Color(0xFFC5F9E0),
-                fillEnd = if (dark) Color(0xFF0C261D) else Color(0xFF8EEAC1),
-                borderColor = if (dark) Color(0xFF34D399) else Color(0xFF2FA877),
-                iconTint = if (dark) Color(0xFFA7F3D0) else Color(0xFF065F46),
-            ),
-            GeometricQuickAction(
-                title = "Import PDF",
-                subtitle = "READ & INK",
-                shapeKind = QuickShapeKind.HEXAGON,
-                icon = Icons.Rounded.UploadFile,
-                fillStart = if (dark) Color(0xFF1A2F54) else Color(0xFFD2E7FF),
-                fillEnd = if (dark) Color(0xFF111E38) else Color(0xFFA8CEFF),
-                borderColor = if (dark) Color(0xFF60A5FA) else Color(0xFF4B8CE8),
-                iconTint = if (dark) Color(0xFFBFDBFE) else Color(0xFF1E3A8A),
-            ),
-        )
-    }
-    val callbacks = listOf(onNewNotebook, onQuickNote, onWhiteboard, onImportPdf)
-
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .then(if (!wide) Modifier else Modifier),
-        horizontalArrangement = Arrangement.spacedBy(if (wide) 18.dp else 8.dp),
-        verticalAlignment = Alignment.Top,
-    ) {
-        actions.forEachIndexed { idx, act ->
-            GeometricActionButton(
-                action = act,
-                dark = dark,
-                wide = wide,
-                onClick = callbacks[idx],
-                onLongClick = onSecretLongPress,
-                modifier = Modifier.weight(1f),
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun GeometricActionButton(
-    action: GeometricQuickAction,
-    dark: Boolean,
-    wide: Boolean,
-    onClick: () -> Unit,
-    onLongClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val src = remember { MutableInteractionSource() }
-    val shape: Shape = when (action.shapeKind) {
-        QuickShapeKind.SQUARE -> RoundedCornerShape(20.dp)
-        QuickShapeKind.CIRCLE -> CircleShape
-        QuickShapeKind.TRIANGLE -> SoftTriangleShape
-        QuickShapeKind.HEXAGON -> SoftHexagonShape
-    }
-    val shapeSize = if (wide) 74.dp else 66.dp
-    // Slight vertical optical centering inside triangle so icon rests visually in the centroid
-    val iconTopPad = if (action.shapeKind == QuickShapeKind.TRIANGLE) 10.dp else 0.dp
-
-    Column(
-        modifier = modifier
-            .tactilePressScale(src, pressedScale = 0.93f)
-            .combinedClickable(
-                interactionSource = src,
-                indication = null,
-                onClick = onClick,
-                onLongClick = onLongClick,
-            )
-            .padding(vertical = 2.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(7.dp),
-    ) {
-        Box(
-            modifier = Modifier
-                .size(shapeSize)
-                .shadow(
-                    elevation = if (dark) 4.dp else 6.dp,
-                    shape = shape,
-                    ambientColor = action.borderColor.copy(alpha = 0.25f),
-                    spotColor = action.borderColor.copy(alpha = 0.25f),
-                )
-                .clip(shape)
-                .background(Brush.linearGradient(listOf(action.fillStart, action.fillEnd)))
-                .border(1.4.dp, action.borderColor.copy(alpha = if (dark) 0.72f else 0.78f), shape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = action.icon,
-                contentDescription = action.title,
-                tint = action.iconTint,
-                modifier = Modifier
-                    .padding(top = iconTopPad)
-                    .size(if (wide) 27.dp else 24.dp),
-            )
-        }
-
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(1.dp),
-        ) {
-            Text(
-                text = action.title,
-                style = ProFontVoice.actionLabel().copy(fontSize = if (wide) 13.sp else 12.sp),
-                color = scheme.onSurface,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = action.subtitle,
-                style = ProFontVoice.microMeta().copy(fontSize = 9.sp, letterSpacing = 0.5.sp),
-                color = scheme.onSurfaceVariant.copy(alpha = 0.80f),
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
         }
     }

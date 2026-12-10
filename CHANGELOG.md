@@ -7,24 +7,23 @@ All notable changes to Pro Notes are documented here.
 ### Editor & Stylus
 - **Samsung Notes Page Size & Long Page Preset:** Upgraded the default notebook canvas to match Samsung Notes proportions (`1440 × 2036` portrait, 210 × 297 mm) and added a **Samsung Long** (`210 × 420 mm`) page preset.
 - **Improved Hold-to-Shape:** Faster, steadier shape snapping with natural hand-tremor tolerance while holding, smooth open circular arc fitting, and subtle 45°/90° magnetic angle detents when adjusting a snapped shape.
-- **Handwriting-Safe Scribble-to-Erase:** Hardened scribble detection with major-axis progression checks, first/second-half overlap filtering, sharper hairpin turn requirements, and energetic scrub speed thresholds so scribble-to-erase never accidentally triggers while writing.
+- **Easier, Handwriting-Safe Scribble-to-Erase:** Made deliberate zig-zag, diagonal cross-out, and circular loop scribbles easier to trigger (even with a short approach stroke or compact word scrub) while strictly preserving active-writing cadence, progression, and speed guards so handwriting never erases accidentally.
 - **Floating Quick Calculator in Toolbar:** Added a draggable, collapsible quick calculator right from the editor toolbar with full expression evaluation, memory/clipboard copy, and 1-tap **Insert Result** or **Insert Eq.** directly onto your canvas.
 - **Multi-Select Images & Image as Page:** Select multiple photos at once to place in a neat canvas grid, or insert every selected photo as its own full-resolution notebook page with optional aspect-ratio matching.
 - **Edit Shapes in Lasso:** Lasso any shape or ink stroke to change shape type, outline thickness, outline color, dashed border, fill color and opacity, or snap to 1:1 proportions.
-- **True-Quality Vector PDFs:** Preserved full native rendering sharpness across the editor, zoomed tiles, Book Reader, and Reader Mode, with lossless vector PDF export, merge, and in-note import.
+- **True-Quality Vector PDFs & Flexcil Multi-PDF Folders:** Preserved full native rendering sharpness across the editor, zoomed tiles, Book Reader, and Reader Mode; importing `.flex` / `.flx` Flexcil archives now extracts every PDF inside nested archives, reconstructs full folder hierarchies, and automatically repairs header-offset or restricted PDFs.
 
 ### Library & Reading Room
-- **PDF-Only Reading Room Revamp:** Reading Mode now ignores regular notes and counts, filters, and organizes only imported PDFs with live reading progress.
-- **Bookshelf Library Themes & Categorized Sections:** Added physical bookshelf display themes (Classic Oak, Midnight Walnut, Studio Glass, Editorial Cream) with customizable categories and section dividers.
-- **Geometric Quick Actions:** Redesigned Documents quick actions into distinct geometric shapes (Square, Circle, Triangle, Hexagon) with clean titles underneath.
-- **In-App Progress Tracker:** Added a built-in goal and progress tracker right inside the app so you can update and track milestones without leaving your workspace.
+- **Real Oak 3D Bookshelf & Horizontal Back Covers:** Upgraded shelf views with the natural oak wooden bookcase, standing 3D volumes displaying their back cover, cream page block, and horizontal PDF titles, plus 1-tap `+ Import PDF` on empty shelves and multi-select batch PDF shelf imports.
+- **Shelf & Category Manager + Reading Room Controls:** Added full **Manage** controls in both Library and Reading Room to create, reorder, rename, recolor, and delete shelves/categories, plus instant quick actions without removing PDF shelf import.
+- **Animated Documents Hero & Optional Tracker:** Animated the time-aware Documents greeting header, kept folder icons uniform across Studio Prism and classic themes, removed quick action clutter from the Documents hero, and made the Progress Tracker opt-in (off by default).
 - **Hidden Interactive Easter Eggs:** Tucked playful interactive surprises across the Library, Reading Room, Progress Tracker, and Settings.
 
 ### Interface & Visual Design
-- **One-Flow Blurred Screen Transitions:** Screens now flow continuously in a single uninterrupted motion with progressive Gaussian background blur while transitioning between views.
+- **Curated Bundled Typography (ProFonts):** Replaced generic system fallback fonts with bundled studio typefaces — **Fraunces**, **Lora**, **Plus Jakarta Sans**, **Nunito**, **JetBrains Mono**, and **Caveat** — across display titles, books, UI chrome, tabular counters, and handwritten accents.
+- **Modern Capsule Sliders & iOS Corner Resize Handle:** Redesigned all sliders app-wide into sleek frosted-capsule tracks with a tactile pill thumb, and updated Workbench containers with an iOS-style white curved bottom-right corner resize handle.
+- **One-Flow Blurred Screen Transitions:** Screens now flow continuously in a single uninterrupted motion with progressive Gaussian background blur while transitioning between views, plus faster, snappier reading and UI animations.
 - **Minimal OLED Update Screen & Animated Welcome:** Redesigned the in-app update dialog with a pure black canvas, crimson typography, and glowing primary CTA, plus an animated color-morphing welcome screen for first-time launch.
-- **Rich Multi-Font Editorial Typography:** Assigned distinct font voices across headlines, labels, metadata, and numeric counters for a richer, editorial feel.
-- **Visual Polish & Consistency Fixes:** Removed the glowing underline below the greeting text, harmonized button shapes and tile corner radii, and fixed layout alignment inconsistencies.
 
 ## v21.4.8 - 2026-12-06
 

@@ -736,21 +736,21 @@ internal const val BUILT_IN_CHANGELOG_MD: String = """
 ### Editor & Stylus
 - **Samsung Notes Page Size & Long Preset:** Default notebook pages now match Samsung Notes proportions (`1440 × 2036`) alongside a new Samsung Long page option.
 - **Improved Hold-to-Shape:** Faster snapping with natural hand-tremor tolerance, smooth circular arc recognition, and soft 45°/90° magnetic angle detents.
-- **Handwriting-Safe Scribble-to-Erase:** Hardened scribble detection using progression, overlap, sharp-turn, and speed checks so it never erases accidentally while writing.
+- **Easier, Handwriting-Safe Scribble-to-Erase:** Deliberate zig-zag, diagonal, and loop scribbles erase more easily when not writing while keeping progression and active-writing cadence protection strict.
 - **Floating Quick Calculator:** Launch a draggable, collapsible calculator from the editor toolbar and insert results or equations directly onto the canvas.
 - **Multi-Select Images & Image as Page:** Pick multiple photos at once to place in a tidy grid or turn each image into its own full-resolution page.
 - **Edit Shapes in Lasso:** Change shape kind, stroke width, color, dashes, fill, opacity, or 1:1 proportions directly from Lasso selection.
-- **True-Quality Vector PDFs:** Crisp native PDF rendering during zoom and reading, plus lossless vector export and merge.
+- **Flexcil Multi-PDF & Vector PDF Repair:** Importing `.flex` archives now extracts every PDF across nested folders and automatically repairs broken/restricted PDFs.
 
 ### Library & Reading Room
-- **PDF-Only Reading Room:** Reading Mode now ignores notes and exclusively tracks and displays imported PDFs.
-- **Bookshelf Themes & Categories:** Browse your library on themed wooden, glass, or editorial bookshelves organized into custom sections.
-- **Geometric Quick Actions & Progress Tracker:** Shape-based quick actions (Square, Circle, Triangle, Hexagon) with titles below, plus an in-app Progress Tracker and hidden Easter eggs.
+- **Real Oak 3D Bookshelf & Horizontal Titles:** Standing shelf volumes show visible rear back covers and horizontal PDF titles, plus 1-tap `+ Import PDF` directly onto empty shelves.
+- **Category & Shelf Manager:** Create, reorder, rename, recolor, and delete shelves in both Library and Reading Room, with Progress Tracker optional (off by default).
+- **Animated Documents Hero & Uniform Folders:** Animated Documents greeting header, unified classic folder icons across themes, and hidden interactive Easter eggs.
 
 ### Interface & Visual Design
-- **One-Flow Blurred Transitions:** Seamless continuous screen transitions with progressive background blur for a fluid, cohesive feel.
-- **OLED Update & Color-Morphing Welcome:** Pure black crimson-accented update screen and animated color-shifting first-launch welcome backdrop.
-- **Rich Multi-Font Typography & Visual Fixes:** Distinct editorial fonts per UI element, removed greeting underline glow, and harmonized card/button geometry.
+- **Curated Studio Fonts:** Bundled Fraunces, Lora, Plus Jakarta Sans, Nunito, JetBrains Mono, and Caveat typefaces across headlines, books, UI, and counters.
+- **Modern Capsule Sliders & iOS Corner Resize Handle:** Replaced wavy tracks app-wide with sleek capsule sliders and added an iOS-style corner resize curve for Workbench items.
+- **One-Flow Transitions & Minimal OLED Update:** Faster blurred transitions, pure black crimson-accented update dialog, and an animated welcome screen.
 
 ## v21.4.4 - 2026-12-05
 

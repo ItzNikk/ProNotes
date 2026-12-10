@@ -196,7 +196,7 @@ fun CoverArt(
                         Text(
                             title,
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+                                fontFamily = com.pronotes.app.ui.ProFonts.EditorialSerif,
                                 fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
                             ),
                             color = Color(0xFF2A2824),

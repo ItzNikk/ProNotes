@@ -1381,7 +1381,6 @@ private fun WorkbenchCanvas(screen: CraftScreen, modifier: Modifier) {
     val density = LocalDensity.current
     val bounds = LocalConfiguration.current
     val guideColor = MaterialTheme.colorScheme.primary
-    val handleFillColor = MaterialTheme.colorScheme.surface
     val gridDotColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
     var origin by remember { mutableStateOf(Offset.Zero) }
     val dashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f) }
@@ -1401,24 +1400,30 @@ private fun WorkbenchCanvas(screen: CraftScreen, modifier: Modifier) {
         modifier
             .onGloballyPositioned { origin = it.positionInWindow() }
             .pointerInput(screen, density, bounds.screenWidthDp, bounds.screenHeightDp) {
-                val handleHitRadiusPx = with(density) { 24.dp.toPx() }
-                awaitEachGesture {
-                    val down = awaitFirstDown()
-                    val anchor = origin + down.position
+                    val cornerHitRadiusPx = with(density) { 32.dp.toPx() }
+                    val edgeHitRadiusPx = with(density) { 22.dp.toPx() }
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        val anchor = origin + down.position
 
-                    // 1) Check interactive resize handles of the currently selected element first!
-                    val selName = screen.selected
-                    val selStyle = screen.elements[selName]
-                    val selRect = if (selName.isNotBlank() && selStyle?.hidden == false) {
-                        screen.visibleBounds.values.firstOrNull { it.first == selName }?.second
-                    } else null
-                    val hitHandle = if (selRect != null) {
-                        handlePositionsFor(selRect)
-                            .map { (h, pt) -> Triple(h, pt, (pt - anchor).getDistance()) }
-                            .filter { it.third <= handleHitRadiusPx }
-                            .minByOrNull { it.third }
-                            ?.first
-                    } else null
+                        // 1) Prioritize the iconic iOS bottom-right curved corner resize handle, with secondary edge/corner zones
+                        val selName = screen.selected
+                        val selStyle = screen.elements[selName]
+                        val selRect = if (selName.isNotBlank() && selStyle?.hidden == false) {
+                            screen.visibleBounds.values.firstOrNull { it.first == selName }?.second
+                        } else null
+                        val hitHandle = if (selRect != null) {
+                            val brDist = (Offset(selRect.right, selRect.bottom) - anchor).getDistance()
+                            if (brDist <= cornerHitRadiusPx) {
+                                ResizeHandle.BOTTOM_RIGHT
+                            } else {
+                                handlePositionsFor(selRect)
+                                    .map { (h, pt) -> Triple(h, pt, (pt - anchor).getDistance()) }
+                                    .filter { it.third <= edgeHitRadiusPx }
+                                    .minByOrNull { it.third }
+                                    ?.first
+                            }
+                        } else null
 
                     if (hitHandle != null && selRect != null && selStyle != null) {
                         down.consume()
@@ -1606,51 +1611,51 @@ private fun WorkbenchCanvas(screen: CraftScreen, modifier: Modifier) {
                         right = selectedRect.right - origin.x,
                         bottom = selectedRect.bottom - origin.y,
                     )
-                    // Dashed resize bounding box
+                    val cornerRadiusPx = 18.dp.toPx()
+                        .coerceAtMost(localRect.width * 0.42f)
+                        .coerceAtMost(localRect.height * 0.42f)
+                        .coerceAtLeast(8.dp.toPx())
+
+                    // Subtle rounded selection frame matching iOS Control Center edit state
                     drawRoundRect(
-                        color = guideColor.copy(alpha = 0.78f),
+                        color = guideColor.copy(alpha = 0.72f),
                         topLeft = localRect.topLeft,
                         size = localRect.size,
-                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(10.dp.toPx()),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(cornerRadiusPx),
                         style = Stroke(width = 1.6.dp.toPx(), pathEffect = dashEffect),
                     )
-                    // 4 Corner circular resize knobs (uniform/corner resize)
-                    val cornerR = 6.5.dp.toPx()
-                    val strokeW = 2.dp.toPx()
-                    listOf(
-                        Offset(localRect.left, localRect.top),
-                        Offset(localRect.right, localRect.top),
-                        Offset(localRect.left, localRect.bottom),
-                        Offset(localRect.right, localRect.bottom),
-                    ).forEach { pt ->
-                        drawCircle(color = handleFillColor, radius = cornerR, center = pt)
-                        drawCircle(color = guideColor, radius = cornerR, center = pt, style = Stroke(width = strokeW))
-                    }
-                    // 4 Edge pill handles (independent width / height stretch)
-                    val pillLong = 14.dp.toPx()
-                    val pillShort = 4.5.dp.toPx()
-                    if (localRect.width >= 36.dp.toPx()) {
-                        listOf(
-                            Offset(localRect.center.x, localRect.top),
-                            Offset(localRect.center.x, localRect.bottom),
-                        ).forEach { pt ->
-                            val tl = Offset(pt.x - pillLong * 0.5f, pt.y - pillShort * 0.5f)
-                            val sz = androidx.compose.ui.geometry.Size(pillLong, pillShort)
-                            drawRoundRect(handleFillColor, tl, sz, androidx.compose.ui.geometry.CornerRadius(pillShort))
-                            drawRoundRect(guideColor, tl, sz, androidx.compose.ui.geometry.CornerRadius(pillShort), style = Stroke(1.5.dp.toPx()))
-                        }
-                    }
-                    if (localRect.height >= 36.dp.toPx()) {
-                        listOf(
-                            Offset(localRect.left, localRect.center.y),
-                            Offset(localRect.right, localRect.center.y),
-                        ).forEach { pt ->
-                            val tl = Offset(pt.x - pillShort * 0.5f, pt.y - pillLong * 0.5f)
-                            val sz = androidx.compose.ui.geometry.Size(pillShort, pillLong)
-                            drawRoundRect(handleFillColor, tl, sz, androidx.compose.ui.geometry.CornerRadius(pillShort))
-                            drawRoundRect(guideColor, tl, sz, androidx.compose.ui.geometry.CornerRadius(pillShort), style = Stroke(1.5.dp.toPx()))
-                        }
-                    }
+
+                    // Iconic iOS curved white bottom-right corner crescent resize handle
+                    val arcDiameter = (cornerRadiusPx * 2.15f).coerceIn(22.dp.toPx(), 42.dp.toPx())
+                    val arcInsetOut = 2.dp.toPx()
+                    val arcTopLeft = Offset(
+                        x = localRect.right + arcInsetOut - arcDiameter,
+                        y = localRect.bottom + arcInsetOut - arcDiameter,
+                    )
+                    val arcSize = androidx.compose.ui.geometry.Size(arcDiameter, arcDiameter)
+                    val outerStrokeW = if (activeResize != null) 7.dp.toPx() else 6.dp.toPx()
+                    val innerStrokeW = if (activeResize != null) 5.dp.toPx() else 4.2.dp.toPx()
+
+                    // Soft dark halo shadow underneath so the white iOS crescent stands out on light or dark UIs
+                    drawArc(
+                        color = Color.Black.copy(alpha = 0.34f),
+                        startAngle = 4f,
+                        sweepAngle = 82f,
+                        useCenter = false,
+                        topLeft = arcTopLeft,
+                        size = arcSize,
+                        style = Stroke(width = outerStrokeW, cap = StrokeCap.Round),
+                    )
+                    // Primary crisp white iOS corner crescent resize handle
+                    drawArc(
+                        color = Color.White,
+                        startAngle = 4f,
+                        sweepAngle = 82f,
+                        useCenter = false,
+                        topLeft = arcTopLeft,
+                        size = arcSize,
+                        style = Stroke(width = innerStrokeW, cap = StrokeCap.Round),
+                    )
                 }
             }
         }
@@ -2212,7 +2217,7 @@ private fun WorkbenchControls(
                         // Uniform Size slider (50%..200%)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("Size", Modifier.width(56.dp), style = MaterialTheme.typography.labelMedium)
-                            Slider(
+                            AppSlider(
                                 value = style.scale.coerceIn(0.5f, 2.0f),
                                 valueRange = 0.5f..2.0f,
                                 onValueChange = {
@@ -2236,7 +2241,7 @@ private fun WorkbenchControls(
                         // Independent Width & Height sliders (50%..200%)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("Width", Modifier.width(56.dp), style = MaterialTheme.typography.labelMedium)
-                            Slider(
+                            AppSlider(
                                 value = style.scaleX.coerceIn(0.5f, 2.0f),
                                 valueRange = 0.5f..2.0f,
                                 onValueChange = {
@@ -2261,7 +2266,7 @@ private fun WorkbenchControls(
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("Height", Modifier.width(56.dp), style = MaterialTheme.typography.labelMedium)
-                            Slider(
+                            AppSlider(
                                 value = style.scaleY.coerceIn(0.5f, 2.0f),
                                 valueRange = 0.5f..2.0f,
                                 onValueChange = {
@@ -2288,7 +2293,7 @@ private fun WorkbenchControls(
                     // Rotation slider
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Rotate", Modifier.width(56.dp), style = MaterialTheme.typography.labelMedium)
-                        Slider(
+                        AppSlider(
                             value = style.rotation,
                             valueRange = -45f..45f,
                             onValueChange = {
@@ -2352,7 +2357,7 @@ private fun WorkbenchControls(
                     // Opacity slider
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Opacity", Modifier.width(56.dp), style = MaterialTheme.typography.labelMedium)
-                        Slider(
+                        AppSlider(
                             value = style.alpha,
                             valueRange = 0.35f..1f,
                             onValueChange = {
@@ -2374,7 +2379,7 @@ private fun WorkbenchControls(
                     // Corner radius override slider
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Corners", Modifier.width(56.dp), style = MaterialTheme.typography.labelMedium)
-                        Slider(
+                        AppSlider(
                             value = if (style.cornerDp < 0f) -2f else style.cornerDp,
                             valueRange = -2f..32f,
                             onValueChange = {
@@ -2462,7 +2467,7 @@ private fun WorkbenchControls(
                     if (style.tint != 0L) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("Tint", Modifier.width(56.dp), style = MaterialTheme.typography.labelMedium)
-                            Slider(
+                            AppSlider(
                                 value = style.tintStrength,
                                 valueRange = 0.15f..0.75f,
                                 onValueChange = {
@@ -2563,7 +2568,7 @@ private fun WorkbenchControls(
                     if (style.bgImagePath.isNotBlank()) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("Image", Modifier.width(56.dp), style = MaterialTheme.typography.labelMedium)
-                            Slider(
+                            AppSlider(
                                 value = style.bgImageAlpha,
                                 valueRange = 0.20f..1.0f,
                                 onValueChange = {

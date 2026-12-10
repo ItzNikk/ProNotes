@@ -2358,7 +2358,7 @@ internal fun AudioReplayFloatingPlayer(
                         )
                     }
                 }
-                Slider(
+                com.pronotes.app.ui.AppSlider(
                     value = posMs.toFloat().coerceIn(0f, totalMs.toFloat()),
                     onValueChange = { vm.seekVoicePlayback(it.toLong()) },
                     valueRange = 0f..totalMs.toFloat(),
@@ -2512,7 +2512,7 @@ internal fun VoiceMemosDialog(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
-                                        Slider(
+                                        com.pronotes.app.ui.AppSlider(
                                             value = playback.positionMs.toFloat().coerceIn(0f, playback.durationMs.toFloat()),
                                             onValueChange = { vm.seekVoicePlayback(it.toLong()) },
                                             valueRange = 0f..playback.durationMs.toFloat().coerceAtLeast(1f),

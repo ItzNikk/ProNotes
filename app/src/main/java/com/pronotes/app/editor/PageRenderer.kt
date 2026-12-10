@@ -345,6 +345,7 @@ class PdfPages(private val file: File) {
             val doc = runCatching {
                 com.tom_roush.pdfbox.pdmodel.PDDocument.load(
                     file,
+                    "",
                     com.tom_roush.pdfbox.io.MemoryUsageSetting.setupTempFileOnly(),
                 )
             }.getOrNull() ?: return null

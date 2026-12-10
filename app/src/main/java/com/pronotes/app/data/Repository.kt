@@ -431,37 +431,39 @@ class Repository private constructor(private val context: Context) {
         true
     }
 
+    private fun isPdfUri(uri: Uri, name: String, mime: String): Boolean {
+        if (mime == "application/pdf" || name.endsWith(".pdf", true)) return true
+        return runCatching {
+            context.contentResolver.openInputStream(uri)?.use { ins ->
+                val buf = ByteArray(16)
+                val n = ins.read(buf)
+                n >= 5 &&
+                    buf[0] == '%'.code.toByte() &&
+                    buf[1] == 'P'.code.toByte() &&
+                    buf[2] == 'D'.code.toByte() &&
+                    buf[3] == 'F'.code.toByte() &&
+                    buf[4] == '-'.code.toByte()
+            } ?: false
+        }.getOrDefault(false)
+    }
+
     suspend fun importPdf(
         uri: Uri,
         folderId: String?,
+        shelfCategory: String = "",
         onProgress: ((title: String, page: Int, total: Int) -> Unit)? = null,
     ): String = withContext(Dispatchers.IO) {
         val id = UUID.randomUUID().toString()
         val target = pdfFile(id)
-        val title = displayName(uri)?.removeSuffix(".pdf")?.removeSuffix(".PDF") ?: "Imported PDF"
+        val title = displayName(uri)?.removeSuffix(".pdf")?.removeSuffix(".PDF")?.ifBlank { null } ?: "Imported PDF"
+        val cleanShelf = shelfCategory.trim().take(32)
         onProgress?.invoke(title, 0, 0)
         try {
             (context.contentResolver.openInputStream(uri) ?: error("Can't open file")).use { input ->
                 AtomicFiles.writeBytesAtomic(target) { out -> input.copyTo(out, bufferSize = 64 * 1024) }
             }
-            val pages = ArrayList<PageDoc>()
-            PdfRenderer(ParcelFileDescriptor.open(target, ParcelFileDescriptor.MODE_READ_ONLY)).use { r ->
-                val total = r.pageCount.coerceAtLeast(1)
-                onProgress?.invoke(title, 0, total)
-                val step = if (total > 24) 8 else 2
-                for (i in 0 until r.pageCount) {
-                    r.openPage(i).use { p ->
-                        val k = (PageSize.WIDTH / minOf(p.width, p.height).toFloat()).coerceIn(1f, 4f)
-                        pages += PageDoc(UUID.randomUUID().toString(), p.width * k, p.height * k, PaperStyle.BLANK, pdfPage = i)
-                    }
-                    if ((i + 1) % step == 0 || i == r.pageCount - 1) {
-                        onProgress?.invoke(title, i + 1, total)
-                    }
-                }
-            }
-            if (pages.isEmpty()) error("PDF has no readable pages")
-            // Promote PDF bookmarks/outlines & editable Ink/Highlight/Sticky annotations into native ProNotes items!
-            val (enrichedPages, _) = ExternalNoteImporter.enrichPdfPagesWithAnnotationsAndBookmarks(context, target, pages)
+            val (enrichedPages, _) = ExternalNoteImporter.loadAndEnrichPdfFile(context, target, title, onProgress)
+            if (enrichedPages.isEmpty()) error("PDF has no readable pages")
             // Persist via per-page streaming storage + manifest so large annotated PDFs never OOM on a monolithic String.
             writePageDocsIncremental(
                 id = id,
@@ -474,7 +476,20 @@ class Repository private constructor(private val context: Context) {
             pagesCache.put(id, decoded)
             val now = System.currentTimeMillis()
             updateIndex {
-                it.copy(notebooks = it.notebooks + NotebookMeta(id, title, folderId, CoverColors[0], PaperStyle.BLANK, now, now, enrichedPages.size, fromPdf = true))
+                it.copy(
+                    notebooks = it.notebooks + NotebookMeta(
+                        id = id,
+                        title = title,
+                        folderId = folderId,
+                        coverColor = CoverColors[0],
+                        paper = PaperStyle.BLANK,
+                        created = now,
+                        modified = now,
+                        pageCount = enrichedPages.size,
+                        fromPdf = true,
+                        shelfCategory = cleanShelf,
+                    ),
+                )
             }
             onProgress?.invoke(title, enrichedPages.size, enrichedPages.size)
             // Render page-1 thumbnail off the navigation path so the PDF opens right away.
@@ -495,65 +510,158 @@ class Repository private constructor(private val context: Context) {
     suspend fun importFiles(
         uris: List<Uri>,
         folderId: String?,
+        shelfCategory: String = "",
         onProgress: ((title: String, page: Int, total: Int) -> Unit)? = null,
-    ): String? = importFilesBatch(uris, folderId, onProgress).createdNoteIds.firstOrNull()
+    ): String? = importFilesBatch(uris, folderId, shelfCategory, onProgress).createdNoteIds.firstOrNull()
 
     /** Imports a single external note-app archive (.flx, .flex, .goodnotes, .xopp, .xoj, .note, .sdocx, .zip) as a notebook. */
     suspend fun importExternalNoteArchive(
         uri: Uri,
         folderId: String?,
+        shelfCategory: String = "",
         onProgress: ((title: String, page: Int, total: Int) -> Unit)? = null,
-    ): String = withContext(Dispatchers.IO) {
-        val id = UUID.randomUUID().toString()
-        val targetPdf = pdfFile(id)
-        val name = displayName(uri) ?: "Imported Notebook"
+    ): String = importExternalNoteArchiveBatch(uri, folderId, shelfCategory, onProgress).createdNoteIds.firstOrNull()
+        ?: error("No readable documents found in archive")
+
+    /**
+     * Imports an external note-app archive (.flex, .flx, .flxbackup, .goodnotes, .xopp, .xoj, .note, .sdocx, .zip),
+     * preserving ALL embedded PDFs and mirroring its full folder hierarchy inside [folderId].
+     */
+    suspend fun importExternalNoteArchiveBatch(
+        uri: Uri,
+        folderId: String?,
+        shelfCategory: String = "",
+        onProgress: ((title: String, page: Int, total: Int) -> Unit)? = null,
+    ): BatchImportResult = withContext(Dispatchers.IO) {
+        val displayName = displayName(uri) ?: "Imported Archive"
+        val cleanShelf = shelfCategory.trim().take(32)
+
+        data class StagedArchiveDoc(
+            val noteId: String,
+            val title: String,
+            val folderPath: List<String>,
+            val pageCount: Int,
+            val primaryPaper: PaperStyle,
+            val hasPdfBackground: Boolean,
+        )
+
+        val stagedDocs = ArrayList<StagedArchiveDoc>()
+        val createdNoteIds = ArrayList<String>()
+
         try {
-            val result = ExternalNoteImporter.importExternalArchive(
+            val summary = ExternalNoteImporter.importExternalArchiveMulti(
                 context = context,
                 uri = uri,
-                displayName = name,
-                targetPdfFile = targetPdf,
-                saveAssetBytes = { bytes, ext -> saveAssetBytesToNote(id, bytes, ext) },
+                displayName = displayName,
+                createPdfTarget = {
+                    val noteId = UUID.randomUUID().toString()
+                    noteId to pdfFile(noteId)
+                },
+                saveAssetBytes = { noteId, bytes, ext -> saveAssetBytesToNote(noteId, bytes, ext) },
+                onDocumentReady = { noteId, doc ->
+                    val finalPages = doc.pages.ifEmpty {
+                        listOf(PageDoc(UUID.randomUUID().toString(), PageSize.WIDTH, PageSize.HEIGHT, PaperStyle.RULED))
+                    }
+                    writePageDocsIncremental(
+                        id = noteId,
+                        docs = finalPages,
+                        dirtyIds = null,
+                        structureChanged = true,
+                        writeFullSnapshot = false,
+                    )
+                    if (stagedDocs.size < 4) {
+                        val decoded = finalPages.map { InkCodec.fromDoc(it) }
+                        pagesCache.put(noteId, decoded)
+                    }
+                    stagedDocs += StagedArchiveDoc(
+                        noteId = noteId,
+                        title = doc.title,
+                        folderPath = doc.folderPath,
+                        pageCount = finalPages.size,
+                        primaryPaper = finalPages.firstOrNull()?.paper ?: PaperStyle.BLANK,
+                        hasPdfBackground = doc.hasPdfBackground,
+                    )
+                },
                 onProgress = onProgress,
             )
-            val finalPages = result.pages.ifEmpty {
-                listOf(PageDoc(UUID.randomUUID().toString(), PageSize.WIDTH, PageSize.HEIGHT, PaperStyle.RULED))
+
+            if (stagedDocs.isEmpty()) {
+                error("No readable PDFs or notes found in $displayName")
             }
-            writePageDocsIncremental(
-                id = id,
-                docs = finalPages,
-                dirtyIds = null,
-                structureChanged = true,
-                writeFullSnapshot = false,
-            )
-            val decoded = finalPages.map { InkCodec.fromDoc(it) }
-            pagesCache.put(id, decoded)
-            val now = System.currentTimeMillis()
-            val primaryPaper = finalPages.firstOrNull()?.paper ?: PaperStyle.BLANK
-            updateIndex {
-                it.copy(
-                    notebooks = it.notebooks + NotebookMeta(
-                        id = id,
-                        title = result.title,
-                        folderId = folderId,
-                        coverColor = CoverColors[0],
-                        paper = primaryPaper,
-                        created = now,
-                        modified = now,
-                        pageCount = finalPages.size,
-                        fromPdf = result.hasPdfBackground,
-                    ),
+
+            // Mirror discovered folder hierarchy cleanly into ProNotes folders
+            val folderCache = HashMap<Pair<String?, String>, String>()
+            var createdFolders = 0
+
+            suspend fun ensureFolder(parentId: String?, rawName: String, depth: Int): String {
+                val cleanName = rawName.trim().take(64).ifBlank { "Folder" }
+                val key = parentId to cleanName.lowercase()
+                folderCache[key]?.let { return it }
+                val newId = createFolderReturningId(
+                    name = cleanName,
+                    parentId = parentId,
+                    color = FolderColors[depth % FolderColors.size],
                 )
+                folderCache[key] = newId
+                createdFolders++
+                return newId
             }
-            onProgress?.invoke(result.title, finalPages.size, finalPages.size)
-            appScope.launch { runCatching { writeThumbnail(id, decoded) } }
-            id
+
+            // If multiple documents have no folder structure at all, group them neatly under a folder named after the archive
+            val baseParentId = if (stagedDocs.size > 1 && stagedDocs.all { it.folderPath.isEmpty() }) {
+                ensureFolder(folderId, summary.archiveTitle, 0)
+            } else {
+                folderId
+            }
+
+            val now = System.currentTimeMillis()
+            val newMetas = ArrayList<NotebookMeta>(stagedDocs.size)
+            for ((idx, doc) in stagedDocs.withIndex()) {
+                var targetFolder = baseParentId
+                for ((depth, seg) in doc.folderPath.withIndex()) {
+                    targetFolder = ensureFolder(targetFolder, seg, depth)
+                }
+                newMetas += NotebookMeta(
+                    id = doc.noteId,
+                    title = doc.title,
+                    folderId = targetFolder,
+                    coverColor = CoverColors[idx % CoverColors.size],
+                    paper = doc.primaryPaper,
+                    created = now + idx,
+                    modified = now + idx,
+                    pageCount = doc.pageCount,
+                    fromPdf = doc.hasPdfBackground,
+                    shelfCategory = cleanShelf,
+                )
+                createdNoteIds += doc.noteId
+            }
+
+            updateIndex { cur ->
+                cur.copy(notebooks = cur.notebooks + newMetas)
+            }
+
+            // Generate cover thumbnails asynchronously for the imported documents (capped to keep I/O snappy)
+            appScope.launch {
+                for (meta in newMetas.take(12)) {
+                    runCatching {
+                        val pages = loadPages(meta.id)
+                        writeThumbnail(meta.id, pages)
+                    }
+                }
+            }
+
+            BatchImportResult(
+                createdNoteIds = createdNoteIds,
+                createdFoldersCount = createdFolders,
+                skippedCount = summary.skippedCount,
+            )
         } catch (t: Throwable) {
-            pagesCache.remove(id)
-            runCatching { targetPdf.delete() }
-            runCatching {
-                val dir = noteDir(id)
-                if (dir.exists()) dir.deleteRecursively()
+            for (doc in stagedDocs) {
+                pagesCache.remove(doc.noteId)
+                runCatching {
+                    val dir = noteDirPath(doc.noteId)
+                    if (dir.exists()) dir.deleteRecursively()
+                }
             }
             throw t
         }
@@ -563,6 +671,7 @@ class Repository private constructor(private val context: Context) {
     suspend fun importFilesBatch(
         uris: List<Uri>,
         folderId: String?,
+        shelfCategory: String = "",
         onProgress: ((title: String, page: Int, total: Int) -> Unit)? = null,
     ): BatchImportResult = withContext(Dispatchers.IO) {
         if (uris.isEmpty()) return@withContext BatchImportResult(emptyList())
@@ -574,7 +683,7 @@ class Repository private constructor(private val context: Context) {
             val name = displayName(u).orEmpty()
             val mime = context.contentResolver.getType(u)?.lowercase().orEmpty()
             when {
-                mime == "application/pdf" || name.endsWith(".pdf", true) -> pdfUris += u
+                isPdfUri(u, name, mime) -> pdfUris += u
                 !OfficeDocumentImporter.isSupportedFile(name, mime) &&
                     ExternalNoteImporter.isExternalNoteArchive(name, mime) -> archiveUris += u
                 else -> otherUris += u
@@ -582,22 +691,22 @@ class Repository private constructor(private val context: Context) {
         }
 
         val createdIds = ArrayList<String>()
+        var createdFolders = 0
         var skipped = 0
         var lastError: Throwable? = null
 
         if (pdfUris.size == 1 && archiveUris.isEmpty() && otherUris.isEmpty()) {
-            val id = importPdf(pdfUris.first(), folderId, onProgress)
+            val id = importPdf(pdfUris.first(), folderId, shelfCategory, onProgress)
             return@withContext BatchImportResult(listOf(id))
         }
 
         if (archiveUris.size == 1 && pdfUris.isEmpty() && otherUris.isEmpty()) {
-            val id = importExternalNoteArchive(archiveUris.first(), folderId, onProgress)
-            return@withContext BatchImportResult(listOf(id))
+            return@withContext importExternalNoteArchiveBatch(archiveUris.first(), folderId, shelfCategory, onProgress)
         }
 
         for ((index, pdfUri) in pdfUris.withIndex()) {
             val res = runCatching {
-                importPdf(pdfUri, folderId) { title, page, total ->
+                importPdf(pdfUri, folderId, shelfCategory) { title, page, total ->
                     val label = if (pdfUris.size > 1) "[${index + 1}/${pdfUris.size}] $title" else title
                     onProgress?.invoke(label, page, total)
                 }
@@ -612,22 +721,25 @@ class Repository private constructor(private val context: Context) {
 
         for ((index, archiveUri) in archiveUris.withIndex()) {
             val res = runCatching {
-                importExternalNoteArchive(archiveUri, folderId) { title, page, total ->
+                importExternalNoteArchiveBatch(archiveUri, folderId, shelfCategory) { title, page, total ->
                     val label = if (archiveUris.size > 1) "[${index + 1}/${archiveUris.size}] $title" else title
                     onProgress?.invoke(label, page, total)
                 }
             }
-            res.onSuccess { createdIds += it }
-                .onFailure { err ->
-                    if (err is kotlinx.coroutines.CancellationException) throw err
-                    skipped++
-                    lastError = err
-                }
+            res.onSuccess { batch ->
+                createdIds += batch.createdNoteIds
+                createdFolders += batch.createdFoldersCount
+                skipped += batch.skippedCount
+            }.onFailure { err ->
+                if (err is kotlinx.coroutines.CancellationException) throw err
+                skipped++
+                lastError = err
+            }
         }
 
         if (otherUris.isEmpty()) {
             if (createdIds.isEmpty() && lastError != null) throw lastError!!
-            return@withContext BatchImportResult(createdIds, skippedCount = skipped)
+            return@withContext BatchImportResult(createdIds, createdFoldersCount = createdFolders, skippedCount = skipped)
         }
 
         val first = otherUris.first()
@@ -723,13 +835,26 @@ class Repository private constructor(private val context: Context) {
         val decoded = pageDocs.map { InkCodec.fromDoc(it) }
         pagesCache.put(id, decoded)
         val now = System.currentTimeMillis()
+        val cleanShelf = shelfCategory.trim().take(32)
         updateIndex {
-            it.copy(notebooks = it.notebooks + NotebookMeta(id, importedTitle, folderId, coverColor, primaryPaper, now, now, pageDocs.size))
+            it.copy(
+                notebooks = it.notebooks + NotebookMeta(
+                    id = id,
+                    title = importedTitle,
+                    folderId = folderId,
+                    coverColor = coverColor,
+                    paper = primaryPaper,
+                    created = now,
+                    modified = now,
+                    pageCount = pageDocs.size,
+                    shelfCategory = cleanShelf,
+                ),
+            )
         }
         onProgress?.invoke(importedTitle, pageDocs.size, pageDocs.size)
         appScope.launch { runCatching { writeThumbnail(id, decoded) } }
         createdIds += id
-        BatchImportResult(createdIds, skippedCount = skipped)
+        BatchImportResult(createdIds, createdFoldersCount = createdFolders, skippedCount = skipped)
     }
 
     /**
@@ -1029,6 +1154,30 @@ class Repository private constructor(private val context: Context) {
     suspend fun setNotebookCategory(id: String, category: String) = updateIndex {
         val clean = category.trim().take(32)
         it.copy(notebooks = it.notebooks.map { n -> if (n.id == id) n.copy(shelfCategory = clean) else n })
+    }
+
+    suspend fun setNotebooksCategory(ids: Set<String>, category: String) {
+        if (ids.isEmpty()) return
+        val clean = category.trim().take(32)
+        updateIndex { cur ->
+            cur.copy(notebooks = cur.notebooks.map { n -> if (n.id in ids) n.copy(shelfCategory = clean) else n })
+        }
+    }
+
+    suspend fun updateShelfAssignments(toAssign: Set<String>, toClear: Set<String>, shelfName: String) {
+        if (toAssign.isEmpty() && toClear.isEmpty()) return
+        val clean = shelfName.trim().take(32)
+        updateIndex { cur ->
+            cur.copy(
+                notebooks = cur.notebooks.map { n ->
+                    when {
+                        n.id in toAssign -> n.copy(shelfCategory = clean)
+                        n.id in toClear -> n.copy(shelfCategory = "")
+                        else -> n
+                    }
+                },
+            )
+        }
     }
 
     /** Moves a notebook to the trash. It stays there for 30 days. */

@@ -581,7 +581,7 @@ fun AppDialog(
                                 if (studioPrismDialog) {
                                     androidx.compose.material3.ProvideTextStyle(
                                         MaterialTheme.typography.titleLarge.copy(
-                                            fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+                                            fontFamily = ProFonts.DisplaySerif,
                                             fontWeight = FontWeight.Bold,
                                         ),
                                     ) {
@@ -1204,27 +1204,31 @@ fun AppSlider(
     valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    steps: Int = 0,
+    onValueChangeFinished: (() -> Unit)? = null,
+    accentColor: Color = Color.Unspecified,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val expressive = LocalMaterial3Expressive.current
+    val dark = scheme.surface.luminance() < 0.45f
     val reduceMotion = LocalReduceMotion.current
+    val resolvedAccent = if (accentColor != Color.Unspecified) accentColor else scheme.primary
     val interaction = remember { MutableInteractionSource() }
     val dragged by interaction.collectIsDraggedAsState()
     val pressed by interaction.collectIsPressedAsState()
-    val wavePhase = remember { Animatable(0f) }
-    LaunchedEffect(expressive, reduceMotion, dragged, pressed) {
-        if (expressive && !reduceMotion && (dragged || pressed)) {
-            while (true) {
-                wavePhase.animateTo(
-                    targetValue = wavePhase.value + (Math.PI * 2.0).toFloat(),
-                    animationSpec = tween(durationMillis = 900, easing = LinearEasing),
-                )
-            }
-        }
-    }
+    val active = dragged || pressed
+    val thumbScale by animateFloatAsState(
+        targetValue = if (active) 1.14f else 1f,
+        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.65f, stiffness = 520f),
+        label = "sliderThumbScale",
+    )
+    val trackHeightBoost by animateFloatAsState(
+        targetValue = if (active) 1.18f else 1f,
+        animationSpec = if (reduceMotion) snap() else tween(140, easing = FastOutSlowInEasing),
+        label = "sliderTrackScale",
+    )
     val colors = SliderDefaults.colors(
-        thumbColor = scheme.primary,
-        activeTrackColor = scheme.primary,
+        thumbColor = resolvedAccent,
+        activeTrackColor = resolvedAccent,
         inactiveTrackColor = scheme.surfaceContainerHighest,
         activeTickColor = scheme.onPrimary,
         inactiveTickColor = scheme.onSurfaceVariant,
@@ -1233,79 +1237,122 @@ fun AppSlider(
         value = value,
         onValueChange = onValueChange,
         valueRange = valueRange,
+        steps = steps,
+        onValueChangeFinished = onValueChangeFinished,
         enabled = enabled,
         modifier = modifier,
         interactionSource = interaction,
         colors = colors,
         thumb = {
-            if (expressive) {
+            val thumbGlow = if (active && enabled) resolvedAccent.copy(alpha = 0.22f) else Color.Transparent
+            Box(
+                modifier = Modifier.size(width = 24.dp, height = 28.dp),
+                contentAlignment = Alignment.Center,
+            ) {
                 Box(
-                    Modifier
-                        .size(width = 6.dp, height = 28.dp)
-                        .clip(CircleShape)
-                        .background(if (enabled) scheme.primary else scheme.onSurface.copy(alpha = 0.38f)),
-                )
-            } else {
-                SliderDefaults.Thumb(
-                    interactionSource = interaction,
-                    colors = colors,
-                    enabled = enabled,
-                )
-            }
-        },
-        track = { sliderState ->
-            if (expressive && !reduceMotion) {
-                val span = (sliderState.valueRange.endInclusive - sliderState.valueRange.start).takeIf { it > 0f } ?: 1f
-                val fraction = ((sliderState.value - sliderState.valueRange.start) / span).coerceIn(0f, 1f)
-                androidx.compose.foundation.Canvas(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(22.dp),
+                        .size(width = 16.dp * thumbScale, height = 22.dp * thumbScale)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(thumbGlow)
+                        .padding(2.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    val cy = size.height * 0.5f
-                    val gap = 8.dp.toPx()
-                    val thumbX = (size.width * fraction).coerceIn(0f, size.width)
-                    val activeEnd = (thumbX - gap).coerceAtLeast(0f)
-                    val inactiveStart = (thumbX + gap).coerceAtMost(size.width)
-                    val trackStroke = 4.5.dp.toPx()
-                    val activeColor = if (enabled) scheme.primary else scheme.onSurface.copy(alpha = 0.38f)
-                    val inactiveColor = if (enabled) scheme.surfaceContainerHighest else scheme.onSurface.copy(alpha = 0.14f)
-
-                    if (inactiveStart < size.width - 2f) {
-                        drawLine(
-                            color = inactiveColor,
-                            start = Offset(inactiveStart, cy),
-                            end = Offset(size.width, cy),
-                            strokeWidth = trackStroke,
-                            cap = StrokeCap.Round,
-                        )
-                    }
-                    if (activeEnd > 2f) {
-                        val amp = 4.2.dp.toPx()
-                        val wavelength = 18.dp.toPx()
-                        val path = androidx.compose.ui.graphics.Path()
-                        val step = 3.dp.toPx()
-                        var x = 0f
-                        val startY = cy + kotlin.math.sin(wavePhase.value) * amp
-                        path.moveTo(0f, startY)
-                        while (x < activeEnd) {
-                            x = (x + step).coerceAtMost(activeEnd)
-                            val y = cy + kotlin.math.sin((x / wavelength) * (Math.PI * 2.0).toFloat() + wavePhase.value) * amp
-                            path.lineTo(x, y)
-                        }
-                        drawPath(
-                            path = path,
-                            color = activeColor,
-                            style = Stroke(width = trackStroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(if (enabled) Color.White else scheme.surfaceContainerLow)
+                            .border(
+                                width = 2.2.dp,
+                                color = if (enabled) resolvedAccent else scheme.onSurface.copy(alpha = 0.34f),
+                                shape = RoundedCornerShape(7.dp),
+                            ),
+                    ) {
+                        // Crisp subtle center grip indicator
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .size(width = 2.5.dp, height = 9.dp)
+                                .clip(CircleShape)
+                                .background(if (enabled) resolvedAccent else scheme.onSurface.copy(alpha = 0.34f)),
                         )
                     }
                 }
+            }
+        },
+        track = { sliderState ->
+            val span = (sliderState.valueRange.endInclusive - sliderState.valueRange.start).takeIf { it > 0f } ?: 1f
+            val fraction = ((sliderState.value - sliderState.valueRange.start) / span).coerceIn(0f, 1f)
+            val baseTrackBg = if (enabled) {
+                if (dark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.10f)
             } else {
-                SliderDefaults.Track(
-                    sliderState = sliderState,
-                    colors = colors,
-                    enabled = enabled,
+                scheme.onSurface.copy(alpha = 0.08f)
+            }
+            val trackOutline = if (dark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f)
+            val fillStart = if (enabled) resolvedAccent.copy(alpha = 0.86f) else scheme.onSurface.copy(alpha = 0.30f)
+            val fillEnd = if (enabled) resolvedAccent else scheme.onSurface.copy(alpha = 0.36f)
+
+            androidx.compose.foundation.Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(22.dp),
+            ) {
+                val trackH = 7.5.dp.toPx() * trackHeightBoost
+                val top = (size.height - trackH) * 0.5f
+                val corner = androidx.compose.ui.geometry.CornerRadius(trackH * 0.5f, trackH * 0.5f)
+                val fillW = (size.width * fraction).coerceIn(0f, size.width)
+
+                // Recessed modern capsule groove
+                drawRoundRect(
+                    color = baseTrackBg,
+                    topLeft = Offset(0f, top),
+                    size = androidx.compose.ui.geometry.Size(size.width, trackH),
+                    cornerRadius = corner,
                 )
+                drawRoundRect(
+                    color = trackOutline,
+                    topLeft = Offset(0f, top),
+                    size = androidx.compose.ui.geometry.Size(size.width, trackH),
+                    cornerRadius = corner,
+                    style = Stroke(width = 0.8.dp.toPx()),
+                )
+
+                // Smooth pill active fill
+                if (fillW > 2f) {
+                    drawRoundRect(
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(fillStart, fillEnd),
+                            startX = 0f,
+                            endX = fillW.coerceAtLeast(8f),
+                        ),
+                        topLeft = Offset(0f, top),
+                        size = androidx.compose.ui.geometry.Size(fillW, trackH),
+                        cornerRadius = corner,
+                    )
+                    // Crisp top specular sheen on filled segment
+                    drawLine(
+                        color = Color.White.copy(alpha = if (dark) 0.28f else 0.36f),
+                        start = Offset(trackH * 0.4f, top + 1.4.dp.toPx()),
+                        end = Offset((fillW - trackH * 0.3f).coerceAtLeast(trackH * 0.4f), top + 1.4.dp.toPx()),
+                        strokeWidth = 1.dp.toPx(),
+                        cap = StrokeCap.Round,
+                    )
+                }
+
+                // Subtle step markers when discrete steps are few
+                if (steps in 1..18) {
+                    val count = steps + 1
+                    val dotR = 1.3.dp.toPx()
+                    val cy = size.height * 0.5f
+                    for (i in 1 until count) {
+                        val sx = size.width * (i.toFloat() / count.toFloat())
+                        drawCircle(
+                            color = if (sx <= fillW) Color.White.copy(alpha = 0.55f) else scheme.onSurfaceVariant.copy(alpha = 0.38f),
+                            radius = dotR,
+                            center = Offset(sx, cy),
+                        )
+                    }
+                }
             }
         },
     )
@@ -1346,7 +1393,7 @@ fun AppSliderRow(
                     valueText,
                     style = if (studioPrism) {
                         MaterialTheme.typography.labelMedium.copy(
-                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                            fontFamily = ProFonts.StudioMono,
                             fontFeatureSettings = "tnum",
                         )
                     } else {
@@ -1881,7 +1928,7 @@ fun AppContextMenu(
                                     text = item.sectionLabel.uppercase(),
                                     style = if (studioPrismMenu) {
                                         MaterialTheme.typography.labelSmall.copy(
-                                            fontFamily = FontFamily.Monospace,
+                                            fontFamily = ProFonts.StudioMono,
                                             fontSize = 10.sp,
                                             letterSpacing = 1.1.sp,
                                         )

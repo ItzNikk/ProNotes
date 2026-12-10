@@ -348,11 +348,14 @@ fun BookReaderHubScreen(
     var selectedCategory by remember { mutableStateOf("All") }
     var categoryFor by remember { mutableStateOf<NotebookMeta?>(null) }
     var createShelfDialogOpen by remember { mutableStateOf(false) }
+    var manageShelvesOpen by remember { mutableStateOf(false) }
     var editingCustomShelf by remember { mutableStateOf<com.pronotes.app.library.CustomShelfCategory?>(null) }
     var quickAddShelfSection by remember { mutableStateOf<com.pronotes.app.library.ShelfSectionGroup?>(null) }
     var query by remember { mutableStateOf("") }
     var lastSearchSecret by remember { mutableStateOf("") }
     var pdfImportProgress by remember { mutableStateOf<Triple<String, Int, Int>?>(null) }
+    var pendingImportShelfCategory by remember { mutableStateOf<String?>(null) }
+    var pendingImportStayOnShelf by remember { mutableStateOf(false) }
 
     LaunchedEffect(query) {
         val cleanQ = query.trim().lowercase()
@@ -363,39 +366,6 @@ fun BookReaderHubScreen(
                 eggStore.trigger(hit)
             } else if (cleanQ.isEmpty()) {
                 lastSearchSecret = ""
-            }
-        }
-    }
-
-    val importBookLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument(),
-    ) { uri ->
-        if (uri != null) {
-            scope.launch {
-                val importedId = try {
-                    runCatching {
-                        val mime = context.contentResolver.getType(uri)?.lowercase() ?: ""
-                        if (mime.contains("pdf")) {
-                            repo.importPdf(uri, null) { title, page, total ->
-                                pdfImportProgress = Triple(title, page, total)
-                            }
-                        } else {
-                            repo.importFiles(listOf(uri), null) { title, page, total ->
-                                pdfImportProgress = Triple(title, page, total)
-                            }
-                        }
-                    }.onFailure { err ->
-                        val msg = if (err is SecurityException) {
-                            "This PDF is password-protected or locked."
-                        } else {
-                            "Could not open file. It may be broken or locked."
-                        }
-                        android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
-                    }.getOrNull()
-                } finally {
-                    pdfImportProgress = null
-                }
-                if (importedId != null) onOpenBook(importedId)
             }
         }
     }
@@ -411,6 +381,60 @@ fun BookReaderHubScreen(
         listOf("All") + allShelfSections.map { it.categoryName }
     }
     val activeCategory = if (selectedCategory in categoryTabs) selectedCategory else "All"
+
+    val importBookLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris ->
+        val explicitShelf = pendingImportShelfCategory
+        val stayOnShelf = pendingImportStayOnShelf
+        pendingImportShelfCategory = null
+        pendingImportStayOnShelf = false
+        if (uris.isNotEmpty()) {
+            val targetShelf = explicitShelf ?: activeCategory.takeIf { it != "All" }
+            scope.launch {
+                val batchResult = try {
+                    runCatching {
+                        repo.importFilesBatch(
+                            uris = uris,
+                            folderId = null,
+                            shelfCategory = targetShelf.orEmpty(),
+                        ) { title, page, total ->
+                            pdfImportProgress = Triple(title, page, total)
+                        }
+                    }.onFailure { err ->
+                        val msg = if (err is SecurityException) {
+                            "This PDF is password-protected or locked."
+                        } else {
+                            "Could not open file. It may be broken or locked."
+                        }
+                        android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
+                    }.getOrNull()
+                } finally {
+                    pdfImportProgress = null
+                }
+                if (batchResult != null && batchResult.createdNoteIds.isNotEmpty()) {
+                    if (!targetShelf.isNullOrBlank()) {
+                        selectedCategory = targetShelf
+                    }
+                    val count = batchResult.createdNoteIds.size
+                    if (count == 1 && !stayOnShelf && batchResult.createdFoldersCount == 0 && batchResult.skippedCount == 0) {
+                        onOpenBook(batchResult.createdNoteIds.first())
+                    } else {
+                        val folderPart = if (batchResult.createdFoldersCount > 0) {
+                            " across ${batchResult.createdFoldersCount} folder${if (batchResult.createdFoldersCount == 1) "" else "s"}"
+                        } else ""
+                        val shelfPart = if (!targetShelf.isNullOrBlank()) " on \"$targetShelf\"" else ""
+                        val skippedPart = if (batchResult.skippedCount > 0) " (${batchResult.skippedCount} skipped)" else ""
+                        android.widget.Toast.makeText(
+                            context,
+                            "Added $count PDF${if (count == 1) "" else "s"}$folderPart$shelfPart$skippedPart",
+                            android.widget.Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                }
+            }
+        }
+    }
 
     val displayedSections = remember(allShelfSections, activeCategory, query) {
         val q = query.trim()
@@ -544,6 +568,7 @@ fun BookReaderHubScreen(
                     theme = readerShelfTheme,
                     onSelectCategory = { selectedCategory = it },
                     onCreateCategory = { createShelfDialogOpen = true },
+                    onManageCategories = { manageShelvesOpen = true },
                 )
             }
         }
@@ -648,6 +673,11 @@ fun BookReaderHubScreen(
                                 eggStore.trigger(com.pronotes.app.ui.EasterEggCatalog.BOOKSHELF_CHARM_SECRET)
                             },
                             onAddBooksToShelf = { quickAddShelfSection = sec },
+                            onImportPdfToShelf = {
+                                pendingImportShelfCategory = sec.categoryName
+                                pendingImportStayOnShelf = true
+                                importBookLauncher.launch(arrayOf("application/pdf", "*/*"))
+                            },
                             onEditCustomShelf = if (sec.isCustom) {
                                 {
                                     editingCustomShelf = customShelfCategories.firstOrNull {
@@ -911,7 +941,7 @@ fun BookReaderHubScreen(
                     selectedCategory = newName
                     if (chosenIds.isNotEmpty()) {
                         scope.launch {
-                            chosenIds.forEach { id -> repo.setNotebookCategory(id, newName) }
+                            repo.setNotebooksCategory(chosenIds, newName)
                         }
                     }
                 },
@@ -943,9 +973,11 @@ fun BookReaderHubScreen(
                     }
                     if (!targetCat.name.equals(updatedName, ignoreCase = true)) {
                         scope.launch {
-                            pdfBooks
+                            val matchingIds = pdfBooks
                                 .filter { it.shelfCategory.equals(targetCat.name, ignoreCase = true) }
-                                .forEach { book -> repo.setNotebookCategory(book.id, updatedName) }
+                                .map { it.id }
+                                .toSet()
+                            repo.setNotebooksCategory(matchingIds, updatedName)
                         }
                     }
                 },
@@ -957,14 +989,80 @@ fun BookReaderHubScreen(
                 shelfName = targetSec.categoryName,
                 accentColor = targetSec.accentColor,
                 availableBooks = pdfBooks,
+                currentShelfBookIds = targetSec.books.map { it.id }.toSet(),
+                onImportPdfToShelf = {
+                    quickAddShelfSection = null
+                    pendingImportShelfCategory = targetSec.categoryName
+                    pendingImportStayOnShelf = true
+                    importBookLauncher.launch(arrayOf("application/pdf", "*/*"))
+                },
                 onDismiss = { quickAddShelfSection = null },
                 onApply = { toAssign, toClear ->
                     quickAddShelfSection = null
                     scope.launch {
-                        toAssign.forEach { id -> repo.setNotebookCategory(id, targetSec.categoryName) }
-                        toClear.forEach { id -> repo.setNotebookCategory(id, "") }
+                        repo.updateShelfAssignments(toAssign, toClear, targetSec.categoryName)
                     }
                 },
+            )
+        }
+
+        if (manageShelvesOpen) {
+            com.pronotes.app.library.ManageShelvesDialog(
+                customCategories = customShelfCategories,
+                sections = allShelfSections,
+                onCreateShelf = {
+                    manageShelvesOpen = false
+                    createShelfDialogOpen = true
+                },
+                onEditShelf = { cat ->
+                    manageShelvesOpen = false
+                    editingCustomShelf = cat
+                },
+                onMoveCustomShelf = { name, delta ->
+                    store.update { s ->
+                        s.copy(
+                            customShelfCategoriesJson = com.pronotes.app.library.ShelfCategoryCodec.moveCategory(
+                                s.customShelfCategoriesJson,
+                                name,
+                                delta,
+                            ),
+                        )
+                    }
+                },
+                onDeleteCustomShelf = { name ->
+                    store.update { s ->
+                        s.copy(
+                            customShelfCategoriesJson = com.pronotes.app.library.ShelfCategoryCodec.removeCategory(
+                                s.customShelfCategoriesJson,
+                                name,
+                            ),
+                        )
+                    }
+                    if (selectedCategory.equals(name, ignoreCase = true)) {
+                        selectedCategory = "All"
+                    }
+                    scope.launch {
+                        val toClear = pdfBooks
+                            .filter { it.shelfCategory.equals(name, ignoreCase = true) }
+                            .map { it.id }
+                            .toSet()
+                        if (toClear.isNotEmpty()) repo.setNotebooksCategory(toClear, "")
+                    }
+                },
+                onAssignBooksToShelf = { sec ->
+                    manageShelvesOpen = false
+                    quickAddShelfSection = sec
+                },
+                onResetCategoryOverrides = { catName ->
+                    scope.launch {
+                        val toClear = pdfBooks
+                            .filter { it.shelfCategory.equals(catName, ignoreCase = true) }
+                            .map { it.id }
+                            .toSet()
+                        if (toClear.isNotEmpty()) repo.setNotebooksCategory(toClear, "")
+                    }
+                },
+                onDismiss = { manageShelvesOpen = false },
             )
         }
 
@@ -1056,8 +1154,8 @@ private fun ContinueReadingCard(
                         Text(
                             "RESUME READING",
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = FontFamily.Monospace,
-                                letterSpacing = 1.2.sp,
+                                fontFamily = com.pronotes.app.ui.ProFonts.StudioMono,
+                                letterSpacing = 1.1.sp,
                                 fontWeight = FontWeight.Bold,
                             ),
                             color = orangeAccent,
@@ -1066,7 +1164,7 @@ private fun ContinueReadingCard(
                     Text(
                         book.title,
                         style = MaterialTheme.typography.titleLarge.copy(
-                            fontFamily = FontFamily.Serif,
+                            fontFamily = com.pronotes.app.ui.ProFonts.DisplaySerif,
                             fontWeight = FontWeight.Bold,
                             fontSize = 18.5.sp,
                         ),
@@ -1142,7 +1240,7 @@ private fun ContinueReadingCard(
                 Text(
                     book.title,
                     style = MaterialTheme.typography.titleMedium.copy(
-                        fontFamily = FontFamily.Serif,
+                        fontFamily = com.pronotes.app.ui.ProFonts.EditorialSerif,
                         fontWeight = FontWeight.Bold,
                     ),
                     maxLines = 2,
@@ -1239,8 +1337,8 @@ private fun BookShelfTile(
                         "PDF",
                         style = if (studioPrism) {
                             MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = FontFamily.Monospace,
-                                letterSpacing = 0.6.sp,
+                                fontFamily = com.pronotes.app.ui.ProFonts.StudioMono,
+                                letterSpacing = 0.55.sp,
                             )
                         } else {
                             MaterialTheme.typography.labelSmall
@@ -1273,7 +1371,7 @@ private fun BookShelfTile(
             Text(
                 book.title,
                 style = MaterialTheme.typography.titleSmall.copy(
-                    fontFamily = FontFamily.Serif,
+                    fontFamily = com.pronotes.app.ui.ProFonts.EditorialSerif,
                     fontWeight = FontWeight.Bold,
                 ),
                 maxLines = 2,
@@ -1289,9 +1387,9 @@ private fun BookShelfTile(
                 },
                 style = if (studioPrism) {
                     MaterialTheme.typography.labelSmall.copy(
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = com.pronotes.app.ui.ProFonts.StudioMono,
                         fontFeatureSettings = "tnum",
-                        letterSpacing = 0.5.sp,
+                        letterSpacing = 0.45.sp,
                     )
                 } else {
                     MaterialTheme.typography.labelSmall
@@ -2052,7 +2150,7 @@ fun BookReaderScreen(
                             Text(
                                 bookTitle,
                                 style = MaterialTheme.typography.titleMedium.copy(
-                                    fontFamily = FontFamily.Serif,
+                                    fontFamily = com.pronotes.app.ui.ProFonts.EditorialSerif,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 16.sp,
                                 ),
@@ -2063,9 +2161,9 @@ fun BookReaderScreen(
                             Text(
                                 "PAGE %02d / %02d".format(currentPage + 1, totalPages),
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFamily = FontFamily.Monospace,
+                                    fontFamily = com.pronotes.app.ui.ProFonts.StudioMono,
                                     fontSize = 9.5.sp,
-                                    letterSpacing = 0.75.sp,
+                                    letterSpacing = 0.65.sp,
                                     fontFeatureSettings = "tnum",
                                 ),
                                 color = theme.mutedText,
@@ -2083,7 +2181,7 @@ fun BookReaderScreen(
                                 Text(
                                     "${(zoom * 100).roundToInt()}% ✕",
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        fontFamily = FontFamily.Monospace,
+                                        fontFamily = com.pronotes.app.ui.ProFonts.StudioMono,
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
                                     ),
@@ -2171,7 +2269,7 @@ fun BookReaderScreen(
                             Text(
                                 bookTitle,
                                 style = MaterialTheme.typography.titleSmall.copy(
-                                    fontFamily = FontFamily.Serif,
+                                    fontFamily = com.pronotes.app.ui.ProFonts.EditorialSerif,
                                     fontWeight = FontWeight.Bold,
                                 ),
                                 color = theme.inkText,
@@ -2409,9 +2507,9 @@ fun BookReaderScreen(
                                 Text(
                                     "%02d / %02d".format(currentPage + 1, totalPages),
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        fontFamily = FontFamily.Monospace,
+                                        fontFamily = com.pronotes.app.ui.ProFonts.StudioMono,
                                         fontSize = 10.5.sp,
-                                        letterSpacing = 0.7.sp,
+                                        letterSpacing = 0.65.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         fontFeatureSettings = "tnum",
                                     ),
@@ -2444,7 +2542,7 @@ fun BookReaderScreen(
                                 )
                             }
                             if (totalPages > 1) {
-                                Slider(
+                                com.pronotes.app.ui.AppSlider(
                                     value = currentPage.toFloat(),
                                     onValueChange = { v ->
                                         val target = v.roundToInt().coerceIn(0, totalPages - 1)
@@ -2452,14 +2550,10 @@ fun BookReaderScreen(
                                     },
                                     valueRange = 0f..(totalPages - 1).toFloat(),
                                     steps = (totalPages - 2).coerceAtLeast(0),
-                                    colors = SliderDefaults.colors(
-                                        thumbColor = readerOrange,
-                                        activeTrackColor = readerOrange,
-                                        inactiveTrackColor = theme.mutedText.copy(alpha = 0.22f),
-                                    ),
+                                    accentColor = readerOrange,
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(24.dp)
+                                        .height(26.dp)
                                         .craftElement("Page slider"),
                                 )
                             } else {
@@ -2517,7 +2611,7 @@ fun BookReaderScreen(
                                 }
                             }
                             if (totalPages > 1) {
-                                Slider(
+                                com.pronotes.app.ui.AppSlider(
                                     value = currentPage.toFloat(),
                                     onValueChange = { v ->
                                         val target = v.roundToInt().coerceIn(0, totalPages - 1)
@@ -2525,11 +2619,7 @@ fun BookReaderScreen(
                                     },
                                     valueRange = 0f..(totalPages - 1).toFloat(),
                                     steps = (totalPages - 2).coerceAtLeast(0),
-                                    colors = SliderDefaults.colors(
-                                        thumbColor = theme.accent,
-                                        activeTrackColor = theme.accent,
-                                        inactiveTrackColor = theme.mutedText.copy(alpha = 0.24f),
-                                    ),
+                                    accentColor = theme.accent,
                                     modifier = Modifier.height(28.dp),
                                 )
                             }
@@ -2570,9 +2660,9 @@ fun BookReaderScreen(
         val isDarkSheet = MaterialTheme.colorScheme.background.luminance() < 0.45f
         val sheetEyebrow = if (studioPrismDisplay) {
             MaterialTheme.typography.labelSmall.copy(
-                fontFamily = FontFamily.Monospace,
+                fontFamily = com.pronotes.app.ui.ProFonts.StudioMono,
                 fontSize = 10.sp,
-                letterSpacing = 1.1.sp,
+                letterSpacing = 1.0.sp,
                 fontWeight = FontWeight.SemiBold,
             )
         } else {
@@ -2597,7 +2687,7 @@ fun BookReaderScreen(
                     }
                     Text(
                         if (studioPrismDisplay) "Reading Studio" else "Reading Display & Animation",
-                        style = MaterialTheme.typography.titleLarge.copy(fontFamily = FontFamily.Serif),
+                        style = MaterialTheme.typography.titleLarge.copy(fontFamily = com.pronotes.app.ui.ProFonts.DisplaySerif),
                         fontWeight = FontWeight.Bold,
                     )
                 }
@@ -2629,7 +2719,7 @@ fun BookReaderScreen(
                             Text(
                                 "Aa",
                                 color = t.inkText,
-                                fontFamily = FontFamily.Serif,
+                                fontFamily = com.pronotes.app.ui.ProFonts.EditorialSerif,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = if (studioPrismDisplay) 17.sp else 15.sp,
                             )
@@ -2637,7 +2727,7 @@ fun BookReaderScreen(
                                 if (studioPrismDisplay) t.label.uppercase() else t.label,
                                 style = if (studioPrismDisplay) {
                                     MaterialTheme.typography.labelSmall.copy(
-                                        fontFamily = FontFamily.Monospace,
+                                        fontFamily = com.pronotes.app.ui.ProFonts.StudioMono,
                                         fontSize = 9.sp,
                                     )
                                 } else {
@@ -2743,9 +2833,9 @@ fun BookReaderScreen(
                             Text(
                                 "${pages.size} PAGES · ${bookmarkedIndices.size} BOOKMARKED",
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFamily = FontFamily.Monospace,
+                                    fontFamily = com.pronotes.app.ui.ProFonts.StudioMono,
                                     fontSize = 10.sp,
-                                    letterSpacing = 1.0.sp,
+                                    letterSpacing = 0.95.sp,
                                     fontWeight = FontWeight.SemiBold,
                                 ),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f),
@@ -2753,7 +2843,7 @@ fun BookReaderScreen(
                         }
                         Text(
                             if (studioPrismPages) "Book Pages" else "Pages & Bookmarks",
-                            style = MaterialTheme.typography.titleLarge.copy(fontFamily = FontFamily.Serif),
+                            style = MaterialTheme.typography.titleLarge.copy(fontFamily = com.pronotes.app.ui.ProFonts.DisplaySerif),
                             fontWeight = FontWeight.Bold,
                         )
                     }
@@ -2852,7 +2942,7 @@ fun BookReaderScreen(
                                         Text(
                                             "%02d".format(idx + 1),
                                             style = MaterialTheme.typography.labelSmall.copy(
-                                                fontFamily = FontFamily.Monospace,
+                                                fontFamily = com.pronotes.app.ui.ProFonts.StudioMono,
                                                 fontSize = 10.5.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 fontFeatureSettings = "tnum",
@@ -2906,7 +2996,7 @@ fun BookReaderScreen(
                             }
                             Text(
                                 "No saved pages yet",
-                                style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold),
+                                style = MaterialTheme.typography.titleMedium.copy(fontFamily = com.pronotes.app.ui.ProFonts.EditorialSerif, fontWeight = FontWeight.Bold),
                             )
                             Text(
                                 "Tap the bookmark icon while reading any page to pin it here.",
@@ -2974,7 +3064,7 @@ fun BookReaderScreen(
                                             Text(
                                                 "%02d".format(idx + 1),
                                                 style = MaterialTheme.typography.labelMedium.copy(
-                                                    fontFamily = FontFamily.Monospace,
+                                                    fontFamily = com.pronotes.app.ui.ProFonts.StudioMono,
                                                     fontWeight = FontWeight.Bold,
                                                     fontFeatureSettings = "tnum",
                                                 ),
@@ -2989,7 +3079,7 @@ fun BookReaderScreen(
                                         Text(
                                             bmLabel,
                                             style = if (studioPrismPages) {
-                                                MaterialTheme.typography.titleSmall.copy(fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold)
+                                                MaterialTheme.typography.titleSmall.copy(fontFamily = com.pronotes.app.ui.ProFonts.EditorialSerif, fontWeight = FontWeight.Bold)
                                             } else {
                                                 MaterialTheme.typography.bodyMedium
                                             },
@@ -3002,9 +3092,9 @@ fun BookReaderScreen(
                                                 if (studioPrismPages) "PAGE %02d".format(idx + 1) else "Page ${idx + 1}",
                                                 style = if (studioPrismPages) {
                                                     MaterialTheme.typography.labelSmall.copy(
-                                                        fontFamily = FontFamily.Monospace,
+                                                        fontFamily = com.pronotes.app.ui.ProFonts.StudioMono,
                                                         fontSize = 9.5.sp,
-                                                        letterSpacing = 0.8.sp,
+                                                        letterSpacing = 0.75.sp,
                                                     )
                                                 } else {
                                                     MaterialTheme.typography.labelSmall
@@ -3126,7 +3216,7 @@ fun BookReaderScreen(
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         "Search Inside Book",
-                        style = MaterialTheme.typography.titleLarge.copy(fontFamily = FontFamily.Serif),
+                        style = MaterialTheme.typography.titleLarge.copy(fontFamily = com.pronotes.app.ui.ProFonts.DisplaySerif),
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.weight(1f),
                     )

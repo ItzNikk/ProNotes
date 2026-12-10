@@ -428,7 +428,7 @@ fun StudioPrismPreviewCard(
                     Text(
                         text = "Studio Prism",
                         style = MaterialTheme.typography.titleLarge.copy(
-                            fontFamily = FontFamily.Serif,
+                            fontFamily = ProFonts.DisplaySerif,
                             fontWeight = FontWeight.Bold,
                             brush = Brush.linearGradient(StudioPrism.titleGradient(dark, StudioPrism.berry(dark))),
                         ),
@@ -437,7 +437,7 @@ fun StudioPrismPreviewCard(
                     Text(
                         text = "MIXED FONTS · PLAYFUL COLOR · PLUSH GLASS",
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = ProFonts.StudioMono,
                         ),
                         color = if (dark) StudioPrism.DarkInkMuted else StudioPrism.LightInkMuted,
                         maxLines = 1,
@@ -482,7 +482,7 @@ fun StudioPrismPreviewCard(
                 Text(
                     text = "Studio Prism UI (Experimental)",
                     style = MaterialTheme.typography.titleSmall.copy(
-                        fontFamily = if (enabled) FontFamily.Serif else MaterialTheme.typography.titleSmall.fontFamily,
+                        fontFamily = if (enabled) ProFonts.DisplaySerif else MaterialTheme.typography.titleSmall.fontFamily,
                         fontWeight = FontWeight.ExtraBold,
                     ),
                     color = scheme.onSurface,
@@ -741,7 +741,7 @@ fun CircularReadingProgressRing(
             Text(
                 text = "$pct%",
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = ProFonts.StudioMono,
                     fontWeight = FontWeight.ExtraBold,
                     fontFeatureSettings = "tnum",
                 ),

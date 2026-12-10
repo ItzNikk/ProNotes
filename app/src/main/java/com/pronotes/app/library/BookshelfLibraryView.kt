@@ -3,6 +3,7 @@ package com.pronotes.app.library
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,16 +37,21 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.LibraryAdd
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -67,13 +74,22 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.pronotes.app.R
 import com.pronotes.app.data.Folder
 import com.pronotes.app.data.LibraryShelfTheme
 import com.pronotes.app.data.NotebookMeta
@@ -166,6 +182,18 @@ object ShelfCategoryCodec {
         } else {
             existing[oldIdx] = existing[oldIdx].copy(name = cleanedNew, accentArgb = accentArgb)
         }
+        return encode(existing)
+    }
+
+    fun moveCategory(raw: String, name: String, delta: Int): String {
+        if (delta == 0) return raw
+        val existing = decode(raw).toMutableList()
+        val idx = existing.indexOfFirst { it.name.equals(name.trim(), ignoreCase = true) }
+        if (idx < 0) return raw
+        val target = (idx + delta).coerceIn(0, existing.lastIndex)
+        if (target == idx) return raw
+        val item = existing.removeAt(idx)
+        existing.add(target, item)
         return encode(existing)
     }
 }
@@ -283,10 +311,10 @@ object ShelfCategorizer {
         val customLookup = customCategories.associateBy { it.name.lowercase() }
         val grouped = linkedMapOf<String, MutableList<NotebookMeta>>()
 
-        // Prioritize "Currently Reading" shelf if any PDF is actively in-progress and lacks explicit custom override
+        // Prioritize "Currently Reading" shelf for in-progress PDFs that do not have an explicit shelf override
         val inProgress = pdfBooks.filter { b ->
             val p = savedPageOf(b.id)
-            p > 0 && p + 1 < b.pageCount.coerceAtLeast(1)
+            b.shelfCategory.isBlank() && p > 0 && p + 1 < b.pageCount.coerceAtLeast(1)
         }
         val inProgressIds = inProgress.map { it.id }.toSet()
         if (inProgress.isNotEmpty()) {
@@ -296,7 +324,10 @@ object ShelfCategorizer {
             if (book.id in inProgressIds && book.shelfCategory.isBlank()) continue
             val rawCat = resolveCategoryForPdf(book, savedPageOf(book.id))
             val canonical = customLookup[rawCat.lowercase()]?.name ?: rawCat
-            grouped.getOrPut(canonical) { mutableListOf() }.add(book)
+            val bucket = grouped.getOrPut(canonical) { mutableListOf() }
+            if (bucket.none { it.id == book.id }) {
+                bucket.add(book)
+            }
         }
         // Ensure every user-created custom shelf category exists as a physical shelf even when empty
         for (custom in customCategories) {
@@ -507,9 +538,43 @@ internal fun paletteForShelfTheme(theme: LibraryShelfTheme): ShelfMaterialPalett
     )
 }
 
+internal fun shelfWoodColorFilter(theme: LibraryShelfTheme): ColorFilter? = when (theme) {
+    LibraryShelfTheme.WARM_OAK_SHELF -> null
+    LibraryShelfTheme.MAHOGANY_STUDY -> ColorFilter.colorMatrix(
+        ColorMatrix(
+            floatArrayOf(
+                0.76f, 0f, 0f, 0f, 18f,
+                0f, 0.36f, 0f, 0f, 0f,
+                0f, 0f, 0.32f, 0f, 0f,
+                0f, 0f, 0f, 1f, 0f,
+            ),
+        ),
+    )
+    LibraryShelfTheme.NORDIC_BIRCH -> ColorFilter.colorMatrix(
+        ColorMatrix(
+            floatArrayOf(
+                1.05f, 0f, 0f, 0f, 44f,
+                0f, 1.05f, 0f, 0f, 42f,
+                0f, 0f, 1.02f, 0f, 38f,
+                0f, 0f, 0f, 1f, 0f,
+            ),
+        ),
+    )
+    LibraryShelfTheme.MIDNIGHT_LIBRARY, LibraryShelfTheme.GALLERY_GRID -> ColorFilter.colorMatrix(
+        ColorMatrix(
+            floatArrayOf(
+                0.30f, 0f, 0f, 0f, 6f,
+                0f, 0.36f, 0f, 0f, 10f,
+                0f, 0f, 0.56f, 0f, 22f,
+                0f, 0f, 0f, 1f, 0f,
+            ),
+        ),
+    )
+}
+
 /**
  * Horizontal rail of miniature 3D physical shelf-cubby objects for browsing categories,
- * plus an interactive "+ New Shelf" wooden shelf object to create custom categories.
+ * plus a "Manage" categories pill and "+ New Shelf" wooden shelf object.
  */
 @Composable
 internal fun BookshelfCategoryRail(
@@ -519,10 +584,12 @@ internal fun BookshelfCategoryRail(
     theme: LibraryShelfTheme,
     onSelectCategory: (String) -> Unit,
     onCreateCategory: () -> Unit,
+    onManageCategories: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val palette = remember(theme) { paletteForShelfTheme(theme) }
     val scroll = rememberScrollState()
+    val scheme = MaterialTheme.colorScheme
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -536,13 +603,42 @@ internal fun BookshelfCategoryRail(
             Text(
                 text = "SHELF CATEGORIES",
                 style = ProFontVoice.microMeta(),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = scheme.onSurfaceVariant,
             )
-            Text(
-                text = "${sections.size.toString().padStart(2, '0')} SHELVES",
-                style = ProFontVoice.microMeta(),
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.80f),
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (onManageCategories != null) {
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(scheme.primary.copy(alpha = 0.12f))
+                            .border(0.9.dp, scheme.primary.copy(alpha = 0.36f), CircleShape)
+                            .clickable(onClick = onManageCategories)
+                            .padding(horizontal = 9.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            Icons.Rounded.Tune,
+                            contentDescription = "Manage shelves and categories",
+                            tint = scheme.primary,
+                            modifier = Modifier.size(12.dp),
+                        )
+                        Text(
+                            text = "Manage",
+                            style = ProFontVoice.microMeta().copy(fontSize = 10.sp),
+                            color = scheme.primary,
+                        )
+                    }
+                }
+                Text(
+                    text = "${sections.size.toString().padStart(2, '0')} SHELVES",
+                    style = ProFontVoice.microMeta(),
+                    color = scheme.onSurfaceVariant.copy(alpha = 0.80f),
+                )
+            }
         }
 
         Row(
@@ -558,6 +654,7 @@ internal fun BookshelfCategoryRail(
                 count = totalCount,
                 accentColor = MaterialTheme.colorScheme.primary,
                 selected = activeCategory == "All",
+                theme = theme,
                 palette = palette,
                 bookSeed = 7,
                 onClick = { onSelectCategory("All") },
@@ -570,6 +667,7 @@ internal fun BookshelfCategoryRail(
                     count = sec.books.size,
                     accentColor = sec.accentColor,
                     selected = activeCategory == sec.categoryName,
+                    theme = theme,
                     palette = palette,
                     bookSeed = idx + 1,
                     onClick = { onSelectCategory(sec.categoryName) },
@@ -591,6 +689,7 @@ internal fun MiniShelfCubbyObject(
     count: Int,
     accentColor: Color,
     selected: Boolean,
+    theme: LibraryShelfTheme = LibraryShelfTheme.WARM_OAK_SHELF,
     palette: ShelfMaterialPalette,
     bookSeed: Int = 1,
     onClick: () -> Unit,
@@ -599,6 +698,7 @@ internal fun MiniShelfCubbyObject(
     val src = remember { MutableInteractionSource() }
     val shape = RoundedCornerShape(14.dp)
     val frameBorder = if (selected) accentColor else palette.pilasterOuter.copy(alpha = 0.82f)
+    val woodTint = remember(theme) { shelfWoodColorFilter(theme) }
 
     Box(
         modifier = modifier
@@ -616,6 +716,18 @@ internal fun MiniShelfCubbyObject(
             .border(width = if (selected) 2.dp else 1.2.dp, color = frameBorder, shape = shape)
             .clickable(interactionSource = src, indication = null, onClick = onClick),
     ) {
+        Image(
+            painter = painterResource(R.drawable.bookshelf_real_wood),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            colorFilter = woodTint,
+            modifier = Modifier.matchParentSize(),
+        )
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .background(palette.cabinetBackBottom.copy(alpha = 0.24f)),
+        )
         // Miniature 3D bookcase interior: side walls, standing miniature spines, and wooden shelf plank
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
@@ -855,6 +967,7 @@ internal fun BookshelfCabinetSection(
     showShelfCharm: Boolean = false,
     onShelfCharmEasterEgg: (() -> Unit)? = null,
     onAddBooksToShelf: (() -> Unit)? = null,
+    onImportPdfToShelf: (() -> Unit)? = null,
     onEditCustomShelf: (() -> Unit)? = null,
     onDeleteCustomShelf: (() -> Unit)? = null,
     onOpenBook: (NotebookMeta) -> Unit,
@@ -865,6 +978,8 @@ internal fun BookshelfCabinetSection(
     var charmTaps by remember { mutableIntStateOf(0) }
     val cabinetShape = RoundedCornerShape(24.dp)
 
+    val woodTint = remember(theme) { shelfWoodColorFilter(theme) }
+
     Surface(
         shape = cabinetShape,
         color = palette.cabinetBackTop,
@@ -873,35 +988,25 @@ internal fun BookshelfCabinetSection(
         modifier = modifier.fillMaxWidth(),
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
-            // Architectural recessed wood-panel alcove backdrop + warm sconce lamp glow
+            // Real wooden oak bookcase backdrop texture
+            Image(
+                painter = painterResource(R.drawable.bookshelf_real_wood),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                colorFilter = woodTint,
+                modifier = Modifier.matchParentSize(),
+            )
+            // Architectural recessed lighting + side depth shadows over the wood
             Canvas(modifier = Modifier.matchParentSize()) {
                 val w = size.width
                 val h = size.height
                 val pilasterW = 10.dp.toPx()
 
+                // Gentle recess darkening so standing books & front labels pop against the timber
                 drawRect(
-                    brush = Brush.verticalGradient(listOf(palette.cabinetBackTop, palette.cabinetBackBottom)),
+                    color = palette.cabinetBackBottom.copy(alpha = if (palette.isLightWood) 0.14f else 0.28f),
                     size = Size(w, h),
                 )
-
-                // Subtle vertical tongue-and-groove back-board planks inside the alcove
-                val boardSpacing = 38.dp.toPx()
-                var gx = pilasterW + boardSpacing
-                while (gx < w - pilasterW) {
-                    drawLine(
-                        color = palette.panelGroove,
-                        start = Offset(gx, 0f),
-                        end = Offset(gx, h),
-                        strokeWidth = 1.1.dp.toPx(),
-                    )
-                    drawLine(
-                        color = Color.White.copy(alpha = if (palette.isLightWood) 0.16f else 0.03f),
-                        start = Offset(gx + 1.2.dp.toPx(), 0f),
-                        end = Offset(gx + 1.2.dp.toPx(), h),
-                        strokeWidth = 0.8.dp.toPx(),
-                    )
-                    gx += boardSpacing
-                }
 
                 // Warm recessed overhead cabinet sconce light illuminating the books
                 drawRect(
@@ -916,7 +1021,7 @@ internal fun BookshelfCabinetSection(
                 // Left & right vertical cabinet pilasters (3D wood framing)
                 drawRect(
                     brush = Brush.horizontalGradient(
-                        colors = listOf(palette.pilasterOuter, palette.pilasterInner),
+                        colors = listOf(palette.pilasterOuter.copy(alpha = 0.85f), palette.pilasterInner.copy(alpha = 0.72f)),
                         startX = 0f,
                         endX = pilasterW,
                     ),
@@ -925,7 +1030,7 @@ internal fun BookshelfCabinetSection(
                 )
                 drawRect(
                     brush = Brush.horizontalGradient(
-                        colors = listOf(palette.pilasterInner, palette.pilasterOuter),
+                        colors = listOf(palette.pilasterInner.copy(alpha = 0.72f), palette.pilasterOuter.copy(alpha = 0.85f)),
                         startX = w - pilasterW,
                         endX = w,
                     ),
@@ -933,10 +1038,10 @@ internal fun BookshelfCabinetSection(
                     size = Size(pilasterW, h),
                 )
                 // Inner depth shadows cast by the side pilasters onto the alcove
-                val innerShadowW = 14.dp.toPx()
+                val innerShadowW = 16.dp.toPx()
                 drawRect(
                     brush = Brush.horizontalGradient(
-                        colors = listOf(Color.Black.copy(alpha = if (palette.isLightWood) 0.14f else 0.42f), Color.Transparent),
+                        colors = listOf(Color.Black.copy(alpha = if (palette.isLightWood) 0.16f else 0.44f), Color.Transparent),
                         startX = pilasterW,
                         endX = pilasterW + innerShadowW,
                     ),
@@ -945,7 +1050,7 @@ internal fun BookshelfCabinetSection(
                 )
                 drawRect(
                     brush = Brush.horizontalGradient(
-                        colors = listOf(Color.Transparent, Color.Black.copy(alpha = if (palette.isLightWood) 0.14f else 0.42f)),
+                        colors = listOf(Color.Transparent, Color.Black.copy(alpha = if (palette.isLightWood) 0.16f else 0.44f)),
                         startX = w - pilasterW - innerShadowW,
                         endX = w - pilasterW,
                     ),
@@ -1152,31 +1257,59 @@ internal fun BookshelfCabinetSection(
                                 color = palette.bookLabelColor,
                             )
                             Text(
-                                text = "Tap Add above or long-press any notebook to place it on \"${section.categoryName}\".",
+                                text = "Import a PDF directly onto \"${section.categoryName}\" or place existing books here.",
                                 style = ProFontVoice.bodyClean().copy(fontSize = 12.sp),
                                 color = palette.bookSubColor,
                             )
-                            if (onAddBooksToShelf != null) {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .background(section.accentColor)
-                                        .clickable(onClick = onAddBooksToShelf)
-                                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                                ) {
-                                    Text(
-                                        text = "+ Place Books on Shelf",
-                                        style = ProFontVoice.actionLabel().copy(fontSize = 11.5.sp),
-                                        color = Color.White,
-                                    )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (onImportPdfToShelf != null) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(section.accentColor)
+                                            .clickable(onClick = onImportPdfToShelf)
+                                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                                    ) {
+                                        Text(
+                                            text = "+ Import PDF",
+                                            style = ProFontVoice.actionLabel().copy(fontSize = 11.5.sp),
+                                            color = Color.White,
+                                        )
+                                    }
+                                }
+                                if (onAddBooksToShelf != null) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(
+                                                if (onImportPdfToShelf == null) section.accentColor
+                                                else palette.plaqueBg.copy(alpha = 0.88f),
+                                            )
+                                            .border(
+                                                width = 1.dp,
+                                                color = if (onImportPdfToShelf == null) Color.Transparent else section.accentColor.copy(alpha = 0.55f),
+                                                shape = CircleShape,
+                                            )
+                                            .clickable(onClick = onAddBooksToShelf)
+                                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                                    ) {
+                                        Text(
+                                            text = "+ Place Books",
+                                            style = ProFontVoice.actionLabel().copy(fontSize = 11.5.sp),
+                                            color = if (onImportPdfToShelf == null) Color.White else palette.plaqueText,
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 } else {
                     LazyRow(
-                        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(18.dp),
                         verticalAlignment = Alignment.Bottom,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -1187,10 +1320,21 @@ internal fun BookshelfCabinetSection(
                                 ((savedPage + 1).toFloat() / total.toFloat()).coerceIn(0f, 1f)
                             } else 0f
                             val src = remember { MutableInteractionSource() }
+                            val backCoverHue = remember(book.coverColor, section.accentColor) {
+                                val raw = if (book.coverColor != 0) Color(book.coverColor) else section.accentColor
+                                lerp(raw, Color(0xFF151210), 0.34f)
+                            }
+                            val spineRimHue = remember(book.coverColor, section.accentColor) {
+                                val raw = if (book.coverColor != 0) Color(book.coverColor) else section.accentColor
+                                lerp(raw, Color.Black, 0.22f)
+                            }
 
-                            Column(
+                            // Real-life standing book perspective:
+                            // Visible rear back-cover board peeking behind cream page block + angled front cover + horizontal PDF title!
+                            Box(
                                 modifier = Modifier
-                                    .width(116.dp)
+                                    .width(126.dp)
+                                    .height(158.dp)
                                     .tactilePressScale(src, pressedScale = 0.955f)
                                     .combinedClickable(
                                         interactionSource = src,
@@ -1198,132 +1342,198 @@ internal fun BookshelfCabinetSection(
                                         onClick = { onOpenBook(book) },
                                         onLongClick = { onLongPressBook(book) },
                                     ),
-                                horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
-                                // Physical standing book with 3D right-edge paper-page stack & spine crease
-                                Row(
+                                // 1) Visible Back Cover board staggered behind top-right fore-edge just like a physical book on a shelf
+                                Box(
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .aspectRatio(0.72f)
+                                        .align(Alignment.BottomEnd)
+                                        .fillMaxWidth(0.92f)
+                                        .fillMaxHeight(0.95f)
+                                        .offset(x = 0.dp, y = (-5).dp)
                                         .shadow(
-                                            elevation = 12.dp,
-                                            shape = RoundedCornerShape(topStart = 5.dp, topEnd = 9.dp, bottomStart = 3.dp, bottomEnd = 5.dp),
-                                            ambientColor = Color.Black.copy(alpha = 0.62f),
-                                            spotColor = Color.Black.copy(alpha = 0.62f),
+                                            elevation = 14.dp,
+                                            shape = RoundedCornerShape(topStart = 4.dp, topEnd = 8.dp, bottomStart = 3.dp, bottomEnd = 6.dp),
+                                            ambientColor = Color.Black.copy(alpha = 0.65f),
+                                            spotColor = Color.Black.copy(alpha = 0.65f),
                                         )
-                                        .clip(RoundedCornerShape(topStart = 5.dp, topEnd = 9.dp, bottomStart = 3.dp, bottomEnd = 5.dp)),
-                                    verticalAlignment = Alignment.Bottom,
+                                        .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 8.dp, bottomStart = 3.dp, bottomEnd = 6.dp))
+                                        .background(
+                                            Brush.linearGradient(
+                                                colors = listOf(backCoverHue, spineRimHue),
+                                            ),
+                                        )
+                                        .border(
+                                            width = 0.9.dp,
+                                            color = Color.White.copy(alpha = 0.22f),
+                                            shape = RoundedCornerShape(topStart = 4.dp, topEnd = 8.dp, bottomStart = 3.dp, bottomEnd = 6.dp),
+                                        ),
+                                )
+
+                                // 2) Thick cream paper page-block sandwiched between front & back cover (top & right fore-edges visible)
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .padding(end = 3.5.dp, bottom = 1.5.dp)
+                                        .fillMaxWidth(0.91f)
+                                        .fillMaxHeight(0.935f)
+                                        .offset(x = (-1).dp, y = (-2.5).dp)
+                                        .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 6.dp, bottomStart = 2.dp, bottomEnd = 4.dp))
+                                        .background(palette.pageStackColor),
                                 ) {
+                                    Canvas(modifier = Modifier.fillMaxSize()) {
+                                        // Fine layered paper lines along right & top edges
+                                        val rightX = size.width - 7.dp.toPx()
+                                        for (i in 0..4) {
+                                            val lx = rightX + i * 1.4.dp.toPx()
+                                            drawLine(
+                                                color = Color.Black.copy(alpha = if (i % 2 == 0) 0.20f else 0.10f),
+                                                start = Offset(lx, 0f),
+                                                end = Offset(lx, size.height),
+                                                strokeWidth = 0.7.dp.toPx(),
+                                            )
+                                        }
+                                        for (j in 0..2) {
+                                            val ly = 1.2.dp.toPx() + j * 1.3.dp.toPx()
+                                            drawLine(
+                                                color = Color.Black.copy(alpha = 0.14f),
+                                                start = Offset(4.dp.toPx(), ly),
+                                                end = Offset(size.width, ly),
+                                                strokeWidth = 0.7.dp.toPx(),
+                                            )
+                                        }
+                                    }
+                                }
+
+                                // 3) Front cover angled naturally in perspective so back cover + pages remain visibly exposed
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomStart)
+                                        .fillMaxWidth(0.89f)
+                                        .fillMaxHeight(0.94f)
+                                        .graphicsLayer {
+                                            rotationY = -8f
+                                            cameraDistance = 14f * density
+                                            transformOrigin = TransformOrigin(0f, 0.5f)
+                                        }
+                                        .shadow(
+                                            elevation = 8.dp,
+                                            shape = RoundedCornerShape(topStart = 5.dp, topEnd = 6.dp, bottomStart = 3.dp, bottomEnd = 4.dp),
+                                            ambientColor = Color.Black.copy(alpha = 0.58f),
+                                            spotColor = Color.Black.copy(alpha = 0.58f),
+                                        )
+                                        .clip(RoundedCornerShape(topStart = 5.dp, topEnd = 6.dp, bottomStart = 3.dp, bottomEnd = 4.dp))
+                                        .border(
+                                            width = 0.9.dp,
+                                            color = Color.White.copy(alpha = 0.20f),
+                                            shape = RoundedCornerShape(topStart = 5.dp, topEnd = 6.dp, bottomStart = 3.dp, bottomEnd = 4.dp),
+                                        ),
+                                ) {
+                                    CoverArt(
+                                        spec = book.coverSpec,
+                                        title = book.title,
+                                        noteDir = repo.noteDirPath(book.id),
+                                        cacheKey = book.modified,
+                                        showTitle = false,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                    // Spine crease shading along left edge
                                     Box(
                                         modifier = Modifier
-                                            .weight(1f)
+                                            .align(Alignment.CenterStart)
+                                            .width(11.dp)
                                             .fillMaxHeight()
-                                            .border(
-                                                width = 0.8.dp,
-                                                color = Color.White.copy(alpha = 0.16f),
-                                                shape = RoundedCornerShape(topStart = 5.dp, topEnd = 6.dp, bottomStart = 3.dp, bottomEnd = 3.dp),
-                                            ),
-                                    ) {
-                                        CoverArt(
-                                            spec = book.coverSpec,
-                                            title = book.title,
-                                            noteDir = repo.noteDirPath(book.id),
-                                            cacheKey = book.modified,
-                                            modifier = Modifier.fillMaxSize(),
-                                        )
-                                        // Tactile left book-spine binding groove & sheen
-                                        Box(
-                                            modifier = Modifier
-                                                .align(Alignment.CenterStart)
-                                                .width(10.dp)
-                                                .fillMaxHeight()
-                                                .background(
-                                                    Brush.horizontalGradient(
-                                                        listOf(
-                                                            Color.Black.copy(alpha = 0.38f),
-                                                            Color.White.copy(alpha = 0.20f),
-                                                            Color.Black.copy(alpha = 0.12f),
-                                                            Color.Transparent,
-                                                        ),
+                                            .background(
+                                                Brush.horizontalGradient(
+                                                    listOf(
+                                                        Color.Black.copy(alpha = 0.42f),
+                                                        Color.White.copy(alpha = 0.22f),
+                                                        Color.Black.copy(alpha = 0.14f),
+                                                        Color.Transparent,
                                                     ),
                                                 ),
+                                            ),
+                                    )
+                                    // Bottom contact shadow where the book touches the wooden shelf
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomCenter)
+                                            .fillMaxWidth()
+                                            .height(16.dp)
+                                            .background(
+                                                Brush.verticalGradient(
+                                                    listOf(Color.Transparent, Color.Black.copy(alpha = 0.36f)),
+                                                ),
+                                            ),
+                                    )
+                                    if (book.fromPdf) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(6.dp)
+                                                .clip(RoundedCornerShape(5.dp))
+                                                .background(Color(0xDE11131A))
+                                                .padding(horizontal = 5.dp, vertical = 2.dp),
+                                        ) {
+                                            Text(
+                                                text = "PDF",
+                                                style = ProFontVoice.microMeta().copy(fontSize = 8.sp),
+                                                color = Color.White,
+                                            )
+                                        }
+                                    }
+                                    if (book.favorite) {
+                                        Icon(
+                                            Icons.Filled.Star,
+                                            contentDescription = "Favorite",
+                                            tint = Color(0xFFF6C945),
+                                            modifier = Modifier
+                                                .align(Alignment.TopStart)
+                                                .padding(6.dp)
+                                                .size(13.dp),
                                         )
-                                        // Subtle bottom ambient occlusion where the cover meets the wooden plank
+                                    }
+
+                                    // Crisp horizontal PDF title label printed straight across the standing book
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.Center)
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 7.dp)
+                                            .clip(RoundedCornerShape(7.dp))
+                                            .background(Color(0xD912151E))
+                                            .border(0.75.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(7.dp))
+                                            .padding(horizontal = 7.dp, vertical = 6.dp),
+                                    ) {
+                                        Text(
+                                            text = book.title.ifBlank { "Untitled PDF" },
+                                            style = ProFontVoice.bookTitle().copy(
+                                                fontSize = 11.5.sp,
+                                                lineHeight = 14.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                            ),
+                                            color = Color.White,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                    }
+
+                                    if (showReadingProgress && frac > 0f) {
                                         Box(
                                             modifier = Modifier
                                                 .align(Alignment.BottomCenter)
                                                 .fillMaxWidth()
-                                                .height(14.dp)
-                                                .background(
-                                                    Brush.verticalGradient(
-                                                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.32f)),
-                                                    ),
-                                                ),
-                                        )
-                                        if (book.fromPdf) {
+                                                .height(5.dp)
+                                                .background(Color.Black.copy(alpha = 0.58f)),
+                                        ) {
                                             Box(
                                                 modifier = Modifier
-                                                    .align(Alignment.TopEnd)
-                                                    .padding(6.dp)
-                                                    .clip(RoundedCornerShape(5.dp))
-                                                    .background(Color(0xDE11131A))
-                                                    .padding(horizontal = 5.dp, vertical = 2.dp),
-                                            ) {
-                                                Text(
-                                                    text = "PDF",
-                                                    style = ProFontVoice.microMeta().copy(fontSize = 8.5.sp),
-                                                    color = Color.White,
-                                                )
-                                            }
-                                        }
-                                        if (book.favorite) {
-                                            Icon(
-                                                Icons.Filled.Star,
-                                                contentDescription = "Favorite",
-                                                tint = Color(0xFFF6C945),
-                                                modifier = Modifier
-                                                    .align(Alignment.TopStart)
-                                                    .padding(6.dp)
-                                                    .size(14.dp),
+                                                    .fillMaxWidth(frac)
+                                                    .fillMaxHeight()
+                                                    .background(if (frac >= 0.99f) Color(0xFF22C55E) else section.accentColor),
                                             )
                                         }
-                                        if (showReadingProgress && frac > 0f) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .align(Alignment.BottomCenter)
-                                                    .fillMaxWidth()
-                                                    .height(5.dp)
-                                                    .background(Color.Black.copy(alpha = 0.58f)),
-                                            ) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth(frac)
-                                                        .fillMaxHeight()
-                                                        .background(if (frac >= 0.99f) Color(0xFF22C55E) else section.accentColor),
-                                                )
-                                            }
-                                        }
-                                    }
-
-                                    // 3D Page-Edge Thickness Stack on the right fore-edge of each hardcover volume
-                                    Canvas(
-                                        modifier = Modifier
-                                            .width(4.5.dp)
-                                            .fillMaxHeight(0.97f),
-                                    ) {
-                                        drawRect(palette.pageStackColor)
-                                        drawLine(
-                                            color = Color.Black.copy(alpha = 0.22f),
-                                            start = Offset(0.6.dp.toPx(), 0f),
-                                            end = Offset(0.6.dp.toPx(), size.height),
-                                            strokeWidth = 0.8.dp.toPx(),
-                                        )
-                                        drawLine(
-                                            color = Color.Black.copy(alpha = 0.14f),
-                                            start = Offset(2.3.dp.toPx(), 0f),
-                                            end = Offset(2.3.dp.toPx(), size.height),
-                                            strokeWidth = 0.7.dp.toPx(),
-                                        )
                                     }
                                 }
                             }
@@ -1566,11 +1776,10 @@ internal fun BookshelfFolderRow(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(10.dp)
-                                .clip(CircleShape)
-                                .background(folderColor),
+                        FolderArt(
+                            color = entry.folder.color,
+                            tag = "",
+                            modifier = Modifier.size(30.dp),
                         )
                         Column {
                             Text(
@@ -1753,12 +1962,17 @@ internal fun QuickAddBooksToShelfDialog(
     shelfName: String,
     accentColor: Color,
     availableBooks: List<NotebookMeta>,
+    currentShelfBookIds: Set<String> = emptySet(),
+    onImportPdfToShelf: (() -> Unit)? = null,
     onDismiss: () -> Unit,
     onApply: (bookIdsToAssign: Set<String>, bookIdsToClear: Set<String>) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val initialSelected = remember(availableBooks, shelfName) {
+    val explicitOnShelf = remember(availableBooks, shelfName) {
         availableBooks.filter { it.shelfCategory.equals(shelfName, ignoreCase = true) }.map { it.id }.toSet()
+    }
+    val initialSelected = remember(explicitOnShelf, currentShelfBookIds) {
+        explicitOnShelf + currentShelfBookIds
     }
     var selectedIds by remember(initialSelected) { mutableStateOf(initialSelected) }
 
@@ -1774,14 +1988,46 @@ internal fun QuickAddBooksToShelfDialog(
             }
         },
         text = {
-            if (availableBooks.isEmpty()) {
-                Text(
-                    text = "No documents or PDF books available yet. Import or create one first, then place it on this shelf.",
-                    style = ProFontVoice.bodyClean(),
-                    color = scheme.onSurfaceVariant,
-                )
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (onImportPdfToShelf != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(accentColor.copy(alpha = 0.14f))
+                            .border(1.dp, accentColor.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                            .clickable(onClick = onImportPdfToShelf)
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(
+                            Icons.Rounded.LibraryAdd,
+                            contentDescription = null,
+                            tint = accentColor,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = "Import PDF directly to \"$shelfName\"",
+                            style = ProFontVoice.actionLabel().copy(fontSize = 12.5.sp),
+                            color = scheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+                if (availableBooks.isEmpty()) {
+                    Text(
+                        text = if (onImportPdfToShelf != null) {
+                            "No PDFs in your library yet — tap above to import a PDF straight onto this shelf."
+                        } else {
+                            "No documents or PDF books available yet. Import or create one first, then place it on this shelf."
+                        },
+                        style = ProFontVoice.bodyClean(),
+                        color = scheme.onSurfaceVariant,
+                    )
+                } else {
                     Text(
                         text = "Check items to place on this shelf:",
                         style = ProFontVoice.bodyClean(),
@@ -1841,10 +2087,11 @@ internal fun QuickAddBooksToShelfDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val toAssign = selectedIds - initialSelected
-                    val toClear = initialSelected - selectedIds
+                    val toAssign = selectedIds - explicitOnShelf
+                    val toClear = explicitOnShelf - selectedIds
                     onApply(toAssign, toClear)
                 },
+                enabled = availableBooks.isNotEmpty(),
                 shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = Color.White),
             ) {
@@ -1945,6 +2192,236 @@ internal fun AssignShelfCategoryDialog(
             ) {
                 Text("Place on Shelf", style = ProFontVoice.actionLabel(), color = Color.White)
             }
+        },
+    )
+}
+
+/**
+ * Unified manager for creating, reordering, renaming, recoloring, deleting custom shelves,
+ * and assigning or resetting categories across both Library Shelves and Reading Room.
+ */
+@Composable
+internal fun ManageShelvesDialog(
+    customCategories: List<CustomShelfCategory>,
+    sections: List<ShelfSectionGroup>,
+    onCreateShelf: () -> Unit,
+    onEditShelf: (CustomShelfCategory) -> Unit,
+    onMoveCustomShelf: (name: String, delta: Int) -> Unit,
+    onDeleteCustomShelf: (name: String) -> Unit,
+    onAssignBooksToShelf: (ShelfSectionGroup) -> Unit,
+    onResetCategoryOverrides: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val builtInSections = remember(sections, customCategories) {
+        val customNames = customCategories.map { it.name.lowercase() }.toSet()
+        sections.filter { it.categoryName.lowercase() !in customNames }
+    }
+
+    AppDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(Icons.Rounded.Tune, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(20.dp))
+                    Text("Manage Shelves", style = ProFontVoice.sectionEditorial())
+                }
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(scheme.primary)
+                        .clickable(onClick = onCreateShelf)
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = "New shelf", tint = Color.White, modifier = Modifier.size(14.dp))
+                    Text("New Shelf", style = ProFontVoice.microMeta().copy(fontSize = 10.5.sp), color = Color.White)
+                }
+            }
+        },
+        text = {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 380.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                item(key = "hdr-custom") {
+                    Text(
+                        text = "CUSTOM SHELVES (${customCategories.size})",
+                        style = ProFontVoice.microMeta(),
+                        color = scheme.onSurfaceVariant,
+                    )
+                }
+                if (customCategories.isEmpty()) {
+                    item(key = "empty-custom") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(scheme.surfaceContainerLow)
+                                .border(1.dp, scheme.outlineVariant.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                                .padding(12.dp),
+                        ) {
+                            Text(
+                                text = "No custom shelves yet. Tap \"New Shelf\" above to organize PDFs & notes into your own shelves.",
+                                style = ProFontVoice.bodyClean().copy(fontSize = 12.5.sp),
+                                color = scheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                } else {
+                    items(customCategories, key = { "mgr-cust-${it.name}" }) { cat ->
+                        val sec = sections.firstOrNull { it.categoryName.equals(cat.name, ignoreCase = true) }
+                            ?: ShelfSectionGroup(
+                                categoryName = cat.name,
+                                subtitle = "EMPTY SHELF",
+                                accentColor = Color(cat.accentArgb),
+                                books = emptyList(),
+                                isCustom = true,
+                            )
+                        val idx = customCategories.indexOfFirst { it.name.equals(cat.name, ignoreCase = true) }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(scheme.surfaceContainerLow)
+                                .border(1.dp, Color(cat.accentArgb).copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(10.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(cat.accentArgb)),
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = cat.name,
+                                    style = ProFontVoice.actionLabel().copy(fontSize = 13.5.sp),
+                                    color = scheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = sec.subtitle,
+                                    style = ProFontVoice.microMeta().copy(fontSize = 9.5.sp),
+                                    color = scheme.onSurfaceVariant,
+                                )
+                            }
+                            if (customCategories.size > 1) {
+                                IconButton(
+                                    onClick = { onMoveCustomShelf(cat.name, -1) },
+                                    enabled = idx > 0,
+                                    modifier = Modifier.size(28.dp),
+                                ) {
+                                    Icon(Icons.Rounded.ArrowUpward, contentDescription = "Move up", modifier = Modifier.size(16.dp))
+                                }
+                                IconButton(
+                                    onClick = { onMoveCustomShelf(cat.name, +1) },
+                                    enabled = idx in 0 until customCategories.lastIndex,
+                                    modifier = Modifier.size(28.dp),
+                                ) {
+                                    Icon(Icons.Rounded.ArrowDownward, contentDescription = "Move down", modifier = Modifier.size(16.dp))
+                                }
+                            }
+                            IconButton(
+                                onClick = { onAssignBooksToShelf(sec) },
+                                modifier = Modifier.size(28.dp),
+                            ) {
+                                Icon(Icons.Rounded.LibraryAdd, contentDescription = "Assign books", tint = Color(cat.accentArgb), modifier = Modifier.size(16.dp))
+                            }
+                            IconButton(
+                                onClick = { onEditShelf(cat) },
+                                modifier = Modifier.size(28.dp),
+                            ) {
+                                Icon(Icons.Rounded.Edit, contentDescription = "Edit shelf", modifier = Modifier.size(16.dp))
+                            }
+                            IconButton(
+                                onClick = { onDeleteCustomShelf(cat.name) },
+                                modifier = Modifier.size(28.dp),
+                            ) {
+                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete shelf", tint = scheme.error, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
+                }
+
+                if (builtInSections.isNotEmpty()) {
+                    item(key = "div-builtin") {
+                        HorizontalDivider(
+                            modifier = Modifier.padding(vertical = 4.dp),
+                            color = scheme.outlineVariant.copy(alpha = 0.30f),
+                        )
+                        Text(
+                            text = "CATEGORIES (${builtInSections.size})",
+                            style = ProFontVoice.microMeta(),
+                            color = scheme.onSurfaceVariant,
+                        )
+                    }
+                    items(builtInSections, key = { "mgr-auto-${it.categoryName}" }) { sec ->
+                        val hasOverrides = sec.books.any { it.shelfCategory.equals(sec.categoryName, ignoreCase = true) }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(scheme.surfaceContainerLow)
+                                .border(1.dp, scheme.outlineVariant.copy(alpha = 0.30f), RoundedCornerShape(14.dp))
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(9.dp)
+                                    .clip(CircleShape)
+                                    .background(sec.accentColor),
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = sec.categoryName,
+                                    style = ProFontVoice.actionLabel().copy(fontSize = 13.sp),
+                                    color = scheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = sec.subtitle,
+                                    style = ProFontVoice.microMeta().copy(fontSize = 9.5.sp),
+                                    color = scheme.onSurfaceVariant,
+                                )
+                            }
+                            if (hasOverrides) {
+                                TextButton(
+                                    onClick = { onResetCategoryOverrides(sec.categoryName) },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                ) {
+                                    Text("Auto", style = ProFontVoice.microMeta().copy(fontSize = 10.sp))
+                                }
+                            }
+                            IconButton(
+                                onClick = { onAssignBooksToShelf(sec) },
+                                modifier = Modifier.size(28.dp),
+                            ) {
+                                Icon(Icons.Rounded.LibraryAdd, contentDescription = "Assign books to ${sec.categoryName}", tint = sec.accentColor, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Done") }
         },
     )
 }

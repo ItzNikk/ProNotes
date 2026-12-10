@@ -997,7 +997,7 @@ private fun StudioPrismSettingsBentoHub(
             Text(
                 text = "All settings",
                 style = MaterialTheme.typography.titleLarge.copy(
-                    fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+                    fontFamily = com.pronotes.app.ui.ProFonts.DisplaySerif,
                     fontWeight = FontWeight.ExtraBold,
                 ),
                 color = scheme.onSurface,
@@ -1085,8 +1085,8 @@ private fun StudioPrismQuickSettingTile(
                     Text(
                         text = label,
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                            letterSpacing = 0.9.sp,
+                            fontFamily = com.pronotes.app.ui.ProFonts.StudioMono,
+                            letterSpacing = 0.85.sp,
                         ),
                         color = accent,
                         maxLines = 1,
@@ -1173,7 +1173,7 @@ private fun StudioPrismCategoryBentoCard(
                     Text(
                         text = category.localizedLabel(strings),
                         style = MaterialTheme.typography.titleSmall.copy(
-                            fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+                            fontFamily = com.pronotes.app.ui.ProFonts.EditorialSerif,
                             fontWeight = FontWeight.ExtraBold,
                         ),
                         color = scheme.onSurface,
@@ -1300,7 +1300,7 @@ private fun IosNotificationCategoryCard(
                         category.localizedLabel(strings),
                         style = if (studioPrism) {
                             MaterialTheme.typography.titleMedium.copy(
-                                fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+                                fontFamily = com.pronotes.app.ui.ProFonts.EditorialSerif,
                                 fontWeight = FontWeight.ExtraBold,
                             )
                         } else {
@@ -1384,7 +1384,7 @@ private fun Detail(
                         c.localizedLabel(strings),
                         style = if (studioPrismHead) {
                             MaterialTheme.typography.headlineSmall.copy(
-                                fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+                                fontFamily = com.pronotes.app.ui.ProFonts.DisplaySerif,
                                 fontWeight = FontWeight.Bold,
                             )
                         } else {
@@ -2788,8 +2788,8 @@ private fun Section(title: String, content: @Composable () -> Unit) {
             if (studioPrism) title.uppercase() else title,
             style = if (studioPrism) {
                 MaterialTheme.typography.labelSmall.copy(
-                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                    letterSpacing = 1.1.sp,
+                    fontFamily = com.pronotes.app.ui.ProFonts.StudioMono,
+                    letterSpacing = 1.0.sp,
                 )
             } else {
                 MaterialTheme.typography.labelLarge

@@ -576,4 +576,49 @@ class InputGestureUnitTest {
         )
         assertFalse(backtrackingOverOldInk)
     }
+
+    @Test
+    fun scribbleToErase_supportsLoopScrubAndShortEntryTailWithoutBreakingWritingSafety() {
+        val balanced = GestureConfig.fromSensitivity(ScribbleSensitivity.BALANCED)
+        val instant = GestureConfig.fromSensitivity(ScribbleSensitivity.INSTANT)
+
+        // Two tight circular loops shifting slightly over a typo should trigger Balanced scribble-to-erase cleanly
+        val doubleLoopScrub = (0..48).map { i ->
+            val rad = Math.toRadians((i / 48.0) * 760.0)
+            val cx = 152f + i * 0.35f
+            val cy = 200f + sin(rad * 0.5).toFloat() * 4f
+            (cx + 28f * cos(rad).toFloat()) to (cy + 16f * sin(rad).toFloat())
+        }
+        assertTrue(
+            isDeliberateScribble(
+                points = doubleLoopScrub,
+                pageToDp = 1f,
+                durationMs = 460L,
+                config = balanced,
+            ),
+        )
+
+        // A quick scribble with a short lead-in stroke from the left still erases cleanly
+        val leadInPlusScrub = listOf(55f to 105f, 70f to 103f, 88f to 101f) +
+            recordedScribble(startX = 100f, startY = 100f, spanX = 56f, stepY = 4f, swings = 5)
+        assertTrue(
+            isDeliberateScribble(
+                points = leadInPlusScrub,
+                pageToDp = 1f,
+                durationMs = 520L,
+                config = balanced,
+            ),
+        )
+
+        // Short compact zig-zag at instant sensitivity erases small typos smoothly
+        val compactScrub = recordedScribble(startX = 100f, startY = 100f, spanX = 24f, stepY = 3.5f, swings = 4)
+        assertTrue(
+            isDeliberateScribble(
+                points = compactScrub,
+                pageToDp = 1f,
+                durationMs = 340L,
+                config = instant,
+            ),
+        )
+    }
 }

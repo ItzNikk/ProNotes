@@ -983,17 +983,13 @@ private fun LockShieldPlayground(onInteracted: () -> Unit) {
                     style = MaterialTheme.typography.labelSmall,
                     color = Color(0xFF94A3B8),
                 )
-                Slider(
+                AppSlider(
                     value = sweep,
                     onValueChange = {
                         sweep = it
                         onInteracted()
                     },
-                    colors = SliderDefaults.colors(
-                        thumbColor = GGold,
-                        activeTrackColor = GGold,
-                        inactiveTrackColor = Color.White.copy(alpha = 0.16f),
-                    ),
+                    accentColor = GGold,
                 )
             }
         }
@@ -1116,7 +1112,7 @@ private fun TableChartPlayground(
                 fontWeight = FontWeight.SemiBold,
                 color = Color(0xFFE2E8F0),
             )
-            Slider(
+            AppSlider(
                 value = q4Value,
                 onValueChange = {
                     q4Value = it
@@ -1124,11 +1120,7 @@ private fun TableChartPlayground(
                 },
                 valueRange = 20f..100f,
                 modifier = Modifier.weight(1f),
-                colors = SliderDefaults.colors(
-                    thumbColor = accentA,
-                    activeTrackColor = accentA,
-                    inactiveTrackColor = Color.White.copy(alpha = 0.16f),
-                ),
+                accentColor = accentA,
             )
         }
     }

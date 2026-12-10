@@ -550,7 +550,7 @@ fun PageExtendOverlay(
                                 modifier = Modifier.size(17.dp),
                             )
                         }
-                        Slider(
+                        com.pronotes.app.ui.AppSlider(
                             value = currentPct,
                             onValueChange = { v ->
                                 if (!sliderEditing) {
@@ -561,12 +561,8 @@ fun PageExtendOverlay(
                             },
                             onValueChangeFinished = { sliderEditing = false },
                             valueRange = 0f..maxPct,
+                            accentColor = ProButtonPalette.ElectricBlue,
                             modifier = Modifier.weight(1f),
-                            colors = SliderDefaults.colors(
-                                thumbColor = ProButtonPalette.ElectricBlue,
-                                activeTrackColor = ProButtonPalette.ElectricBlue,
-                                inactiveTrackColor = scheme.surfaceContainerHighest,
-                            ),
                         )
                         Box(
                             modifier = Modifier

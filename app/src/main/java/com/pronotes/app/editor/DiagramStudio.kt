@@ -999,7 +999,7 @@ internal fun DiagramBuilderDialog(
                                 ) {
                                     Icon(Icons.Outlined.Remove, contentDescription = "Decrease", modifier = Modifier.size(16.dp))
                                 }
-                                Slider(
+                                com.pronotes.app.ui.AppSlider(
                                     value = curVal.coerceIn(0f, sliderMax),
                                     onValueChange = { v ->
                                         val snapped = if (sliderMax <= 20f) (v * 2f).roundToInt() / 2f else v.roundToInt().toFloat()
@@ -1008,7 +1008,7 @@ internal fun DiagramBuilderDialog(
                                         valText = if (snapped % 1f == 0f) snapped.toInt().toString() else "%.1f".format(snapped)
                                     },
                                     valueRange = 0f..sliderMax,
-                                    colors = SliderDefaults.colors(thumbColor = activeColor, activeTrackColor = activeColor),
+                                    accentColor = activeColor,
                                     modifier = Modifier.weight(1f),
                                 )
                                 IconButton(

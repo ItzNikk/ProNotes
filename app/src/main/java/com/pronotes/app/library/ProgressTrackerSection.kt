@@ -731,14 +731,11 @@ private fun TrackerEditorDialog(
                             color = accentColor,
                         )
                     }
-                    Slider(
+                    com.pronotes.app.ui.AppSlider(
                         value = clampedCurrent.toFloat(),
                         onValueChange = { setCurrentSynced(it.roundToInt()) },
                         valueRange = 0f..parsedTarget.toFloat(),
-                        colors = SliderDefaults.colors(
-                            thumbColor = accentColor,
-                            activeTrackColor = accentColor,
-                        ),
+                        accentColor = accentColor,
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
