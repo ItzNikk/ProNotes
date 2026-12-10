@@ -93,10 +93,11 @@ internal fun extractEditorialUpdateLines(raw: String): List<String> {
     }
     return lines.ifEmpty {
         listOf(
-            "Improved handwriting smoothness and canvas responsiveness",
-            "True-quality vector PDF rendering and lossless export",
-            "Edit shapes directly inside lasso selection",
-            "General performance improvements and stability fixes",
+            "Samsung Notes default page size and improved hold-to-shape snapping",
+            "Handwriting-safe scribble-to-erase that never triggers while writing",
+            "Floating quick calculator in the editor toolbar and multi-select Image as Page",
+            "One-Flow blurred screen transitions, Bookshelf Library themes, and PDF-only Reading Room",
+            "True-quality vector PDFs and shape editing inside Lasso selection",
         )
     }
 }
@@ -730,13 +731,31 @@ fun ChangelogContent(text: String) {
 
 /** Built-in summary of the latest release highlights for the Settings -> What's New dialog. */
 internal const val BUILT_IN_CHANGELOG_MD: String = """
+## v21.4.9 - 2026-12-10
+
+### Editor & Stylus
+- **Samsung Notes Page Size & Long Preset:** Default notebook pages now match Samsung Notes proportions (`1440 × 2036`) alongside a new Samsung Long page option.
+- **Improved Hold-to-Shape:** Faster snapping with natural hand-tremor tolerance, smooth circular arc recognition, and soft 45°/90° magnetic angle detents.
+- **Handwriting-Safe Scribble-to-Erase:** Hardened scribble detection using progression, overlap, sharp-turn, and speed checks so it never erases accidentally while writing.
+- **Floating Quick Calculator:** Launch a draggable, collapsible calculator from the editor toolbar and insert results or equations directly onto the canvas.
+- **Multi-Select Images & Image as Page:** Pick multiple photos at once to place in a tidy grid or turn each image into its own full-resolution page.
+- **Edit Shapes in Lasso:** Change shape kind, stroke width, color, dashes, fill, opacity, or 1:1 proportions directly from Lasso selection.
+- **True-Quality Vector PDFs:** Crisp native PDF rendering during zoom and reading, plus lossless vector export and merge.
+
+### Library & Reading Room
+- **PDF-Only Reading Room:** Reading Mode now ignores notes and exclusively tracks and displays imported PDFs.
+- **Bookshelf Themes & Categories:** Browse your library on themed wooden, glass, or editorial bookshelves organized into custom sections.
+- **Geometric Quick Actions & Progress Tracker:** Shape-based quick actions (Square, Circle, Triangle, Hexagon) with titles below, plus an in-app Progress Tracker and hidden Easter eggs.
+
+### Interface & Visual Design
+- **One-Flow Blurred Transitions:** Seamless continuous screen transitions with progressive background blur for a fluid, cohesive feel.
+- **OLED Update & Color-Morphing Welcome:** Pure black crimson-accented update screen and animated color-shifting first-launch welcome backdrop.
+- **Rich Multi-Font Typography & Visual Fixes:** Distinct editorial fonts per UI element, removed greeting underline glow, and harmonized card/button geometry.
+
 ## v21.4.4 - 2026-12-05
 
-- **True-Quality Vector PDFs:** Upgraded editor, zoom detail, Book Reader, and Reader Mode PDF rendering sharpness, and switched PDF export, merge, and in-note PDF import to lossless vector PDFBox pipelines.
-- **Edit Shapes in Lasso:** Lasso any shape or ink stroke to change shape type, outline thickness, outline color, dashed border, fill color & opacity, or snap to 1:1 proportions.
-- **Minimal OLED Update Screen:** Redesigned the in-app update screen with a pure black canvas, crimson editorial typography, glowing primary CTA, and clean release notes.
-- **Table Tool with Presets & Diagram/Chart Studio:** Added dedicated toolbar tools for structured Tables (6 ready-made presets) and vector Diagrams & Charts (Bar, Line, Pie/Donut, Flowchart, Venn, Timeline).
-- **PPTX, DOCX, XLSX & Document Import:** Import PowerPoint slides, Word docs, spreadsheets, Markdown, and text files alongside PDFs directly into annotatable notebooks.
-- **Laser Dot Pointer Mode:** Switch the Laser tool between glowing Trail mode and a clean Laser Dot pointer with no ink trail.
-- **High-Refresh-Rate & Smoothness Upgrades:** Locked 120Hz/144Hz rendering across editor windows and dialogs with binary-search page lookup and smoother scrolling.
+- **Table Tool with Presets & Diagram/Chart Studio:** Dedicated toolbar tools for structured Tables (6 presets) and vector Diagrams & Charts.
+- **PPTX, DOCX, XLSX & Document Import:** Import slides, documents, spreadsheets, and Markdown directly into annotatable notebooks.
+- **Laser Dot Pointer Mode & High-Refresh-Rate Support:** Clean Laser Dot pointer alongside locked 120Hz/144Hz rendering.
 """
+
