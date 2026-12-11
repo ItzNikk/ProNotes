@@ -3102,6 +3102,7 @@ private fun PerToolDefaultsSection(
 private fun Toggle(title: String, sub: String, value: Boolean, onChange: (Boolean) -> Unit) {
     val interactionSource = remember { MutableInteractionSource() }
     val expressive = com.pronotes.app.ui.LocalMaterial3Expressive.current
+    val haptics = com.pronotes.app.ui.rememberProHaptics()
     ListItem(
         modifier = Modifier
             .fillMaxWidth()
@@ -3111,7 +3112,10 @@ private fun Toggle(title: String, sub: String, value: Boolean, onChange: (Boolea
                 interactionSource = interactionSource,
                 indication = androidx.compose.foundation.LocalIndication.current,
                 role = Role.Switch,
-                onValueChange = onChange,
+                onValueChange = { next ->
+                    if (next) haptics.tap() else haptics.tick()
+                    onChange(next)
+                },
             ),
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         headlineContent = { Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold) },

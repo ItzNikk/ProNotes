@@ -59,7 +59,7 @@ import com.pronotes.app.data.AccentColor
  * - Playful yet professional jewel-tone color coding across Library, Editor, Reader, and Settings
  * - Calmer, connected motion with neighbor wave bounce disabled
  */
-val LocalStudioPrismUi = compositionLocalOf { false }
+val LocalStudioPrismUi = compositionLocalOf { true }
 
 @Immutable
 object StudioPrism {
@@ -480,7 +480,7 @@ fun StudioPrismPreviewCard(
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
-                    text = "Studio Prism UI (Experimental)",
+                    text = "Studio Prism UI",
                     style = MaterialTheme.typography.titleSmall.copy(
                         fontFamily = if (enabled) ProFonts.DisplaySerif else MaterialTheme.typography.titleSmall.fontFamily,
                         fontWeight = FontWeight.ExtraBold,
@@ -488,7 +488,7 @@ fun StudioPrismPreviewCard(
                     color = scheme.onSurface,
                 )
                 Text(
-                    text = "Playful multi-color studio with mixed Serif + Nothing-style Mono fonts, plush rounded chrome, refreshed icons, and calm motion.",
+                    text = "Signature multi-color studio with expressive Serif + Mono typography, plush glass chrome, and joyful tactile motion.",
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.Medium,
                     color = scheme.onSurfaceVariant,

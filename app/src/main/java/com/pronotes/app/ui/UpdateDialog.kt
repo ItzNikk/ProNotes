@@ -731,6 +731,22 @@ fun ChangelogContent(text: String) {
 
 /** Built-in summary of the latest release highlights for the Settings -> What's New dialog. */
 internal const val BUILT_IN_CHANGELOG_MD: String = """
+## v21.6.0 - 2026-12-11
+
+### Studio Prism & Motion
+- **Studio Prism UI On by Default:** Launches directly into Pro Notes' signature Studio Prism design with editorial typography, jewel accents, and luminous prism borders.
+- **Kinetic Animated Greeting:** Per-character spring wave entrance, shimmering gradient ink, interactive spinning sun/moon orb, and rotating contextual studio prompts.
+- **Swipe Navigation in Documents:** Swipe horizontally to glide between **Documents**, **PDFs**, **Favorites**, and **Trash** with rubber-band drag feedback and a live edge preview pill.
+
+### Split Notes & Editor
+- **New Split Notes Studio:** View and edit two notebooks or PDFs side-by-side or stacked, create a blank split note in 1 tap, slide the divider (`24%–76%`) with magnetic `33% / 50% / 67%` haptic detents, swap panes, and flip orientation anytime.
+- **Playful Redesigned Pen & Tool Popovers:** Color-coded tool cards with live dashed/dotted ink previews, 1-tap visual **Quick Size Bubbles**, vibrant pen type cards, and collapsible **Fine-Tune Nib & Flow** controls.
+- **Revised Lift-and-Scratch Scribble-to-Erase:** Reliably erases the moment you lift and scratch back over ink while staying strictly off during continuous forward writing.
+
+### Workbench, Haptics & Polish
+- **App-Wide Tactile Haptics:** Unified Settings-aware haptic feedback across tool switches, quantized sliders, Split Notes detents, Library swipes, PDF flips, Settings toggles, and scribble-to-erase.
+- **Upgraded ProCraft Workbench:** Studio Prism floating studio chrome, screen-center magnetic alignment snapping, 1-tap **Center H** alignment, tactile drag/resize haptics, and cleaner bounds tracking.
+
 ## v21.5.0 - 2026-12-11
 
 ### Fixes & Imports

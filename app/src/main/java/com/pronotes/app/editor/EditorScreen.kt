@@ -398,6 +398,17 @@ fun EditorScreen(
     }
     var showTemplates by remember { mutableStateOf(false) }
     var calculatorOpen by remember { mutableStateOf(false) }
+    val splitDefaultVertical = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 560
+    var splitNoteId by androidx.compose.runtime.saveable.rememberSaveable(noteId) { mutableStateOf<String?>(null) }
+    var splitPickerOpen by remember { mutableStateOf(false) }
+    var splitRatio by androidx.compose.runtime.saveable.rememberSaveable(noteId) { mutableFloatStateOf(0.5f) }
+    var splitVertical by androidx.compose.runtime.saveable.rememberSaveable(noteId) { mutableStateOf(splitDefaultVertical) }
+    var splitSwapped by androidx.compose.runtime.saveable.rememberSaveable(noteId) { mutableStateOf(false) }
+    var activeSplitPane by remember { mutableIntStateOf(0) }
+    var splitVmRef by remember { mutableStateOf<EditorViewModel?>(null) }
+    var splitCanvasRef by remember { mutableStateOf<NoteCanvasView?>(null) }
+    val activeEditVm = if (splitNoteId != null && activeSplitPane == 1) splitVmRef ?: vm else vm
+    val activeEditCanvas = if (splitNoteId != null && activeSplitPane == 1) splitCanvasRef ?: canvas else canvas
     var imageAsPageMatchAspect by remember { mutableStateOf(true) }
     var videoUrl by remember { mutableStateOf<String?>(null) }
     var activeVideoUrl by remember { mutableStateOf<String?>(null) }
@@ -579,6 +590,8 @@ fun EditorScreen(
             }
             vm.onRequestCommitText?.invoke()
             vm.saveNow()
+            splitVmRef?.onRequestCommitText?.invoke()
+            splitVmRef?.saveNow()
             onBack()
         } finally {
             predictiveBackProgress = 0f
@@ -589,6 +602,7 @@ fun EditorScreen(
         onDispose {
             com.pronotes.app.audio.ReadAloudEngine.stop()
             vm.onRequestCommitText?.invoke(); vm.saveNow()
+            splitVmRef?.onRequestCommitText?.invoke(); splitVmRef?.saveNow()
             vm.onPagesChanged = null
             vm.onScrollTo = null
             vm.onRedraw = null
@@ -641,6 +655,7 @@ fun EditorScreen(
     fun switchTo(id: String) {
         if (id != noteId) {
             vm.onRequestCommitText?.invoke(); vm.saveNow()
+            splitVmRef?.onRequestCommitText?.invoke(); splitVmRef?.saveNow()
             onSwitchNote(id)
         }
     }
@@ -942,12 +957,14 @@ fun EditorScreen(
                                 onVoiceRecord = { triggerVoiceRecord() },
                                 onVoiceMemos = { vm.showVoiceMemosDialog = true },
                                 onReadAloud = { startReadAloudAt(vm.pageIndex) },
+                                splitActive = splitNoteId != null,
+                                onSplitNotes = { splitPickerOpen = true },
                             )
                         }
                     }
                     if (!hideTools && isFixedBar && settings.toolbarDock == ToolbarDock.TOP) {
                         AdaptiveFixedToolbar(
-                            vm = vm,
+                            vm = activeEditVm,
                             settings = settings,
                             darkUi = darkUi,
                             activePopoverTool = activePopoverTool,
@@ -994,7 +1011,7 @@ fun EditorScreen(
                 }
                 if (!hideTools && isFixedBar && settings.toolbarDock == ToolbarDock.LEFT) {
                     AdaptiveFixedToolbar(
-                        vm = vm,
+                        vm = activeEditVm,
                         settings = settings,
                         darkUi = darkUi,
                         activePopoverTool = activePopoverTool,
@@ -1028,157 +1045,327 @@ fun EditorScreen(
                         }
                         .onSizeChanged { areaSize = it },
                 ) {
-                    if (vm.loaded) {
-                        AndroidView(
-                            modifier = Modifier.fillMaxSize(),
-                            factory = { ctx ->
-                                NoteCanvasView(ctx, object : CanvasHost {
-                                    override fun brush(tool: Tool) = vm.brushFor(tool)
-                                    override fun activePenType() = vm.penType
-                                    override fun shapeKind() = vm.shapeKind
-                                    override fun eraserRadius() = vm.eraserRadiusPx(density)
-                                    override fun tapeColor() = vm.tapeColor
-                                    override fun tapeFreehand() = vm.tapeFreehand
-                                    override fun tapeMode() = vm.tapeMode
-                                    override fun onFreshInk(page: Int, ink: List<InkItem>) = vm.queueHandwriting(page, ink)
-                                    override fun beginEdit(page: Int) = vm.beginEdit(page)
-                                    override fun setItems(page: Int, items: List<PageItem>) = vm.setItems(page, items)
-                                    override fun commitPageItemsEdit(changes: Map<Int, List<PageItem>>) =
-                                        vm.commitPageItemsEdit(changes)
-                                    override fun onSelectionChanged(page: Int, ids: Set<Long>, screenBounds: android.graphics.RectF?) =
-                                        vm.onSelection(page, ids, screenBounds)
-                                    override fun onPdfLassoRegion(
-                                        page: Int,
-                                        rect: android.graphics.RectF,
-                                        screenBounds: android.graphics.RectF,
-                                        outline: List<Pt>?,
-                                    ) = vm.onPdfLassoRegion(page, rect, screenBounds, outline)
-                                    override fun onTextTap(page: Int, x: Float, y: Float, existing: TextItem?) {
-                                        vm.openInlineTextBox(page, x, y, existing)
-                                    }
-                                    override fun onTextBoxPlace(page: Int, x: Float, y: Float, w: Float, h: Float) {
-                                        vm.openInlineTextBox(page, x, y, existing = null, boxWidth = w, boxHeight = h)
-                                    }
-                                    override fun isKeyboardMode(): Boolean = vm.keyboardMode
-                                    override fun onPageTap(page: Int, x: Float, y: Float) {
-                                        if (vm.keyboardMode) vm.tapToTypeOnPage(page, x, y)
-                                    }
-                                    override fun onStickyTap(page: Int, x: Float, y: Float, existing: StickyItem?) = vm.openSticky(page, x, y, existing)
-                                    override fun onStickyToggleCollapse(page: Int, sticky: StickyItem) = vm.toggleStickyCollapse(page, sticky)
-                                    override fun onStickyAutoCollapseOutside(page: Int, x: Float, y: Float) = vm.collapseExpandedStickiesOutside(page, x, y)
-                                    override fun onStickyTogglePin(page: Int, sticky: StickyItem) = vm.toggleStickyPin(page, sticky)
-                                    override fun onStickyChecklistToggle(page: Int, sticky: StickyItem, lineIndex: Int) =
-                                        vm.toggleStickyCheckLine(page, sticky, lineIndex)
-                                    override fun onStickyFlipPage(page: Int, sticky: StickyItem, delta: Int) =
-                                        vm.flipStickyPage(page, sticky, delta)
-                                    override fun onStickyJumpNote(page: Int, sticky: StickyItem, delta: Int) {
-                                        vm.jumpToAdjacentSticky(page, sticky.id, delta, openPopup = false)
-                                    }
-                                    override fun stickyNavStatus(stickyId: Long): Pair<Int, Int>? =
-                                        vm.stickyNavStatus(stickyId)
-                                    override fun onStickyAddPage(page: Int, sticky: StickyItem) =
-                                        vm.addStickyPage(page, sticky)
-                                    override fun onWebLinkTap(page: Int, x: Float, y: Float, existing: WebLinkItem?) =
-                                        vm.openWebLink(page, x, y, existing)
-                                    override fun onTableTap(page: Int, item: TableItem, row: Int, col: Int) =
-                                        vm.openTableEditor(page, item, row, col)
-                                    override fun onTableCheckboxToggle(page: Int, item: TableItem, row: Int, col: Int) =
-                                        vm.toggleTableCheckbox(page, item, row, col)
-                                    override fun onTableToolTap(page: Int, x: Float, y: Float) =
-                                        vm.openAddTable(page, x, y)
-                                    override fun onDiagramTap(page: Int, item: DiagramItem) =
-                                        vm.openDiagramEditor(page, item)
-                                    override fun onDiagramToolTap(page: Int, x: Float, y: Float) =
-                                        vm.openAddDiagram(page, x, y)
-                                    override fun onMindMapTap(page: Int, x: Float, y: Float, existing: MindNodeItem?) =
-                                        vm.onMindMapTap(page, x, y, existing)
-                                    override fun onCurrentPage(index: Int) = vm.onCurrentPage(index)
-                                    override fun onPullAddPage() = vm.addPage(atEnd = true)
-                                    override fun onAddPageForDrop() = vm.addPage(atEnd = true, autoScroll = false)
-                                    override fun undo() = vm.undo()
-                                    override fun redo() = vm.redo()
-                                    override fun pdfBitmap(page: Page, widthPx: Int, onReady: () -> Unit) = vm.pdfBitmap(page, widthPx, onReady)
-                                    override fun pdfCachedWidth(pdfPage: Int) = vm.pdfCachedWidth(pdfPage)
-                                    override fun pdfDetail(page: Int) = vm.pdfDetail(page)
-                                    override fun tapePattern() = vm.tapePattern
-                                    override fun onPenActive(active: Boolean) { vm.penActive = active }
-                                    override fun requestDetail(wants: List<Triple<Int, android.graphics.RectF, Float>>, onReady: () -> Unit) =
-                                        vm.requestDetail(wants, onReady)
-                                    override fun highlights(page: Int) = vm.highlights(page)
-                                    override fun activeHighlight() = vm.activeHighlight()
-                                    override fun shapeFill() = vm.shapeFill()
-                                    override fun onCircleCandidate(screenBounds: android.graphics.RectF?) = Unit
-                                    override fun onCircleSelect(active: Boolean) = vm.circleSelect(active)
-                                    override fun linkEnds() = vm.linkEnds()
-                                    override fun onAreaPicked(page: Int, rect: android.graphics.RectF) = vm.onAreaPicked(page, rect)
-                                    override fun onLinkTarget(page: Int, x: Float, y: Float) = vm.finishLink(page, x, y)
-                                    override fun onLinkLongPress(id: String) { vm.linkToDelete = id }
-                                    override fun onTextPress(page: Int, x: Float, y: Float) = vm.textPress(page, x, y)
-                                    override fun onTextDrag(x: Float, y: Float) = vm.textDrag(x, y)
-                                    override fun onTextEnd(screen: android.graphics.RectF?) = vm.textEnd(screen)
-                                    override fun onTextClear() { if (vm.textSel != null) vm.clearTextSel() }
-                                    override fun textSelection(page: Int) = vm.textSelection(page)
-                                    override fun onOpenUrl(url: String) = vm.openExternalUrl(url)
-                                    override fun onEraserLifted() = vm.onEraserLifted()
-                                    override fun onZoom(percent: Int?) = vm.onZoom(percent)
-                                    override fun penProfile(deviceName: String) = store.registerPen(deviceName)
-                                    override fun onPenButton(doubleClick: Boolean, x: Float, y: Float, deviceName: String) {
-                                        if (vm.readOnly) return
-                                        val prof = store.registerPen(deviceName)
-                                        when (if (doubleClick) prof.doubleClick else prof.click) {
-                                            PenAction.QUICK_WHEEL -> {
-                                                colorWheelAt = null
-                                                wheelAt = Offset(x, y)
+                    val primaryPaneSlot = remember(noteId) {
+                        androidx.compose.runtime.movableContentOf<Modifier> { paneModifier ->
+                            val isSplit = splitNoteId != null
+                            val isPrimaryFocused = !isSplit || activeSplitPane == 0
+                            val periwinkleAccent = StudioPrism.periwinkle(darkUi)
+                            Box(
+                                modifier = paneModifier
+                                    .then(
+                                        if (isSplit) {
+                                            Modifier
+                                                .pointerInput(noteId) {
+                                                    awaitPointerEventScope {
+                                                        while (true) {
+                                                            val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                                                            if (ev.changes.any { it.pressed && !it.previousPressed }) {
+                                                                activeSplitPane = 0
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                .border(
+                                                    width = if (isPrimaryFocused) 2.dp else 0.dp,
+                                                    color = if (isPrimaryFocused) periwinkleAccent.copy(alpha = 0.72f) else Color.Transparent,
+                                                    shape = RoundedCornerShape(10.dp),
+                                                )
+                                        } else {
+                                            Modifier
+                                        },
+                                    ),
+                            ) {
+                                if (vm.loaded) {
+                                    AndroidView(
+                                        modifier = Modifier.fillMaxSize(),
+                                        factory = { ctx ->
+                                            NoteCanvasView(ctx, object : CanvasHost {
+                                                override fun brush(tool: Tool) = vm.brushFor(tool)
+                                                override fun activePenType() = vm.penType
+                                                override fun shapeKind() = vm.shapeKind
+                                                override fun eraserRadius() = vm.eraserRadiusPx(density)
+                                                override fun tapeColor() = vm.tapeColor
+                                                override fun tapeFreehand() = vm.tapeFreehand
+                                                override fun tapeMode() = vm.tapeMode
+                                                override fun onFreshInk(page: Int, ink: List<InkItem>) = vm.queueHandwriting(page, ink)
+                                                override fun beginEdit(page: Int) = vm.beginEdit(page)
+                                                override fun setItems(page: Int, items: List<PageItem>) = vm.setItems(page, items)
+                                                override fun commitPageItemsEdit(changes: Map<Int, List<PageItem>>) =
+                                                    vm.commitPageItemsEdit(changes)
+                                                override fun onSelectionChanged(page: Int, ids: Set<Long>, screenBounds: android.graphics.RectF?) =
+                                                    vm.onSelection(page, ids, screenBounds)
+                                                override fun onPdfLassoRegion(
+                                                    page: Int,
+                                                    rect: android.graphics.RectF,
+                                                    screenBounds: android.graphics.RectF,
+                                                    outline: List<Pt>?,
+                                                ) = vm.onPdfLassoRegion(page, rect, screenBounds, outline)
+                                                override fun onTextTap(page: Int, x: Float, y: Float, existing: TextItem?) {
+                                                    vm.openInlineTextBox(page, x, y, existing)
+                                                }
+                                                override fun onTextBoxPlace(page: Int, x: Float, y: Float, w: Float, h: Float) {
+                                                    vm.openInlineTextBox(page, x, y, existing = null, boxWidth = w, boxHeight = h)
+                                                }
+                                                override fun isKeyboardMode(): Boolean = vm.keyboardMode
+                                                override fun onPageTap(page: Int, x: Float, y: Float) {
+                                                    if (vm.keyboardMode) vm.tapToTypeOnPage(page, x, y)
+                                                }
+                                                override fun onStickyTap(page: Int, x: Float, y: Float, existing: StickyItem?) = vm.openSticky(page, x, y, existing)
+                                                override fun onStickyToggleCollapse(page: Int, sticky: StickyItem) = vm.toggleStickyCollapse(page, sticky)
+                                                override fun onStickyAutoCollapseOutside(page: Int, x: Float, y: Float) = vm.collapseExpandedStickiesOutside(page, x, y)
+                                                override fun onStickyTogglePin(page: Int, sticky: StickyItem) = vm.toggleStickyPin(page, sticky)
+                                                override fun onStickyChecklistToggle(page: Int, sticky: StickyItem, lineIndex: Int) =
+                                                    vm.toggleStickyCheckLine(page, sticky, lineIndex)
+                                                override fun onStickyFlipPage(page: Int, sticky: StickyItem, delta: Int) =
+                                                    vm.flipStickyPage(page, sticky, delta)
+                                                override fun onStickyJumpNote(page: Int, sticky: StickyItem, delta: Int) {
+                                                    vm.jumpToAdjacentSticky(page, sticky.id, delta, openPopup = false)
+                                                }
+                                                override fun stickyNavStatus(stickyId: Long): Pair<Int, Int>? =
+                                                    vm.stickyNavStatus(stickyId)
+                                                override fun onStickyAddPage(page: Int, sticky: StickyItem) =
+                                                    vm.addStickyPage(page, sticky)
+                                                override fun onWebLinkTap(page: Int, x: Float, y: Float, existing: WebLinkItem?) =
+                                                    vm.openWebLink(page, x, y, existing)
+                                                override fun onTableTap(page: Int, item: TableItem, row: Int, col: Int) =
+                                                    vm.openTableEditor(page, item, row, col)
+                                                override fun onTableCheckboxToggle(page: Int, item: TableItem, row: Int, col: Int) =
+                                                    vm.toggleTableCheckbox(page, item, row, col)
+                                                override fun onTableToolTap(page: Int, x: Float, y: Float) =
+                                                    vm.openAddTable(page, x, y)
+                                                override fun onDiagramTap(page: Int, item: DiagramItem) =
+                                                    vm.openDiagramEditor(page, item)
+                                                override fun onDiagramToolTap(page: Int, x: Float, y: Float) =
+                                                    vm.openAddDiagram(page, x, y)
+                                                override fun onMindMapTap(page: Int, x: Float, y: Float, existing: MindNodeItem?) =
+                                                    vm.onMindMapTap(page, x, y, existing)
+                                                override fun onCurrentPage(index: Int) = vm.onCurrentPage(index)
+                                                override fun onPullAddPage() = vm.addPage(atEnd = true)
+                                                override fun onAddPageForDrop() = vm.addPage(atEnd = true, autoScroll = false)
+                                                override fun undo() = vm.undo()
+                                                override fun redo() = vm.redo()
+                                                override fun pdfBitmap(page: Page, widthPx: Int, onReady: () -> Unit) = vm.pdfBitmap(page, widthPx, onReady)
+                                                override fun pdfCachedWidth(pdfPage: Int) = vm.pdfCachedWidth(pdfPage)
+                                                override fun pdfDetail(page: Int) = vm.pdfDetail(page)
+                                                override fun tapePattern() = vm.tapePattern
+                                                override fun onPenActive(active: Boolean) { vm.penActive = active }
+                                                override fun requestDetail(wants: List<Triple<Int, android.graphics.RectF, Float>>, onReady: () -> Unit) =
+                                                    vm.requestDetail(wants, onReady)
+                                                override fun highlights(page: Int) = vm.highlights(page)
+                                                override fun activeHighlight() = vm.activeHighlight()
+                                                override fun shapeFill() = vm.shapeFill()
+                                                override fun onCircleCandidate(screenBounds: android.graphics.RectF?) = Unit
+                                                override fun onCircleSelect(active: Boolean) = vm.circleSelect(active)
+                                                override fun linkEnds() = vm.linkEnds()
+                                                override fun onAreaPicked(page: Int, rect: android.graphics.RectF) = vm.onAreaPicked(page, rect)
+                                                override fun onLinkTarget(page: Int, x: Float, y: Float) = vm.finishLink(page, x, y)
+                                                override fun onLinkLongPress(id: String) { vm.linkToDelete = id }
+                                                override fun onTextPress(page: Int, x: Float, y: Float) = vm.textPress(page, x, y)
+                                                override fun onTextDrag(x: Float, y: Float) = vm.textDrag(x, y)
+                                                override fun onTextEnd(screen: android.graphics.RectF?) = vm.textEnd(screen)
+                                                override fun onTextClear() { if (vm.textSel != null) vm.clearTextSel() }
+                                                override fun textSelection(page: Int) = vm.textSelection(page)
+                                                override fun onOpenUrl(url: String) = vm.openExternalUrl(url)
+                                                override fun onEraserLifted() = vm.onEraserLifted()
+                                                override fun onZoom(percent: Int?) = vm.onZoom(percent)
+                                                override fun penProfile(deviceName: String) = store.registerPen(deviceName)
+                                                override fun onPenButton(doubleClick: Boolean, x: Float, y: Float, deviceName: String) {
+                                                    if (vm.readOnly) return
+                                                    val prof = store.registerPen(deviceName)
+                                                    when (if (doubleClick) prof.doubleClick else prof.click) {
+                                                        PenAction.QUICK_WHEEL -> {
+                                                            colorWheelAt = null
+                                                            wheelAt = Offset(x, y)
+                                                        }
+                                                        PenAction.NEXT_COLOR -> {
+                                                            wheelAt = null
+                                                            colorWheelAt = Offset(x, y)
+                                                        }
+                                                        PenAction.UNDO -> vm.undo()
+                                                        PenAction.TOGGLE_ERASER -> vm.tool = if (vm.tool == Tool.ERASER) Tool.PEN else Tool.ERASER
+                                                        PenAction.LAST_TOOL -> vm.swapToPrevious()
+                                                        PenAction.NONE -> Unit
+                                                    }
+                                                }
+                                                override fun hoverInk(): Pair<Int, Float>? = vm.hoverInk()
+                                                override fun onWriteBoxDoubleTap(page: Int, item: WriteBoxItem) = vm.toggleWriteBox(page, item)
+                                                override fun onPlaceWriteBox(page: Int, x: Float, y: Float, w: Float, h: Float) = vm.placeWriteBox(page, x, y, w, h)
+                                                override fun onAutoConvertWriteBox(page: Int, boxId: Long) = vm.autoConvertWriteBox(page, boxId)
+                                                override fun onSelectWriteBox(page: Int, boxId: Long?) = vm.selectWriteBox(page, boxId)
+                                                override fun readAloudLineRects(page: Int, sentence: String) = vm.readAloudLineRects(page, sentence)
+                                                override fun readAloudLetterTrack(page: Int, sentence: String) = vm.readAloudLetterTrack(page, sentence)
+                                                override fun onHint(message: String) = vm.showHint(message)
+                                                override fun onScribbleErased() = vm.onScribbleErased()
+                                                override fun onQuickConvertInk(page: Int, ids: Set<Long>) {
+                                                    vm.convertSelectionToText()
+                                                }
+                                                override fun onEmptyPageLongPress(page: Int, x: Float, y: Float, screenX: Float, screenY: Float) {
+                                                    if (!vm.readOnly) {
+                                                        quickInsert = QuickInsertRequest(page, x, y, screenX, screenY)
+                                                    }
+                                                }
+                                            }).also {
+                                                it.renderer = vm.renderer().apply {
+                                                    stickyNavLookup = { id -> vm.stickyNavStatus(id) }
+                                                }
+                                                it.settings = settings
+                                                it.tool = vm.tool
+                                                var lastViewportItems: List<PageItem>? = null
+                                                var hasEmbeddedWebPage = false
+                                                it.onViewportChanged = {
+                                                    val items = vm.currentPage?.items
+                                                    if (items !== lastViewportItems) {
+                                                        lastViewportItems = items
+                                                        hasEmbeddedWebPage = items?.any { item -> item is WebLinkItem && item.embedded } == true
+                                                    }
+                                                    if (hasEmbeddedWebPage || vm.manualExtendMode) {
+                                                        viewportTickState.intValue++
+                                                    }
+                                                }
+                                                canvas = it
                                             }
-                                            PenAction.NEXT_COLOR -> {
-                                                wheelAt = null
-                                                colorWheelAt = Offset(x, y)
-                                            }
-                                            PenAction.UNDO -> vm.undo()
-                                            PenAction.TOGGLE_ERASER -> vm.tool = if (vm.tool == Tool.ERASER) Tool.PEN else Tool.ERASER
-                                            PenAction.LAST_TOOL -> vm.swapToPrevious()
-                                            PenAction.NONE -> Unit
-                                        }
-                                    }
-                                    override fun hoverInk(): Pair<Int, Float>? = vm.hoverInk()
-                                    override fun onWriteBoxDoubleTap(page: Int, item: WriteBoxItem) = vm.toggleWriteBox(page, item)
-                                    override fun onPlaceWriteBox(page: Int, x: Float, y: Float, w: Float, h: Float) = vm.placeWriteBox(page, x, y, w, h)
-                                    override fun onAutoConvertWriteBox(page: Int, boxId: Long) = vm.autoConvertWriteBox(page, boxId)
-                                    override fun onSelectWriteBox(page: Int, boxId: Long?) = vm.selectWriteBox(page, boxId)
-                                    override fun readAloudLineRects(page: Int, sentence: String) = vm.readAloudLineRects(page, sentence)
-                                    override fun readAloudLetterTrack(page: Int, sentence: String) = vm.readAloudLetterTrack(page, sentence)
-                                    override fun onHint(message: String) = vm.showHint(message)
-                                    override fun onScribbleErased() = vm.onScribbleErased()
-                                    override fun onQuickConvertInk(page: Int, ids: Set<Long>) {
-                                        vm.convertSelectionToText()
-                                    }
-                                    override fun onEmptyPageLongPress(page: Int, x: Float, y: Float, screenX: Float, screenY: Float) {
-                                        if (!vm.readOnly) {
-                                            quickInsert = QuickInsertRequest(page, x, y, screenX, screenY)
-                                        }
-                                    }
-                                }).also {
-                                    it.renderer = vm.renderer().apply {
-                                        stickyNavLookup = { id -> vm.stickyNavStatus(id) }
-                                    }
-                                    it.settings = settings
-                                    it.tool = vm.tool
-                                    var lastViewportItems: List<PageItem>? = null
-                                    var hasEmbeddedWebPage = false
-                                    it.onViewportChanged = {
-                                        val items = vm.currentPage?.items
-                                        if (items !== lastViewportItems) {
-                                            lastViewportItems = items
-                                            hasEmbeddedWebPage = items?.any { item -> item is WebLinkItem && item.embedded } == true
-                                        }
-                                        if (hasEmbeddedWebPage || vm.manualExtendMode) {
-                                            viewportTickState.intValue++
-                                        }
-                                    }
-                                    canvas = it
+                                        },
+                                    )
                                 }
-                            },
-                        )
+                                if (isSplit) {
+                                    androidx.compose.animation.AnimatedVisibility(
+                                        visible = !vm.penActive,
+                                        enter = fadeIn() + scaleIn(initialScale = 0.94f),
+                                        exit = fadeOut() + scaleOut(targetScale = 0.94f),
+                                        modifier = Modifier
+                                            .align(Alignment.TopCenter)
+                                            .padding(top = 10.dp, start = 8.dp, end = 8.dp),
+                                    ) {
+                                        SplitPaneFocusBadge(
+                                            title = vm.title,
+                                            pageIndex = vm.pageIndex,
+                                            pageCount = vm.pages.size,
+                                            focused = isPrimaryFocused,
+                                            accent = periwinkleAccent,
+                                            darkUi = darkUi,
+                                            readOnly = vm.readOnly,
+                                            onFocus = { activeSplitPane = 0 },
+                                            onAddPage = { vm.addPage(atEnd = true) },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    val activeSplitId = splitNoteId
+                    if (activeSplitId == null) {
+                        primaryPaneSlot(Modifier.fillMaxSize())
+                    } else {
+                        val safeRatio = splitRatio.coerceIn(0.24f, 0.76f)
+                        val containerExtentPx = if (splitVertical) areaSize.height.toFloat() else areaSize.width.toFloat()
+                        if (splitVertical) {
+                            Column(Modifier.fillMaxSize()) {
+                                if (!splitSwapped) {
+                                    primaryPaneSlot(Modifier.fillMaxWidth().weight(safeRatio))
+                                } else {
+                                    SplitSecondaryCanvasPane(
+                                        splitNoteId = activeSplitId,
+                                        primaryVm = vm,
+                                        settings = settings,
+                                        darkUi = darkUi,
+                                        focused = activeSplitPane == 1,
+                                        onFocus = { activeSplitPane = 1 },
+                                        onBindVm = { sVm, sCanvas ->
+                                            splitVmRef = sVm
+                                            splitCanvasRef = sCanvas
+                                        },
+                                        modifier = Modifier.fillMaxWidth().weight(safeRatio),
+                                    )
+                                }
+                                SplitDividerHandle(
+                                    vertical = true,
+                                    ratio = safeRatio,
+                                    containerExtentPx = containerExtentPx,
+                                    darkUi = darkUi,
+                                    onRatioChange = { splitRatio = it },
+                                    onSwapPanes = { splitSwapped = !splitSwapped },
+                                    onToggleOrientation = { splitVertical = !splitVertical },
+                                    onPickSecondNote = { splitPickerOpen = true },
+                                    onCloseSplit = {
+                                        splitVmRef?.onRequestCommitText?.invoke()
+                                        splitVmRef?.saveNow()
+                                        splitNoteId = null
+                                        activeSplitPane = 0
+                                    },
+                                )
+                                if (!splitSwapped) {
+                                    SplitSecondaryCanvasPane(
+                                        splitNoteId = activeSplitId,
+                                        primaryVm = vm,
+                                        settings = settings,
+                                        darkUi = darkUi,
+                                        focused = activeSplitPane == 1,
+                                        onFocus = { activeSplitPane = 1 },
+                                        onBindVm = { sVm, sCanvas ->
+                                            splitVmRef = sVm
+                                            splitCanvasRef = sCanvas
+                                        },
+                                        modifier = Modifier.fillMaxWidth().weight(1f - safeRatio),
+                                    )
+                                } else {
+                                    primaryPaneSlot(Modifier.fillMaxWidth().weight(1f - safeRatio))
+                                }
+                            }
+                        } else {
+                            Row(Modifier.fillMaxSize()) {
+                                if (!splitSwapped) {
+                                    primaryPaneSlot(Modifier.fillMaxHeight().weight(safeRatio))
+                                } else {
+                                    SplitSecondaryCanvasPane(
+                                        splitNoteId = activeSplitId,
+                                        primaryVm = vm,
+                                        settings = settings,
+                                        darkUi = darkUi,
+                                        focused = activeSplitPane == 1,
+                                        onFocus = { activeSplitPane = 1 },
+                                        onBindVm = { sVm, sCanvas ->
+                                            splitVmRef = sVm
+                                            splitCanvasRef = sCanvas
+                                        },
+                                        modifier = Modifier.fillMaxHeight().weight(safeRatio),
+                                    )
+                                }
+                                SplitDividerHandle(
+                                    vertical = false,
+                                    ratio = safeRatio,
+                                    containerExtentPx = containerExtentPx,
+                                    darkUi = darkUi,
+                                    onRatioChange = { splitRatio = it },
+                                    onSwapPanes = { splitSwapped = !splitSwapped },
+                                    onToggleOrientation = { splitVertical = !splitVertical },
+                                    onPickSecondNote = { splitPickerOpen = true },
+                                    onCloseSplit = {
+                                        splitVmRef?.onRequestCommitText?.invoke()
+                                        splitVmRef?.saveNow()
+                                        splitNoteId = null
+                                        activeSplitPane = 0
+                                    },
+                                )
+                                if (!splitSwapped) {
+                                    SplitSecondaryCanvasPane(
+                                        splitNoteId = activeSplitId,
+                                        primaryVm = vm,
+                                        settings = settings,
+                                        darkUi = darkUi,
+                                        focused = activeSplitPane == 1,
+                                        onFocus = { activeSplitPane = 1 },
+                                        onBindVm = { sVm, sCanvas ->
+                                            splitVmRef = sVm
+                                            splitCanvasRef = sCanvas
+                                        },
+                                        modifier = Modifier.fillMaxHeight().weight(1f - safeRatio),
+                                    )
+                                } else {
+                                    primaryPaneSlot(Modifier.fillMaxHeight().weight(1f - safeRatio))
+                                }
+                            }
+                        }
                     }
 
                     // Live interactive embedded web pages anchored directly on the note page
@@ -1214,8 +1401,8 @@ fun EditorScreen(
 
                     // Top-Left Floating Undo / Redo + Reset view Pill (scoped so scrolling pages never recomposes EditorScreen)
                     EditorFloatingUndoPill(
-                        vm = vm,
-                        canvas = canvas,
+                        vm = activeEditVm,
+                        canvas = activeEditCanvas,
                         focus = focus,
                         isFixedBar = isFixedBar,
                         hideTools = hideTools,
@@ -1304,7 +1491,7 @@ fun EditorScreen(
                             label = "dockOffset",
                         )
                         FloatingToolbarPill(
-                            vm = vm,
+                            vm = activeEditVm,
                             settings = settings,
                             darkUi = darkUi,
                             area = areaSize,
@@ -1471,7 +1658,7 @@ fun EditorScreen(
                                     ToolPopoverCard(
                                         tool = targetTool,
                                         visible = activePopoverTool != null,
-                                        vm = vm,
+                                        vm = activeEditVm,
                                         darkUi = darkUi,
                                         caretSide = caretSide,
                                         anchorInPopup = anchorInPopup,
@@ -1482,7 +1669,7 @@ fun EditorScreen(
                                             pickImagesAsPages.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                                         },
                                         onSelectionConverted = { newId ->
-                                            canvas?.selectItems(vm.selectionPage, setOf(newId))
+                                            activeEditCanvas?.selectItems(activeEditVm.selectionPage, setOf(newId))
                                         },
                                         onDismiss = { activePopoverTool = null },
                                     )
@@ -2331,7 +2518,7 @@ fun EditorScreen(
 
                 if (!hideTools && isFixedBar && settings.toolbarDock == ToolbarDock.RIGHT) {
                     AdaptiveFixedToolbar(
-                        vm = vm,
+                        vm = activeEditVm,
                         settings = settings,
                         darkUi = darkUi,
                         activePopoverTool = activePopoverTool,
@@ -2348,7 +2535,7 @@ fun EditorScreen(
 
             if (!hideTools && isFixedBar && settings.toolbarDock == ToolbarDock.BOTTOM) {
                 AdaptiveFixedToolbar(
-                    vm = vm,
+                    vm = activeEditVm,
                     settings = settings,
                     darkUi = darkUi,
                     activePopoverTool = activePopoverTool,
@@ -2533,6 +2720,29 @@ fun EditorScreen(
     if (showVoiceModels) {
         com.pronotes.app.audio.VoiceModelsDialog(onDismiss = { showVoiceModels = false })
     }
+    if (splitPickerOpen) {
+        SplitNotesPickerDialog(
+            currentNoteId = noteId,
+            activeSplitNoteId = splitNoteId,
+            settings = settings,
+            darkUi = darkUi,
+            onSelectNote = { pickedId ->
+                if (splitNoteId != pickedId) {
+                    splitVmRef?.onRequestCommitText?.invoke()
+                    splitVmRef?.saveNow()
+                    splitNoteId = pickedId
+                    activeSplitPane = 1
+                }
+            },
+            onCloseSplit = {
+                splitVmRef?.onRequestCommitText?.invoke()
+                splitVmRef?.saveNow()
+                splitNoteId = null
+                activeSplitPane = 0
+            },
+            onDismiss = { splitPickerOpen = false },
+        )
+    }
 }
 
 // Extracted panels in EditorPanels.kt, SplitViewPanel.kt, and EditorDialogs.kt
@@ -2607,7 +2817,7 @@ private fun EditorFloatingUndoPill(
 }
 
 @Composable
-private fun EditorSelectionMenuOverlay(
+internal fun EditorSelectionMenuOverlay(
     vm: EditorViewModel,
     canvas: NoteCanvasView?,
     areaSize: IntSize,

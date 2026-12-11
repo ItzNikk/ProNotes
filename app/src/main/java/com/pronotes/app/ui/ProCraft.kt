@@ -1047,11 +1047,16 @@ internal fun Modifier.craftElement(
         }
     }
     val style = screen.elements[name] ?: ElementStyle()
+    val editMode = screen.workbenchEnabled && screen.editing
+    LaunchedEffect(screen, instance, style.hidden, editMode) {
+        if (style.hidden || !editMode) {
+            screen.visibleBounds.remove(instance)
+        }
+    }
     if (style.hidden) return@composed this.layout { _, constraints ->
         layout(constraints.minWidth, constraints.minHeight) {}
     }
     val bounds = LocalConfiguration.current
-    val editMode = screen.workbenchEnabled && screen.editing
     val wave = rememberCraftWaveMotion(
         screen = screen,
         key = name,
@@ -1162,33 +1167,38 @@ internal fun WorkbenchButton() {
     val screen = LocalCraft.current ?: return
     if (!screen.workbenchEnabled) return
     val context = LocalContext.current
-    val haptic = LocalHapticFeedback.current
+    val haptics = rememberProHaptics()
+    val wbInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val workbenchOrange = Color(0xFFFF7A18)
     val tint = if (screen.editing) Color(0xFFFF5E00) else workbenchOrange
     Box(
         modifier = Modifier
             .size(44.dp)
+            .tactilePressScale(wbInteraction, pressedScale = 0.88f)
             .clip(CircleShape)
-            .background(if (screen.editing) workbenchOrange.copy(alpha = 0.22f) else workbenchOrange.copy(alpha = 0.10f))
+            .background(if (screen.editing) workbenchOrange.copy(alpha = 0.24f) else workbenchOrange.copy(alpha = 0.11f))
             .combinedClickable(
+                interactionSource = wbInteraction,
+                indication = androidx.compose.foundation.LocalIndication.current,
                 role = Role.Button,
                 onClickLabel = if (screen.editing) "Exit Workbench" else "Long press for Workbench",
                 onClick = {
                     if (screen.editing) {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         if (screen.hasUnsavedChanges) {
+                            haptics.release()
                             screen.discardAndExit()
                             Toast.makeText(context, "Unsaved Workbench changes discarded", Toast.LENGTH_SHORT).show()
                         } else {
+                            haptics.confirm()
                             screen.commitAndExit()
                         }
                     } else {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        haptics.tick()
                         Toast.makeText(context, "Long press icon to open Workbench", Toast.LENGTH_SHORT).show()
                     }
                 },
                 onLongClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    haptics.heavy()
                     if (screen.editing) {
                         screen.commitAndExit()
                     } else {
@@ -1276,6 +1286,20 @@ internal fun ProCraftWorkspace(route: String, enabled: Boolean, content: @Compos
                     CraftDockPosition.BOTTOM -> Modifier.navigationBarsPadding().padding(bottom = 8.dp, start = 10.dp, end = 10.dp)
                 }
 
+                val studioPrism = LocalStudioPrismUi.current
+                val darkDock = MaterialTheme.colorScheme.background.luminance() < 0.4f
+                val dockSurfaceColor = if (studioPrism) {
+                    if (darkDock) StudioPrism.DarkSurface.copy(alpha = 0.97f) else StudioPrism.LightSurface.copy(alpha = 0.98f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.97f)
+                }
+                val dockBorderBrush = if (studioPrism) {
+                    StudioPrism.aiEnergyAuraBrush(darkDock, alpha = if (darkDock) 0.76f else 0.58f)
+                } else {
+                    androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+                }
+                val dockHaptics = rememberProHaptics()
+
                 if (screen.minimized) {
                     Surface(
                         modifier = Modifier
@@ -1283,17 +1307,20 @@ internal fun ProCraftWorkspace(route: String, enabled: Boolean, content: @Compos
                             .then(edgePad)
                             .offset { IntOffset(panelOffsetX.roundToInt(), panelOffsetY.roundToInt()) }
                             .pointerInput(screen.dockPosition) {
-                                detectDragGestures { change, dragAmount ->
+                                detectDragGestures(
+                                    onDragStart = { dockHaptics.tick() },
+                                    onDragEnd = { dockHaptics.release() },
+                                ) { change, dragAmount ->
                                     change.consume()
                                     panelOffsetX = (panelOffsetX + dragAmount.x).coerceIn(-maxDragX, maxDragX)
                                     panelOffsetY = (panelOffsetY + dragAmount.y).coerceIn(-maxDragY, maxDragY)
                                 }
                             },
                         shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+                        color = dockSurfaceColor,
+                        border = androidx.compose.foundation.BorderStroke(if (studioPrism) 1.35.dp else 1.dp, dockBorderBrush),
                         tonalElevation = 8.dp,
-                        shadowElevation = 10.dp,
+                        shadowElevation = 12.dp,
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -1304,12 +1331,14 @@ internal fun ProCraftWorkspace(route: String, enabled: Boolean, content: @Compos
                                 Icons.Outlined.DragHandle,
                                 contentDescription = "Move Workbench",
                                 modifier = Modifier.size(16.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                tint = StudioPrism.periwinkle(darkDock),
                             )
                             Text(
-                                screen.selected.ifBlank { "Workbench" },
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
+                                screen.selected.ifBlank { "ProCraft Studio" },
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontFamily = if (studioPrism) androidx.compose.ui.text.font.FontFamily.Serif else MaterialTheme.typography.labelLarge.fontFamily,
+                                ),
+                                fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -1318,11 +1347,11 @@ internal fun ProCraftWorkspace(route: String, enabled: Boolean, content: @Compos
                                     Modifier
                                         .size(7.dp)
                                         .clip(CircleShape)
-                                        .background(Color(0xFFF59E0B)),
+                                        .background(StudioPrism.tangerine(darkDock)),
                                 )
                             }
                             IconButton(
-                                onClick = { screen.minimized = false },
+                                onClick = { dockHaptics.tap(); screen.minimized = false },
                                 modifier = Modifier.size(32.dp),
                             ) {
                                 Icon(Icons.Outlined.UnfoldMore, "Expand Workbench", Modifier.size(18.dp))
@@ -1330,6 +1359,7 @@ internal fun ProCraftWorkspace(route: String, enabled: Boolean, content: @Compos
                             if (screen.hasUnsavedChanges) {
                                 TextButton(
                                     onClick = {
+                                        dockHaptics.release()
                                         screen.discardAndExit()
                                         Toast.makeText(context, "Changes discarded", Toast.LENGTH_SHORT).show()
                                     },
@@ -1337,6 +1367,7 @@ internal fun ProCraftWorkspace(route: String, enabled: Boolean, content: @Compos
                             }
                             TextButton(
                                 onClick = {
+                                    dockHaptics.confirm()
                                     val changed = screen.hasUnsavedChanges
                                     screen.commitAndExit()
                                     if (changed) Toast.makeText(context, "Layout saved", Toast.LENGTH_SHORT).show()
@@ -1352,11 +1383,11 @@ internal fun ProCraftWorkspace(route: String, enabled: Boolean, content: @Compos
                             .offset { IntOffset(panelOffsetX.roundToInt(), panelOffsetY.roundToInt()) }
                             .widthIn(max = 560.dp)
                             .fillMaxWidth(),
-                        shape = RoundedCornerShape(26.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.97f),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+                        shape = RoundedCornerShape(28.dp),
+                        color = dockSurfaceColor,
+                        border = androidx.compose.foundation.BorderStroke(if (studioPrism) 1.4.dp else 1.dp, dockBorderBrush),
                         tonalElevation = 10.dp,
-                        shadowElevation = 14.dp,
+                        shadowElevation = 16.dp,
                     ) {
                         WorkbenchControls(
                             screen = screen,
@@ -1380,9 +1411,13 @@ internal fun ProCraftWorkspace(route: String, enabled: Boolean, content: @Compos
 private fun WorkbenchCanvas(screen: CraftScreen, modifier: Modifier) {
     val density = LocalDensity.current
     val bounds = LocalConfiguration.current
-    val guideColor = MaterialTheme.colorScheme.primary
+    val darkUi = MaterialTheme.colorScheme.background.luminance() < 0.4f
+    val studioPrism = LocalStudioPrismUi.current
+    val haptics = rememberProHaptics()
+    val guideColor = if (studioPrism) StudioPrism.periwinkle(darkUi) else MaterialTheme.colorScheme.primary
     val gridDotColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
     var origin by remember { mutableStateOf(Offset.Zero) }
+    var canvasPxSize by remember { mutableStateOf(IntSize.Zero) }
     val dashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f) }
 
     fun handlePositionsFor(rect: Rect): List<Pair<ResizeHandle, Offset>> = listOf(
@@ -1398,7 +1433,10 @@ private fun WorkbenchCanvas(screen: CraftScreen, modifier: Modifier) {
 
     Box(
         modifier
-            .onGloballyPositioned { origin = it.positionInWindow() }
+            .onGloballyPositioned {
+                origin = it.positionInWindow()
+                canvasPxSize = it.size
+            }
             .pointerInput(screen, density, bounds.screenWidthDp, bounds.screenHeightDp) {
                     val cornerHitRadiusPx = with(density) { 32.dp.toPx() }
                     val edgeHitRadiusPx = with(density) { 22.dp.toPx() }
@@ -1427,10 +1465,12 @@ private fun WorkbenchCanvas(screen: CraftScreen, modifier: Modifier) {
 
                     if (hitHandle != null && selRect != null && selStyle != null) {
                         down.consume()
+                        haptics.tick()
                         val baseWidthPx = (selRect.width / selStyle.scaleX.coerceAtLeast(0.5f)).coerceAtLeast(with(density) { 36.dp.toPx() })
                         val baseHeightPx = (selRect.height / selStyle.scaleY.coerceAtLeast(0.5f)).coerceAtLeast(with(density) { 36.dp.toPx() })
                         var resized = false
                         var undoRecorded = false
+                        var wasSnappedScale = false
                         try {
                             do {
                                 val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
@@ -1473,6 +1513,9 @@ private fun WorkbenchCanvas(screen: CraftScreen, modifier: Modifier) {
                                     }
                                     val snappedX = if (abs(nx - 1f) < 0.03f) 1f else nx
                                     val snappedY = if (abs(ny - 1f) < 0.03f) 1f else ny
+                                    val isSnappedNow = snappedX == 1f && snappedY == 1f
+                                    if (isSnappedNow && !wasSnappedScale) haptics.snap()
+                                    wasSnappedScale = isSnappedNow
                                     screen.elements[selName] = selStyle.copy(
                                         scale = ((snappedX + snappedY) * 0.5f).coerceIn(0.5f, 2.0f),
                                         scaleX = snappedX,
@@ -1481,7 +1524,10 @@ private fun WorkbenchCanvas(screen: CraftScreen, modifier: Modifier) {
                                     )
                                 }
                             } while (change.pressed)
-                            if (resized) screen.elements[selName]?.let { screen.save(selName, it, recordUndo = false) }
+                            if (resized) {
+                                haptics.release()
+                                screen.elements[selName]?.let { screen.save(selName, it, recordUndo = false) }
+                            }
                         } finally {
                             screen.resizingName = null
                             screen.touchedCenter = null
@@ -1501,12 +1547,21 @@ private fun WorkbenchCanvas(screen: CraftScreen, modifier: Modifier) {
                     val name = hit.first
                     val initialRect = hit.second
                     screen.selected = name
+                    haptics.tap()
                     down.consume()
                     val initial = screen.elements[name] ?: return@awaitEachGesture
                     val origCenterX = initialRect.center.x - with(density) { initial.x.dp.toPx() }
                     val origCenterY = initialRect.center.y - with(density) { initial.y.dp.toPx() }
+                    val screenCenterXWin = origin.x + (canvasPxSize.width * 0.5f)
+                    val screenCenterYWin = origin.y + (canvasPxSize.height * 0.5f)
+                    val centerOffsetXDp = with(density) { (screenCenterXWin - origCenterX).toDp().value }
+                    val centerOffsetYDp = with(density) { (screenCenterYWin - origCenterY).toDp().value }
                     var moved = false
                     var undoRecorded = false
+                    var lastSnapX = false
+                    var lastSnapY = false
+                    var lastGridX = Int.MIN_VALUE
+                    var lastGridY = Int.MIN_VALUE
                     try {
                         do {
                             val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
@@ -1516,6 +1571,7 @@ private fun WorkbenchCanvas(screen: CraftScreen, modifier: Modifier) {
                                 if (!undoRecorded) {
                                     screen.recordUndoPoint()
                                     undoRecorded = true
+                                    haptics.tick()
                                 }
                                 moved = true
                                 screen.draggingName = name
@@ -1525,20 +1581,40 @@ private fun WorkbenchCanvas(screen: CraftScreen, modifier: Modifier) {
                                     .coerceIn(-bounds.screenHeightDp * 0.8f, bounds.screenHeightDp * 0.8f)
                                 val step = screen.snapGrid.stepDp
                                 if (step > 0) {
-                                    nx = (nx / step.toFloat()).roundToInt() * step.toFloat()
-                                    ny = (ny / step.toFloat()).roundToInt() * step.toFloat()
+                                    val gxStep = (nx / step.toFloat()).roundToInt()
+                                    val gyStep = (ny / step.toFloat()).roundToInt()
+                                    nx = gxStep * step.toFloat()
+                                    ny = gyStep * step.toFloat()
+                                    if ((gxStep != lastGridX || gyStep != lastGridY) && lastGridX != Int.MIN_VALUE) {
+                                        haptics.tick()
+                                    }
+                                    lastGridX = gxStep
+                                    lastGridY = gyStep
                                 }
-                                // Magnetic snap back to original axis when close
+                                // Magnetic snap back to original axis OR true screen center when close
                                 var gx: Float? = null
                                 var gy: Float? = null
-                                if (abs(nx) <= 5f) {
+                                if (abs(nx) <= 5.5f) {
                                     nx = 0f
                                     gx = origCenterX
+                                } else if (canvasPxSize.width > 0 && abs(nx - centerOffsetXDp) <= 6.5f) {
+                                    nx = centerOffsetXDp.coerceIn(-bounds.screenWidthDp * 0.8f, bounds.screenWidthDp * 0.8f)
+                                    gx = screenCenterXWin
                                 }
-                                if (abs(ny) <= 5f) {
+                                if (abs(ny) <= 5.5f) {
                                     ny = 0f
                                     gy = origCenterY
+                                } else if (canvasPxSize.height > 0 && abs(ny - centerOffsetYDp) <= 6.5f) {
+                                    ny = centerOffsetYDp.coerceIn(-bounds.screenHeightDp * 0.8f, bounds.screenHeightDp * 0.8f)
+                                    gy = screenCenterYWin
                                 }
+                                val nowSnapX = gx != null
+                                val nowSnapY = gy != null
+                                if ((nowSnapX && !lastSnapX) || (nowSnapY && !lastSnapY)) {
+                                    haptics.snap()
+                                }
+                                lastSnapX = nowSnapX
+                                lastSnapY = nowSnapY
                                 screen.guideXWindow = gx
                                 screen.guideYWindow = gy
                                 screen.touchedCenter = Offset(
@@ -1548,7 +1624,10 @@ private fun WorkbenchCanvas(screen: CraftScreen, modifier: Modifier) {
                                 screen.elements[name] = initial.copy(x = nx, y = ny)
                             }
                         } while (change.pressed)
-                        if (moved) screen.elements[name]?.let { screen.save(name, it, recordUndo = false) }
+                        if (moved) {
+                            haptics.release()
+                            screen.elements[name]?.let { screen.save(name, it, recordUndo = false) }
+                        }
                     } finally {
                         screen.draggingName = null
                         screen.touchedCenter = null
@@ -1679,14 +1758,20 @@ private fun WorkbenchCanvas(screen: CraftScreen, modifier: Modifier) {
                     .align(badgeAlign)
                     .then(badgePad)
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.92f))
-                    .padding(horizontal = 12.dp, vertical = 5.dp),
+                    .background(if (studioPrism) StudioPrism.DarkSurface.copy(alpha = 0.94f) else MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.92f))
+                    .then(
+                        if (studioPrism) Modifier.border(1.2.dp, StudioPrism.aiEnergyAuraBrush(dark = true, alpha = 0.78f), CircleShape)
+                        else Modifier,
+                    )
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
             ) {
                 Text(
                     badgeText,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.inverseOnSurface,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = if (studioPrism) androidx.compose.ui.text.font.FontFamily.Monospace else MaterialTheme.typography.labelSmall.fontFamily,
+                    ),
+                    fontWeight = FontWeight.Bold,
+                    color = if (studioPrism) StudioPrism.DarkInk else MaterialTheme.colorScheme.inverseOnSurface,
                 )
             }
         }
@@ -1715,6 +1800,9 @@ private fun WorkbenchControls(
     onResetPanelDrag: () -> Unit,
 ) {
     val context = LocalContext.current
+    val haptics = rememberProHaptics()
+    val studioPrism = LocalStudioPrismUi.current
+    val darkUi = MaterialTheme.colorScheme.background.luminance() < 0.4f
     val style = screen.elements[screen.selected]
     val selected = screen.selected
     var sliderUndoPushed by remember(selected) { mutableStateOf(false) }
@@ -1850,8 +1938,10 @@ private fun WorkbenchControls(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Text(
-                                if (style == null) "ProCraft Workbench" else selected,
-                                style = MaterialTheme.typography.titleSmall,
+                                if (style == null) "ProCraft Studio" else selected,
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontFamily = if (studioPrism) androidx.compose.ui.text.font.FontFamily.Serif else MaterialTheme.typography.titleSmall.fontFamily,
+                                ),
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -1860,22 +1950,27 @@ private fun WorkbenchControls(
                                 Box(
                                     Modifier
                                         .clip(CircleShape)
-                                        .background(Color(0xFFF59E0B).copy(alpha = 0.18f))
-                                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                                        .background(StudioPrism.tangerine(darkUi).copy(alpha = 0.20f))
+                                        .padding(horizontal = 7.dp, vertical = 2.dp),
                                 ) {
                                     Text(
-                                        "Unsaved",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color(0xFFD97706),
-                                        fontWeight = FontWeight.SemiBold,
+                                        "UNSAVED",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                            fontSize = androidx.compose.ui.unit.TextUnit(9f, androidx.compose.ui.unit.TextUnitType.Sp),
+                                        ),
+                                        color = StudioPrism.tangerine(darkUi),
+                                        fontWeight = FontWeight.Bold,
                                     )
                                 }
                             }
                         }
                         Text(
-                            if (style == null) "Tap any control to move or drag handles to resize"
+                            if (style == null) "Tap any control to move · drag corner handle to resize"
                             else "${(style.scaleX * 100).roundToInt()}% × ${(style.scaleY * 100).roundToInt()}% · x ${style.x.roundToInt()}, y ${style.y.roundToInt()}",
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = if (style != null && studioPrism) androidx.compose.ui.text.font.FontFamily.Monospace else MaterialTheme.typography.labelSmall.fontFamily,
+                            ),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -1883,6 +1978,7 @@ private fun WorkbenchControls(
                     }
                     IconButton(
                         onClick = {
+                            haptics.tap()
                             screen.cycleDockPosition()
                             onResetPanelDrag()
                         },
@@ -1896,23 +1992,23 @@ private fun WorkbenchControls(
                         Icon(dockIcon, "Move Workbench (${screen.dockPosition.label})", Modifier.size(18.dp))
                     }
                     IconButton(
-                        onClick = { screen.minimized = true },
+                        onClick = { haptics.tap(); screen.minimized = true },
                         modifier = Modifier.size(32.dp),
                     ) {
                         Icon(Icons.Outlined.UnfoldLess, "Minimize Workbench", Modifier.size(18.dp))
                     }
                     if (screen.canUndo) {
-                        IconButton(onClick = { screen.undo() }, modifier = Modifier.size(32.dp)) {
+                        IconButton(onClick = { haptics.tick(); screen.undo() }, modifier = Modifier.size(32.dp)) {
                             Icon(Icons.AutoMirrored.Outlined.Undo, "Undo", Modifier.size(18.dp))
                         }
                     }
                     if (screen.canRedo) {
-                        IconButton(onClick = { screen.redo() }, modifier = Modifier.size(32.dp)) {
+                        IconButton(onClick = { haptics.tick(); screen.redo() }, modifier = Modifier.size(32.dp)) {
                             Icon(Icons.AutoMirrored.Outlined.Redo, "Redo", Modifier.size(18.dp))
                         }
                     }
                     TextButton(
-                        onClick = { screen.browsing = !screen.browsing },
+                        onClick = { haptics.tap(); screen.browsing = !screen.browsing },
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                     ) {
                         Text(if (screen.browsing) "Edit" else "Browse", style = MaterialTheme.typography.labelMedium)
@@ -1938,6 +2034,7 @@ private fun WorkbenchControls(
                         FilterChip(
                             selected = screen.selected == name,
                             onClick = {
+                                haptics.tap()
                                 screen.selected = name
                                 if (activeTab == 2 && style == null) activeTab = 0
                             },
@@ -1966,7 +2063,7 @@ private fun WorkbenchControls(
                 listOf("Transform", "Style", "Presets", "Actions").forEachIndexed { idx, label ->
                     FilterChip(
                         selected = activeTab == idx,
-                        onClick = { activeTab = idx },
+                        onClick = { haptics.tick(); activeTab = idx },
                         label = { Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Medium) },
                     )
                 }
@@ -2053,6 +2150,7 @@ private fun WorkbenchControls(
                         CraftPreset.entries.forEach { preset ->
                             Surface(
                                 onClick = {
+                                    haptics.confirm()
                                     val target = if (applyPresetToSelectedOnly && style != null) selected else null
                                     screen.applyPreset(preset, targetName = target)
                                     val scopeLabel = target ?: "all items"
@@ -2319,12 +2417,14 @@ private fun WorkbenchControls(
                             style = MaterialTheme.typography.labelMedium,
                         )
                     }
-                    // Precision X/Y nudge controls
+                    // Precision X/Y nudge + Quick Align controls
                     val nudgeStep = screen.snapGrid.stepDp.takeIf { it > 0 }?.toFloat() ?: 2f
+                    val quickAlignDensity = LocalDensity.current
+                    val quickAlignCfg = LocalConfiguration.current
                     Row(
                         Modifier.fillMaxWidth().padding(top = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
                         Text(
                             "Nudge (${nudgeStep.toInt()}dp)",
@@ -2333,23 +2433,42 @@ private fun WorkbenchControls(
                         )
                         Spacer(Modifier.weight(1f))
                         IconButton(
-                            onClick = { screen.save(selected, style.copy(x = style.x - nudgeStep)) },
-                            modifier = Modifier.size(34.dp),
+                            onClick = { haptics.tick(); screen.save(selected, style.copy(x = style.x - nudgeStep)) },
+                            modifier = Modifier.size(32.dp),
                         ) { Icon(Icons.Outlined.KeyboardArrowLeft, "Nudge left", Modifier.size(20.dp)) }
                         IconButton(
-                            onClick = { screen.save(selected, style.copy(y = style.y - nudgeStep)) },
-                            modifier = Modifier.size(34.dp),
+                            onClick = { haptics.tick(); screen.save(selected, style.copy(y = style.y - nudgeStep)) },
+                            modifier = Modifier.size(32.dp),
                         ) { Icon(Icons.Outlined.KeyboardArrowUp, "Nudge up", Modifier.size(20.dp)) }
                         IconButton(
-                            onClick = { screen.save(selected, style.copy(y = style.y + nudgeStep)) },
-                            modifier = Modifier.size(34.dp),
+                            onClick = { haptics.tick(); screen.save(selected, style.copy(y = style.y + nudgeStep)) },
+                            modifier = Modifier.size(32.dp),
                         ) { Icon(Icons.Outlined.KeyboardArrowDown, "Nudge down", Modifier.size(20.dp)) }
                         IconButton(
-                            onClick = { screen.save(selected, style.copy(x = style.x + nudgeStep)) },
-                            modifier = Modifier.size(34.dp),
+                            onClick = { haptics.tick(); screen.save(selected, style.copy(x = style.x + nudgeStep)) },
+                            modifier = Modifier.size(32.dp),
                         ) { Icon(Icons.Outlined.KeyboardArrowRight, "Nudge right", Modifier.size(20.dp)) }
-                        TextButton(onClick = { screen.save(selected, style.copy(x = 0f, y = 0f)) }) {
-                            Text("Center")
+                        TextButton(
+                            onClick = {
+                                haptics.snap()
+                                val curRect = screen.visibleBounds.values.firstOrNull { it.first == selected }?.second
+                                if (curRect != null) {
+                                    val screenMidPx = with(quickAlignDensity) { (quickAlignCfg.screenWidthDp * 0.5f).dp.toPx() }
+                                    val deltaDp = with(quickAlignDensity) { (screenMidPx - curRect.center.x).toDp().value }
+                                    screen.save(selected, style.copy(x = (style.x + deltaDp).coerceIn(-quickAlignCfg.screenWidthDp * 0.8f, quickAlignCfg.screenWidthDp * 0.8f)))
+                                } else {
+                                    screen.save(selected, style.copy(x = 0f))
+                                }
+                            },
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                        ) {
+                            Text("Center H", style = MaterialTheme.typography.labelSmall)
+                        }
+                        TextButton(
+                            onClick = { haptics.confirm(); screen.save(selected, style.copy(x = 0f, y = 0f)) },
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                        ) {
+                            Text("Reset", style = MaterialTheme.typography.labelSmall)
                         }
                     }
                 }
@@ -2639,6 +2758,7 @@ private fun WorkbenchControls(
             if (screen.hasUnsavedChanges) {
                 OutlinedButton(
                     onClick = {
+                        haptics.release()
                         screen.discardAndExit()
                         Toast.makeText(context, "Unsaved changes discarded", Toast.LENGTH_SHORT).show()
                     },
@@ -2650,7 +2770,7 @@ private fun WorkbenchControls(
                 }
             } else {
                 TextButton(
-                    onClick = { confirmInbuiltRestore = true },
+                    onClick = { haptics.tap(); confirmInbuiltRestore = true },
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                 ) {
                     Icon(Icons.Outlined.Restore, null, Modifier.size(15.dp))
@@ -2661,6 +2781,7 @@ private fun WorkbenchControls(
             Spacer(Modifier.weight(1f))
             Button(
                 onClick = {
+                    haptics.confirm()
                     val changed = screen.hasUnsavedChanges
                     screen.commitAndExit()
                     if (changed) Toast.makeText(context, "Workbench layout saved", Toast.LENGTH_SHORT).show()

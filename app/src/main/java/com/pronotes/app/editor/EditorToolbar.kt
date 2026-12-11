@@ -730,6 +730,7 @@ private fun ToolbarUndoRedoCluster(
     val undoLabel = stringResource(R.string.toolbar_undo)
     val redoLabel = stringResource(R.string.toolbar_redo)
     val items = @Composable {
+        val undoHaptics = com.pronotes.app.ui.rememberProHaptics()
         val undoInteraction = remember { MutableInteractionSource() }
         val redoInteraction = remember { MutableInteractionSource() }
         val undoPurple = Color(0xFFA855F7)
@@ -747,7 +748,7 @@ private fun ToolbarUndoRedoCluster(
                     enabled = vm.canUndo,
                     role = Role.Button,
                     onClickLabel = undoLabel,
-                    onClick = vm::undo,
+                    onClick = { undoHaptics.tick(); vm.undo() },
                 ),
             contentAlignment = Alignment.Center,
         ) {
@@ -766,7 +767,7 @@ private fun ToolbarUndoRedoCluster(
                     enabled = vm.canRedo,
                     role = Role.Button,
                     onClickLabel = redoLabel,
-                    onClick = vm::redo,
+                    onClick = { undoHaptics.tick(); vm.redo() },
                 ),
             contentAlignment = Alignment.Center,
         ) {
@@ -1244,6 +1245,7 @@ fun ToolButton(
     }
     val buttonInteraction = remember { MutableInteractionSource() }
     val toolAnchorRegistry = LocalToolAnchorRegistry.current
+    val proToolHaptics = com.pronotes.app.ui.rememberProHaptics()
 
     Box(
         modifier = Modifier.craftElement(name)
@@ -1264,6 +1266,7 @@ fun ToolButton(
                 role = Role.Button,
                 onClickLabel = name,
             ) {
+                proToolHaptics.tap()
                 if (!selected) {
                     vm.tool = t
                     if (t == Tool.STICKY && !vm.stickyModeChosen) {

@@ -379,7 +379,7 @@ internal fun NoteCanvasView.scribbleEraseTextWords(page: Int, pts: List<Pt>): Sc
 internal fun NoteCanvasView.scribbleHitIds(page: Int, pts: List<Pt>): Set<Long> {
     if (pts.size < 6) return emptySet()
     val sheet = pages.getOrNull(page) ?: return emptySet()
-    val padding = (7.5f * density / scale).coerceIn(4f, 16f)
+    val padding = (9.5f * density / scale).coerceIn(5f, 20f)
     val envelope = RectF(
         pts.minOf { it.first },
         pts.minOf { it.second },
@@ -388,7 +388,7 @@ internal fun NoteCanvasView.scribbleHitIds(page: Int, pts: List<Pt>): Set<Long> 
     ).apply { inset(-padding, -padding) }
 
     val sweep = MutableParallelogram()
-    val step = max(1, pts.size / 96)
+    val step = max(1, pts.size / 112)
     val hiddenStickyIds = hiddenStickyAttachedIds(sheet.items)
     return sheet.items.asSequence().filterIsInstance<InkItem>()
         .filter { eraserAllows(it, hiddenStickyIds) && RectF.intersects(envelope, it.bounds) }
@@ -399,11 +399,12 @@ internal fun NoteCanvasView.scribbleHitIds(page: Int, pts: List<Pt>): Set<Long> 
             val bArea = (b.width() * b.height()).coerceAtLeast(1f)
             val overlapRatio = (insideX * insideY) / bArea
 
-            // Small marks/dots (e.g., dot on i/j, accent, short punctuation) enclosed strictly inside the scrub envelope
-            val isSmallMark = max(b.width(), b.height()) <= (24f / scale).coerceIn(12f, 36f)
-            if (isSmallMark && overlapRatio >= 0.72f && envelope.contains(b.centerX(), b.centerY())) return@filter true
+            // Small marks/dots (e.g., dot on i/j, accent, short punctuation) enclosed inside the scrub envelope
+            val isSmallMark = max(b.width(), b.height()) <= (28f / scale).coerceIn(14f, 40f)
+            if (isSmallMark && overlapRatio >= 0.50f && envelope.contains(b.centerX(), b.centerY())) return@filter true
 
-            var hits = 0
+            var distinctCrossings = 0
+            var touchingSegments = 0
             var touching = false
             var i = step
             while (i < pts.size) {
@@ -415,13 +416,16 @@ internal fun NoteCanvasView.scribbleHitIds(page: Int, pts: List<Pt>): Set<Long> 
                 )
                 sweep.populateFromSegmentAndPadding(segment, padding)
                 val hit = item.stroke.shape.intersects(sweep, AffineTransform.IDENTITY)
-                if (hit && !touching) hits++
-                if (hits >= 2) return@filter true
-                if (hits >= 1 && overlapRatio >= 0.56f) return@filter true
+                if (hit) {
+                    touchingSegments++
+                    if (!touching) distinctCrossings++
+                }
+                if (distinctCrossings >= 2 || touchingSegments >= 2) return@filter true
+                if (distinctCrossings >= 1 && overlapRatio >= 0.24f) return@filter true
                 touching = hit
                 i += step
             }
-            hits >= 2 || (hits >= 1 && overlapRatio >= 0.56f)
+            distinctCrossings >= 2 || touchingSegments >= 2 || (distinctCrossings >= 1 && overlapRatio >= 0.24f)
         }.map { it.id }.toSet()
 }
 

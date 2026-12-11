@@ -361,7 +361,7 @@ class StickyNavAndMotionUnitTest {
     @Test
     fun studioPrismUi_persistsToggleAndMeetsContrastAndSpectralTokens() {
         val defaults = com.pronotes.app.data.AppSettings()
-        assertFalse(defaults.studioPrismUiExperimental)
+        assertTrue(defaults.studioPrismUiExperimental)
 
         val store = com.pronotes.app.data.SettingsStore.get(app)
         store.update { it.copy(studioPrismUiExperimental = true) }

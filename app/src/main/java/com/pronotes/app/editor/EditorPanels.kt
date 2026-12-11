@@ -63,6 +63,7 @@ import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AllInclusive
 import androidx.compose.material.icons.outlined.AspectRatio
+import androidx.compose.material.icons.outlined.VerticalSplit
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BookmarkAdd
 import androidx.compose.material.icons.outlined.ContentCut
@@ -411,6 +412,8 @@ internal fun TopBar(
     onVoiceRecord: () -> Unit,
     onVoiceMemos: () -> Unit,
     onReadAloud: () -> Unit,
+    splitActive: Boolean = false,
+    onSplitNotes: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val store = remember(context) { SettingsStore.get(context) }
@@ -450,6 +453,44 @@ internal fun TopBar(
         if (!compact) BarIcon(ProIcon.SEARCH, "Search", active = showSearch, fgColor = fgColor, onClick = onSearch)
         if (!compact) BarIcon(ProIcon.PAGES, "Jump to page", fgColor = fgColor, onClick = onGoTo)
         BarIcon(ProIcon.KEYBOARD, "Keyboard Mode", active = vm.keyboardMode, fgColor = fgColor, onClick = { vm.toggleKeyboardMode() })
+        run {
+            val splitHaptics = com.pronotes.app.ui.rememberProHaptics()
+            val splitInteraction = remember { MutableInteractionSource() }
+            val splitAccent = com.pronotes.app.ui.StudioPrism.periwinkle(darkUi)
+            Box(
+                modifier = Modifier
+                    .craftElement("Split notes")
+                    .size(34.dp)
+                    .tactilePressScale(splitInteraction, pressedScale = 0.88f)
+                    .clip(pillShape)
+                    .background(
+                        if (splitActive) splitAccent.copy(alpha = 0.26f)
+                        else if (studioPrism) splitAccent.copy(alpha = if (darkUi) 0.14f else 0.10f)
+                        else pillIdleBg,
+                    )
+                    .then(
+                        if (splitActive) Modifier.border(1.1.dp, splitAccent.copy(alpha = 0.65f), pillShape)
+                        else Modifier,
+                    )
+                    .clickable(
+                        interactionSource = splitInteraction,
+                        indication = androidx.compose.foundation.LocalIndication.current,
+                        role = Role.Button,
+                        onClickLabel = if (splitActive) "Manage Split Notes" else "Open Split Notes",
+                    ) {
+                        splitHaptics.tap()
+                        onSplitNotes()
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Outlined.VerticalSplit,
+                    contentDescription = if (splitActive) "Split Notes active" else "Split Notes",
+                    tint = if (splitActive || studioPrism) splitAccent else fgColor,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
 
         Text(
             vm.title,
@@ -846,9 +887,16 @@ internal fun TopBar(
 
             add(
                 AppMenuItem(
-                    label = "Focus mode",
+                    label = if (splitActive) "Split Notes · Manage" else "Split Notes",
+                    selected = splitActive,
                     dividerBefore = isNotEmpty(),
                     sectionLabel = "Page & View",
+                    iconVector = Icons.Outlined.VerticalSplit,
+                ) { onSplitNotes() },
+            )
+            add(
+                AppMenuItem(
+                    label = "Focus mode",
                     icon = { ProIconView(ProIcon.FOCUS, MaterialTheme.colorScheme.onSurface, Modifier.size(18.dp)) },
                 ) { onFocus() },
             )

@@ -325,7 +325,9 @@ internal fun LibraryDock(
         else -> scheme.outlineVariant.copy(alpha = 0.45f)
     }
 
+    val dockHaptics = com.pronotes.app.ui.rememberProHaptics()
     fun select(action: LibraryDockAction) {
+        dockHaptics.tap()
         when (action) {
             LibraryDockAction.DOCUMENTS -> onSection(Section.DOCUMENTS)
             LibraryDockAction.PDFS -> onSection(Section.PDFS)
@@ -734,11 +736,14 @@ fun LibraryScreen(
             }
         }
     }
+    val libHaptics = com.pronotes.app.ui.rememberProHaptics()
     fun updateSort(next: SortBy) {
+        libHaptics.tap()
         sort = next
         store.update { it.copy(librarySort = next.name) }
     }
     fun updateListView(next: Boolean) {
+        libHaptics.tap()
         listView = next
         store.update { it.copy(libraryListView = next) }
     }
@@ -1812,13 +1817,110 @@ fun LibraryScreen(
                     }
                 }
 
-                // Pure full-bleed document surface (never resized or re-measured during sidebar drawer slide!)
-                Box(Modifier.fillMaxSize()) {
+                // Pure full-bleed document surface with smooth horizontal section swipe switching
+                val swipeSections = remember { listOf(Section.DOCUMENTS, Section.PDFS, Section.FAVORITES, Section.TRASH) }
+                var sectionSwipeDragPx by remember { mutableFloatStateOf(0f) }
+                var sectionSwipeCommitted by remember { mutableStateOf(false) }
+                val swipeEnabled = folderId == null && !selectionMode && !sidebarOpenState && drag.payload == null && !anyModalOpen
+                val currentSectionIdx = swipeSections.indexOf(section).coerceAtLeast(0)
+                val swipeDensity = LocalDensity.current.density
+                val swipeCommitPx = 74f * swipeDensity
+                val animatedSwipeShift by animateFloatAsState(
+                    targetValue = sectionSwipeDragPx,
+                    animationSpec = if (reduceMotion || sectionSwipeDragPx != 0f) snap() else spring(dampingRatio = 0.78f, stiffness = 480f),
+                    label = "sectionSwipeShift",
+                )
+                val latestSectionIdx by androidx.compose.runtime.rememberUpdatedState(currentSectionIdx)
+                val latestSwipeEnabled by androidx.compose.runtime.rememberUpdatedState(swipeEnabled)
+                val latestWide by androidx.compose.runtime.rememberUpdatedState(wide)
+                val swipeModifier = Modifier.pointerInput(Unit) {
+                    val slop = viewConfiguration.touchSlop
+                    val edgeGuardPx = 30f * swipeDensity
+                    awaitPointerEventScope {
+                        while (true) {
+                            val down = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Final)
+                                .changes.firstOrNull { it.pressed && !it.previousPressed } ?: continue
+                            if (!latestSwipeEnabled) continue
+                            // Keep left-edge swipe reserved for compact sidebar drawer
+                            if (!latestWide && down.position.x < edgeGuardPx) continue
+                            val pointerId = down.id
+                            val startPos = down.position
+                            var trackingHorizontal = false
+                            var cancelledByChild = false
+                            var totalDx = 0f
+                            var crossedThreshold = false
+
+                            while (true) {
+                                val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Final)
+                                val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                                if (!change.pressed) {
+                                    if (trackingHorizontal && !cancelledByChild) {
+                                        val idx = latestSectionIdx
+                                        if (totalDx <= -swipeCommitPx && idx < swipeSections.lastIndex) {
+                                            libHaptics.tap()
+                                            section = swipeSections[idx + 1]
+                                            folderId = null
+                                            searching = false
+                                        } else if (totalDx >= swipeCommitPx && idx > 0) {
+                                            libHaptics.tap()
+                                            section = swipeSections[idx - 1]
+                                            folderId = null
+                                            searching = false
+                                        }
+                                    }
+                                    sectionSwipeDragPx = 0f
+                                    sectionSwipeCommitted = false
+                                    break
+                                }
+                                if (change.isConsumed) {
+                                    // A nested horizontal scroller (e.g. bookshelf row or chip rail) handled this drag
+                                    cancelledByChild = true
+                                    sectionSwipeDragPx = 0f
+                                    sectionSwipeCommitted = false
+                                    break
+                                }
+                                val dx = change.position.x - startPos.x
+                                val dy = change.position.y - startPos.y
+                                if (!trackingHorizontal) {
+                                    if (kotlin.math.abs(dy) > slop * 1.15f && kotlin.math.abs(dy) > kotlin.math.abs(dx) * 0.9f) {
+                                        break // Vertical scroll takes priority
+                                    }
+                                    if (kotlin.math.abs(dx) > slop * 1.35f && kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.65f) {
+                                        trackingHorizontal = true
+                                    }
+                                }
+                                if (trackingHorizontal) {
+                                    totalDx = dx
+                                    val idx = latestSectionIdx
+                                    val canGoLeft = idx < swipeSections.lastIndex // swipe left -> next section
+                                    val canGoRight = idx > 0 // swipe right -> prev section
+                                    val resisting = (dx < 0f && !canGoLeft) || (dx > 0f && !canGoRight)
+                                    val damp = if (resisting) 0.14f else 0.36f
+                                    sectionSwipeDragPx = (dx * damp).coerceIn(-110f * swipeDensity, 110f * swipeDensity)
+                                    val nowCrossed = !resisting && kotlin.math.abs(dx) >= swipeCommitPx
+                                    if (nowCrossed && !crossedThreshold) {
+                                        crossedThreshold = true
+                                        sectionSwipeCommitted = true
+                                        libHaptics.snap()
+                                    } else if (!nowCrossed && crossedThreshold) {
+                                        crossedThreshold = false
+                                        sectionSwipeCommitted = false
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Box(Modifier.fillMaxSize().then(swipeModifier)) {
                   val dropFolderId = folderId
                   PdfDropZone(
                       enabled = section == Section.DOCUMENTS && !showGuide && !compactSidebar,
                       busy = pdfImportProgress != null,
-                      modifier = Modifier.fillMaxSize().hazeSource(libraryHazeState),
+                      modifier = Modifier
+                          .fillMaxSize()
+                          .graphicsLayer { translationX = animatedSwipeShift }
+                          .hazeSource(libraryHazeState),
                       onImport = { uris ->
                           val destinationFolder = dropFolderId
                           var failures = 0
@@ -1876,7 +1978,19 @@ fun LibraryScreen(
                           AnimatedContent(
                               targetState = Triple(section, folderId, activeViewMode),
                               transitionSpec = {
-                                  com.pronotes.app.ui.ProMotion.contentSwap(reduceMotion, gridPerfMode, gridMotionStyle, 0.04f)
+                                  val fromSec = initialState.first
+                                  val toSec = targetState.first
+                                  if (fromSec != toSec && !reduceMotion) {
+                                      val forward = toSec.ordinal > fromSec.ordinal
+                                      val springSpec = spring<androidx.compose.ui.unit.IntOffset>(
+                                          dampingRatio = 0.84f,
+                                          stiffness = 440f,
+                                      )
+                                      (slideInHorizontally(springSpec) { w -> if (forward) (w * 0.24f).toInt() else -(w * 0.24f).toInt() } + fadeIn(tween(190))) togetherWith
+                                          (slideOutHorizontally(springSpec) { w -> if (forward) -(w * 0.18f).toInt() else (w * 0.18f).toInt() } + fadeOut(tween(150)))
+                                  } else {
+                                      com.pronotes.app.ui.ProMotion.contentSwap(reduceMotion, gridPerfMode, gridMotionStyle, 0.04f)
+                                  }
                               },
                               label = "grid",
                           ) { (_, _, viewMode) ->
@@ -2067,6 +2181,54 @@ fun LibraryScreen(
                                       }
                                   }
                               }
+                          }
+                      }
+                  }
+
+                  // Floating Studio Prism directional swipe preview badge
+                  val swipeTargetSection = when {
+                      sectionSwipeDragPx < -14f && currentSectionIdx < swipeSections.lastIndex -> swipeSections[currentSectionIdx + 1]
+                      sectionSwipeDragPx > 14f && currentSectionIdx > 0 -> swipeSections[currentSectionIdx - 1]
+                      else -> null
+                  }
+                  if (swipeTargetSection != null) {
+                      val swDark = barScheme.surface.luminance() < 0.45f
+                      val swipeGoingNext = sectionSwipeDragPx < 0f
+                      val swAccent = when (swipeTargetSection) {
+                          Section.DOCUMENTS -> com.pronotes.app.ui.StudioPrism.berry(swDark)
+                          Section.PDFS -> com.pronotes.app.ui.StudioPrism.tangerine(swDark)
+                          Section.FAVORITES -> com.pronotes.app.ui.StudioPrism.amber(swDark)
+                          Section.TRASH -> com.pronotes.app.ui.StudioPrism.coral(swDark)
+                      }
+                      val pillScale by animateFloatAsState(
+                          targetValue = if (sectionSwipeCommitted) 1.07f else 0.96f,
+                          animationSpec = spring(dampingRatio = 0.65f, stiffness = 520f),
+                          label = "swipePillScale",
+                      )
+                      Surface(
+                          shape = CircleShape,
+                          color = if (sectionSwipeCommitted) swAccent else barScheme.surfaceContainerHigh.copy(alpha = 0.94f),
+                          border = BorderStroke(1.3.dp, swAccent.copy(alpha = if (sectionSwipeCommitted) 0.95f else 0.55f)),
+                          shadowElevation = if (sectionSwipeCommitted) 10.dp else 4.dp,
+                          modifier = Modifier
+                              .align(if (swipeGoingNext) Alignment.CenterEnd else Alignment.CenterStart)
+                              .padding(horizontal = 16.dp)
+                              .graphicsLayer {
+                                  scaleX = pillScale
+                                  scaleY = pillScale
+                              },
+                      ) {
+                          Row(
+                              modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                              verticalAlignment = Alignment.CenterVertically,
+                              horizontalArrangement = Arrangement.spacedBy(6.dp),
+                          ) {
+                              Text(
+                                  text = if (swipeGoingNext) "${swipeTargetSection.localizedLabel(appStrings)} →" else "← ${swipeTargetSection.localizedLabel(appStrings)}",
+                                  style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                  color = if (sectionSwipeCommitted) Color.White else swAccent,
+                                  maxLines = 1,
+                              )
                           }
                       }
                   }

@@ -1594,6 +1594,7 @@ fun BookReaderScreen(
 
     var dragProgress by remember { mutableFloatStateOf(0f) }
     var settling by remember { mutableStateOf(false) }
+    val readerHaptics = com.pronotes.app.ui.rememberProHaptics()
 
     fun settleTurn(commit: Boolean, velocityX: Float = 0f) {
         if (settling || turnDir == 0) return
@@ -1601,8 +1602,11 @@ fun BookReaderScreen(
         val dir = turnDir
         val destination = (origin + dir * pageStep).coerceIn(0, totalPages - 1)
         val start = dragProgress
-        if (commit && bookFlipSound) {
-            BookFlipSoundEngine.playPageTurnSwish(volume = appSettings.paperVolume, forward = dir > 0)
+        if (commit) {
+            readerHaptics.tick()
+            if (bookFlipSound) {
+                BookFlipSoundEngine.playPageTurnSwish(volume = appSettings.paperVolume, forward = dir > 0)
+            }
         }
         if (flipStyle == BookFlipStyle.INSTANT) {
             androidx.compose.runtime.snapshots.Snapshot.withMutableSnapshot {

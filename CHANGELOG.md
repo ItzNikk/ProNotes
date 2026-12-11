@@ -2,6 +2,22 @@
 
 All notable changes to Pro Notes are documented here.
 
+## v21.6.0 - 2026-12-11
+
+### Studio Prism & Motion
+- **Studio Prism UI Enabled by Default:** Pro Notes now launches directly into the signature **Studio Prism** look out of the box—complete with editorial Serif headlines, tabular Mono metadata badges, luminous jewel accents, and subtle prism energy borders.
+- **Kinetic Animated Documents Greeting:** The Documents hero greeting now cascades in with a per-character spring wave, animated gradient shimmer, a floating radiant sun/moon halo (tap to replay with a spin-bounce), and rotating studio prompts.
+- **Swipe Between Library Sections:** Swipe horizontally anywhere across the Documents screen to glide smoothly between **Documents**, **PDFs**, **Favorites**, and **Trash** with rubber-band drag feedback, an edge section preview pill, and directional transitions—while preserving horizontal bookshelf scrolling and compact sidebar gestures.
+
+### Split Notes & Editor Experience
+- **New Split Notes Studio:** Open any second notebook or PDF side-by-side (or stacked top-to-bottom on phones) right from the editor top bar, or spawn a **New Blank Split Note** in a single tap. Drag the tactile divider handle smoothly (`24%–76%`) with magnetic haptic detents at `33%`, `50%`, and `67%`, double-tap to reset `50/50`, swap panes, flip horizontal/vertical layout, and draw, type, erase, or undo seamlessly in either pane simply by touching or writing in it.
+- **Playful Studio Prism Pen & Tool Popovers:** Redesigned pen, highlighter, eraser, shape, and tool settings cards with per-tool jewel headers, glowing aura borders, live ink previews showing solid/dashed/dotted strokes and `pt · %` badges, 1-tap visual **Quick Size Bubbles**, vibrant tactile pen type cards, and a clean collapsible **Fine-Tune Nib & Flow** panel.
+- **Revised Lift-and-Scratch Scribble-to-Erase:** Tuned scribble detection and stroke hit-testing so lifting the stylus and immediately scratching back over ink erases reliably on the first pass (including tall letter stems and dots) while staying strictly inactive while continuously writing forward or forming rounded letters (`8`, `B`, `www`).
+
+### Workbench, Haptics & Polish
+- **App-Wide Tactile Haptic Engine:** Added a unified, Settings-aware haptic feedback system (`ProHaptics`) with crisp, distinct feedback for tool selection, quantized slider detents, scribble-to-erase confirmation, Split Notes ratio snaps, Library swipes, Settings switches, and PDF page turns.
+- **Upgraded ProCraft Workbench Studio:** Refreshed the floating Workbench dock, minimized capsule, and live coordinate badge to match Studio Prism; added **screen-center magnetic alignment guides**, 1-tap **Center H** / **Reset** quick-align actions, rich drag/grid/snap haptics, and fixed stale hit-bounds cleanup when hiding controls.
+
 ## v21.5.0 - 2026-12-11
 
 ### Fixes & Imports

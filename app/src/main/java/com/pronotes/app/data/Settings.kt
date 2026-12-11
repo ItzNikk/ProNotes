@@ -526,8 +526,8 @@ data class AppSettings(
     val removeAnimations: Boolean = false,
     val iosBottomNavBarExperimental: Boolean = true,
     val material3ExpressiveExperimental: Boolean = false,
-    /** Experimental whole-app Studio Prism UI redesign (luminous glass, mixed editorial typography, colorful accents, no neighbor bounce). */
-    val studioPrismUiExperimental: Boolean = false,
+    /** Signature Studio Prism whole-app UI redesign (luminous glass, mixed editorial typography, colorful accents; enabled by default). */
+    val studioPrismUiExperimental: Boolean = true,
     val scrollRevealExperimental: Boolean = false,
     val proCraftEnabled: Boolean = false,
     val proCraftDockOrder: String = "",

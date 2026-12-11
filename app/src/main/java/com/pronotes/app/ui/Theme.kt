@@ -166,6 +166,7 @@ private data class ThemeSlice(
     val studioPrismUiExperimental: Boolean,
     val scrollRevealExperimental: Boolean,
     val appLanguage: String,
+    val haptics: Boolean,
 )
 
 private fun com.pronotes.app.data.AppSettings.toThemeSlice() = ThemeSlice(
@@ -188,6 +189,7 @@ private fun com.pronotes.app.data.AppSettings.toThemeSlice() = ThemeSlice(
     studioPrismUiExperimental = studioPrismUiExperimental,
     scrollRevealExperimental = scrollRevealExperimental,
     appLanguage = appLanguage,
+    haptics = haptics,
 )
 
 @Composable
@@ -398,18 +400,19 @@ fun ProNotesTheme(content: @Composable () -> Unit) {
     val typography = remember(settings.appFont, gradient, subGradient, expressive, studioPrism) {
         typographyFor(settings.appFont, gradient, subGradient, expressive, studioPrism)
     }
+    val userRoundness = settings.cornerRoundnessDp.coerceIn(8f, 32f)
     val roundnessValue = when {
-        studioPrism -> (settings.cornerRoundnessDp + 8f).coerceIn(22f, 34f)
-        expressive -> (settings.cornerRoundnessDp + 8f).coerceIn(18f, 36f)
-        else -> settings.cornerRoundnessDp.coerceIn(8f, 32f)
+        studioPrism -> (userRoundness + 6f).coerceIn(20f, 34f)
+        expressive -> (userRoundness + 8f).coerceIn(18f, 36f)
+        else -> userRoundness
     }
-    val cornerDp = roundnessValue.dp
+    val cornerDp = if (expressive && !studioPrism) roundnessValue.dp else userRoundness.dp
     val shapes = remember(roundnessValue, expressive, studioPrism) {
         Shapes(
             extraSmall = RoundedCornerShape(if (studioPrism) 14.dp else if (expressive) 10.dp else 6.dp),
             small = RoundedCornerShape((roundnessValue * (if (studioPrism) 0.72f else if (expressive) 0.65f else 0.55f)).coerceIn(12f, 24f).dp),
             medium = RoundedCornerShape((roundnessValue * (if (studioPrism) 0.90f else if (expressive) 0.85f else 0.75f)).coerceIn(16f, 30f).dp),
-            large = RoundedCornerShape(cornerDp),
+            large = RoundedCornerShape(roundnessValue.dp),
             extraLarge = RoundedCornerShape((roundnessValue + (if (studioPrism) 8f else if (expressive) 6f else 2f)).coerceIn(22f, 38f).dp),
         )
     }
@@ -459,6 +462,7 @@ fun ProNotesTheme(content: @Composable () -> Unit) {
         LocalAppStrings provides appStrings,
         LocalAppLanguage provides appLanguageOpt,
         LocalLayoutDirection provides layoutDirection,
+        LocalHapticsEnabled provides settings.haptics,
     ) {
         androidx.compose.material3.MaterialTheme(
             colorScheme = activeScheme,

@@ -209,10 +209,21 @@ fun ToolPopoverCard(
         else -> Color.Black.copy(alpha = 0.10f)
     }
     val accentTint = when {
-        studioPrism -> StudioPrism.periwinkle(darkUi)
+        studioPrism -> when (tool) {
+            Tool.PEN, Tool.CRAYON, Tool.AUTO_TEXT -> StudioPrism.berry(darkUi)
+            Tool.HIGHLIGHTER -> StudioPrism.amber(darkUi)
+            Tool.ERASER -> StudioPrism.coral(darkUi)
+            Tool.SHAPE, Tool.TABLE -> StudioPrism.mint(darkUi)
+            Tool.LASSO, Tool.DIAGRAM, Tool.MINDMAP -> StudioPrism.periwinkle(darkUi)
+            Tool.TEXT, Tool.WEBLINK -> StudioPrism.sky(darkUi)
+            Tool.STICKY -> StudioPrism.tangerine(darkUi)
+            Tool.TAPE, Tool.STICKER, Tool.IMAGE -> StudioPrism.coral(darkUi)
+            Tool.LASER -> StudioPrism.berry(darkUi)
+        }
         minimalMono -> scheme.primary
         else -> ProButtonPalette.ElectricBlue
     }
+    val toolHaptics = com.pronotes.app.ui.rememberProHaptics()
     val reduceEffects = LocalReduceEffects.current
     val slideShiftPx = with(LocalDensity.current) { 18.dp.toPx() }
     var cardSize by remember { mutableStateOf(IntSize.Zero) }
@@ -235,7 +246,7 @@ fun ToolPopoverCard(
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
-            .widthIn(min = 260.dp, max = 368.dp)
+            .widthIn(min = 276.dp, max = 388.dp)
             .onSizeChanged { cardSize = it }
             .graphicsLayer {
                 val p = progress.coerceIn(0f, 1.05f)
@@ -288,21 +299,32 @@ fun ToolPopoverCard(
                 drawPath(outline, borderTint, style = Stroke(width = 1.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
             }
         }
+        val popoverShape = RoundedCornerShape(if (studioPrism) 30.dp else 22.dp)
         AppSurface(
             role = SurfaceRole.Popover,
             containerColor = cardBg,
             contentColor = cardFg,
-            shape = RoundedCornerShape(if (studioPrism) 28.dp else 22.dp),
-            borderColor = borderTint,
-            shadowElevation = if (reduceEffects) 0.dp else if (studioPrism) 16.dp else 18.dp,
+            shape = popoverShape,
+            borderColor = if (studioPrism) null else borderTint,
+            shadowElevation = if (reduceEffects) 0.dp else if (studioPrism) 20.dp else 18.dp,
             contentPadding = PaddingValues(if (studioPrism) 16.dp else 14.dp),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(
+                    if (studioPrism) {
+                        Modifier.border(
+                            width = 1.4.dp,
+                            brush = StudioPrism.aiEnergyAuraBrush(darkUi, alpha = if (darkUi) 0.62f else 0.44f),
+                            shape = popoverShape,
+                        )
+                    } else Modifier,
+                ),
         ) {
             CompositionLocalProvider(LocalContentColor provides cardFg) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 472.dp)
+                        .heightIn(max = 510.dp)
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(if (studioPrism) 12.dp else 10.dp),
                 ) {
@@ -310,38 +332,40 @@ fun ToolPopoverCard(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .clip(RoundedCornerShape(if (studioPrism) 20.dp else 14.dp))
+                            .background(
+                                if (studioPrism) accentTint.copy(alpha = if (darkUi) 0.14f else 0.085f)
+                                else cardFg.copy(alpha = if (darkUi) 0.045f else 0.035f),
+                            )
                             .then(
-                                if (studioPrism) {
-                                    Modifier.padding(bottom = 2.dp)
-                                } else {
-                                    Modifier
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(cardFg.copy(alpha = if (darkUi) 0.045f else 0.035f))
-                                        .padding(horizontal = 10.dp, vertical = 8.dp)
-                                },
-                            ),
+                                if (studioPrism) Modifier.border(
+                                    1.dp,
+                                    accentTint.copy(alpha = if (darkUi) 0.30f else 0.22f),
+                                    RoundedCornerShape(20.dp),
+                                ) else Modifier,
+                            )
+                            .padding(horizontal = 10.dp, vertical = 9.dp),
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(if (studioPrism) 42.dp else 38.dp)
-                                .clip(RoundedCornerShape(if (studioPrism) 15.dp else 12.dp))
+                                .size(if (studioPrism) 44.dp else 38.dp)
+                                .clip(RoundedCornerShape(if (studioPrism) 16.dp else 12.dp))
                                 .background(
-                                    if (studioPrism) cardFg.copy(alpha = if (darkUi) 0.08f else 0.055f)
+                                    if (studioPrism) accentTint.copy(alpha = if (darkUi) 0.26f else 0.17f)
                                     else accentTint.copy(alpha = if (darkUi) 0.22f else 0.13f),
                                 )
                                 .border(
-                                    1.dp,
-                                    if (studioPrism) cardFg.copy(alpha = if (darkUi) 0.14f else 0.10f)
-                                    else accentTint.copy(alpha = 0.42f),
-                                    RoundedCornerShape(if (studioPrism) 15.dp else 12.dp),
+                                    1.2.dp,
+                                    accentTint.copy(alpha = if (darkUi) 0.52f else 0.38f),
+                                    RoundedCornerShape(if (studioPrism) 16.dp else 12.dp),
                                 ),
                             contentAlignment = Alignment.Center,
                         ) {
                             com.pronotes.app.ui.ToolGlyph(
                                 tool = tool,
-                                tint = if (studioPrism) cardFg else accentTint,
+                                tint = accentTint,
                                 inkColor = Color(vm.styleFor(tool)?.color ?: vm.penStyle.color),
-                                modifier = Modifier.size(if (studioPrism) 21.dp else 20.dp),
+                                modifier = Modifier.size(if (studioPrism) 22.dp else 20.dp),
                                 active = true,
                             )
                         }
@@ -361,36 +385,31 @@ fun ToolPopoverCard(
                                 color = cardFg,
                             )
                             Text(
-                                text = if (studioPrism) "TOOL STUDIO · PRESET" else "Tool preset & behavior",
+                                text = if (studioPrism) "${toolDisplayName(tool).uppercase()} STUDIO" else "Tool preset & behavior",
                                 style = if (studioPrism) {
                                     MaterialTheme.typography.labelSmall.copy(
                                         fontFamily = FontFamily.Monospace,
                                         fontSize = 9.5.sp,
                                         letterSpacing = 1.0.sp,
+                                        fontWeight = FontWeight.Bold,
                                     )
                                 } else {
                                     MaterialTheme.typography.labelSmall
                                 },
-                                color = cardFg.copy(alpha = 0.56f),
+                                color = if (studioPrism) accentTint else cardFg.copy(alpha = 0.56f),
                             )
                         }
                         val saveDefaultCtx = LocalContext.current
                         val currentToolTitle = toolDisplayName(tool)
+                        val saveDefaultSrc = remember { MutableInteractionSource() }
                         Box(
                             modifier = Modifier
+                                .tactilePressScale(saveDefaultSrc, pressedScale = 0.92f)
                                 .clip(CircleShape)
-                                .background(
-                                    if (studioPrism) cardFg.copy(alpha = if (darkUi) 0.08f else 0.055f)
-                                    else accentTint.copy(alpha = if (darkUi) 0.18f else 0.12f),
-                                )
-                                .then(
-                                    if (studioPrism) {
-                                        Modifier.border(0.85.dp, cardFg.copy(alpha = 0.14f), CircleShape)
-                                    } else {
-                                        Modifier
-                                    },
-                                )
-                                .clickable {
+                                .background(accentTint.copy(alpha = if (darkUi) 0.22f else 0.14f))
+                                .border(0.9.dp, accentTint.copy(alpha = if (darkUi) 0.45f else 0.32f), CircleShape)
+                                .clickable(interactionSource = saveDefaultSrc, indication = null) {
+                                    toolHaptics.confirm()
                                     vm.notebookSettings.update { cur ->
                                         val nextTd = when (tool) {
                                             Tool.PEN -> cur.toolDefaults.copy(penOpacity = vm.penStyle.color.let { (it ushr 24) / 255f })
@@ -405,7 +424,7 @@ fun ToolPopoverCard(
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
-                                text = if (studioPrism) "DEFAULT" else "Set default",
+                                text = if (studioPrism) "SAVE" else "Set default",
                                 style = if (studioPrism) {
                                     MaterialTheme.typography.labelSmall.copy(
                                         fontFamily = FontFamily.Monospace,
@@ -415,18 +434,28 @@ fun ToolPopoverCard(
                                 } else {
                                     MaterialTheme.typography.labelSmall
                                 },
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (studioPrism) cardFg.copy(alpha = 0.85f) else accentTint,
+                                fontWeight = FontWeight.Bold,
+                                color = accentTint,
                             )
                         }
                         Spacer(Modifier.width(6.dp))
+                        val closeSrc = remember { MutableInteractionSource() }
                         Box(
                             modifier = Modifier
                                 .size(34.dp)
+                                .tactilePressScale(closeSrc, pressedScale = 0.88f)
                                 .clip(CircleShape)
-                                .background(cardFg.copy(alpha = if (studioPrism) 0.06f else 0.07f))
+                                .background(cardFg.copy(alpha = if (studioPrism) 0.08f else 0.07f))
                                 .focusable()
-                                .clickable(role = Role.Button, onClickLabel = "Close settings sheet", onClick = onDismiss),
+                                .clickable(
+                                    interactionSource = closeSrc,
+                                    indication = null,
+                                    role = Role.Button,
+                                    onClickLabel = "Close settings sheet",
+                                ) {
+                                    toolHaptics.tick()
+                                    onDismiss()
+                                },
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(Icons.Filled.Close, contentDescription = "Close", tint = cardFg.copy(alpha = 0.78f), modifier = Modifier.size(16.dp))
@@ -524,21 +553,37 @@ fun ToolPopoverCard(
 
 @Composable
 private fun SheetSegments(options: List<String>, selected: Int, onPick: (Int) -> Unit) {
+    val haptics = com.pronotes.app.ui.rememberProHaptics()
     AppSegmentedControl(
         options = options,
         selectedIndex = selected.coerceIn(0, (options.size - 1).coerceAtLeast(0)),
-        onSelect = onPick,
+        onSelect = { idx ->
+            haptics.tap()
+            onPick(idx)
+        },
         modifier = Modifier.fillMaxWidth(),
     )
 }
 
 @Composable
-private fun StrokePreview(color: Color, width: Float, taper: Boolean, darkUi: Boolean) {
+private fun StrokePreview(
+    color: Color,
+    width: Float,
+    taper: Boolean,
+    darkUi: Boolean,
+    strokeStyle: String = "solid",
+    sizeLabel: String = "",
+) {
     val minimalMono = com.pronotes.app.ui.LocalUiColorScheme.current == com.pronotes.app.data.UiColorScheme.MINIMAL_DARK
     val studioPrism = LocalStudioPrismUi.current
+    val animatedWidth by animateFloatAsState(
+        targetValue = width.coerceIn(1.5f, 44f),
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 500f),
+        label = "previewStrokeWidth",
+    )
     val boxBg = when {
         studioPrism && darkUi -> Color(0xFF1A1D2E)
-        studioPrism -> Color(0xFFF5F4FA)
+        studioPrism -> Color(0xFFF6F5FC)
         minimalMono && darkUi -> Color(0xFF141418)
         darkUi -> Color(0xFF1D202A)
         else -> Color(0xFFF2F3F7)
@@ -550,10 +595,15 @@ private fun StrokePreview(color: Color, width: Float, taper: Boolean, darkUi: Bo
             .fillMaxWidth()
             .clip(previewShape)
             .background(boxBg)
-            .border(1.dp, if (darkUi) Color.White.copy(alpha = if (studioPrism) 0.10f else 0.08f) else Color.Black.copy(alpha = if (studioPrism) 0.07f else 0.06f), previewShape)
+            .border(
+                1.1.dp,
+                if (studioPrism) color.copy(alpha = if (darkUi) 0.34f else 0.24f)
+                else if (darkUi) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f),
+                previewShape,
+            )
             .padding(horizontal = 12.dp, vertical = if (studioPrism) 10.dp else 8.dp),
     ) {
-        Canvas(Modifier.fillMaxWidth().height(if (studioPrism) 64.dp else 60.dp)) {
+        Canvas(Modifier.fillMaxWidth().height(if (studioPrism) 68.dp else 60.dp)) {
             val step = 14.dp.toPx()
             var gx = step * 0.5f
             while (gx < size.width) {
@@ -565,27 +615,138 @@ private fun StrokePreview(color: Color, width: Float, taper: Boolean, darkUi: Bo
                 gx += step
             }
             val path = Path().apply {
-                moveTo(size.width * 0.08f, size.height * 0.62f)
-                cubicTo(size.width * 0.3f, size.height * 1.05f, size.width * 0.45f, size.height * 0.05f, size.width * 0.92f, size.height * 0.45f)
+                moveTo(size.width * 0.07f, size.height * 0.64f)
+                cubicTo(size.width * 0.28f, size.height * 1.06f, size.width * 0.48f, size.height * 0.06f, size.width * 0.93f, size.height * 0.46f)
             }
-            if (taper) {
+            val pathEffect = when (strokeStyle) {
+                "dashed" -> androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(18f, 12f), 0f)
+                "dotted" -> androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(2f, (animatedWidth * 1.6f).coerceAtLeast(10f)), 0f)
+                else -> null
+            }
+            if (taper && pathEffect == null) {
                 for (k in 0..3) {
-                    drawPath(path, color, style = Stroke(width * (0.4f + k * 0.2f), cap = StrokeCap.Round), alpha = (0.35f * color.alpha).coerceIn(0.05f, 0.35f))
+                    drawPath(
+                        path,
+                        color,
+                        style = Stroke(animatedWidth * (0.4f + k * 0.2f), cap = StrokeCap.Round),
+                        alpha = (0.35f * color.alpha).coerceIn(0.05f, 0.35f),
+                    )
                 }
             }
-            drawPath(path, color, style = Stroke(width, cap = StrokeCap.Round))
+            drawPath(path, color, style = Stroke(animatedWidth, cap = StrokeCap.Round, pathEffect = pathEffect))
         }
         if (studioPrism) {
-            Text(
-                text = "LIVE INK",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 9.sp,
-                    letterSpacing = 1.0.sp,
-                ),
-                color = if (darkUi) Color.White.copy(alpha = 0.42f) else Color(0xFF151624).copy(alpha = 0.40f),
-                modifier = Modifier.align(Alignment.TopStart),
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "LIVE INK",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 9.sp,
+                        letterSpacing = 1.0.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                    color = if (darkUi) Color.White.copy(alpha = 0.46f) else Color(0xFF151624).copy(alpha = 0.44f),
+                )
+                if (sizeLabel.isNotBlank()) {
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(color.copy(alpha = if (darkUi) 0.20f else 0.12f))
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                    ) {
+                        Text(
+                            text = sizeLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFeatureSettings = "tnum",
+                            ),
+                            color = if (color.luminance() < 0.12f && darkUi) Color.White.copy(alpha = 0.9f)
+                            else if (color.luminance() > 0.80f && !darkUi) Color(0xFF151624)
+                            else color,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Playful 1-tap quick thickness bubbles showing proportional live ink dots so users can jump
+ * sizes instantaneously without fiddling with sliders.
+ */
+@Composable
+private fun QuickSizeBubblesRow(
+    presets: List<Pair<String, Float>>,
+    currentSize: Float,
+    inkColor: Color,
+    fgColor: Color,
+    darkUi: Boolean,
+    onPick: (Float) -> Unit,
+) {
+    val haptics = com.pronotes.app.ui.rememberProHaptics()
+    val safeDot = when {
+        darkUi && inkColor.luminance() < 0.10f -> Color(0xFFE2E8F0)
+        !darkUi && inkColor.luminance() > 0.88f -> Color(0xFF334155)
+        else -> inkColor
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        presets.forEachIndexed { idx, (label, sz) ->
+            val selected = kotlin.math.abs(currentSize - sz) <= (sz * 0.14f).coerceAtLeast(0.45f)
+            val src = remember { MutableInteractionSource() }
+            val bubbleShape = RoundedCornerShape(16.dp)
+            val dotDp = (6f + idx * 3.6f).dp
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .tactilePressScale(src, pressedScale = 0.91f)
+                    .clip(bubbleShape)
+                    .background(
+                        if (selected) safeDot.copy(alpha = if (darkUi) 0.22f else 0.13f)
+                        else fgColor.copy(alpha = if (darkUi) 0.06f else 0.045f),
+                    )
+                    .border(
+                        width = if (selected) 1.5.dp else 0.9.dp,
+                        color = if (selected) safeDot.copy(alpha = 0.72f) else fgColor.copy(alpha = 0.11f),
+                        shape = bubbleShape,
+                    )
+                    .clickable(interactionSource = src, indication = null) {
+                        haptics.tap()
+                        onPick(sz)
+                    }
+                    .padding(vertical = 8.dp, horizontal = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+                    Box(
+                        Modifier
+                            .size(dotDp)
+                            .clip(CircleShape)
+                            .background(safeDot),
+                    )
+                }
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 9.5.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    ),
+                    color = if (selected) fgColor else fgColor.copy(alpha = 0.65f),
+                    maxLines = 1,
+                )
+            }
         }
     }
 }
@@ -911,47 +1072,73 @@ private fun PenCardContent(vm: EditorViewModel, darkUi: Boolean, fgColor: Color)
         }
     }
     if (section == 0) {
+    val penHaptics = com.pronotes.app.ui.rememberProHaptics()
     val supportsPressure = vm.penType != PenType.FINELINER && vm.penType != PenType.DASHED
+    val activeStyleKey = if (vm.penType == PenType.DASHED) "dashed" else s.toolDefaults.penStrokeStyle
     StrokePreview(
-        Color(style.color).copy(alpha = s.toolDefaults.penOpacity),
-        style.size * vm.penType.sizeFactor * 2.2f,
-        supportsPressure && s.toolDefaults.pressureEnabled,
-        darkUi,
+        color = Color(style.color).copy(alpha = s.toolDefaults.penOpacity),
+        width = style.size * vm.penType.sizeFactor * 2.2f,
+        taper = supportsPressure && s.toolDefaults.pressureEnabled,
+        darkUi = darkUi,
+        strokeStyle = activeStyleKey,
+        sizeLabel = "%.1f pt · %.0f%%".format(style.size, s.toolDefaults.penOpacity * 100),
     )
 
+    QuickSizeBubblesRow(
+        presets = listOf("Fine" to 1.5f, "Med" to 3.5f, "Bold" to 6.5f, "Broad" to 12.0f),
+        currentSize = style.size,
+        inkColor = Color(style.color),
+        fgColor = fgColor,
+        darkUi = darkUi,
+    ) { pickedSize ->
+        val sizes = style.sizes.map { if (it == style.size) pickedSize else it }
+        vm.updateStyle(Tool.PEN, style.copy(size = pickedSize, sizes = sizes))
+    }
+
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        PenType.entries.forEach { type ->
+        PenType.entries.forEachIndexed { idx, type ->
             val sel = vm.penType == type
             val penCardShape = RoundedCornerShape(if (studioPrism) 18.dp else 14.dp)
+            val penSrc = remember { MutableInteractionSource() }
+            val penAccent = StudioPrism.accentAt(idx, darkUi)
             Box(
                 Modifier
-                    .width(if (studioPrism) 78.dp else 76.dp)
+                    .width(if (studioPrism) 80.dp else 76.dp)
                     .defaultMinSize(minHeight = 48.dp)
+                    .tactilePressScale(penSrc, pressedScale = 0.92f)
                     .clip(penCardShape)
                     .background(
                         when {
-                            studioPrism && sel -> StudioPrism.sculpturalFabContainer(darkUi)
+                            studioPrism && sel -> penAccent.copy(alpha = if (darkUi) 0.28f else 0.16f)
                             sel -> tileBg
                             else -> tileIdleBg
                         },
                     )
                     .border(
-                        width = if (sel) 1.5.dp else if (studioPrism) 0.9.dp else 0.dp,
+                        width = if (sel) 1.6.dp else if (studioPrism) 0.9.dp else 0.dp,
                         color = when {
-                            studioPrism && sel -> StudioPrism.sculpturalFabBorder(darkUi)
+                            studioPrism && sel -> penAccent.copy(alpha = if (darkUi) 0.85f else 0.68f)
                             studioPrism -> fgColor.copy(alpha = if (darkUi) 0.10f else 0.08f)
                             sel -> ProButtonPalette.ElectricBlue
                             else -> Color.Transparent
                         },
                         shape = penCardShape,
                     )
-                    .clickable(role = Role.RadioButton, onClickLabel = type.label) { vm.penType = type }
+                    .clickable(
+                        interactionSource = penSrc,
+                        indication = null,
+                        role = Role.RadioButton,
+                        onClickLabel = type.label,
+                    ) {
+                        penHaptics.tap()
+                        vm.penType = type
+                    }
                     .padding(vertical = if (studioPrism) 9.dp else 6.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                val tileFg = if (studioPrism && sel) StudioPrism.sculpturalFabContent(darkUi) else fgColor
+                val tileFg = if (studioPrism && sel) fgColor else fgColor.copy(alpha = 0.86f)
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    PenGlyph(type, tileFg, Color(style.color), Modifier.size(28.dp))
+                    PenGlyph(type, if (studioPrism && sel) penAccent else tileFg, Color(style.color), Modifier.size(28.dp))
                     Spacer(Modifier.height(5.dp))
                     Text(
                         type.label,
@@ -964,7 +1151,7 @@ private fun PenCardContent(vm: EditorViewModel, darkUi: Boolean, fgColor: Color)
                         } else {
                             MaterialTheme.typography.labelSmall
                         },
-                        color = tileFg,
+                        color = if (studioPrism && sel) penAccent else tileFg,
                         maxLines = 1,
                     )
                 }
@@ -986,43 +1173,92 @@ private fun PenCardContent(vm: EditorViewModel, darkUi: Boolean, fgColor: Color)
     SheetSliderRow(strings.opacity, "%.0f%%".format(s.toolDefaults.penOpacity * 100), s.toolDefaults.penOpacity, 0.15f..1f) { v ->
         store.update { it.copy(toolDefaults = it.toolDefaults.copy(penOpacity = v)) }
     }
-    if (supportsPressure) {
-        SheetToggleLine("Pressure sensitivity", s.toolDefaults.pressureEnabled, fgColor) { enabled ->
-            store.update { it.copy(toolDefaults = it.toolDefaults.copy(pressureEnabled = enabled)) }
-        }
-        if (s.toolDefaults.pressureEnabled) {
-            SheetSliderRow(
-                "PRESSURE RESPONSE",
-                "${(s.toolDefaults.pressureSensitivity * 100).roundToInt()}%",
-                s.toolDefaults.pressureSensitivity,
-                0.3f..2.0f,
-            ) { v ->
-                store.update { it.copy(toolDefaults = it.toolDefaults.copy(pressureSensitivity = v)) }
-            }
-        }
-    }
     Text("STROKE STYLE", style = eyebrowStyle, color = mutedFg)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         listOf("solid" to "Solid", "dashed" to "Dashed", "dotted" to "Dotted").forEach { (key, label) ->
             AppChip(
                 selected = s.toolDefaults.penStrokeStyle == key,
-                onClick = { store.update { it.copy(toolDefaults = it.toolDefaults.copy(penStrokeStyle = key)) } },
+                onClick = {
+                    penHaptics.tap()
+                    store.update { it.copy(toolDefaults = it.toolDefaults.copy(penStrokeStyle = key)) }
+                },
                 label = label,
-                tint = ProButtonPalette.ElectricBlue,
+                tint = StudioPrism.berry(darkUi),
             )
         }
     }
-    SheetSliderRow("NIB ROUNDNESS", "${(s.toolDefaults.penNibRoundness * 100).roundToInt()}%", s.toolDefaults.penNibRoundness, 0.1f..1f) { v ->
-        store.update { it.copy(toolDefaults = it.toolDefaults.copy(penNibRoundness = v)) }
+    if (supportsPressure) {
+        SheetToggleLine("Pressure sensitivity", s.toolDefaults.pressureEnabled, fgColor) { enabled ->
+            store.update { it.copy(toolDefaults = it.toolDefaults.copy(pressureEnabled = enabled)) }
+        }
     }
-    SheetSliderRow("NIB ANGLE", "${s.toolDefaults.penNibAngleDeg.roundToInt()}°", s.toolDefaults.penNibAngleDeg, 0f..180f) { v ->
-        store.update { it.copy(toolDefaults = it.toolDefaults.copy(penNibAngleDeg = v)) }
-    }
-    SheetSliderRow("STABILIZATION", "${(s.toolDefaults.penStabilization * 100).roundToInt()}%", s.toolDefaults.penStabilization, 0f..1f) { v ->
-        store.update { it.copy(toolDefaults = it.toolDefaults.copy(penStabilization = v)) }
-    }
-    SheetSliderRow("TIP TAPER", "${(s.toolDefaults.penTaper * 100).roundToInt()}%", s.toolDefaults.penTaper, 0f..1f) { v ->
-        store.update { it.copy(toolDefaults = it.toolDefaults.copy(penTaper = v)) }
+
+    // Collapsible playful "Fine-tune Nib & Flow" studio card keeps the main popover clean & fast
+    var showNibTuner by remember { mutableStateOf(false) }
+    val nibShape = RoundedCornerShape(18.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(nibShape)
+            .background(tileIdleBg)
+            .border(1.dp, fgColor.copy(alpha = 0.09f), nibShape)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable {
+                    penHaptics.tap()
+                    showNibTuner = !showNibTuner
+                },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column {
+                Text(
+                    "FINE-TUNE NIB & FLOW",
+                    style = eyebrowStyle,
+                    color = if (showNibTuner) StudioPrism.berry(darkUi) else mutedFg,
+                )
+                Text(
+                    "Roundness, angle, stabilization & taper",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = fgColor.copy(alpha = 0.56f),
+                )
+            }
+            Text(
+                if (showNibTuner) "Hide" else "Tune",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                color = StudioPrism.berry(darkUi),
+            )
+        }
+        AnimatedVisibility(visible = showNibTuner) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (supportsPressure && s.toolDefaults.pressureEnabled) {
+                    SheetSliderRow(
+                        "PRESSURE RESPONSE",
+                        "${(s.toolDefaults.pressureSensitivity * 100).roundToInt()}%",
+                        s.toolDefaults.pressureSensitivity,
+                        0.3f..2.0f,
+                    ) { v ->
+                        store.update { it.copy(toolDefaults = it.toolDefaults.copy(pressureSensitivity = v)) }
+                    }
+                }
+                SheetSliderRow("NIB ROUNDNESS", "${(s.toolDefaults.penNibRoundness * 100).roundToInt()}%", s.toolDefaults.penNibRoundness, 0.1f..1f) { v ->
+                    store.update { it.copy(toolDefaults = it.toolDefaults.copy(penNibRoundness = v)) }
+                }
+                SheetSliderRow("NIB ANGLE", "${s.toolDefaults.penNibAngleDeg.roundToInt()}°", s.toolDefaults.penNibAngleDeg, 0f..180f) { v ->
+                    store.update { it.copy(toolDefaults = it.toolDefaults.copy(penNibAngleDeg = v)) }
+                }
+                SheetSliderRow("STABILIZATION", "${(s.toolDefaults.penStabilization * 100).roundToInt()}%", s.toolDefaults.penStabilization, 0f..1f) { v ->
+                    store.update { it.copy(toolDefaults = it.toolDefaults.copy(penStabilization = v)) }
+                }
+                SheetSliderRow("TIP TAPER", "${(s.toolDefaults.penTaper * 100).roundToInt()}%", s.toolDefaults.penTaper, 0f..1f) { v ->
+                    store.update { it.copy(toolDefaults = it.toolDefaults.copy(penTaper = v)) }
+                }
+            }
+        }
     }
 
     }
@@ -1169,7 +1405,23 @@ private fun HighlighterCardContent(vm: EditorViewModel, darkUi: Boolean, fgColor
     val hlMode = s.second
     val hlBehind = s.third.first
     val hlIgnoreTilt = s.third.second
-    StrokePreview(Color(style.color).copy(alpha = opacityVal), style.size * 1.2f, false, darkUi)
+    StrokePreview(
+        color = Color(style.color).copy(alpha = opacityVal),
+        width = style.size * 1.2f,
+        taper = false,
+        darkUi = darkUi,
+        sizeLabel = "%.0f pt · %.0f%%".format(style.size, opacityVal * 100),
+    )
+    QuickSizeBubblesRow(
+        presets = listOf("Slim" to 12f, "Std" to 22f, "Wide" to 36f, "Jumbo" to 54f),
+        currentSize = style.size,
+        inkColor = Color(style.color),
+        fgColor = fgColor,
+        darkUi = darkUi,
+    ) { picked ->
+        val sizes = style.sizes.map { if (it == style.size) picked else it }
+        vm.updateStyle(Tool.HIGHLIGHTER, style.copy(size = picked, sizes = sizes))
+    }
     Text(stringResource(R.string.sheet_colour_set), style = MaterialTheme.typography.labelSmall, color = fgColor.copy(alpha = 0.68f))
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         StyleOptions(vm, Tool.HIGHLIGHTER, style, fgColor, darkUi, vertical = false)
@@ -2004,26 +2256,46 @@ private fun ShapeCardContent(vm: EditorViewModel) {
 
 @Composable
 private fun SheetToggleLine(label: String, value: Boolean, fgColor: Color = LocalContentColor.current, onChange: (Boolean) -> Unit) {
+    val haptics = com.pronotes.app.ui.rememberProHaptics()
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 48.dp)
-            .clickable(role = Role.Switch, onClickLabel = label) { onChange(!value) },
+            .clickable(role = Role.Switch, onClickLabel = label) {
+                haptics.tap()
+                onChange(!value)
+            },
     ) {
         Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = fgColor)
-        AppToggle(checked = value, onCheckedChange = onChange)
+        AppToggle(
+            checked = value,
+            onCheckedChange = {
+                haptics.tap()
+                onChange(it)
+            },
+        )
     }
 }
 
 @Composable
 private fun SheetSliderRow(label: String, value: String, v: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit) {
+    val haptics = com.pronotes.app.ui.rememberProHaptics()
+    var lastDetent by remember(label) { androidx.compose.runtime.mutableIntStateOf(-1) }
     AppSliderRow(
         title = label,
         valueText = value,
         value = v,
         valueRange = range,
-        onValueChange = onChange,
+        onValueChange = { next ->
+            val span = (range.endInclusive - range.start).coerceAtLeast(0.0001f)
+            val bucket = (((next - range.start) / span) * 20f).roundToInt()
+            if (lastDetent >= 0 && bucket != lastDetent) {
+                haptics.tick()
+            }
+            lastDetent = bucket
+            onChange(next)
+        },
     )
 }
 

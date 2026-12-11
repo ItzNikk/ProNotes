@@ -1,8 +1,11 @@
 package com.pronotes.app.library
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateIntAsState
@@ -10,6 +13,11 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -65,6 +73,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.text
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -186,6 +197,7 @@ internal fun StudioPrismHeroDesk(
 ) {
     val context = LocalContext.current
     val eggStore = remember(context) { EasterEggStore.get(context) }
+    val proHaptics = com.pronotes.app.ui.rememberProHaptics()
     val scheme = MaterialTheme.colorScheme
     val dark = scheme.surface.luminance() < 0.45f
     val currentHour = remember { Calendar.getInstance().get(Calendar.HOUR_OF_DAY) }
@@ -197,12 +209,33 @@ internal fun StudioPrismHeroDesk(
             .uppercase(Locale.getDefault())
     }
     var greetingTapCount by remember { mutableIntStateOf(0) }
+    var waveNonce by remember { mutableIntStateOf(0) }
+    var iconSpinTarget by remember { mutableIntStateOf(0) }
 
     val reduceMotion = LocalReduceMotion.current
     var greetingRevealed by remember { mutableStateOf(reduceMotion) }
     LaunchedEffect(reduceMotion) {
         greetingRevealed = true
     }
+
+    // Playful rotating studio subtitle that softly cross-fades every few seconds
+    val studioPrompts = remember(currentHour) {
+        when (currentHour) {
+            in 5..11 -> listOf("Fresh pages waiting", "Sketch a bright idea", "Swipe left for PDFs & Favorites")
+            in 12..16 -> listOf("Keep your momentum flowing", "Ready for your next note", "Swipe left for PDFs & Favorites")
+            in 17..20 -> listOf("Unwind & capture today's thoughts", "Your quiet studio desk", "Swipe left for PDFs & Favorites")
+            else -> listOf("Late-night inspiration", "Calm canvas, sharp ideas", "Swipe left for PDFs & Favorites")
+        }
+    }
+    var promptIndex by remember { mutableIntStateOf(0) }
+    LaunchedEffect(reduceMotion, studioPrompts) {
+        if (reduceMotion) return@LaunchedEffect
+        while (true) {
+            kotlinx.coroutines.delay(5200L)
+            promptIndex = (promptIndex + 1) % studioPrompts.size
+        }
+    }
+
     val headerAlpha by animateFloatAsState(
         targetValue = if (greetingRevealed) 1f else 0f,
         animationSpec = if (reduceMotion) tween(0) else tween(320, easing = FastOutSlowInEasing),
@@ -210,8 +243,13 @@ internal fun StudioPrismHeroDesk(
     )
     val headerLiftPx by animateFloatAsState(
         targetValue = if (greetingRevealed) 0f else 18f,
-        animationSpec = if (reduceMotion) tween(0) else spring(dampingRatio = 0.78f, stiffness = 420f),
+        animationSpec = if (reduceMotion) tween(0) else spring(dampingRatio = 0.72f, stiffness = 380f),
         label = "greetingLift",
+    )
+    val iconSpinDeg by animateFloatAsState(
+        targetValue = iconSpinTarget * 360f,
+        animationSpec = if (reduceMotion) tween(0) else spring(dampingRatio = 0.62f, stiffness = 240f),
+        label = "greetingIconSpin",
     )
     val animatedNotebooks by animateIntAsState(
         targetValue = totalNotebooks,
@@ -228,10 +266,10 @@ internal fun StudioPrismHeroDesk(
         remember { mutableStateOf(1f) }
     } else {
         infiniteGreeting.animateFloat(
-            initialValue = 0.94f,
-            targetValue = 1.07f,
+            initialValue = 0.92f,
+            targetValue = 1.09f,
             animationSpec = infiniteRepeatable(
-                animation = tween(2200, easing = FastOutSlowInEasing),
+                animation = tween(2100, easing = FastOutSlowInEasing),
                 repeatMode = RepeatMode.Reverse,
             ),
             label = "greetingIconBreath",
@@ -241,10 +279,10 @@ internal fun StudioPrismHeroDesk(
         remember { mutableStateOf(0f) }
     } else {
         infiniteGreeting.animateFloat(
-            initialValue = if (isDaytime) -10f else -7f,
-            targetValue = if (isDaytime) 10f else 7f,
+            initialValue = if (isDaytime) -12f else -9f,
+            targetValue = if (isDaytime) 12f else 9f,
             animationSpec = infiniteRepeatable(
-                animation = tween(if (isDaytime) 3200 else 2800, easing = FastOutSlowInEasing),
+                animation = tween(if (isDaytime) 3000 else 2600, easing = FastOutSlowInEasing),
                 repeatMode = RepeatMode.Reverse,
             ),
             label = "greetingIconRock",
@@ -255,9 +293,9 @@ internal fun StudioPrismHeroDesk(
     } else {
         infiniteGreeting.animateFloat(
             initialValue = 0f,
-            targetValue = 520f,
+            targetValue = 560f,
             animationSpec = infiniteRepeatable(
-                animation = tween(4200, easing = LinearEasing),
+                animation = tween(3800, easing = LinearEasing),
                 repeatMode = RepeatMode.Reverse,
             ),
             label = "greetingShimmer",
@@ -270,6 +308,7 @@ internal fun StudioPrismHeroDesk(
                 Color(0xFFF6C945),
                 Color(0xFFFF6CA8),
                 Color(0xFF9E8CFF),
+                Color(0xFF56D4F5),
                 Color(0xFFFF9B6A),
             )
         } else {
@@ -278,13 +317,14 @@ internal fun StudioPrismHeroDesk(
                 Color(0xFFD97706),
                 Color(0xFFD62976),
                 Color(0xFF6B4EFF),
+                Color(0xFF0284C7),
                 Color(0xFFE95626),
             )
         }
         Brush.linearGradient(
             colors = colors,
             start = Offset(shimmerShift - 180f, 0f),
-            end = Offset(shimmerShift + 360f, 90f),
+            end = Offset(shimmerShift + 380f, 90f),
         )
     }
 
@@ -295,11 +335,13 @@ internal fun StudioPrismHeroDesk(
         }.joinToString(" · ")
     }
 
+    val orbAccent = if (isDaytime) StudioPrism.amber(dark) else StudioPrism.berry(dark)
+
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        // Animated Editorial Serif Greeting + Monospace Day-of-Week + Folder Button
+        // Kinetic Animated Editorial Serif Greeting + Radiant Orb + Monospace Meta + Folder Button
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -317,30 +359,45 @@ internal fun StudioPrismHeroDesk(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                     ) {
+                        proHaptics.tap()
+                        waveNonce++
+                        iconSpinTarget++
+                        promptIndex = (promptIndex + 1) % studioPrompts.size
                         greetingTapCount++
                         if (greetingTapCount >= 5) {
                             greetingTapCount = 0
+                            proHaptics.confirm()
                             eggStore.trigger(EasterEggCatalog.GREETING_SECRET)
                         }
                     },
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(9.dp),
                 ) {
-                    Icon(
-                        imageVector = if (isDaytime) Icons.Rounded.WbSunny else Icons.Rounded.DarkMode,
-                        contentDescription = if (isDaytime) "Daytime" else "Evening",
-                        tint = if (isDaytime) StudioPrism.amber(dark) else StudioPrism.berry(dark),
+                    // Floating radiant sun/moon badge
+                    Box(
                         modifier = Modifier
-                            .size(21.dp)
-                            .graphicsLayer {
-                                scaleX = iconBreath
-                                scaleY = iconBreath
-                                rotationZ = iconRock
-                            },
-                    )
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(orbAccent.copy(alpha = if (dark) 0.22f else 0.14f))
+                            .border(1.dp, orbAccent.copy(alpha = if (dark) 0.45f else 0.30f), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = if (isDaytime) Icons.Rounded.WbSunny else Icons.Rounded.DarkMode,
+                            contentDescription = if (isDaytime) "Daytime" else "Evening",
+                            tint = orbAccent,
+                            modifier = Modifier
+                                .size(19.dp)
+                                .graphicsLayer {
+                                    scaleX = iconBreath
+                                    scaleY = iconBreath
+                                    rotationZ = iconRock + iconSpinDeg
+                                },
+                        )
+                    }
                     if (reduceMotion) {
                         GradientTitle(
                             text = greeting,
@@ -348,11 +405,10 @@ internal fun StudioPrismHeroDesk(
                             modifier = Modifier.weight(1f, fill = false),
                         )
                     } else {
-                        Text(
+                        KineticGreetingHeadline(
                             text = greeting,
-                            style = ProFontVoice.heroDisplay().copy(brush = greetingGradient),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            brush = greetingGradient,
+                            waveNonce = waveNonce,
                             modifier = Modifier.weight(1f, fill = false),
                         )
                     }
@@ -364,13 +420,46 @@ internal fun StudioPrismHeroDesk(
                         softWrap = false,
                     )
                 }
-                Text(
-                    text = summary,
-                    style = ProFontVoice.microMeta(),
-                    color = scheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = summary,
+                        style = ProFontVoice.microMeta(),
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                    Text(
+                        text = "•",
+                        style = ProFontVoice.microMeta(),
+                        color = orbAccent.copy(alpha = 0.72f),
+                    )
+                    AnimatedContent(
+                        targetState = studioPrompts[promptIndex],
+                        transitionSpec = {
+                            if (reduceMotion) {
+                                fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                            } else {
+                                (fadeIn(tween(260)) + slideInVertically(tween(280)) { it / 2 }) togetherWith
+                                    (fadeOut(tween(180)) + slideOutVertically(tween(200)) { -it / 2 })
+                            }
+                        },
+                        label = "studioPromptCycle",
+                        modifier = Modifier.weight(1f, fill = false),
+                    ) { line ->
+                        Text(
+                            text = line,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Medium,
+                            ),
+                            color = scheme.onSurfaceVariant.copy(alpha = 0.82f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
 
             Spacer(Modifier.width(8.dp))
@@ -541,6 +630,56 @@ private fun StudioPrismSpotlightCard(
         }
     }
 }
+
+/**
+ * Kinetic per-character spring entrance & interactive tap wave for the Library greeting headline.
+ * Each letter pops in smoothly with a gentle stagger and replays a playful ripple on tap.
+ */
+@Composable
+private fun KineticGreetingHeadline(
+    text: String,
+    brush: Brush,
+    waveNonce: Int,
+    modifier: Modifier = Modifier,
+) {
+    val style = ProFontVoice.heroDisplay().copy(brush = brush)
+    Row(
+        modifier = modifier.clearAndSetSemantics {
+            this.text = androidx.compose.ui.text.AnnotatedString(text)
+            heading()
+        },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        text.forEachIndexed { idx, ch ->
+            val progress = remember(text, idx, waveNonce) { Animatable(0f) }
+            LaunchedEffect(text, idx, waveNonce) {
+                kotlinx.coroutines.delay(idx * 24L)
+                progress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = spring(
+                        dampingRatio = 0.56f,
+                        stiffness = Spring.StiffnessMedium,
+                    ),
+                )
+            }
+            Text(
+                text = ch.toString(),
+                style = style,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.graphicsLayer {
+                    val p = progress.value
+                    alpha = (0.15f + 0.85f * p).coerceIn(0f, 1f)
+                    val s = 0.72f + 0.28f * p
+                    scaleX = s
+                    scaleY = s
+                    translationY = (1f - p) * 14f
+                },
+            )
+        }
+    }
+}
+
 
 /**
  * Editorial bar directly above the Library grid / list / bookshelf view, including

@@ -1290,43 +1290,44 @@ private data class ScribbleThresholds(
 
 private fun scribbleThresholds(config: GestureConfig): ScribbleThresholds = when (config.scribbleSensitivity) {
     ScribbleSensitivity.GENTLE -> ScribbleThresholds(
-        minPts = 13,
-        minLen = config.scribbleMinLengthPx.coerceIn(56f, 84f),
-        maxNetRatio = config.scribbleMaxNetDispRatio.coerceAtMost(0.40f).coerceAtLeast(0.30f),
+        minPts = 12,
+        minLen = config.scribbleMinLengthPx.coerceIn(52f, 80f),
+        maxNetRatio = config.scribbleMaxNetDispRatio.coerceAtMost(0.44f).coerceAtLeast(0.32f),
         minRev = 5,
-        minAxisRatio = 2.20f,
+        minAxisRatio = 2.15f,
         minSharp = 5,
-        minZigRatio = 2.30f,
-        minLoopTurns = 2.00f,
-        minLoopRatio = 2.65f,
+        minZigRatio = 2.20f,
+        minLoopTurns = 1.85f,
+        minLoopRatio = 2.45f,
     )
     ScribbleSensitivity.BALANCED -> ScribbleThresholds(
-        minPts = 10,
-        minLen = config.scribbleMinLengthPx.coerceIn(38f, 62f),
-        maxNetRatio = config.scribbleMaxNetDispRatio.coerceAtMost(0.46f).coerceAtLeast(0.36f),
+        minPts = 8,
+        minLen = config.scribbleMinLengthPx.coerceIn(32f, 52f),
+        maxNetRatio = config.scribbleMaxNetDispRatio.coerceAtMost(0.54f).coerceAtLeast(0.42f),
         minRev = 4,
-        minAxisRatio = 1.85f,
-        minSharp = 3,
-        minZigRatio = 1.92f,
-        minLoopTurns = 1.65f,
-        minLoopRatio = 2.25f,
+        minAxisRatio = 1.75f,
+        minSharp = 4,
+        minZigRatio = 1.85f,
+        minLoopTurns = 1.45f,
+        minLoopRatio = 2.05f,
     )
     ScribbleSensitivity.INSTANT -> ScribbleThresholds(
-        minPts = 8,
-        minLen = config.scribbleMinLengthPx.coerceIn(32f, 50f),
-        maxNetRatio = config.scribbleMaxNetDispRatio.coerceAtMost(0.50f).coerceAtLeast(0.40f),
+        minPts = 7,
+        minLen = config.scribbleMinLengthPx.coerceIn(26f, 44f),
+        maxNetRatio = config.scribbleMaxNetDispRatio.coerceAtMost(0.58f).coerceAtLeast(0.44f),
         minRev = 4,
-        minAxisRatio = 1.72f,
+        minAxisRatio = 1.60f,
         minSharp = 4,
-        minZigRatio = 1.80f,
-        minLoopTurns = 1.65f,
-        minLoopRatio = 2.10f,
+        minZigRatio = 1.70f,
+        minLoopTurns = 1.30f,
+        minLoopRatio = 1.90f,
     )
 }
 
 /**
  * Returns true when the user is actively in a continuous handwriting cadence (just finished a normal
- * writing stroke moments ago and is continuing along the writing line rather than pausing to erase).
+ * writing stroke moments ago and is continuing forward along the writing line rather than lifting
+ * and scratching back over existing ink).
  * Scribble-to-erase is strictly suppressed whenever this returns true.
  */
 internal fun isActiveWritingCadence(
@@ -1343,19 +1344,24 @@ internal fun isActiveWritingCadence(
     val gapMs = downTimeMs - lastInkUpTimeMs
     // A brief deliberate pause (>= 400ms) indicates the user stopped writing and intends to erase.
     if (gapMs < 0L || gapMs >= 400L) return false
-    // Within 190ms of finishing a writing stroke, the user is actively mid-word/mid-sentence.
-    if (gapMs < 190L) return true
-    // Between 190ms and 400ms: still writing if the new stroke begins forward along the same writing line
-    // or drops cleanly onto the next line, rather than backtracking directly onto existing ink.
     val start = strokePoints.first()
     val startX = start.first * pageToDp
     val startY = start.second * pageToDp
+    val prevL = lastInkLeft * pageToDp
     val prevT = lastInkTop * pageToDp
     val prevR = lastInkRight * pageToDp
     val prevB = lastInkBottom * pageToDp
     val prevCenterY = (prevT + prevB) * 0.5f
     val prevHeight = (prevB - prevT).coerceAtLeast(14f)
-    val sameLineBand = abs(startY - prevCenterY) <= max(26f, prevHeight * 1.4f)
+    val sameLineBand = abs(startY - prevCenterY) <= max(28f, prevHeight * 1.5f)
+    // If the user lifted the pen and immediately placed it BACK directly onto the previous stroke
+    // to scratch out a mistake, allow scribble-to-erase instead of treating it as forward writing.
+    val backtrackingOntoLastInk = sameLineBand && startX >= prevL - 14f && startX <= prevR - 2f
+    if (backtrackingOntoLastInk) return false
+    // Within 190ms of finishing a writing stroke while advancing forward, the user is actively mid-word.
+    if (gapMs < 190L) return true
+    // Between 190ms and 400ms: still writing if the new stroke begins forward along the same writing line
+    // or drops cleanly onto the next line, rather than backtracking directly onto existing ink.
     val advancingRight = startX >= prevR - 4f && startX <= prevR + 68f
     val startingNextLine = startY > prevB + 4f && startY <= prevB + 72f
     return (sameLineBand && advancingRight) || startingNextLine
@@ -1491,7 +1497,7 @@ internal fun isDeliberateScribble(
 ): Boolean {
     if (activeWritingCadence) return false
     val t = scribbleThresholds(config)
-    if (durationMs !in 95L..4200L || points.size < t.minPts) return false
+    if (durationMs !in 75L..4500L || points.size < t.minPts) return false
     val path = points.map { (x, y) -> x * pageToDp to y * pageToDp }
     val width = path.maxOf { it.first } - path.minOf { it.first }
     val height = path.maxOf { it.second } - path.minOf { it.second }
@@ -1500,12 +1506,12 @@ internal fun isDeliberateScribble(
     if (span !in 20f..900f) return false
     val length = pathLength(path)
     // A deliberate scrub covers multiple back-and-forth passes across its own bounding span
-    if (length < maxOf(t.minLen, span * t.minAxisRatio * 0.88f)) return false
+    if (length < maxOf(t.minLen, span * t.minAxisRatio * 0.84f)) return false
 
     // Careful writing or shading moves slower than an energetic deliberate scrub-out
     val minSpeedDpPerSec = when (config.scribbleSensitivity) {
         ScribbleSensitivity.GENTLE -> 95f
-        ScribbleSensitivity.BALANCED -> 76f
+        ScribbleSensitivity.BALANCED -> 78f
         ScribbleSensitivity.INSTANT -> 52f
     }
     val speedDpPerSec = length * 1000f / durationMs.coerceAtLeast(1L)
@@ -1517,23 +1523,57 @@ internal fun isDeliberateScribble(
         ScribbleSensitivity.INSTANT -> 2
     }
 
+    fun countSharpReversals(pts: List<Pt>, diag: Float, minTurnDeg: Double = 114.0): Int {
+        val eps = max(1.6f, diag * 0.036f)
+        val s = simplify(pts, eps)
+        if (s.size < 3) return 0
+        var count = 0
+        for (i in 1 until s.size - 1) {
+            val a = s[i - 1]; val b = s[i]; val c = s[i + 1]
+            val abx = b.first - a.first; val aby = b.second - a.second
+            val bcx = c.first - b.first; val bcy = c.second - b.second
+            val la = hypot(abx, aby); val lb = hypot(bcx, bcy)
+            if (la < 5f || lb < 5f) continue
+            val cosT = ((abx * bcx + aby * bcy) / (la * lb)).coerceIn(-1f, 1f)
+            val turnDeg = Math.toDegrees(kotlin.math.acos(cosT.toDouble()))
+            if (turnDeg >= minTurnDeg) count++
+        }
+        return count
+    }
+
     fun checkCandidate(sub: List<Pt>, allowSlightlyFewerRev: Boolean): Boolean {
         if (sub.size < t.minPts) return false
         val subLen = pathLength(sub)
-        if (subLen < t.minLen * 0.90f) return false
+        if (subLen < t.minLen * 0.85f) return false
         if (isHandwritingProgression(sub)) return false
         val netDisp = dist(sub.first(), sub.last())
         if (netDisp / subLen > t.maxNetRatio) return false
-        val reqRev = if (allowSlightlyFewerRev && config.scribbleSensitivity != ScribbleSensitivity.GENTLE) {
-            maxOf(3, t.minRev - 1)
-        } else {
-            t.minRev
+        val subBox = box(sub)
+        val major = maxOf(subBox.w, subBox.h).coerceAtLeast(1f)
+        val minor = minOf(subBox.w, subBox.h)
+        val isElongatedScratch = (minor / major) <= 0.48f
+        val sharpTurns = countSharpReversals(sub, subBox.diag, minTurnDeg = 114.0)
+
+        val deliberateMinRev = when (config.scribbleSensitivity) {
+            ScribbleSensitivity.GENTLE -> 4
+            ScribbleSensitivity.BALANCED -> 3
+            ScribbleSensitivity.INSTANT -> if (allowSlightlyFewerRev) 2 else 3
         }
         val passes = coreAxisPasses(sub)
-        return (passes >= reqRev && axisScribble(sub, reqRev, t.minAxisRatio)) ||
-            (passes >= reqRev && zigZagScribble(sub, t.minSharp, t.minZigRatio, minTurnDeg = 102.0)) ||
-            (loopScrubScribble(sub, t.minLoopTurns, t.minLoopRatio) &&
-                selfCrossingScribble(sub, minCrossings = minLoopCrossings, minDensityRatio = t.minAxisRatio * 0.90f))
+        // Guard rounded figure-8 / letter "B" strokes (3 passes, wide non-elongated aspect ratio):
+        // flat elongated back-and-forth scratches trigger at deliberateMinRev passes, while wide/boxy
+        // shapes need one extra center pass so single letters never erase accidentally.
+        val requiredPasses = if (isElongatedScratch) deliberateMinRev else deliberateMinRev + 1
+        val requiredSharp = if (isElongatedScratch) maxOf(2, deliberateMinRev - 1) else maxOf(3, deliberateMinRev)
+        val axisMatched = passes >= requiredPasses &&
+            axisScribble(sub, deliberateMinRev, t.minAxisRatio * 0.94f) &&
+            (passes >= 5 || sharpTurns >= 2 || isElongatedScratch)
+        val zigMatched = passes >= requiredPasses &&
+            sharpTurns >= requiredSharp &&
+            zigZagScribble(sub, requiredSharp, t.minZigRatio * 0.92f, minTurnDeg = 112.0)
+        val loopMatched = loopScrubScribble(sub, t.minLoopTurns, t.minLoopRatio) &&
+            selfCrossingScribble(sub, minCrossings = minLoopCrossings, minDensityRatio = t.minAxisRatio * 0.85f)
+        return axisMatched || zigMatched || loopMatched
     }
 
     if (checkCandidate(path, allowSlightlyFewerRev = config.scribbleSensitivity == ScribbleSensitivity.INSTANT)) {

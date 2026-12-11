@@ -3210,6 +3210,7 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
                 layer.fadeOutErased(activePage, erasedInkItems, wordErase?.fadingWords.orEmpty())
                 host.beginEdit(activePage)
                 updatePage(activePage, updatedItems)
+                com.pronotes.app.ui.ProHaptics.confirm(this, settings.haptics)
                 syncFeel(); feel.cue(PaperFeel.Cue.TAP)
                 host.onScribbleErased()
                 return
