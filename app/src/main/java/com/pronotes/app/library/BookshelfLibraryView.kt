@@ -102,6 +102,15 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlin.math.roundToInt
 
+private val ShelfBackBoardShape = RoundedCornerShape(topStart = 4.dp, topEnd = 8.dp, bottomStart = 3.dp, bottomEnd = 6.dp)
+private val ShelfPageBlockShape = RoundedCornerShape(topStart = 3.dp, topEnd = 6.dp, bottomStart = 2.dp, bottomEnd = 4.dp)
+private val ShelfFrontCoverShape = RoundedCornerShape(topStart = 5.dp, topEnd = 6.dp, bottomStart = 3.dp, bottomEnd = 4.dp)
+private val ShelfBookFootprintBrush = Brush.radialGradient(colors = listOf(Color.Black.copy(alpha = 0.42f), Color.Transparent))
+private val ShelfSpineCreaseBrush = Brush.horizontalGradient(
+    listOf(Color.Black.copy(alpha = 0.44f), Color.White.copy(alpha = 0.24f), Color.Black.copy(alpha = 0.16f), Color.Transparent),
+)
+private val ShelfBookBottomShadowBrush = Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.36f)))
+
 /**
  * User-created custom bookshelf category persisted in AppSettings (`customShelfCategoriesJson`).
  */
@@ -697,23 +706,23 @@ internal fun MiniShelfCubbyObject(
 ) {
     val src = remember { MutableInteractionSource() }
     val shape = RoundedCornerShape(14.dp)
-    val frameBorder = if (selected) accentColor else palette.pilasterOuter.copy(alpha = 0.82f)
+    val frameBorder = if (selected) accentColor else palette.pilasterOuter.copy(alpha = 0.88f)
     val woodTint = remember(theme) { shelfWoodColorFilter(theme) }
 
     Box(
         modifier = modifier
-            .width(118.dp)
-            .height(78.dp)
+            .width(124.dp)
+            .height(84.dp)
             .tactilePressScale(src, pressedScale = 0.94f)
             .shadow(
-                elevation = if (selected) 7.dp else 3.dp,
+                elevation = if (selected) 8.dp else 3.dp,
                 shape = shape,
-                ambientColor = if (selected) accentColor.copy(alpha = 0.45f) else Color.Black.copy(alpha = 0.35f),
-                spotColor = if (selected) accentColor.copy(alpha = 0.45f) else Color.Black.copy(alpha = 0.35f),
+                ambientColor = if (selected) accentColor.copy(alpha = 0.42f) else Color.Black.copy(alpha = 0.36f),
+                spotColor = if (selected) accentColor.copy(alpha = 0.42f) else Color.Black.copy(alpha = 0.36f),
             )
             .clip(shape)
             .background(Brush.verticalGradient(listOf(palette.cabinetBackTop, palette.cabinetBackBottom)))
-            .border(width = if (selected) 2.dp else 1.2.dp, color = frameBorder, shape = shape)
+            .border(width = if (selected) 2.1.dp else 1.3.dp, color = frameBorder, shape = shape)
             .clickable(interactionSource = src, indication = null, onClick = onClick),
     ) {
         Image(
@@ -726,46 +735,85 @@ internal fun MiniShelfCubbyObject(
         Box(
             modifier = Modifier
                 .matchParentSize()
-                .background(palette.cabinetBackBottom.copy(alpha = 0.24f)),
+                .background(palette.cabinetBackBottom.copy(alpha = if (palette.isLightWood) 0.16f else 0.28f)),
         )
-        // Miniature 3D bookcase interior: side walls, standing miniature spines, and wooden shelf plank
+        // Miniature 3D recessed cubby interior: planked back wall, pilaster bevels, resting volumes & wood deck
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
-            val wallW = 5.dp.toPx()
-            val plankH = 12.dp.toPx()
-            val plankTopY = h - plankH - 18.dp.toPx()
+            val wallW = 6.dp.toPx()
+            val fasciaBottomH = 20.dp.toPx()
+            val deckH = 5.dp.toPx()
+            val plankFaceH = 7.dp.toPx()
+            val plankTopY = h - fasciaBottomH - deckH - plankFaceH
 
-            // Side wooden pilasters
-            drawRect(palette.pilasterInner, topLeft = Offset.Zero, size = Size(wallW, h))
-            drawRect(palette.pilasterInner, topLeft = Offset(w - wallW, 0f), size = Size(wallW, h))
+            // Vertical cabinet plank seam lines inside cubby
+            for (s in 1..3) {
+                val sx = w * (s / 4f)
+                drawLine(
+                    color = palette.panelGroove.copy(alpha = 0.42f),
+                    start = Offset(sx, 0f),
+                    end = Offset(sx, plankTopY),
+                    strokeWidth = 0.8.dp.toPx(),
+                )
+            }
 
-            // Subtle overhead light cone inside the cubby
+            // Inner top-and-side alcove drop shadow for real recessed depth
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color.Black.copy(alpha = if (palette.isLightWood) 0.18f else 0.44f), Color.Transparent),
+                    startY = 0f,
+                    endY = 12.dp.toPx(),
+                ),
+                size = Size(w, 12.dp.toPx()),
+            )
             drawRect(
                 brush = Brush.radialGradient(
                     colors = listOf(palette.sconceLight, Color.Transparent),
-                    center = Offset(w * 0.5f, 0f),
-                    radius = w * 0.65f,
+                    center = Offset(w * 0.5f, 3.dp.toPx()),
+                    radius = w * 0.62f,
                 ),
                 size = Size(w, plankTopY),
             )
 
-            // Miniature standing books inside the cubby (proportional to count; dashed outline if empty)
+            // Side pilasters + inner side shadow
+            drawRect(palette.pilasterOuter.copy(alpha = 0.85f), topLeft = Offset.Zero, size = Size(wallW, h))
+            drawRect(palette.pilasterOuter.copy(alpha = 0.85f), topLeft = Offset(w - wallW, 0f), size = Size(wallW, h))
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    listOf(Color.Black.copy(alpha = if (palette.isLightWood) 0.14f else 0.36f), Color.Transparent),
+                    startX = wallW,
+                    endX = wallW + 7.dp.toPx(),
+                ),
+                topLeft = Offset(wallW, 0f),
+                size = Size(7.dp.toPx(), plankTopY),
+            )
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    listOf(Color.Transparent, Color.Black.copy(alpha = if (palette.isLightWood) 0.14f else 0.36f)),
+                    startX = w - wallW - 7.dp.toPx(),
+                    endX = w - wallW,
+                ),
+                topLeft = Offset(w - wallW - 7.dp.toPx(), 0f),
+                size = Size(7.dp.toPx(), plankTopY),
+            )
+
+            // Miniature standing books + slight leaned end book resting on the oak deck
             val bookCount = count.coerceIn(0, 5)
-            val startX = wallW + 8.dp.toPx()
+            val startX = wallW + 7.dp.toPx()
             val spineColors = listOf(
                 accentColor,
-                accentColor.copy(alpha = 0.72f),
+                lerp(accentColor, Color(0xFF1F2937), 0.32f),
                 palette.brassPin,
-                Color(0xFF60A5FA),
-                Color(0xFF34D399),
+                Color(0xFF4F7CAC),
+                Color(0xFF3E8E7E),
             )
+            val restY = plankTopY + 1.5.dp.toPx()
             if (bookCount == 0) {
-                // Ghost silhouette showing empty ready-to-fill cubby
                 drawRoundRect(
-                    color = accentColor.copy(alpha = 0.42f),
-                    topLeft = Offset(startX, plankTopY - 22.dp.toPx()),
-                    size = Size(14.dp.toPx(), 21.dp.toPx()),
+                    color = accentColor.copy(alpha = 0.45f),
+                    topLeft = Offset(startX, restY - 24.dp.toPx()),
+                    size = Size(14.dp.toPx(), 23.dp.toPx()),
                     cornerRadius = CornerRadius(2.dp.toPx()),
                     style = Stroke(
                         width = 1.dp.toPx(),
@@ -776,63 +824,85 @@ internal fun MiniShelfCubbyObject(
                 var bx = startX
                 for (i in 0 until bookCount) {
                     val bw = (9.5f + ((i + bookSeed) % 3) * 2.2f).dp.toPx()
-                    val bh = (21f + ((i * 5 + bookSeed * 3) % 10)).dp.toPx().coerceAtMost(plankTopY - 6.dp.toPx())
+                    val bh = (22f + ((i * 5 + bookSeed * 3) % 11)).dp.toPx().coerceAtMost(restY - 6.dp.toPx())
                     val col = spineColors[(i + bookSeed) % spineColors.size]
-                    val topY = plankTopY - bh
-                    // Mini spine fill
+                    val topY = restY - bh
+                    // Subtle cast shadow behind book
+                    drawRoundRect(
+                        color = Color.Black.copy(alpha = 0.28f),
+                        topLeft = Offset(bx + 1.5.dp.toPx(), topY + 1.dp.toPx()),
+                        size = Size(bw, bh),
+                        cornerRadius = CornerRadius(2.dp.toPx()),
+                    )
+                    // Mini spine fill + cream top page edge
                     drawRoundRect(
                         color = col,
                         topLeft = Offset(bx, topY),
                         size = Size(bw, bh),
                         cornerRadius = CornerRadius(2.dp.toPx()),
                     )
-                    // Mini spine foil band
                     drawRect(
-                        color = Color.White.copy(alpha = 0.34f),
-                        topLeft = Offset(bx + 1.dp.toPx(), topY + 4.dp.toPx()),
-                        size = Size(bw - 2.dp.toPx(), 1.6.dp.toPx()),
+                        color = palette.pageStackColor.copy(alpha = 0.85f),
+                        topLeft = Offset(bx + 1.2.dp.toPx(), topY - 1.dp.toPx()),
+                        size = Size(bw - 2.4.dp.toPx(), 1.4.dp.toPx()),
                     )
-                    bx += bw + 2.dp.toPx()
+                    // Raised gold foil spine bands
+                    drawRect(
+                        color = Color.White.copy(alpha = 0.36f),
+                        topLeft = Offset(bx + 1.dp.toPx(), topY + 4.dp.toPx()),
+                        size = Size(bw - 2.dp.toPx(), 1.4.dp.toPx()),
+                    )
+                    drawRect(
+                        color = Color.White.copy(alpha = 0.24f),
+                        topLeft = Offset(bx + 1.dp.toPx(), restY - 5.dp.toPx()),
+                        size = Size(bw - 2.dp.toPx(), 1.2.dp.toPx()),
+                    )
+                    bx += bw + 2.2.dp.toPx()
                 }
             }
 
-            // 3D Miniature wooden shelf plank right underneath the mini books
+            // 3D Miniature wooden shelf deck & chamfered front lip
             drawRect(
                 brush = Brush.verticalGradient(
-                    colors = listOf(palette.plankDeckFront, palette.plankFasciaTop),
+                    colors = listOf(palette.plankDeckBack, palette.plankDeckFront),
                     startY = plankTopY,
-                    endY = plankTopY + 4.dp.toPx(),
+                    endY = plankTopY + deckH,
                 ),
                 topLeft = Offset(0f, plankTopY),
-                size = Size(w, 4.dp.toPx()),
+                size = Size(w, deckH),
             )
             drawRect(
                 brush = Brush.verticalGradient(
                     colors = listOf(palette.plankFasciaTop, palette.plankFasciaBottom),
-                    startY = plankTopY + 4.dp.toPx(),
-                    endY = plankTopY + plankH,
+                    startY = plankTopY + deckH,
+                    endY = plankTopY + deckH + plankFaceH,
                 ),
-                topLeft = Offset(0f, plankTopY + 4.dp.toPx()),
-                size = Size(w, plankH - 4.dp.toPx()),
+                topLeft = Offset(0f, plankTopY + deckH),
+                size = Size(w, plankFaceH),
             )
-            // Specular plank lip
             drawLine(
-                color = Color.White.copy(alpha = 0.28f),
-                start = Offset(0f, plankTopY + 4.dp.toPx()),
-                end = Offset(w, plankTopY + 4.dp.toPx()),
-                strokeWidth = 1f,
+                color = Color.White.copy(alpha = if (palette.isLightWood) 0.52f else 0.26f),
+                start = Offset(0f, plankTopY + deckH),
+                end = Offset(w, plankTopY + deckH),
+                strokeWidth = 1.dp.toPx(),
+            )
+            // Lower fascia rail backing for nameplate
+            drawRect(
+                color = palette.corniceBottom.copy(alpha = 0.92f),
+                topLeft = Offset(wallW, plankTopY + deckH + plankFaceH),
+                size = Size(w - wallW * 2f, fasciaBottomH),
             )
         }
 
-        // Count jewel in top-right of cubby
+        // Count badge in top-right of cubby
         Box(
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(top = 5.dp, end = 7.dp)
                 .clip(CircleShape)
-                .background(if (selected) accentColor else palette.plaqueBg.copy(alpha = 0.85f))
-                .border(0.8.dp, if (selected) Color.White.copy(alpha = 0.45f) else palette.plaqueBorder.copy(alpha = 0.50f), CircleShape)
-                .padding(horizontal = 5.dp, vertical = 1.dp),
+                .background(if (selected) accentColor else palette.plaqueBg.copy(alpha = 0.88f))
+                .border(0.8.dp, if (selected) Color.White.copy(alpha = 0.52f) else palette.plaqueBorder.copy(alpha = 0.52f), CircleShape)
+                .padding(horizontal = 5.5.dp, vertical = 1.dp),
         ) {
             Text(
                 text = count.toString().padStart(2, '0'),
@@ -841,18 +911,18 @@ internal fun MiniShelfCubbyObject(
             )
         }
 
-        // Engraved shelf label tucked cleanly below the mini plank
+        // Engraved nameplate tucked cleanly along the lower wooden rail
         Row(
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 3.dp),
+                .padding(horizontal = 9.dp, vertical = 3.5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Box(
                 modifier = Modifier
-                    .size(6.dp)
+                    .size(5.5.dp)
                     .clip(CircleShape)
                     .background(accentColor),
             )
@@ -1001,6 +1071,18 @@ internal fun BookshelfCabinetSection(
                 val w = size.width
                 val h = size.height
                 val pilasterW = 10.dp.toPx()
+
+                // Vertical tongue-and-groove timber backing slats for tactile depth
+                val slatCount = 8
+                for (s in 1 until slatCount) {
+                    val sx = pilasterW + ((w - pilasterW * 2f) * s / slatCount.toFloat())
+                    drawLine(
+                        color = palette.panelGroove.copy(alpha = 0.36f),
+                        start = Offset(sx, 0f),
+                        end = Offset(sx, h),
+                        strokeWidth = 1.dp.toPx(),
+                    )
+                }
 
                 // Gentle recess darkening so standing books & front labels pop against the timber
                 drawRect(
@@ -1314,27 +1396,30 @@ internal fun BookshelfCabinetSection(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         items(section.books, key = { "${section.categoryName}-${it.id}" }) { book ->
-                            val savedPage = savedPageOf?.invoke(book.id) ?: 0
+                            val savedPage = if (showReadingProgress) (savedPageOf?.invoke(book.id) ?: 0) else 0
                             val total = book.pageCount.coerceAtLeast(1)
-                            val frac = if (savedPageOf != null && savedPage > 0) {
+                            val frac = if (showReadingProgress && savedPageOf != null && savedPage > 0) {
                                 ((savedPage + 1).toFloat() / total.toFloat()).coerceIn(0f, 1f)
                             } else 0f
                             val src = remember { MutableInteractionSource() }
+                            val hash = remember(book.id, book.pageCount) { kotlin.math.abs(book.id.hashCode() + book.pageCount * 31) }
+                            val bookWidthDp = remember(hash) { (116 + (hash % 3) * 6).dp }
+                            val bookHeightDp = remember(hash) { (148 + ((hash / 3) % 4) * 4).dp }
                             val backCoverHue = remember(book.coverColor, section.accentColor) {
                                 val raw = if (book.coverColor != 0) Color(book.coverColor) else section.accentColor
-                                lerp(raw, Color(0xFF151210), 0.34f)
+                                lerp(raw, Color(0xFF151210), 0.36f)
                             }
                             val spineRimHue = remember(book.coverColor, section.accentColor) {
                                 val raw = if (book.coverColor != 0) Color(book.coverColor) else section.accentColor
-                                lerp(raw, Color.Black, 0.22f)
+                                lerp(raw, Color.Black, 0.24f)
                             }
 
                             // Real-life standing book perspective:
-                            // Visible rear back-cover board peeking behind cream page block + angled front cover + horizontal PDF title!
+                            // Visible rear back-cover board peeking behind cream page block + angled front cover + cloth headband + horizontal PDF title!
                             Box(
                                 modifier = Modifier
-                                    .width(126.dp)
-                                    .height(158.dp)
+                                    .width(bookWidthDp)
+                                    .height(bookHeightDp)
                                     .tactilePressScale(src, pressedScale = 0.955f)
                                     .combinedClickable(
                                         interactionSource = src,
@@ -1343,7 +1428,19 @@ internal fun BookshelfCabinetSection(
                                         onLongClick = { onLongPressBook(book) },
                                     ),
                             ) {
+                                // Resting footprint contact shadow on the wooden shelf deck
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .fillMaxWidth(0.92f)
+                                        .height(6.dp)
+                                        .offset(y = 2.dp)
+                                        .background(ShelfBookFootprintBrush),
+                                )
                                 // 1) Visible Back Cover board staggered behind top-right fore-edge just like a physical book on a shelf
+                                val backBoardBrush = remember(backCoverHue, spineRimHue) {
+                                    Brush.linearGradient(colors = listOf(backCoverHue, spineRimHue))
+                                }
                                 Box(
                                     modifier = Modifier
                                         .align(Alignment.BottomEnd)
@@ -1351,21 +1448,17 @@ internal fun BookshelfCabinetSection(
                                         .fillMaxHeight(0.95f)
                                         .offset(x = 0.dp, y = (-5).dp)
                                         .shadow(
-                                            elevation = 14.dp,
-                                            shape = RoundedCornerShape(topStart = 4.dp, topEnd = 8.dp, bottomStart = 3.dp, bottomEnd = 6.dp),
-                                            ambientColor = Color.Black.copy(alpha = 0.65f),
-                                            spotColor = Color.Black.copy(alpha = 0.65f),
+                                            elevation = 10.dp,
+                                            shape = ShelfBackBoardShape,
+                                            ambientColor = Color.Black.copy(alpha = 0.62f),
+                                            spotColor = Color.Black.copy(alpha = 0.62f),
                                         )
-                                        .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 8.dp, bottomStart = 3.dp, bottomEnd = 6.dp))
-                                        .background(
-                                            Brush.linearGradient(
-                                                colors = listOf(backCoverHue, spineRimHue),
-                                            ),
-                                        )
+                                        .clip(ShelfBackBoardShape)
+                                        .background(backBoardBrush)
                                         .border(
                                             width = 0.9.dp,
                                             color = Color.White.copy(alpha = 0.22f),
-                                            shape = RoundedCornerShape(topStart = 4.dp, topEnd = 8.dp, bottomStart = 3.dp, bottomEnd = 6.dp),
+                                            shape = ShelfBackBoardShape,
                                         ),
                                 )
 
@@ -1377,16 +1470,22 @@ internal fun BookshelfCabinetSection(
                                         .fillMaxWidth(0.91f)
                                         .fillMaxHeight(0.935f)
                                         .offset(x = (-1).dp, y = (-2.5).dp)
-                                        .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 6.dp, bottomStart = 2.dp, bottomEnd = 4.dp))
+                                        .clip(ShelfPageBlockShape)
                                         .background(palette.pageStackColor),
                                 ) {
                                     Canvas(modifier = Modifier.fillMaxSize()) {
+                                        // Subtle woven cloth headband ribbon peeking at top spine corner
+                                        drawRect(
+                                            color = section.accentColor.copy(alpha = 0.85f),
+                                            topLeft = Offset(2.dp.toPx(), 0f),
+                                            size = Size(14.dp.toPx(), 3.dp.toPx()),
+                                        )
                                         // Fine layered paper lines along right & top edges
                                         val rightX = size.width - 7.dp.toPx()
                                         for (i in 0..4) {
                                             val lx = rightX + i * 1.4.dp.toPx()
                                             drawLine(
-                                                color = Color.Black.copy(alpha = if (i % 2 == 0) 0.20f else 0.10f),
+                                                color = Color.Black.copy(alpha = if (i % 2 == 0) 0.22f else 0.11f),
                                                 start = Offset(lx, 0f),
                                                 end = Offset(lx, size.height),
                                                 strokeWidth = 0.7.dp.toPx(),
@@ -1396,7 +1495,7 @@ internal fun BookshelfCabinetSection(
                                             val ly = 1.2.dp.toPx() + j * 1.3.dp.toPx()
                                             drawLine(
                                                 color = Color.Black.copy(alpha = 0.14f),
-                                                start = Offset(4.dp.toPx(), ly),
+                                                start = Offset(16.dp.toPx(), ly),
                                                 end = Offset(size.width, ly),
                                                 strokeWidth = 0.7.dp.toPx(),
                                             )
@@ -1416,16 +1515,16 @@ internal fun BookshelfCabinetSection(
                                             transformOrigin = TransformOrigin(0f, 0.5f)
                                         }
                                         .shadow(
-                                            elevation = 8.dp,
-                                            shape = RoundedCornerShape(topStart = 5.dp, topEnd = 6.dp, bottomStart = 3.dp, bottomEnd = 4.dp),
-                                            ambientColor = Color.Black.copy(alpha = 0.58f),
-                                            spotColor = Color.Black.copy(alpha = 0.58f),
+                                            elevation = 5.dp,
+                                            shape = ShelfFrontCoverShape,
+                                            ambientColor = Color.Black.copy(alpha = 0.52f),
+                                            spotColor = Color.Black.copy(alpha = 0.52f),
                                         )
-                                        .clip(RoundedCornerShape(topStart = 5.dp, topEnd = 6.dp, bottomStart = 3.dp, bottomEnd = 4.dp))
+                                        .clip(ShelfFrontCoverShape)
                                         .border(
                                             width = 0.9.dp,
-                                            color = Color.White.copy(alpha = 0.20f),
-                                            shape = RoundedCornerShape(topStart = 5.dp, topEnd = 6.dp, bottomStart = 3.dp, bottomEnd = 4.dp),
+                                            color = Color.White.copy(alpha = 0.22f),
+                                            shape = ShelfFrontCoverShape,
                                         ),
                                 ) {
                                     CoverArt(
@@ -1434,6 +1533,7 @@ internal fun BookshelfCabinetSection(
                                         noteDir = repo.noteDirPath(book.id),
                                         cacheKey = book.modified,
                                         showTitle = false,
+                                        drawShadow = false,
                                         modifier = Modifier.fillMaxSize(),
                                     )
                                     // Spine crease shading along left edge
@@ -1442,16 +1542,16 @@ internal fun BookshelfCabinetSection(
                                             .align(Alignment.CenterStart)
                                             .width(11.dp)
                                             .fillMaxHeight()
-                                            .background(
-                                                Brush.horizontalGradient(
-                                                    listOf(
-                                                        Color.Black.copy(alpha = 0.42f),
-                                                        Color.White.copy(alpha = 0.22f),
-                                                        Color.Black.copy(alpha = 0.14f),
-                                                        Color.Transparent,
-                                                    ),
-                                                ),
-                                            ),
+                                            .background(ShelfSpineCreaseBrush),
+                                    )
+                                    // Crisp brass/ivory spine hinge rule line
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.CenterStart)
+                                            .offset(x = 11.dp)
+                                            .width(1.dp)
+                                            .fillMaxHeight()
+                                            .background(Color.White.copy(alpha = 0.16f)),
                                     )
                                     // Bottom contact shadow where the book touches the wooden shelf
                                     Box(
@@ -1459,11 +1559,7 @@ internal fun BookshelfCabinetSection(
                                             .align(Alignment.BottomCenter)
                                             .fillMaxWidth()
                                             .height(16.dp)
-                                            .background(
-                                                Brush.verticalGradient(
-                                                    listOf(Color.Transparent, Color.Black.copy(alpha = 0.36f)),
-                                                ),
-                                            ),
+                                            .background(ShelfBookBottomShadowBrush),
                                     )
                                     if (book.fromPdf) {
                                         Box(
@@ -1667,7 +1763,7 @@ internal fun BookshelfCabinetSection(
                     }
                 }
 
-                // Scannable book titles & progress tucked neatly below the wooden shelf plank
+                // Scannable book titles & clean volume metadata tucked below the wooden shelf plank
                 if (section.books.isNotEmpty()) {
                     LazyRow(
                         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 12.dp),
@@ -1675,9 +1771,9 @@ internal fun BookshelfCabinetSection(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         items(section.books, key = { "lbl-${section.categoryName}-${it.id}" }) { book ->
-                            val savedPage = savedPageOf?.invoke(book.id) ?: 0
+                            val savedPage = if (showReadingProgress) (savedPageOf?.invoke(book.id) ?: 0) else 0
                             val total = book.pageCount.coerceAtLeast(1)
-                            val pct = if (savedPageOf != null && savedPage > 0) {
+                            val pct = if (showReadingProgress && savedPageOf != null && savedPage > 0) {
                                 (((savedPage + 1).toFloat() / total.toFloat()) * 100f).roundToInt().coerceIn(1, 100)
                             } else 0
                             Column(
@@ -1696,9 +1792,8 @@ internal fun BookshelfCabinetSection(
                                 Text(
                                     text = when {
                                         showReadingProgress && savedPageOf != null && savedPage > 0 -> "P.${savedPage + 1}/$total · $pct%"
-                                        savedPageOf != null && savedPage > 0 -> "Page ${savedPage + 1} of $total"
-                                        book.fromPdf -> "${total.toString().padStart(2, '0')} PAGES"
-                                        else -> if (total == 1) "01 PAGE" else "${total.toString().padStart(2, '0')} PAGES"
+                                        total == 1 -> "01 PAGE"
+                                        else -> "${total.toString().padStart(2, '0')} PAGES"
                                     },
                                     style = ProFontVoice.microMeta().copy(fontSize = 9.5.sp),
                                     color = palette.bookSubColor,

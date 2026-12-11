@@ -165,72 +165,29 @@ class MainActivity : ComponentActivity() {
                         val nav = rememberNavController()
                         val craftRoute by nav.currentBackStackEntryAsState()
                         val activeRoute = craftRoute?.destination?.route.orEmpty()
+                        val activeNotebookId = craftRoute?.arguments?.getString("id").orEmpty()
                         val inDocumentView = activeRoute.startsWith("editor/") || activeRoute.startsWith("reader/")
-                        var routeSwitching by androidx.compose.runtime.remember { mutableStateOf(false) }
-                        var prevRoute by androidx.compose.runtime.remember { mutableStateOf("") }
-                        androidx.compose.runtime.LaunchedEffect(activeRoute) {
-                            if (prevRoute.isNotEmpty() && prevRoute != activeRoute) {
-                                routeSwitching = true
-                                kotlinx.coroutines.delay(150L)
-                                routeSwitching = false
-                            }
-                            prevRoute = activeRoute
-                        }
-                        val backdropFlowBlur by androidx.compose.animation.core.animateDpAsState(
-                            targetValue = if (routeSwitching) 14.dp else 0.dp,
-                            animationSpec = androidx.compose.animation.core.tween(150),
-                            label = "backdropFlowBlur",
-                        )
                         com.pronotes.app.ui.WorkspaceBackdropWallpaper(
-                            modifier = androidx.compose.ui.Modifier
-                                .fillMaxSize()
-                                .graphicsLayer {
-                                    val blurPx = backdropFlowBlur.toPx()
-                                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S && blurPx > 0.5f) {
-                                        renderEffect = androidx.compose.ui.graphics.BlurEffect(
-                                            blurPx,
-                                            blurPx,
-                                            androidx.compose.ui.graphics.TileMode.Clamp,
-                                        )
-                                    } else {
-                                        renderEffect = null
-                                    }
-                                },
+                            modifier = androidx.compose.ui.Modifier.fillMaxSize(),
                             paused = inDocumentView,
                         )
                         com.pronotes.app.ui.UpdateDialogHost()
                         com.pronotes.app.support.CrashReportDialogHost()
                         val settingsStore = androidx.compose.runtime.remember { SettingsStore.get(this@MainActivity) }
-                        val initialDestination = androidx.compose.runtime.remember {
-                            val s = settingsStore.settings.value
-                            if (!s.openWhereYouLeft) {
-                                "library"
-                            } else {
-                                when (s.lastScreenRoute) {
-                                    "settings" -> "settings"
-                                    "editor" -> {
-                                        val id = s.lastNotebookId
-                                        val exists = id.isNotBlank() && com.pronotes.app.data.Repository.get(this@MainActivity)
-                                            .library.value.notebooks.any { it.id == id && it.deletedAt == null }
-                                        if (exists) "editor/$id" else "library"
-                                    }
-                                    else -> "library"
+                        androidx.compose.runtime.LaunchedEffect(activeRoute, activeNotebookId) {
+                            // Persist navigation state only after the transition settles to avoid UI-thread disk/flow jank mid-frame.
+                            kotlinx.coroutines.delay(280L)
+                            when (activeRoute) {
+                                "library" -> settingsStore.update { it.copy(lastScreenRoute = "library", lastNotebookId = "") }
+                                "settings" -> settingsStore.update { it.copy(lastScreenRoute = "settings") }
+                                "editor/{id}" -> if (activeNotebookId.isNotBlank()) {
+                                    settingsStore.update { it.copy(lastScreenRoute = "editor", lastNotebookId = activeNotebookId) }
                                 }
                             }
                         }
                         androidx.compose.runtime.DisposableEffect(nav) {
-                            val listener = androidx.navigation.NavController.OnDestinationChangedListener { _, destination, arguments ->
+                            val listener = androidx.navigation.NavController.OnDestinationChangedListener { _, _, _ ->
                                 enableHighRefreshRate()
-                                when (destination.route) {
-                                    "library" -> settingsStore.update { it.copy(lastScreenRoute = "library", lastNotebookId = "") }
-                                    "settings" -> settingsStore.update { it.copy(lastScreenRoute = "settings") }
-                                    "editor/{id}" -> {
-                                        val id = arguments?.getString("id").orEmpty()
-                                        if (id.isNotBlank()) {
-                                            settingsStore.update { it.copy(lastScreenRoute = "editor", lastNotebookId = id) }
-                                        }
-                                    }
-                                }
                             }
                             nav.addOnDestinationChangedListener(listener)
                             onDispose { nav.removeOnDestinationChangedListener(listener) }
@@ -249,8 +206,27 @@ class MainActivity : ComponentActivity() {
                         androidx.compose.runtime.LaunchedEffect(widgetAction) {
                             if (resumePending) {
                                 resumePending = false
-                                if (widgetAction.isEmpty() && pendingImport == null && initialDestination != "library") {
-                                    runCatching { nav.navigate(initialDestination) { launchSingleTop = true } }
+                                if (widgetAction.isEmpty() && pendingImport == null) {
+                                    val s = settingsStore.settings.value
+                                    val resumeRoute = if (!s.openWhereYouLeft) {
+                                        "library"
+                                    } else {
+                                        when (s.lastScreenRoute) {
+                                            "settings" -> "settings"
+                                            "editor" -> {
+                                                val id = s.lastNotebookId
+                                                val exists = id.isNotBlank() && kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                                    com.pronotes.app.data.Repository.get(this@MainActivity)
+                                                        .library.value.notebooks.any { it.id == id && it.deletedAt == null }
+                                                }
+                                                if (exists) "editor/$id" else "library"
+                                            }
+                                            else -> "library"
+                                        }
+                                    }
+                                    if (resumeRoute != "library") {
+                                        runCatching { nav.navigate(resumeRoute) { launchSingleTop = true } }
+                                    }
                                 }
                             }
                             if (widgetAction.isNotEmpty()) {

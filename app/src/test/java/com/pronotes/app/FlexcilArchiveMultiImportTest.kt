@@ -145,4 +145,52 @@ class FlexcilArchiveMultiImportTest {
             workDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun issue14_flexcilBackupWithItemInfoAndExtensionlessUriImportsCleanlyWithoutBinaryDump() = kotlinx.coroutines.runBlocking {
+        val workDir = File(app.cacheDir, "issue14_test_${System.currentTimeMillis()}").apply { mkdirs() }
+        try {
+            val pdfBytes = buildPdfBytes("Cell Biology Chapter 1", pages = 2)
+            val flxBackupFile = File(workDir, "document_no_ext")
+            ZipOutputStream(FileOutputStream(flxBackupFile)).use { zos ->
+                // Issue #14 structure: flexcilbackup/Documents/Untitled folder/.itemInfo + inner PDF/doc
+                zos.putNextEntry(ZipEntry("flexcilbackup/Documents/Untitled folder/.itemInfo"))
+                zos.write(
+                    """{"id":"doc-14","title":"Cell Biology Lecture","folderName":"Biology 101"}""".toByteArray(Charsets.UTF_8),
+                )
+                zos.closeEntry()
+
+                zos.putNextEntry(ZipEntry("flexcilbackup/Documents/Untitled folder/doc-14"))
+                zos.write(pdfBytes)
+                zos.closeEntry()
+            }
+
+            // Simulate Android ContentResolver URI with NO extension (only magic bytes reveal Flexcil archive)
+            val repo = com.pronotes.app.data.Repository.get(app)
+            val batch = repo.importFilesBatch(
+                uris = listOf(android.net.Uri.fromFile(flxBackupFile)),
+                folderId = null,
+            )
+            assertEquals(1, batch.createdNoteIds.size)
+            val noteId = batch.createdNoteIds.first()
+            val meta = repo.library.value.notebooks.first { it.id == noteId }
+            assertTrue("Expected Cell Biology title from .itemInfo, got ${meta.title}", meta.title.contains("Cell Biology", ignoreCase = true))
+            assertTrue("Expected imported Flexcil backup PDF to preserve PDF background", meta.fromPdf)
+            assertEquals(2, meta.pageCount)
+
+            // Ensure "flexcilbackup" noise segment was stripped from created folder hierarchy
+            val folderNames = repo.library.value.folders.map { it.name.lowercase() }
+            assertTrue("Should not create a flexcilbackup noise folder", "flexcilbackup" !in folderNames)
+
+            // Verify raw corrupt binary file is rejected rather than dumped into garbage text pages
+            val rawBin = File(workDir, "corrupt_binary.dat")
+            rawBin.writeBytes(byteArrayOf(0x00, 0x01, 0x02, 0x7F, 0x1B, 0x05, 0x00, 0x10) + ByteArray(512) { 0xFF.toByte() })
+            val failed = runCatching {
+                repo.importFilesBatch(listOf(android.net.Uri.fromFile(rawBin)), folderId = null)
+            }.isFailure
+            assertTrue("Corrupt binary stream must be rejected instead of dumped into notebook text pages", failed)
+        } finally {
+            workDir.deleteRecursively()
+        }
+    }
 }

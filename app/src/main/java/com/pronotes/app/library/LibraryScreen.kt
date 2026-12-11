@@ -128,14 +128,18 @@ import androidx.compose.material.icons.rounded.FolderSpecial
 import androidx.compose.material.icons.rounded.Gesture
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.LocalLibrary
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SortByAlpha
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.Storefront
@@ -240,15 +244,15 @@ import java.util.Date
 
 internal enum class Section(val label: String) {
     DOCUMENTS("Documents"),
+    PDFS("PDFs"),
     FAVORITES("Favorites"),
-    RECENT("Recent"),
     TRASH("Trash"),
 }
 
 private fun Section.localizedLabel(strings: com.pronotes.app.data.AppStrings): String = when (this) {
     Section.DOCUMENTS -> strings.documents
+    Section.PDFS -> strings.pdfs
     Section.FAVORITES -> strings.favorites
-    Section.RECENT -> strings.recent
     Section.TRASH -> strings.trash
 }
 
@@ -280,13 +284,13 @@ internal fun LibraryDock(
     val selected = when {
         searching -> LibraryDockAction.SEARCH
         inReader && hasReader -> LibraryDockAction.READER
-        section == Section.RECENT -> LibraryDockAction.RECENT
+        section == Section.PDFS -> LibraryDockAction.PDFS
         section == Section.FAVORITES -> LibraryDockAction.FAVORITES
         else -> LibraryDockAction.DOCUMENTS
     }
     fun prismAccentFor(action: LibraryDockAction): Color = when (action) {
         LibraryDockAction.DOCUMENTS -> com.pronotes.app.ui.StudioPrism.berry(darkDock)
-        LibraryDockAction.RECENT -> com.pronotes.app.ui.StudioPrism.tangerine(darkDock)
+        LibraryDockAction.PDFS -> com.pronotes.app.ui.StudioPrism.tangerine(darkDock)
         LibraryDockAction.FAVORITES -> com.pronotes.app.ui.StudioPrism.amber(darkDock)
         LibraryDockAction.READER -> com.pronotes.app.ui.StudioPrism.mint(darkDock)
         LibraryDockAction.SEARCH -> com.pronotes.app.ui.StudioPrism.sky(darkDock)
@@ -324,7 +328,7 @@ internal fun LibraryDock(
     fun select(action: LibraryDockAction) {
         when (action) {
             LibraryDockAction.DOCUMENTS -> onSection(Section.DOCUMENTS)
-            LibraryDockAction.RECENT -> onSection(Section.RECENT)
+            LibraryDockAction.PDFS -> onSection(Section.PDFS)
             LibraryDockAction.FAVORITES -> onSection(Section.FAVORITES)
             LibraryDockAction.READER -> onReader?.invoke()
             LibraryDockAction.SEARCH -> onSearch()
@@ -397,7 +401,7 @@ internal fun LibraryDock(
                 for (action in controls) {
                     val (label, icon) = when (action) {
                         LibraryDockAction.DOCUMENTS -> strings.documents to Icons.Rounded.Folder
-                        LibraryDockAction.RECENT -> strings.recent to Icons.Rounded.AccessTime
+                        LibraryDockAction.PDFS -> strings.pdfs to Icons.Rounded.PictureAsPdf
                         LibraryDockAction.FAVORITES -> strings.favorites to Icons.Rounded.StarBorder
                         LibraryDockAction.READER -> "Reader" to Icons.AutoMirrored.Outlined.MenuBook
                         LibraryDockAction.SEARCH -> strings.search to Icons.Rounded.Search
@@ -467,15 +471,70 @@ private fun DockTab(
     }
 }
 private enum class SortBy(val label: String) {
-    MODIFIED("Date modified"),
-    CREATED("Date created"),
-    NAME("Name"),
+    MODIFIED("Modified · Newest"),
+    MODIFIED_OLDEST("Modified · Oldest"),
+    CREATED("Created · Newest"),
+    CREATED_OLDEST("Created · Oldest"),
+    OPENED("Recently opened"),
+    NAME("Name · A–Z"),
+    NAME_DESC("Name · Z–A"),
+    PAGES_DESC("Pages · Most"),
+    PAGES_ASC("Pages · Fewest"),
+    KIND("Kind · PDFs first"),
+    FAVORITES_FIRST("Favorites first"),
+}
+
+private fun naturalLibrarySortKey(raw: String): String {
+    val s = raw.trim().lowercase()
+    if (s.isEmpty()) return ""
+    val sb = StringBuilder(s.length + 12)
+    var i = 0
+    while (i < s.length) {
+        val c = s[i]
+        if (c in '0'..'9') {
+            var j = i
+            while (j < s.length && s[j] in '0'..'9') j++
+            val num = s.substring(i, j)
+            repeat((10 - num.length).coerceAtLeast(0)) { sb.append('0') }
+            sb.append(num)
+            i = j
+        } else {
+            sb.append(c)
+            i++
+        }
+    }
+    return sb.toString()
 }
 
 private fun SortBy.localizedLabel(strings: com.pronotes.app.data.AppStrings): String = when (this) {
-    SortBy.MODIFIED -> strings.sortDateModified
-    SortBy.CREATED -> strings.sortDateCreated
-    SortBy.NAME -> strings.sortName
+    SortBy.MODIFIED -> "${strings.sortDateModified} ↓"
+    SortBy.MODIFIED_OLDEST -> "${strings.sortDateModified} ↑"
+    SortBy.CREATED -> "${strings.sortDateCreated} ↓"
+    SortBy.CREATED_OLDEST -> "${strings.sortDateCreated} ↑"
+    SortBy.OPENED -> "Recently opened"
+    SortBy.NAME -> "${strings.sortName} A–Z"
+    SortBy.NAME_DESC -> "${strings.sortName} Z–A"
+    SortBy.PAGES_DESC -> "Most pages"
+    SortBy.PAGES_ASC -> "Fewest pages"
+    SortBy.KIND -> "PDFs first"
+    SortBy.FAVORITES_FIRST -> "Favorites first"
+}
+
+private fun SortBy.sectionHeader(): String? = when (this) {
+    SortBy.MODIFIED -> "DATE & ACTIVITY"
+    SortBy.NAME -> "TITLE"
+    SortBy.PAGES_DESC -> "SIZE & TYPE"
+    else -> null
+}
+
+private fun SortBy.menuIcon(): androidx.compose.ui.graphics.vector.ImageVector = when (this) {
+    SortBy.MODIFIED, SortBy.MODIFIED_OLDEST -> Icons.Rounded.AccessTime
+    SortBy.CREATED, SortBy.CREATED_OLDEST -> Icons.Rounded.Schedule
+    SortBy.OPENED -> Icons.Rounded.History
+    SortBy.NAME, SortBy.NAME_DESC -> Icons.Rounded.SortByAlpha
+    SortBy.PAGES_DESC, SortBy.PAGES_ASC -> Icons.Rounded.Layers
+    SortBy.KIND -> Icons.Rounded.PictureAsPdf
+    SortBy.FAVORITES_FIRST -> Icons.Rounded.Star
 }
 
 internal sealed interface Entry {
@@ -945,31 +1004,57 @@ fun LibraryScreen(
                 (section != Section.FAVORITES || n.favorite) &&
                 (titleMatch || contentMatch)
         }
-        fun sortNotes(l: List<NotebookMeta>) = when (sort) {
-            SortBy.MODIFIED -> l.sortedByDescending { it.modified }
-            SortBy.CREATED -> l.sortedByDescending { it.created }
-            SortBy.NAME -> l.sortedBy { it.title.lowercase() }
+        val notesByFolder = HashMap<String, Int>(lib.folders.size)
+        for (n in live) {
+            val fid = n.folderId
+            if (fid != null) notesByFolder[fid] = (notesByFolder[fid] ?: 0) + 1
         }
-        val notesByFolder = HashMap<String, Int>()
-        lib.notebooks.forEach { n ->
-            if (n.deletedAt == null) {
-                n.folderId?.let { fid -> notesByFolder[fid] = (notesByFolder[fid] ?: 0) + 1 }
-            }
-        }
-        val subfoldersByParent = HashMap<String, Int>()
-        lib.folders.forEach { f ->
-            f.parentId?.let { pid -> subfoldersByParent[pid] = (subfoldersByParent[pid] ?: 0) + 1 }
+        val subfoldersByParent = HashMap<String, Int>(lib.folders.size)
+        for (f in lib.folders) {
+            val pid = f.parentId
+            if (pid != null) subfoldersByParent[pid] = (subfoldersByParent[pid] ?: 0) + 1
         }
         fun folderEntry(f: Folder) = Entry.F(f, (notesByFolder[f.id] ?: 0) + (subfoldersByParent[f.id] ?: 0))
+        fun sortNotes(l: List<NotebookMeta>) = when (sort) {
+            SortBy.MODIFIED -> l.sortedByDescending { it.modified }
+            SortBy.MODIFIED_OLDEST -> l.sortedBy { it.modified }
+            SortBy.CREATED -> l.sortedByDescending { it.created }
+            SortBy.CREATED_OLDEST -> l.sortedBy { it.created }
+            SortBy.OPENED -> l.sortedByDescending { it.opened }
+            SortBy.NAME -> l.sortedWith(compareBy<NotebookMeta> { naturalLibrarySortKey(it.title) }.thenByDescending { it.modified })
+            SortBy.NAME_DESC -> l.sortedWith(compareByDescending<NotebookMeta> { naturalLibrarySortKey(it.title) }.thenByDescending { it.modified })
+            SortBy.PAGES_DESC -> l.sortedWith(compareByDescending<NotebookMeta> { it.pageCount }.thenByDescending { it.modified })
+            SortBy.PAGES_ASC -> l.sortedWith(compareBy<NotebookMeta> { it.pageCount }.thenByDescending { it.modified })
+            SortBy.KIND -> l.sortedWith(
+                compareBy<NotebookMeta> {
+                    when {
+                        it.fromPdf -> 0
+                        !it.isWhiteboard -> 1
+                        else -> 2
+                    }
+                }.thenByDescending { it.modified },
+            )
+            SortBy.FAVORITES_FIRST -> l.sortedWith(compareByDescending<NotebookMeta> { it.favorite }.thenByDescending { it.modified })
+        }
+        fun sortFolders(fs: List<Folder>) = when (sort) {
+            SortBy.NAME, SortBy.KIND, SortBy.FAVORITES_FIRST -> fs.sortedWith(compareBy { naturalLibrarySortKey(it.name) })
+            SortBy.NAME_DESC -> fs.sortedWith(compareByDescending { naturalLibrarySortKey(it.name) })
+            SortBy.CREATED -> fs.sortedByDescending { it.created }
+            SortBy.CREATED_OLDEST -> fs.sortedBy { it.created }
+            SortBy.MODIFIED_OLDEST -> fs.sortedBy { it.modified }
+            SortBy.PAGES_DESC -> fs.sortedByDescending { (notesByFolder[it.id] ?: 0) + (subfoldersByParent[it.id] ?: 0) }
+            SortBy.PAGES_ASC -> fs.sortedBy { (notesByFolder[it.id] ?: 0) + (subfoldersByParent[it.id] ?: 0) }
+            SortBy.MODIFIED, SortBy.OPENED -> fs.sortedByDescending { it.modified }
+        }
         when {
             section == Section.TRASH -> live.sortedByDescending { it.deletedAt }.map { Entry.N(it) }
             section == Section.FAVORITES -> sortNotes(live).map { Entry.N(it) }
-            section == Section.RECENT -> live.sortedByDescending { it.opened }.take(30).map { Entry.N(it) }
-            q.isNotEmpty() -> lib.folders.filter { it.name.contains(q, ignoreCase = true) || it.emoji.contains(q) }
-                .map(::folderEntry) + sortNotes(live).map { Entry.N(it) }
-            else -> lib.folders.filter { it.parentId == folderId }.let { fs ->
-                if (sort == SortBy.NAME) fs.sortedBy { it.name.lowercase() } else fs.sortedByDescending { it.modified }
-            }.map(::folderEntry) + sortNotes(live.filter { it.folderId == folderId }).map { Entry.N(it) }
+            section == Section.PDFS -> sortNotes(live.filter { it.fromPdf }).map { Entry.N(it) }
+            q.isNotEmpty() -> sortFolders(
+                lib.folders.filter { it.name.contains(q, ignoreCase = true) || it.emoji.contains(q) },
+            ).map(::folderEntry) + sortNotes(live).map { Entry.N(it) }
+            else -> sortFolders(lib.folders.filter { it.parentId == folderId })
+                .map(::folderEntry) + sortNotes(live.filter { it.folderId == folderId }).map { Entry.N(it) }
         }.toImmutableList()
     }
 
@@ -1200,7 +1285,13 @@ fun LibraryScreen(
                 }
                 val sortItems = remember(appStrings, sort) {
                     SortBy.entries.map { s ->
-                        AppMenuItem(label = s.localizedLabel(appStrings), selected = sort == s) { updateSort(s) }
+                        AppMenuItem(
+                            label = s.localizedLabel(appStrings),
+                            selected = sort == s,
+                            iconVector = s.menuIcon(),
+                            sectionLabel = s.sectionHeader(),
+                            dividerBefore = s == SortBy.NAME || s == SortBy.PAGES_DESC,
+                        ) { updateSort(s) }
                     }
                 }
 
@@ -1852,7 +1943,10 @@ fun LibraryScreen(
                                               section = sec,
                                               theme = shelfTheme,
                                               repo = repo,
-                                              savedPageOf = { id -> if (sec.books.any { it.id == id && it.fromPdf }) store.readerPage(id) else 0 },
+                                              savedPageOf = if (showProgressTracker) {
+                                                  { id -> if (sec.books.any { it.id == id && it.fromPdf }) store.readerPage(id) else 0 }
+                                              } else null,
+                                              showReadingProgress = showProgressTracker,
                                               showShelfCharm = sec == shownSections.firstOrNull(),
                                               onShelfCharmEasterEgg = {
                                                   eggStore.trigger(com.pronotes.app.ui.EasterEggCatalog.BOOKSHELF_CHARM_SECRET)
@@ -2837,8 +2931,8 @@ private fun Sidebar(
                     Icon(
                         when (s) {
                             Section.DOCUMENTS -> Icons.Rounded.Folder
+                            Section.PDFS -> Icons.Rounded.PictureAsPdf
                             Section.FAVORITES -> Icons.Rounded.StarBorder
-                            Section.RECENT -> Icons.Rounded.AccessTime
                             Section.TRASH -> Icons.Rounded.Delete
                         },
                         null,
@@ -2909,16 +3003,16 @@ private fun EmptyState(section: Section, inFolder: Boolean, onNew: () -> Unit) {
         Text(
             when (section) {
                 Section.FAVORITES -> "No favorites yet"
-                Section.RECENT -> "Nothing opened yet"
+                Section.PDFS -> "No PDFs yet"
                 Section.TRASH -> "Trash is empty"
                 else -> if (inFolder) "This folder is empty" else "Your library is empty"
             },
             style = MaterialTheme.typography.headlineSmall,
         )
         Spacer(Modifier.height(8.dp))
-        if (section == Section.FAVORITES || section == Section.RECENT) {
+        if (section == Section.FAVORITES || section == Section.PDFS) {
             Text(
-                if (section == Section.FAVORITES) "Star a notebook to find it here." else "Open a notebook to find it here.",
+                if (section == Section.FAVORITES) "Star a notebook to find it here." else "Import a PDF or note archive to find it here.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else if (section == Section.TRASH) {

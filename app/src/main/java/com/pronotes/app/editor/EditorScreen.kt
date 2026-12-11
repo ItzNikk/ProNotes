@@ -884,7 +884,7 @@ fun EditorScreen(
                             .craftElement("Editor header", isContainer = true)
                             .fillMaxWidth()
                             .then(
-                                if (studioPrism) Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                if (studioPrism) Modifier.padding(start = 10.dp, end = 10.dp, top = 4.dp)
                                 else Modifier,
                             ),
                     ) {

@@ -91,6 +91,41 @@ object ExternalNoteImporter {
             mime == "application/x-gzip"
     }
 
+    internal fun hasArchiveMagic(bytes: ByteArray): Boolean {
+        if (bytes.size < 2) return false
+        if (isZip(bytes) || isGzip(bytes)) return true
+        // Detect ZIP local file header after a proprietary Flexcil wrapper prefix
+        return containsBytes(bytes, byteArrayOf(0x50, 0x4B, 0x03, 0x04))
+    }
+
+    internal fun isPdfMagic(bytes: ByteArray): Boolean = isPdfHeader(bytes)
+
+    internal fun isProbablyReadableTextBytes(bytes: ByteArray, decodedText: String? = null): Boolean {
+        if (bytes.isEmpty()) return false
+        val sampleLen = min(bytes.size, 8192)
+        if (isZip(bytes) || isGzip(bytes) || isPdfHeader(bytes) || looksLikeSqlite(bytes)) return false
+        // Reject PNG/JPEG/GIF/ELF/PostScript headers
+        if (sampleLen >= 4 &&
+            bytes[0] == 0x89.toByte() && bytes[1] == 0x50.toByte() && bytes[2] == 0x4E.toByte() && bytes[3] == 0x47.toByte()
+        ) return false
+        if (sampleLen >= 3 &&
+            bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte() && bytes[2] == 0xFF.toByte()
+        ) return false
+        var controlCount = 0
+        for (i in 0 until sampleLen) {
+            val b = bytes[i].toInt() and 0xFF
+            if (b == 0) return false
+            if (b < 0x20 && b != 0x09 && b != 0x0A && b != 0x0D && b != 0x0C) {
+                controlCount++
+            }
+        }
+        if (controlCount * 40 > sampleLen) return false
+        val text = decodedText ?: runCatching { bytes.copyOf(sampleLen).toString(Charsets.UTF_8) }.getOrNull() ?: return false
+        if (text.isEmpty()) return false
+        val replacementCount = text.count { it == '\uFFFD' }
+        return replacementCount * 60 <= text.length
+    }
+
     fun sourceAppLabel(fileName: String): String {
         val ext = fileName.substringAfterLast('.', "").lowercase(Locale.US)
         return when (ext) {
@@ -640,20 +675,27 @@ object ExternalNoteImporter {
             }
         }
 
-        // Fallback for small plain-text/JSON files only (never read a 1GB binary file into a String!)
-        val text = if (archiveFile.length() <= 256 * 1024L) {
-            runCatching { archiveFile.readText(Charsets.UTF_8) }.getOrDefault("")
-                .takeIf { s -> s.count { it.code < 9 } < 8 }
-                .orEmpty()
+        // Fallback for genuine small plain-text/JSON files only — never dump binary bytes into notebook pages!
+        val sampleBytes = readHeaderBytes(archiveFile, 8192)
+        val canReadAsPlainText = archiveFile.length() <= 256 * 1024L &&
+            !hasArchiveMagic(sampleBytes) &&
+            isProbablyReadableTextBytes(sampleBytes)
+        val text = if (canReadAsPlainText) {
+            val fullBytes = runCatching { archiveFile.readBytes() }.getOrNull()
+            val decoded = fullBytes?.let { runCatching { it.toString(Charsets.UTF_8) }.getOrNull() }
+            if (fullBytes != null && decoded != null && isProbablyReadableTextBytes(fullBytes, decoded)) {
+                decoded
+            } else ""
         } else ""
+        if (text.isBlank()) {
+            error("Archive contains no readable PDFs or notes")
+        }
         val fallbackPage = PageDoc(
             id = UUID.randomUUID().toString(),
             width = PageSize.WIDTH,
             height = PageSize.HEIGHT,
             paper = PaperStyle.RULED,
-            items = if (text.isNotBlank()) {
-                listOf(ItemDoc.Text(text.take(4000), 64f, 84f, 24f, 0xFF1A1E2E.toInt()))
-            } else emptyList(),
+            items = listOf(ItemDoc.Text(text.take(4000), 64f, 84f, 24f, 0xFF1A1E2E.toInt())),
         )
         return ExternalImportResult(title, listOf(fallbackPage), hasPdfBackground = false, sourceApp = sourceApp)
     }
@@ -1129,20 +1171,23 @@ object ExternalNoteImporter {
                             extractArchiveHierarchyFromSqlite(context, zip, entry, hierarchy)
                         }
                     }
-                    low.endsWith(".json") -> {
-                        jsonEntries += entry
+                    low.endsWith(".json") || low.endsWith(".iteminfo") -> {
+                        if (low.endsWith(".json")) jsonEntries += entry
                         if (metaJsonParsed < 24 * 1024 * 1024L && entry.size <= MAX_JSON_ENTRY_BYTES) {
-                            val bytes = readEntryBytesCapped(entry, MAX_JSON_ENTRY_BYTES)
-                            if (bytes != null) {
-                                metaJsonParsed += bytes.size
-                                val text = runCatching { bytes.toString(Charsets.UTF_8) }.getOrNull()
-                                if (!text.isNullOrBlank()) {
-                                    extractArchiveHierarchyFromJson(text, norm, hierarchy)
+                            val hdr = if (low.endsWith(".iteminfo")) peekEntryBytes(entry, 16) else null
+                            if (hdr == null || looksLikeJson(hdr)) {
+                                val bytes = readEntryBytesCapped(entry, MAX_JSON_ENTRY_BYTES)
+                                if (bytes != null) {
+                                    metaJsonParsed += bytes.size
+                                    val text = runCatching { bytes.toString(Charsets.UTF_8) }.getOrNull()
+                                    if (!text.isNullOrBlank()) {
+                                        extractArchiveHierarchyFromJson(text, norm, hierarchy)
+                                    }
                                 }
                             }
                         }
                     }
-                    !low.substringAfterLast('/').contains('.') && entry.size in 16L..MAX_SQLITE_ENTRY_BYTES -> {
+                    !low.substringAfterLast('/').contains('.') && (entry.size == -1L || entry.size in 16L..MAX_SQLITE_ENTRY_BYTES) -> {
                         val hdr = peekEntryBytes(entry, 16)
                         if (looksLikeSqlite(hdr)) {
                             sqliteEntries += entry
@@ -1188,18 +1233,19 @@ object ExternalNoteImporter {
                 // Skip known non-PDF/non-archive extensions before peeking
                 val skipPeek = low.endsWith(".png") || low.endsWith(".jpg") || low.endsWith(".jpeg") ||
                     low.endsWith(".webp") || low.endsWith(".gif") || low.endsWith(".json") ||
-                    low.endsWith(".xml") || low.endsWith(".plist") || low.endsWith(".sqlite") ||
-                    low.endsWith(".sqlite3") || low.endsWith(".db") || low.endsWith(".txt") ||
-                    low.endsWith(".mp3") || low.endsWith(".m4a") || low.endsWith(".wav") ||
-                    low.endsWith(".ttf") || low.endsWith(".otf") || low.endsWith(".css") ||
-                    low.endsWith(".html") || low.endsWith(".svg") || low.endsWith(".docx") ||
-                    low.endsWith(".pptx") || low.endsWith(".xlsx") || low.endsWith(".epub")
+                    low.endsWith(".iteminfo") || low.endsWith(".xml") || low.endsWith(".plist") ||
+                    low.endsWith(".sqlite") || low.endsWith(".sqlite3") || low.endsWith(".db") ||
+                    low.endsWith(".txt") || low.endsWith(".mp3") || low.endsWith(".m4a") ||
+                    low.endsWith(".wav") || low.endsWith(".ttf") || low.endsWith(".otf") ||
+                    low.endsWith(".css") || low.endsWith(".html") || low.endsWith(".svg") ||
+                    low.endsWith(".docx") || low.endsWith(".pptx") || low.endsWith(".xlsx") ||
+                    low.endsWith(".epub")
                 if (skipPeek || entry.size in 0L..256L) continue
 
                 val probe = peekEntryBytes(entry, 1024)
                 if (containsBytes(probe, pdfMagic)) {
                     pdfEntries += entry
-                } else if (depth < MAX_NESTED_DEPTH && isZip(probe) && !baseName.contains('.')) {
+                } else if (depth < MAX_NESTED_DEPTH && hasArchiveMagic(probe) && !baseName.contains('.')) {
                     // Extensionless nested ZIP archive (Flexcil sometimes stores inner document containers without extension)
                     nestedArchiveEntries += entry
                 }
@@ -1486,11 +1532,14 @@ object ExternalNoteImporter {
     private fun isNoiseFolderSegment(seg: String): Boolean {
         val low = seg.trim().lowercase(Locale.US)
         return low in setOf(
-            "backup", "backups", "flexcil", "flexcil_backup", "documents", "document",
+            "backup", "backups", "flexcil", "flexcil_backup", "flexcil-backup", "flexcilbackup",
+            "flexcil_data", "flexcil2", "backup_data", "documents", "document",
             "docs", "doc", "files", "file", "data", "pdfs", "pdf", "storage", "content",
             "contents", "export", "exports", "items", "item", "notes", "note", "attachments",
             "attachment", "resources", "resource", "media", "assets", "root", "library",
             "user", "users", "default", "internal", "external", "temp", "tmp",
+            "ink", "inks", "page", "pages", "thumb", "thumbs", "thumbnail", "thumbnails",
+            "meta", "metadata",
         )
     }
 
@@ -1815,10 +1864,12 @@ object ExternalNoteImporter {
                 if (low.endsWith(".pdf")) return@filter true
                 // Skip obvious non-PDF small/media extensions before peeking
                 val skipPeek = low.endsWith(".png") || low.endsWith(".jpg") || low.endsWith(".jpeg") ||
-                    low.endsWith(".webp") || low.endsWith(".json") || low.endsWith(".xml") ||
-                    low.endsWith(".plist") || low.endsWith(".sqlite") || low.endsWith(".db") ||
-                    low.endsWith(".txt") || low.endsWith(".mp3") || low.endsWith(".m4a") ||
-                    low.endsWith(".wav") || low.endsWith(".ttf") || low.endsWith(".otf")
+                    low.endsWith(".webp") || low.endsWith(".json") || low.endsWith(".iteminfo") ||
+                    low.endsWith(".xml") || low.endsWith(".plist") || low.endsWith(".sqlite") ||
+                    low.endsWith(".db") || low.endsWith(".txt") || low.endsWith(".mp3") ||
+                    low.endsWith(".m4a") || low.endsWith(".wav") || low.endsWith(".ttf") ||
+                    low.endsWith(".otf") || low.endsWith(".epub") || low.endsWith(".docx") ||
+                    low.endsWith(".pptx") || low.endsWith(".xlsx")
                 if (skipPeek || (e.size in 0L..512L)) return@filter false
                 isPdfHeader(peekEntryHeader(e, 6))
             }
@@ -1910,7 +1961,7 @@ object ExternalNoteImporter {
                         if (sizeKnown > MAX_SQLITE_ENTRY_BYTES) continue
                         parseSqliteZipEntry(context, zip, entry, sidecarBookmarks, sidecarNotes)
                     }
-                    !low.contains('.') && sizeKnown in 16L..MAX_JSON_ENTRY_BYTES -> {
+                    !low.substringAfterLast('/').contains('.') && (sizeKnown == -1L || sizeKnown in 16L..MAX_JSON_ENTRY_BYTES) -> {
                         val hdr = peekEntryHeader(entry, 16)
                         if (looksLikeSqlite(hdr)) {
                             parseSqliteZipEntry(context, zip, entry, sidecarBookmarks, sidecarNotes)

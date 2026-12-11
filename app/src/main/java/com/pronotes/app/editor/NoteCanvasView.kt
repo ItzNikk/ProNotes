@@ -792,12 +792,12 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         else -> 0f
     }
 
-    /** Whole page visible, clear of the floating toolbar. */
+    /** Whole page visible, flush beneath the toolbar. */
     private fun horizontalFit(p: Page): Float {
         if (width == 0 || height == 0) return 0f
         if (isFullPageMode && p.width > 0f) return (width.toFloat() / p.width).coerceAtLeast(0.05f)
-        val margin = 32f * density
-        return min((width - margin) / p.width, (height - margin - toolbarInset()) / p.height).coerceAtLeast(0.05f)
+        val marginX = 24f * density
+        return min((width - marginX) / p.width, (height - toolbarInset()) / p.height).coerceAtLeast(0.05f)
     }
 
     private fun fit(index: Int) {
@@ -813,7 +813,8 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         val sx = effScaleX
         val sy = scale * scaleRatioY(index)
         if (settings.scroll == ScrollDirection.VERTICAL) {
-            transY = -oy(index) * sy + (if (isFullPageMode) 0f else 20f * density)
+            // Align page top flush below the toolbar with zero wasted vertical gap
+            transY = -oy(index) * sy
             // Center on the active page itself so extending another page never offsets this page
             transX = (width - p.width * sx) / 2f - ox(index) * sx
         } else {
@@ -970,18 +971,19 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
             pull = 0f
             return
         }
-        val pad = if (isFullPageMode) 0f else 24f * density
+        val padX = if (isFullPageMode) 0f else 18f * density
+        val padBottom = if (isFullPageMode) 0f else 20f * density
         val cw = docW * effScaleX; val ch = docH * effScaleY
         val vertical = settings.scroll == ScrollDirection.VERTICAL
         val maxPull = if (allowPull && (settings.pullToAddPage || (mode == Mode.MOVE && grab == Grab.MOVE))) 180f * density else 0f
         // X axis
-        val restX = if (cw <= width) (width - cw) / 2f else width - cw - pad
-        val maxX = if (cw <= width) restX else pad
+        val restX = if (cw <= width) (width - cw) / 2f else width - cw - padX
+        val maxX = if (cw <= width) restX else padX
         transX = transX.coerceIn(restX - if (!vertical) maxPull else 0f, maxX)
-        // Y axis
+        // Y axis — allow page top edge to sit flush beneath the toolbar (0 top pad)
         val shift = if (isFullPageMode) 0f else toolbarShift()
-        val restY = if (ch <= height && !vertical) (height - ch) / 2f + shift else min(height - ch - pad, pad)
-        val maxY = if (ch <= height && !vertical) restY else pad
+        val restY = if (ch <= height && !vertical) (height - ch) / 2f + shift else min(height - ch - padBottom, 0f)
+        val maxY = if (ch <= height && !vertical) restY else 0f
         transY = transY.coerceIn(restY - if (vertical) maxPull else 0f, maxY)
         pull = if (!allowPull) 0f else if (vertical) max(0f, restY - transY) else max(0f, restX - transX)
     }

@@ -431,21 +431,55 @@ class Repository private constructor(private val context: Context) {
         true
     }
 
-    private fun isPdfUri(uri: Uri, name: String, mime: String): Boolean {
+    private fun peekUriHeaderBytes(uri: Uri, maxBytes: Int = 65536): ByteArray = runCatching {
+        context.contentResolver.openInputStream(uri)?.use { ins ->
+            val buf = ByteArray(maxBytes)
+            var total = 0
+            while (total < maxBytes) {
+                val n = ins.read(buf, total, maxBytes - total)
+                if (n <= 0) break
+                total += n
+            }
+            if (total == maxBytes) buf else buf.copyOf(total)
+        } ?: ByteArray(0)
+    }.getOrDefault(ByteArray(0))
+
+    private fun isPdfUri(uri: Uri, name: String, mime: String, magicHeader: ByteArray? = null): Boolean {
         if (mime == "application/pdf" || name.endsWith(".pdf", true)) return true
-        return runCatching {
-            context.contentResolver.openInputStream(uri)?.use { ins ->
-                val buf = ByteArray(16)
-                val n = ins.read(buf)
-                n >= 5 &&
-                    buf[0] == '%'.code.toByte() &&
-                    buf[1] == 'P'.code.toByte() &&
-                    buf[2] == 'D'.code.toByte() &&
-                    buf[3] == 'F'.code.toByte() &&
-                    buf[4] == '-'.code.toByte()
-            } ?: false
-        }.getOrDefault(false)
+        val hdr = magicHeader ?: peekUriHeaderBytes(uri, 16)
+        return ExternalNoteImporter.isPdfMagic(hdr)
     }
+
+    private fun looksLikeOpenXmlContainer(headerBytes: ByteArray): Boolean {
+        if (headerBytes.size < 30) return false
+        val ascii = runCatching { String(headerBytes, 0, minOf(headerBytes.size, 2048), Charsets.US_ASCII) }.getOrDefault("")
+        return ascii.contains("mimetypeapplication/epub+zip") ||
+            ascii.contains("[Content_Types].xml") ||
+            ascii.contains("word/") ||
+            ascii.contains("ppt/") ||
+            ascii.contains("xl/")
+    }
+
+    private fun readSafeUtf8TextOrNull(uri: Uri, maxBytes: Long = 2L * 1024L * 1024L): String? = runCatching {
+        context.contentResolver.openInputStream(uri)?.use { ins ->
+            val baos = java.io.ByteArrayOutputStream(16384)
+            val buf = ByteArray(16384)
+            var total = 0L
+            while (true) {
+                val n = ins.read(buf)
+                if (n <= 0) break
+                total += n
+                if (total > maxBytes) return@use null
+                baos.write(buf, 0, n)
+            }
+            val bytes = baos.toByteArray()
+            if (bytes.isEmpty() || ExternalNoteImporter.hasArchiveMagic(bytes)) return@use null
+            if (!ExternalNoteImporter.isProbablyReadableTextBytes(bytes)) return@use null
+            val decoded = bytes.toString(Charsets.UTF_8)
+            if (!ExternalNoteImporter.isProbablyReadableTextBytes(bytes, decoded)) return@use null
+            decoded
+        }
+    }.getOrNull()
 
     suspend fun importPdf(
         uri: Uri,
@@ -682,10 +716,21 @@ class Repository private constructor(private val context: Context) {
         for (u in uris) {
             val name = displayName(u).orEmpty()
             val mime = context.contentResolver.getType(u)?.lowercase().orEmpty()
+            val isOffice = OfficeDocumentImporter.isSupportedFile(name, mime)
+            val isArchiveByMeta = !isOffice && ExternalNoteImporter.isExternalNoteArchive(name, mime)
+            val isKnownPdf = mime == "application/pdf" || name.endsWith(".pdf", true)
+            val isKnownImage = mime.startsWith("image/") ||
+                name.endsWith(".png", true) || name.endsWith(".jpg", true) ||
+                name.endsWith(".jpeg", true) || name.endsWith(".webp", true)
+            val sniffHeader = if (!isKnownPdf && !isOffice && !isArchiveByMeta && !isKnownImage) {
+                peekUriHeaderBytes(u, 65536)
+            } else null
             when {
-                isPdfUri(u, name, mime) -> pdfUris += u
-                !OfficeDocumentImporter.isSupportedFile(name, mime) &&
-                    ExternalNoteImporter.isExternalNoteArchive(name, mime) -> archiveUris += u
+                isPdfUri(u, name, mime, sniffHeader) -> pdfUris += u
+                isArchiveByMeta -> archiveUris += u
+                !isOffice && sniffHeader != null &&
+                    ExternalNoteImporter.hasArchiveMagic(sniffHeader) &&
+                    !looksLikeOpenXmlContainer(sniffHeader) -> archiveUris += u
                 else -> otherUris += u
             }
         }
@@ -803,10 +848,11 @@ class Repository private constructor(private val context: Context) {
                         )
                     }
                     else -> {
-                        val raw = runCatching {
-                            context.contentResolver.openInputStream(u)?.bufferedReader()?.use { it.readText() }
-                        }.getOrNull().orEmpty()
-                        if (raw.isBlank()) continue
+                        val raw = readSafeUtf8TextOrNull(u)
+                        if (raw.isNullOrBlank()) {
+                            skipped++
+                            continue
+                        }
                         if (name.endsWith(".json", true) || raw.trimStart().startsWith("{")) {
                             val decoded = runCatching { json.decodeFromString(NoteDoc.serializer(), raw) }.getOrNull()
                             if (decoded != null && decoded.pages.isNotEmpty()) {
@@ -822,7 +868,11 @@ class Repository private constructor(private val context: Context) {
         }
 
         if (pageDocs.isEmpty()) {
-            pageDocs += PageDoc(UUID.randomUUID().toString(), PageSize.WIDTH, PageSize.HEIGHT, PaperStyle.RULED)
+            if (createdIds.isNotEmpty()) {
+                return@withContext BatchImportResult(createdIds, createdFoldersCount = createdFolders, skippedCount = skipped)
+            }
+            if (lastError != null) throw lastError!!
+            error("Unsupported or unreadable binary file: $firstName")
         }
         val primaryPaper = pageDocs.firstOrNull()?.paper ?: PaperStyle.RULED
         val noteFile = File(noteDir(id), "note.json")
@@ -1025,8 +1075,8 @@ class Repository private constructor(private val context: Context) {
                     items = listOf(ItemDoc.Image(imgName, (PageSize.WIDTH - bw * sc) / 2f, (PageSize.HEIGHT - bh * sc) / 2f, bw * sc, bh * sc)),
                 )
             } else {
-                val raw = runCatching { context.contentResolver.openInputStream(u)?.bufferedReader()?.use { it.readText() } }.getOrNull().orEmpty()
-                if (raw.isNotBlank()) {
+                val raw = readSafeUtf8TextOrNull(u)
+                if (!raw.isNullOrBlank()) {
                     val decoded = if (name.endsWith(".json", true) || raw.trimStart().startsWith("{")) {
                         runCatching { json.decodeFromString(NoteDoc.serializer(), raw) }.getOrNull()
                     } else null

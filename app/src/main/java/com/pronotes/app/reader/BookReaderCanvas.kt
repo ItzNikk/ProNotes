@@ -27,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -38,6 +39,7 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
@@ -446,13 +448,67 @@ private fun computeCylindricalCurl(
     )
 }
 
-private fun polygonToPath(pts: List<Offset>): Path = Path().apply {
-    if (pts.size < 3) return@apply
-    moveTo(pts[0].x, pts[0].y)
+private fun fillPolygonPath(pts: List<Offset>, out: Path): Path {
+    out.rewind()
+    if (pts.size < 3) return out
+    out.moveTo(pts[0].x, pts[0].y)
     for (i in 1 until pts.size) {
-        lineTo(pts[i].x, pts[i].y)
+        out.lineTo(pts[i].x, pts[i].y)
     }
-    close()
+    out.close()
+    return out
+}
+
+/**
+ * Per-stage reusable scratch state so 60/120Hz curl frames share one geometry solve between the
+ * hardware clip shape and the Canvas curl overlay while avoiding per-frame Path allocations.
+ */
+private class CurlFrameCache {
+    private var cachedW = -1f
+    private var cachedH = -1f
+    private var cachedSpread = false
+    private var cachedDir = 0
+    private var cachedProgress = -1f
+    private var cachedTouchY = -1f
+    private var cachedGeometry: CylindricalCurlGeometry? = null
+
+    val revealedPath = Path()
+    val keptPath = Path()
+    val backPath = Path()
+    val clipKeptPath = Path()
+    val clipStationaryPath = Path()
+    val clipCombinedPath = Path()
+
+    fun getOrCompute(
+        w: Float,
+        h: Float,
+        spread: Boolean,
+        turnDir: Int,
+        progress: Float,
+        touchY: Float,
+    ): CylindricalCurlGeometry {
+        val prev = cachedGeometry
+        if (
+            prev != null &&
+            cachedW == w &&
+            cachedH == h &&
+            cachedSpread == spread &&
+            cachedDir == turnDir &&
+            cachedProgress == progress &&
+            cachedTouchY == touchY
+        ) {
+            return prev
+        }
+        val next = computeCylindricalCurl(w, h, spread, turnDir, progress, touchY)
+        cachedW = w
+        cachedH = h
+        cachedSpread = spread
+        cachedDir = turnDir
+        cachedProgress = progress
+        cachedTouchY = touchY
+        cachedGeometry = next
+        return next
+    }
 }
 
 private fun drawCylindricalBackBitmapMesh(
@@ -465,8 +521,8 @@ private fun drawCylindricalBackBitmapMesh(
     verts: FloatArray,
     paint: android.graphics.Paint,
 ) {
-    val cols = ((curl.sheetRight - curl.sheetLeft) / 32f).toInt().coerceIn(18, 46)
-    val rows = (curl.sheetHeight / 36f).toInt().coerceIn(18, 52)
+    val cols = ((curl.sheetRight - curl.sheetLeft) / 36f).toInt().coerceIn(18, 36)
+    val rows = (curl.sheetHeight / 40f).toInt().coerceIn(18, 40)
     val sheetW = curl.sheetRight - curl.sheetLeft
     val sheetH = curl.sheetHeight
     val scale = minOf(sheetW / bmp.width, sheetH / bmp.height)
@@ -525,19 +581,23 @@ internal fun BookCurlStage(
     curlTouchYProvider: () -> Float,
     colorFilter: ColorFilter?,
     shimmer: Float,
+    immersive: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    val meshVertices = remember { FloatArray((46 + 1) * (52 + 1) * 2) }
+    val meshVertices = remember { FloatArray((36 + 1) * (40 + 1) * 2) }
     val meshPaint = remember {
         android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
     }
-    val roundedStageShape = remember { RoundedCornerShape(16.dp) }
+    val frameCache = remember { CurlFrameCache() }
+    val stageShape = remember(immersive) {
+        if (immersive) RectangleShape else RoundedCornerShape(14.dp)
+    }
     val showUnderlying = turnDir != 0 && flipStyle != BookFlipStyle.INSTANT
 
     Box(
         modifier = modifier.graphicsLayer {
-            clip = true
-            shape = roundedStageShape
+            clip = !immersive || showUnderlying
+            shape = stageShape
         },
     ) {
         // Underlying destination sheet stays mounted throughout the entire turn (zero mount/unmount flash).
@@ -555,6 +615,7 @@ internal fun BookCurlStage(
                 shimmer = shimmer,
                 leftBookmarked = nextLeftBookmarked,
                 rightBookmarked = nextRightBookmarked,
+                immersive = immersive,
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
@@ -563,7 +624,7 @@ internal fun BookCurlStage(
                             // Subtle parallax glide-in for crisp slide transitions
                             val dir = if (turnDir > 0) 1f else -1f
                             translationX = dir * size.width * 0.14f * (1f - p)
-                            val sc = 0.975f + 0.025f * p
+                            val sc = 0.982f + 0.018f * p
                             scaleX = sc
                             scaleY = sc
                         } else if (flipStyle == BookFlipStyle.SPINE_FLIP) {
@@ -590,7 +651,7 @@ internal fun BookCurlStage(
                         translationX = 0f
                         rotationY = 0f
                         clip = false
-                        shape = roundedStageShape
+                        shape = stageShape
                     } else {
                         when (flipStyle) {
                             BookFlipStyle.REALISTIC_CURL -> {
@@ -609,6 +670,7 @@ internal fun BookCurlStage(
                                         turnDir = turnDir,
                                         progress = p,
                                         touchY = touchY,
+                                        cache = frameCache,
                                     )
                                 }
                             }
@@ -649,6 +711,7 @@ internal fun BookCurlStage(
                 shimmer = shimmer,
                 leftBookmarked = curLeftBookmarked,
                 rightBookmarked = curRightBookmarked,
+                immersive = immersive,
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -709,7 +772,7 @@ internal fun BookCurlStage(
                 val w = size.width
                 val h = size.height
                 if (w < 4f || h < 4f) return@Canvas
-                val curl = computeCylindricalCurl(w, h, spread, turnDir, p, touchY)
+                val curl = frameCache.getOrCompute(w, h, spread, turnDir, p, touchY)
                 val nx = curl.normal.x
                 val ny = curl.normal.y
                 val arcSin = curl.arcSin
@@ -719,7 +782,7 @@ internal fun BookCurlStage(
 
                 // 1) Cast shadow onto the REVEALED next page underneath the lifted cylinder crest
                 if (curl.hasValidCrest && edgeFade > 0.01f && curl.revealedPoly.size >= 3) {
-                    val revealedPath = polygonToPath(curl.revealedPoly)
+                    val revealedPath = fillPolygonPath(curl.revealedPoly, frameCache.revealedPath)
                     val shadowReach = (r * 3.1f + 26f).coerceAtMost(w * 0.36f)
                     val s0 = curl.crestMid
                     val s1 = Offset(s0.x + nx * shadowReach, s0.y + ny * shadowReach)
@@ -741,7 +804,7 @@ internal fun BookCurlStage(
 
                 // 2) Subtle curved roll-off shading on the front cylinder lip (`lineOffset .. lineOffset + R`)
                 if (curl.hasValidCrest && edgeFade > 0.01f && curl.keptFrontPoly.size >= 3) {
-                    val keptPath = polygonToPath(curl.keptFrontPoly)
+                    val keptPath = fillPolygonPath(curl.keptFrontPoly, frameCache.keptPath)
                     val lipStart = Offset(curl.crestMid.x - nx * r, curl.crestMid.y - ny * r)
                     val lipEnd = curl.crestMid
                     clipPath(keptPath) {
@@ -761,10 +824,10 @@ internal fun BookCurlStage(
 
                 // 3) True 3D cylindrical rolled back-side paper sheet with drawBitmapMesh & specular tube lighting
                 if (curl.hasValidCrest && edgeFade > 0.01f && curl.backSilhouettePts.size >= 3) {
-                    val backPath = polygonToPath(curl.backSilhouettePts)
+                    val backPath = fillPolygonPath(curl.backSilhouettePts, frameCache.backPath)
 
                     if (curl.keptFrontPoly.size >= 3) {
-                        val keptPath = polygonToPath(curl.keptFrontPoly)
+                        val keptPath = fillPolygonPath(curl.keptFrontPoly, frameCache.keptPath)
                         val backReach = ((curl.maxD - curl.halfPiR) + r * 1.4f).coerceAtLeast(r * 2f)
                         val k0 = curl.crestMid
                         val k1 = Offset(k0.x - nx * backReach, k0.y - ny * backReach)
@@ -856,6 +919,7 @@ private class CurvedPageClipShape(
     private val turnDir: Int,
     private val progress: Float,
     private val touchY: Float,
+    private val cache: CurlFrameCache,
 ) : Shape {
     override fun createOutline(
         size: Size,
@@ -864,21 +928,30 @@ private class CurvedPageClipShape(
     ): Outline {
         val w = size.width
         val h = size.height
-        val curl = computeCylindricalCurl(w, h, spread, turnDir, progress, touchY)
-        val keptPath = polygonToPath(curl.keptFrontPoly)
+        val curl = cache.getOrCompute(w, h, spread, turnDir, progress, touchY)
+        val keptPath = fillPolygonPath(curl.keptFrontPoly, cache.clipKeptPath)
         if (!spread) return Outline.Generic(keptPath)
-        val stationaryPts = if (turnDir > 0) {
-            listOf(Offset(0f, 0f), Offset(w * 0.5f, 0f), Offset(w * 0.5f, h), Offset(0f, h))
+        val sp = cache.clipStationaryPath
+        sp.rewind()
+        if (turnDir > 0) {
+            sp.moveTo(0f, 0f)
+            sp.lineTo(w * 0.5f, 0f)
+            sp.lineTo(w * 0.5f, h)
+            sp.lineTo(0f, h)
         } else {
-            listOf(Offset(w * 0.5f, 0f), Offset(w, 0f), Offset(w, h), Offset(w * 0.5f, h))
+            sp.moveTo(w * 0.5f, 0f)
+            sp.lineTo(w, 0f)
+            sp.lineTo(w, h)
+            sp.lineTo(w * 0.5f, h)
         }
-        val stationaryPath = polygonToPath(stationaryPts)
-        val combined = if (curl.keptFrontPoly.size >= 3) {
-            Path.combine(PathOperation.Union, stationaryPath, keptPath)
+        sp.close()
+        return if (curl.keptFrontPoly.size >= 3) {
+            cache.clipCombinedPath.rewind()
+            cache.clipCombinedPath.op(sp, keptPath, PathOperation.Union)
+            Outline.Generic(cache.clipCombinedPath)
         } else {
-            stationaryPath
+            Outline.Generic(sp)
         }
-        return Outline.Generic(combined)
     }
 }
 
@@ -897,13 +970,14 @@ internal fun BookSheetFrame(
     modifier: Modifier = Modifier,
     leftBookmarked: Boolean = false,
     rightBookmarked: Boolean = false,
+    immersive: Boolean = false,
 ) {
     Box(modifier.background(theme.pageBg)) {
         Column(Modifier.fillMaxSize()) {
             if (spread) {
                 Row(
                     Modifier.weight(1f).fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (immersive) 0.dp else 2.dp),
                 ) {
                     BookPageSurface(
                         bmp = leftBmp,
@@ -912,18 +986,19 @@ internal fun BookSheetFrame(
                         colorFilter = colorFilter,
                         theme = theme,
                         shimmer = shimmer,
+                        immersive = immersive,
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                     )
                     Box(
                         Modifier
-                            .width(14.dp)
+                            .width(if (immersive) 10.dp else 14.dp)
                             .fillMaxHeight()
                             .background(
                                 Brush.horizontalGradient(
                                     listOf(
                                         Color.Transparent,
-                                        Color.Black.copy(alpha = if (theme.isDark) 0.42f else 0.16f),
-                                        Color.Black.copy(alpha = if (theme.isDark) 0.25f else 0.08f),
+                                        Color.Black.copy(alpha = if (theme.isDark) 0.42f else 0.14f),
+                                        Color.Black.copy(alpha = if (theme.isDark) 0.25f else 0.07f),
                                         Color.Transparent,
                                     ),
                                 ),
@@ -937,6 +1012,7 @@ internal fun BookSheetFrame(
                             colorFilter = colorFilter,
                             theme = theme,
                             shimmer = shimmer,
+                            immersive = immersive,
                             modifier = Modifier.weight(1f).fillMaxHeight(),
                         )
                     } else {
@@ -951,6 +1027,7 @@ internal fun BookSheetFrame(
                     colorFilter = colorFilter,
                     theme = theme,
                     shimmer = shimmer,
+                    immersive = immersive,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                 )
             }
@@ -966,6 +1043,7 @@ private fun BookPageSurface(
     colorFilter: ColorFilter?,
     theme: BookTheme,
     shimmer: Float,
+    immersive: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val imageBitmap = remember(bmp) {
@@ -973,7 +1051,7 @@ private fun BookPageSurface(
     }
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
+            .then(if (immersive) Modifier else Modifier.clip(RoundedCornerShape(8.dp)))
             .background(theme.pageBg),
         contentAlignment = Alignment.Center,
     ) {
@@ -987,58 +1065,57 @@ private fun BookPageSurface(
             )
         }
         if (bookmarked) {
-            Canvas(
+            Spacer(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(end = 16.dp)
                     .width(12.dp)
                     .fillMaxHeight(0.045f)
-                    .then(Modifier),
-            ) {
-                val w = size.width
-                val h = size.height.coerceAtLeast(18.dp.toPx()).coerceAtMost(26.dp.toPx())
-                val notch = w * 0.42f
-                val dx = 1.2.dp.toPx()
-                val dy = 2.dp.toPx()
-                val shadowPath = Path().apply {
-                    moveTo(dx, dy)
-                    lineTo(w + dx, dy)
-                    lineTo(w + dx, h + dy)
-                    lineTo(w * 0.5f + dx, h - notch + dy)
-                    lineTo(dx, h + dy)
-                    close()
-                }
-                drawPath(shadowPath, color = Color.Black.copy(alpha = if (theme.isDark) 0.45f else 0.22f))
-                val ribbonPath = Path().apply {
-                    moveTo(0f, 0f)
-                    lineTo(w, 0f)
-                    lineTo(w, h)
-                    lineTo(w * 0.5f, h - notch)
-                    lineTo(0f, h)
-                    close()
-                }
-                drawPath(
-                    path = ribbonPath,
-                    brush = Brush.verticalGradient(
-                        0.0f to Color(0xFFB91C1C),
-                        0.15f to Color(0xFFEF4444),
-                        0.75f to Color(0xFFDC2626),
-                        1.0f to Color(0xFF991B1B),
-                        startY = 0f,
-                        endY = h,
-                    ),
-                )
-                drawRect(
-                    color = Color.Black.copy(alpha = 0.24f),
-                    topLeft = Offset.Zero,
-                    size = Size(w, 2.dp.toPx()),
-                )
-                drawRect(
-                    color = Color.White.copy(alpha = 0.24f),
-                    topLeft = Offset(w * 0.18f, 2.dp.toPx()),
-                    size = Size(w * 0.16f, (h - notch * 0.72f - 2.dp.toPx()).coerceAtLeast(2f)),
-                )
-            }
+                    .drawWithCache {
+                        val w = size.width
+                        val h = size.height.coerceAtLeast(18.dp.toPx()).coerceAtMost(26.dp.toPx())
+                        val notch = w * 0.42f
+                        val dx = 1.2.dp.toPx()
+                        val dy = 2.dp.toPx()
+                        val topLipH = 2.dp.toPx()
+                        val shadowPath = Path().apply {
+                            moveTo(dx, dy)
+                            lineTo(w + dx, dy)
+                            lineTo(w + dx, h + dy)
+                            lineTo(w * 0.5f + dx, h - notch + dy)
+                            lineTo(dx, h + dy)
+                            close()
+                        }
+                        val ribbonPath = Path().apply {
+                            moveTo(0f, 0f)
+                            lineTo(w, 0f)
+                            lineTo(w, h)
+                            lineTo(w * 0.5f, h - notch)
+                            lineTo(0f, h)
+                            close()
+                        }
+                        val ribbonBrush = Brush.verticalGradient(
+                            0.0f to Color(0xFFB91C1C),
+                            0.15f to Color(0xFFEF4444),
+                            0.75f to Color(0xFFDC2626),
+                            1.0f to Color(0xFF991B1B),
+                            startY = 0f,
+                            endY = h,
+                        )
+                        val shadowColor = Color.Black.copy(alpha = if (theme.isDark) 0.45f else 0.22f)
+                        val crestColor = Color.Black.copy(alpha = 0.24f)
+                        val sheenColor = Color.White.copy(alpha = 0.24f)
+                        val sheenLeft = w * 0.18f
+                        val sheenW = w * 0.16f
+                        val sheenH = (h - notch * 0.72f - topLipH).coerceAtLeast(2f)
+                        onDrawBehind {
+                            drawPath(shadowPath, color = shadowColor)
+                            drawPath(path = ribbonPath, brush = ribbonBrush)
+                            drawRect(color = crestColor, topLeft = Offset.Zero, size = Size(w, topLipH))
+                            drawRect(color = sheenColor, topLeft = Offset(sheenLeft, topLipH), size = Size(sheenW, sheenH))
+                        }
+                    },
+            )
         }
     }
 }

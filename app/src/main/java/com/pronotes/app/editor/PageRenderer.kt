@@ -812,19 +812,38 @@ class PageRenderer(
         coverPaint.shader = null
         coverPaint.color = color
         canvas.drawRect(r, coverPaint)
-        val light = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = 0x47FFFFFF }
         val w = r.width(); val h = r.height()
         val pattern = if (parts.firstOrNull() == "pattern") parts.getOrNull(1) else null
+        canvas.save()
+        canvas.translate(r.left, r.top)
+        canvas.clipRect(0f, 0f, w, h)
+        val light = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = 0x47FFFFFF }
         drawCoverPattern(canvas, pattern, color, w, h, light)
-        // Spine shading and elastic band, like the library cover.
+        // Spine shading (all covers) and classic right-side elastic band (solid & tactile covers only).
         coverPaint.shader = android.graphics.LinearGradient(0f, 0f, w * 0.08f, 0f, 0x38000000, 0x00000000, android.graphics.Shader.TileMode.CLAMP)
         canvas.drawRect(0f, 0f, w * 0.08f, h, coverPaint)
-        coverPaint.shader = null
-        coverPaint.color = 0x29000000
-        canvas.drawRect(w * 0.82f, 0f, w * 0.87f, h, coverPaint)
+        val skipElasticBand = pattern in setOf(
+            "composition", "botanical", "arch", "two_tone", "color_block",
+            "minimal_frame", "celestial", "horizon", "gold_foil", "gingham",
+            "seigaiha", "spiral", "terrazzo",
+        )
+        if (!skipElasticBand) {
+            coverPaint.shader = null
+            coverPaint.color = 0x29000000
+            canvas.drawRect(w * 0.82f, 0f, w * 0.87f, h, coverPaint)
+        }
+        canvas.restore()
     }
 
-    /** Cover textures, all generated in code so they stay sharp at any size. */
+    private fun mixCoverColor(base: Int, target: Int, ratio: Float): Int {
+        val t = ratio.coerceIn(0f, 1f)
+        val r = ((android.graphics.Color.red(base) * (1f - t)) + (android.graphics.Color.red(target) * t)).toInt().coerceIn(0, 255)
+        val g = ((android.graphics.Color.green(base) * (1f - t)) + (android.graphics.Color.green(target) * t)).toInt().coerceIn(0, 255)
+        val b = ((android.graphics.Color.blue(base) * (1f - t)) + (android.graphics.Color.blue(target) * t)).toInt().coerceIn(0, 255)
+        return android.graphics.Color.argb(255, r, g, b)
+    }
+
+    /** Cover textures & GoodNotes-inspired editorial covers, all vector-rendered for infinite crispness. */
     private fun drawCoverPattern(canvas: Canvas, pattern: String?, color: Int, w: Float, h: Float, light: Paint) {
         val dark = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = 0x24000000 }
         val rnd = java.util.Random(pattern.hashCode().toLong() * 31 + color)
@@ -947,6 +966,383 @@ class PageRenderer(
                 val st = w / 5
                 var x = -h
                 while (x < w) { canvas.drawLine(x, h, x + h, 0f, light); x += st }
+            }
+            "composition" -> {
+                // Iconic marble-speckled composition notebook with cloth binding tape & cream label plate.
+                val speckPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+                val lightTint = mixCoverColor(color, 0xFFFDFBF7.toInt(), 0.88f)
+                val softTint = mixCoverColor(color, 0xFFFFFFFF.toInt(), 0.56f)
+                repeat(460) { idx ->
+                    speckPaint.color = if (idx % 3 == 0) softTint else lightTint
+                    val cx = w * 0.10f + rnd.nextFloat() * w * 0.92f
+                    val cy = rnd.nextFloat() * h
+                    val rad = (w / 72f) + rnd.nextFloat() * (w / 32f)
+                    val path = Path().apply {
+                        moveTo(cx - rad * 0.8f, cy - rad * 0.3f)
+                        lineTo(cx + rad * 0.4f, cy - rad * 0.85f)
+                        lineTo(cx + rad * 0.95f, cy + rad * 0.2f)
+                        lineTo(cx + rad * 0.1f, cy + rad * 0.8f)
+                        lineTo(cx - rad * 0.7f, cy + rad * 0.45f)
+                        close()
+                    }
+                    canvas.drawPath(path, speckPaint)
+                }
+                // Matte cloth binding tape down left spine
+                val tapePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    this.color = mixCoverColor(color, 0xFF0E1014.toInt(), 0.68f)
+                }
+                canvas.drawRect(0f, 0f, w * 0.135f, h, tapePaint)
+                val tapeEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    this.color = 0x26FFFFFF; strokeWidth = (w / 220f).coerceAtLeast(1f)
+                }
+                canvas.drawLine(w * 0.135f, 0f, w * 0.135f, h, tapeEdge)
+                // Centered classic white-cream rounded label plate with double outline & ruled lines
+                val labelRect = RectF(w * 0.25f, h * 0.20f, w * 0.85f, h * 0.44f)
+                val platePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = 0xFFFAF6EC.toInt() }
+                canvas.drawRoundRect(labelRect, w * 0.045f, w * 0.045f, platePaint)
+                val plateBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = (w / 140f).coerceAtLeast(1.2f)
+                    this.color = 0xFF22252A.toInt()
+                }
+                canvas.drawRoundRect(labelRect, w * 0.045f, w * 0.045f, plateBorder)
+                val innerRect = RectF(labelRect.left + w * 0.02f, labelRect.top + w * 0.02f, labelRect.right - w * 0.02f, labelRect.bottom - w * 0.02f)
+                plateBorder.strokeWidth = (w / 260f).coerceAtLeast(0.8f)
+                canvas.drawRoundRect(innerRect, w * 0.028f, w * 0.028f, plateBorder)
+                val lineP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    this.color = 0x4422252A; strokeWidth = (w / 240f).coerceAtLeast(0.8f)
+                }
+                for (i in 1..3) {
+                    val ly = innerRect.top + innerRect.height() * (0.28f + i * 0.175f)
+                    canvas.drawLine(innerRect.left + w * 0.06f, ly, innerRect.right - w * 0.06f, ly, lineP)
+                }
+            }
+            "bound" -> {
+                // Classic GoodNotes stitched hardcover with left cloth spine & bottom bookmark ribbon tip.
+                val spinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    this.color = mixCoverColor(color, 0xFF0A0C0F.toInt(), 0.55f)
+                }
+                canvas.drawRect(0f, 0f, w * 0.11f, h, spinePaint)
+                val creaseLine = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    this.color = 0x36FFFFFF; strokeWidth = (w / 220f).coerceAtLeast(1f)
+                }
+                canvas.drawLine(w * 0.11f, 0f, w * 0.11f, h, creaseLine)
+                val stitch = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = (w / 190f).coerceAtLeast(1f)
+                    this.color = 0x5CECE6D8
+                    pathEffect = android.graphics.DashPathEffect(floatArrayOf(w / 44f, w / 64f), 0f)
+                }
+                canvas.drawRoundRect(RectF(w * 0.15f, h * 0.045f, w * 0.945f, h * 0.955f), w * 0.03f, w * 0.03f, stitch)
+                // Debossed cream label bar across upper-middle
+                val titleBar = RectF(w * 0.24f, h * 0.22f, w * 0.74f, h * 0.30f)
+                val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = 0xCCF5EFE2.toInt() }
+                canvas.drawRoundRect(titleBar, w * 0.02f, w * 0.02f, barPaint)
+                // Swallowtail ribbon peeking at bottom
+                val ribX = w * 0.68f
+                val ribW = w * 0.055f
+                val ribPath = Path().apply {
+                    moveTo(ribX, h * 0.92f)
+                    lineTo(ribX + ribW, h * 0.92f)
+                    lineTo(ribX + ribW, h)
+                    lineTo(ribX + ribW * 0.5f, h * 0.975f)
+                    lineTo(ribX, h)
+                    close()
+                }
+                val ribPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = 0xFFD9B26F.toInt() }
+                canvas.drawPath(ribPath, ribPaint)
+            }
+            "botanical" -> {
+                // Fine framed aesthetic cover with hand-sketched botanical foliage silhouette.
+                val framePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = (w / 200f).coerceAtLeast(1f)
+                    this.color = 0x80FDF9F0.toInt()
+                }
+                canvas.drawRect(w * 0.09f, h * 0.055f, w * 0.91f, h * 0.945f, framePaint)
+                val stemPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeCap = Paint.Cap.ROUND
+                    strokeWidth = (w / 100f).coerceAtLeast(1.5f)
+                    this.color = mixCoverColor(color, 0xFFFCF7EC.toInt(), 0.78f)
+                }
+                val leafPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.FILL
+                    this.color = mixCoverColor(color, 0xFFFCF7EC.toInt(), 0.72f)
+                }
+                val accentLeaf = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.FILL
+                    this.color = mixCoverColor(color, 0xFFE9D8A6.toInt(), 0.68f)
+                }
+                // Primary sweeping stem rising from lower right
+                val stem = Path().apply {
+                    moveTo(w * 0.74f, h * 0.945f)
+                    quadTo(w * 0.66f, h * 0.68f, w * 0.44f, h * 0.42f)
+                }
+                canvas.drawPath(stem, stemPaint)
+                val sideStem = Path().apply {
+                    moveTo(w * 0.65f, h * 0.78f)
+                    quadTo(w * 0.80f, h * 0.68f, w * 0.86f, h * 0.56f)
+                }
+                canvas.drawPath(sideStem, stemPaint)
+                fun drawLeaf(cx: Float, cy: Float, angleDeg: Float, rx: Float, ry: Float, p: Paint) {
+                    canvas.save()
+                    canvas.translate(cx, cy)
+                    canvas.rotate(angleDeg)
+                    val lp = Path().apply {
+                        moveTo(0f, -ry)
+                        quadTo(rx, -ry * 0.1f, 0f, ry)
+                        quadTo(-rx, -ry * 0.1f, 0f, -ry)
+                        close()
+                    }
+                    canvas.drawPath(lp, p)
+                    canvas.restore()
+                }
+                drawLeaf(w * 0.44f, h * 0.40f, -24f, w * 0.055f, h * 0.055f, accentLeaf)
+                drawLeaf(w * 0.43f, h * 0.51f, -62f, w * 0.055f, h * 0.06f, leafPaint)
+                drawLeaf(w * 0.59f, h * 0.50f, 38f, w * 0.058f, h * 0.064f, leafPaint)
+                drawLeaf(w * 0.51f, h * 0.64f, -54f, w * 0.064f, h * 0.07f, accentLeaf)
+                drawLeaf(w * 0.68f, h * 0.61f, 32f, w * 0.062f, h * 0.068f, leafPaint)
+                drawLeaf(w * 0.59f, h * 0.76f, -48f, w * 0.065f, h * 0.072f, leafPaint)
+                drawLeaf(w * 0.84f, h * 0.55f, 22f, w * 0.048f, h * 0.052f, accentLeaf)
+                drawLeaf(w * 0.81f, h * 0.67f, 56f, w * 0.055f, h * 0.06f, leafPaint)
+            }
+            "arch" -> {
+                // Bauhaus / GoodNotes warm minimalist layered arches + sun orb.
+                val upperCream = mixCoverColor(color, 0xFFF7F1E5.toInt(), 0.84f)
+                val pFill = Paint(Paint.ANTI_ALIAS_FLAG)
+                pFill.color = upperCream
+                canvas.drawRect(0f, 0f, w, h, pFill)
+                // Sun circle upper right
+                pFill.color = mixCoverColor(color, 0xFFE9C46A.toInt(), 0.48f)
+                canvas.drawCircle(w * 0.75f, h * 0.22f, w * 0.095f, pFill)
+                // Outer arch
+                pFill.color = mixCoverColor(color, 0xFFF2E8D5.toInt(), 0.22f)
+                val arch1 = RectF(w * 0.14f, h * 0.34f, w * 0.86f, h * 1.15f)
+                canvas.drawRoundRect(arch1, w * 0.36f, w * 0.36f, pFill)
+                // Middle warm arch
+                pFill.color = color
+                val arch2 = RectF(w * 0.24f, h * 0.48f, w * 0.76f, h * 1.15f)
+                canvas.drawRoundRect(arch2, w * 0.26f, w * 0.26f, pFill)
+                // Inner deep arch
+                pFill.color = mixCoverColor(color, 0xFF1F2429.toInt(), 0.36f)
+                val arch3 = RectF(w * 0.35f, h * 0.63f, w * 0.65f, h * 1.15f)
+                canvas.drawRoundRect(arch3, w * 0.15f, w * 0.15f, pFill)
+            }
+            "two_tone" -> {
+                // GoodNotes signature split editorial band cover.
+                val topColor = mixCoverColor(color, 0xFFFAF6EE.toInt(), 0.82f)
+                val spineColor = mixCoverColor(color, 0xFF181B20.toInt(), 0.48f)
+                val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+                fill.color = topColor
+                canvas.drawRect(0f, 0f, w, h * 0.38f, fill)
+                // Crisp metallic/cream divider band
+                fill.color = mixCoverColor(color, 0xFFE8D5B5.toInt(), 0.55f)
+                canvas.drawRect(0f, h * 0.37f, w, h * 0.395f, fill)
+                // Left cloth spine ribbon
+                fill.color = spineColor
+                canvas.drawRect(0f, 0f, w * 0.105f, h, fill)
+                // Crisp corner notch bar bottom-right
+                fill.color = 0x26FFFFFF
+                canvas.drawRect(w * 0.18f, h * 0.86f, w * 0.86f, h * 0.872f, fill)
+            }
+            "color_block" -> {
+                // Modernist 4-quadrant color block with crisp cream grid dividers.
+                val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+                val tl = mixCoverColor(color, 0xFFF4EDE0.toInt(), 0.72f)
+                val tr = mixCoverColor(color, 0xFFE8B4A0.toInt(), 0.45f)
+                val bl = color
+                val br = mixCoverColor(color, 0xFF283442.toInt(), 0.42f)
+                val splitX = w * 0.54f
+                val splitY = h * 0.44f
+                fill.color = tl; canvas.drawRect(0f, 0f, splitX, splitY, fill)
+                fill.color = tr; canvas.drawRect(splitX, 0f, w, splitY, fill)
+                fill.color = bl; canvas.drawRect(0f, splitY, splitX, h, fill)
+                fill.color = br; canvas.drawRect(splitX, splitY, w, h, fill)
+                val rule = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    this.color = 0xFFFBF8F1.toInt()
+                    strokeWidth = (w / 68f).coerceAtLeast(2f)
+                }
+                canvas.drawLine(splitX, 0f, splitX, h, rule)
+                canvas.drawLine(0f, splitY, w, splitY, rule)
+            }
+            "minimal_frame" -> {
+                // Subtle linen shimmer + luxury double geometric frame & center rule.
+                val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = (w / 220f).coerceAtLeast(1f)
+                    this.color = 0x8CEFE8DA.toInt()
+                }
+                canvas.drawRect(w * 0.10f, h * 0.06f, w * 0.90f, h * 0.94f, line)
+                line.alpha = 110
+                canvas.drawRect(w * 0.135f, h * 0.085f, w * 0.865f, h * 0.915f, line)
+                val bar = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = 0xAAEFE8DA.toInt() }
+                canvas.drawRect(w * 0.28f, h * 0.34f, w * 0.72f, h * 0.348f, bar)
+                canvas.drawCircle(w * 0.50f, h * 0.78f, w * 0.022f, bar)
+            }
+            "celestial" -> {
+                // Deep midnight aesthetic sky with delicate golden constellations & crescent moon.
+                val starPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = 0xFFF5D88E.toInt() }
+                val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    this.color = 0x55F5D88E; strokeWidth = (w / 280f).coerceAtLeast(0.8f)
+                }
+                // Crescent moon (top-right area)
+                val moonX = w * 0.68f
+                val moonY = h * 0.26f
+                val moonR = w * 0.095f
+                canvas.drawCircle(moonX, moonY, moonR, starPaint)
+                val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
+                canvas.drawCircle(moonX + moonR * 0.42f, moonY - moonR * 0.22f, moonR * 0.86f, maskPaint)
+                // Constellation points & lines
+                val pts = listOf(
+                    w * 0.22f to h * 0.24f,
+                    w * 0.34f to h * 0.18f,
+                    w * 0.44f to h * 0.28f,
+                    w * 0.30f to h * 0.48f,
+                    w * 0.52f to h * 0.54f,
+                    w * 0.72f to h * 0.62f,
+                    w * 0.60f to h * 0.78f,
+                    w * 0.36f to h * 0.74f,
+                )
+                val edges = listOf(0 to 1, 1 to 2, 2 to 4, 3 to 4, 4 to 5, 5 to 6, 6 to 7)
+                edges.forEach { (a, b) -> canvas.drawLine(pts[a].first, pts[a].second, pts[b].first, pts[b].second, linePaint) }
+                fun drawSparkle(sx: Float, sy: Float, r: Float) {
+                    val p = Path().apply {
+                        moveTo(sx, sy - r); lineTo(sx + r * 0.28f, sy - r * 0.28f)
+                        lineTo(sx + r, sy); lineTo(sx + r * 0.28f, sy + r * 0.28f)
+                        lineTo(sx, sy + r); lineTo(sx - r * 0.28f, sy + r * 0.28f)
+                        lineTo(sx - r, sy); lineTo(sx - r * 0.28f, sy - r * 0.28f)
+                        close()
+                    }
+                    canvas.drawPath(p, starPaint)
+                }
+                pts.forEachIndexed { idx, (px, py) ->
+                    if (idx % 2 == 0) drawSparkle(px, py, w * 0.030f) else canvas.drawCircle(px, py, w * 0.012f, starPaint)
+                }
+                repeat(28) {
+                    starPaint.alpha = 110 + (it % 4) * 35
+                    canvas.drawCircle(w * 0.10f + rnd.nextFloat() * w * 0.85f, h * 0.06f + rnd.nextFloat() * h * 0.88f, w * 0.007f, starPaint)
+                }
+            }
+            "horizon" -> {
+                // Warm aesthetic pastel sunset gradient with layered undulating landscape dunes.
+                val skyTop = mixCoverColor(color, 0xFFFFF1E0.toInt(), 0.74f)
+                val skyMid = mixCoverColor(color, 0xFFF7C9AE.toInt(), 0.42f)
+                val skyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    shader = android.graphics.LinearGradient(
+                        0f, 0f, 0f, h * 0.72f,
+                        intArrayOf(skyTop, skyMid, color),
+                        floatArrayOf(0f, 0.55f, 1f),
+                        android.graphics.Shader.TileMode.CLAMP,
+                    )
+                }
+                canvas.drawRect(0f, 0f, w, h, skyPaint)
+                // Soft sun disc
+                val sunPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = 0xCCFFF8EB.toInt() }
+                canvas.drawCircle(w * 0.50f, h * 0.44f, w * 0.135f, sunPaint)
+                // Distant hill
+                val hillBack = Path().apply {
+                    moveTo(0f, h * 0.58f)
+                    cubicTo(w * 0.28f, h * 0.48f, w * 0.62f, h * 0.66f, w, h * 0.54f)
+                    lineTo(w, h); lineTo(0f, h); close()
+                }
+                val hillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = mixCoverColor(color, 0xFF1D2430.toInt(), 0.26f) }
+                canvas.drawPath(hillBack, hillPaint)
+                // Foreground dune
+                val hillFront = Path().apply {
+                    moveTo(0f, h * 0.72f)
+                    cubicTo(w * 0.34f, h * 0.80f, w * 0.68f, h * 0.62f, w, h * 0.74f)
+                    lineTo(w, h); lineTo(0f, h); close()
+                }
+                hillPaint.color = mixCoverColor(color, 0xFF141820.toInt(), 0.52f)
+                canvas.drawPath(hillFront, hillPaint)
+            }
+            "gold_foil" -> {
+                // Luxury hardcover with metallic gold filigree corners & diamond emblem.
+                val foil = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = (w / 150f).coerceAtLeast(1.2f)
+                    shader = android.graphics.LinearGradient(
+                        0f, 0f, w, h,
+                        intArrayOf(0xFFF3D57C.toInt(), 0xFFD4A742.toInt(), 0xFFF8E39B.toInt()),
+                        null,
+                        android.graphics.Shader.TileMode.CLAMP,
+                    )
+                }
+                val l = w * 0.11f; val t = h * 0.065f; val r = w * 0.89f; val b = h * 0.935f
+                canvas.drawRect(l, t, r, b, foil)
+                val inset = w * 0.028f
+                foil.strokeWidth = (w / 260f).coerceAtLeast(0.8f)
+                canvas.drawRect(l + inset, t + inset, r - inset, b - inset, foil)
+                // Filigree corner L-squares
+                val arm = w * 0.085f
+                val corner = w * 0.045f
+                val corners = listOf(l to t, r to t, r to b, l to b)
+                corners.forEachIndexed { idx, (cx, cy) ->
+                    val sx = if (idx == 0 || idx == 3) 1f else -1f
+                    val sy = if (idx == 0 || idx == 1) 1f else -1f
+                    canvas.drawRect(
+                        minOf(cx, cx + sx * corner),
+                        minOf(cy, cy + sy * corner),
+                        maxOf(cx, cx + sx * corner),
+                        maxOf(cy, cy + sy * corner),
+                        foil,
+                    )
+                    canvas.drawLine(cx, cy + sy * arm, cx + sx * arm, cy + sy * arm, foil)
+                }
+                // Center diamond medallion
+                val mx = w * 0.5f; val my = h * 0.5f; val mr = w * 0.11f
+                val diamond = Path().apply {
+                    moveTo(mx, my - mr); lineTo(mx + mr, my); lineTo(mx, my + mr); lineTo(mx - mr, my); close()
+                }
+                canvas.drawPath(diamond, foil)
+            }
+            "gingham" -> {
+                // Soft pastel aesthetic gingham woven squares.
+                val bandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = 0x52FFFFFF }
+                val step = w / 6f
+                val stripeW = step * 0.5f
+                var x = 0f
+                while (x < w) {
+                    canvas.drawRect(x, 0f, x + stripeW, h, bandPaint)
+                    x += step
+                }
+                var y = 0f
+                while (y < h) {
+                    canvas.drawRect(0f, y, w, y + stripeW, bandPaint)
+                    y += step
+                }
+                // Fine inner cream border stitch
+                val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE; strokeWidth = (w / 220f).coerceAtLeast(1f); this.color = 0x80FFFFFF.toInt()
+                }
+                canvas.drawRoundRect(RectF(w * 0.07f, h * 0.045f, w * 0.93f, h * 0.955f), w * 0.03f, w * 0.03f, border)
+            }
+            "seigaiha" -> {
+                // Traditional Japanese scalloped fan wave motif with clean cream left spine band.
+                val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = (w / 180f).coerceAtLeast(1f)
+                    this.color = 0x7CF7F0DF
+                }
+                val bgFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
+                val r = w / 5f
+                var row = 0
+                var cy = r * 0.45f
+                while (cy < h + r) {
+                    var cx = if (row % 2 == 0) 0f else r
+                    while (cx < w + r) {
+                        canvas.drawCircle(cx, cy, r, bgFill)
+                        canvas.drawCircle(cx, cy, r * 0.96f, arcPaint)
+                        canvas.drawCircle(cx, cy, r * 0.68f, arcPaint)
+                        canvas.drawCircle(cx, cy, r * 0.40f, arcPaint)
+                        cx += r * 2f
+                    }
+                    cy += r * 0.52f
+                    row++
+                }
+                val spine = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = mixCoverColor(color, 0xFFFAF6EE.toInt(), 0.85f) }
+                canvas.drawRect(0f, 0f, w * 0.10f, h, spine)
             }
             else -> Unit
         }

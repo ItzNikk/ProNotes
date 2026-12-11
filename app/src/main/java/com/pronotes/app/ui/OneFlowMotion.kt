@@ -1,13 +1,10 @@
 package com.pronotes.app.ui
 
-import android.os.Build
 import androidx.compose.animation.AnimatedContentScope
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDp
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -24,7 +21,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -44,8 +40,8 @@ import com.pronotes.app.data.PerformanceMode
  *  - Incoming screens glide forward into focus and settle crisply with zero idle blur cost once active.
  */
 object OneFlowMotion {
-    const val ONE_FLOW_DURATION_MS = 320
-    const val ONE_FLOW_POP_DURATION_MS = 280
+    const val ONE_FLOW_DURATION_MS = 210
+    const val ONE_FLOW_POP_DURATION_MS = 180
 
     fun backdropBlurDp(
         state: EnterExitState,
@@ -90,15 +86,15 @@ object OneFlowMotion {
         mode: PerformanceMode = PerformanceMode.BALANCED,
         style: MotionStyle = MotionStyle.SPRING,
     ): EnterTransition {
-        if (reduceMotion) return fadeIn(tween(110, easing = FastOutSlowInEasing))
+        if (reduceMotion) return fadeIn(tween(90, easing = FastOutSlowInEasing))
         val slideSpec = spring<IntOffset>(
-            dampingRatio = 0.90f,
-            stiffness = if (mode == PerformanceMode.MAXIMUM) 520f else 390f,
+            dampingRatio = 0.92f,
+            stiffness = if (mode == PerformanceMode.MAXIMUM) 680f else 520f,
         )
         return fadeIn(tween(ONE_FLOW_DURATION_MS, easing = FastOutSlowInEasing)) +
-            slideInHorizontally(animationSpec = slideSpec) { (it * 0.06f).toInt() } +
+            slideInHorizontally(animationSpec = slideSpec) { (it * 0.05f).toInt() } +
             scaleIn(
-                initialScale = 0.972f,
+                initialScale = 0.976f,
                 transformOrigin = TransformOrigin(0.5f, 0.48f),
                 animationSpec = tween(ONE_FLOW_DURATION_MS, easing = FastOutSlowInEasing),
             )
@@ -108,10 +104,10 @@ object OneFlowMotion {
         reduceMotion: Boolean,
         mode: PerformanceMode = PerformanceMode.BALANCED,
     ): ExitTransition {
-        if (reduceMotion) return fadeOut(tween(100, easing = FastOutSlowInEasing))
+        if (reduceMotion) return fadeOut(tween(85, easing = FastOutSlowInEasing))
         return fadeOut(tween(ONE_FLOW_DURATION_MS, easing = FastOutSlowInEasing)) +
             scaleOut(
-                targetScale = 0.955f,
+                targetScale = 0.962f,
                 transformOrigin = TransformOrigin(0.5f, 0.5f),
                 animationSpec = tween(ONE_FLOW_DURATION_MS, easing = FastOutSlowInEasing),
             )
@@ -121,10 +117,10 @@ object OneFlowMotion {
         reduceMotion: Boolean,
         mode: PerformanceMode = PerformanceMode.BALANCED,
     ): EnterTransition {
-        if (reduceMotion) return fadeIn(tween(100, easing = FastOutSlowInEasing))
+        if (reduceMotion) return fadeIn(tween(85, easing = FastOutSlowInEasing))
         return fadeIn(tween(ONE_FLOW_POP_DURATION_MS, easing = FastOutSlowInEasing)) +
             scaleIn(
-                initialScale = 0.955f,
+                initialScale = 0.962f,
                 transformOrigin = TransformOrigin(0.5f, 0.5f),
                 animationSpec = tween(ONE_FLOW_POP_DURATION_MS, easing = FastOutSlowInEasing),
             )
@@ -134,11 +130,11 @@ object OneFlowMotion {
         reduceMotion: Boolean,
         mode: PerformanceMode = PerformanceMode.BALANCED,
     ): ExitTransition {
-        if (reduceMotion) return fadeOut(tween(95, easing = FastOutSlowInEasing))
+        if (reduceMotion) return fadeOut(tween(80, easing = FastOutSlowInEasing))
         return fadeOut(tween(ONE_FLOW_POP_DURATION_MS, easing = FastOutSlowInEasing)) +
-            slideOutHorizontally(animationSpec = tween(ONE_FLOW_POP_DURATION_MS, easing = FastOutSlowInEasing)) { (it * 0.055f).toInt() } +
+            slideOutHorizontally(animationSpec = tween(ONE_FLOW_POP_DURATION_MS, easing = FastOutSlowInEasing)) { (it * 0.05f).toInt() } +
             scaleOut(
-                targetScale = 0.975f,
+                targetScale = 0.978f,
                 transformOrigin = TransformOrigin(0.5f, 0.5f),
                 animationSpec = tween(ONE_FLOW_POP_DURATION_MS, easing = FastOutSlowInEasing),
             )
@@ -147,26 +143,15 @@ object OneFlowMotion {
 
 /**
  * Wraps each destination screen inside the One-Flow NavHost so switching between ANY screens
- * creates a single continuous shot where the background screen progressively blurs and gently
- * recedes in depth while the incoming screen glides cleanly into focus.
- *
- * When settled (`Visible -> Visible`), zero blur modifier is attached so runtime performance
- * stays completely at native 120Hz with zero extra GPU passes.
+ * creates a single continuous shot where the background screen gently recedes in depth with a
+ * hardware-composited scrim veil while the incoming screen glides cleanly into focus at 120Hz+.
  */
 @Composable
 fun AnimatedContentScope.OneFlowScreenStage(
     content: @Composable () -> Unit,
 ) {
     val reduceMotion = LocalReduceMotion.current
-    val reduceEffects = LocalReduceEffects.current
     val darkUi = MaterialTheme.colorScheme.background.luminance() < 0.4f
-
-    val blurDp by transition.animateDp(
-        transitionSpec = { tween(durationMillis = OneFlowMotion.ONE_FLOW_DURATION_MS, easing = FastOutSlowInEasing) },
-        label = "oneFlowBlur",
-    ) { state ->
-        OneFlowMotion.backdropBlurDp(state, reduceMotion, reduceEffects)
-    }
 
     val depthScale by transition.animateFloat(
         transitionSpec = { tween(durationMillis = OneFlowMotion.ONE_FLOW_DURATION_MS, easing = FastOutSlowInEasing) },
@@ -185,8 +170,6 @@ fun AnimatedContentScope.OneFlowScreenStage(
     val isSettled = transition.currentState == EnterExitState.Visible &&
         transition.targetState == EnterExitState.Visible
 
-    val applyBlur = !isSettled && blurDp > 0.5.dp && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -199,8 +182,7 @@ fun AnimatedContentScope.OneFlowScreenStage(
                 } else {
                     Modifier
                 },
-            )
-            .then(if (applyBlur) Modifier.blur(blurDp) else Modifier),
+            ),
     ) {
         content()
         if (!isSettled && scrimAlpha > 0.005f) {
@@ -208,7 +190,7 @@ fun AnimatedContentScope.OneFlowScreenStage(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(veil.copy(alpha = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) scrimAlpha else (scrimAlpha * 1.6f).coerceAtMost(0.45f))),
+                    .background(veil.copy(alpha = (scrimAlpha * 1.15f).coerceAtMost(0.34f))),
             )
         }
     }

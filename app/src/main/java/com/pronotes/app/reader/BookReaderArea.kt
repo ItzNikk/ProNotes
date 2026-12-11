@@ -10,6 +10,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -47,6 +48,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -56,12 +58,14 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.pronotes.app.ui.LocalReduceEffects
 import com.pronotes.app.ui.LocalScrollStacking
 import com.pronotes.app.ui.ProIcon
@@ -311,9 +315,10 @@ enum class BookFlipSpeed(val label: String, val durationMs: Int) {
 }
 
 enum class BookMargin(val label: String, val padDp: Int) {
+    FULLSCREEN("Full", 0),
     COMPACT("Compact", 6),
-    CLASSIC("Classic", 16),
-    WIDE("Wide", 30),
+    CLASSIC("Classic", 14),
+    WIDE("Wide", 26),
 }
 
 /**
@@ -339,6 +344,9 @@ fun BookReaderHubScreen(
     val customShelfCategories = remember(customShelfCategoriesJson) {
         com.pronotes.app.library.ShelfCategoryCodec.decode(customShelfCategoriesJson)
     }
+    val showProgressTracker by remember(store) {
+        store.select { it.showProgressTracker }
+    }.collectAsStateWithLifecycle(initialValue = remember(store) { store.settings.value.showProgressTracker })
     val activeEgg by eggStore.activeOverlay.collectAsStateWithLifecycle()
     val discoveredEggs by eggStore.discovered.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -374,8 +382,10 @@ fun BookReaderHubScreen(
     val pdfBooks = remember(library.notebooks) {
         com.pronotes.app.library.ShelfCategorizer.filterReadingPdfsOnly(library.notebooks)
     }
-    val allShelfSections = remember(pdfBooks, customShelfCategories) {
-        com.pronotes.app.library.ShelfCategorizer.groupPdfsForReadingShelves(pdfBooks, customShelfCategories) { id -> store.readerPage(id) }
+    val allShelfSections = remember(pdfBooks, customShelfCategories, showProgressTracker) {
+        com.pronotes.app.library.ShelfCategorizer.groupPdfsForReadingShelves(pdfBooks, customShelfCategories) { id ->
+            if (showProgressTracker) store.readerPage(id) else 0
+        }
     }
     val categoryTabs = remember(allShelfSections) {
         listOf("All") + allShelfSections.map { it.categoryName }
@@ -655,7 +665,8 @@ fun BookReaderHubScreen(
                         item(key = "continue") {
                             ContinueReadingCard(
                                 book = continueBook,
-                                savedPage = store.readerPage(continueBook.id).coerceIn(0, (continueBook.pageCount - 1).coerceAtLeast(0)),
+                                savedPage = if (showProgressTracker) store.readerPage(continueBook.id).coerceIn(0, (continueBook.pageCount - 1).coerceAtLeast(0)) else 0,
+                                showProgress = showProgressTracker,
                                 repo = repo,
                                 onOpen = { onOpenBook(continueBook.id) },
                             )
@@ -666,8 +677,8 @@ fun BookReaderHubScreen(
                             section = sec,
                             theme = readerShelfTheme,
                             repo = repo,
-                            savedPageOf = { id -> store.readerPage(id) },
-                            showReadingProgress = false,
+                            savedPageOf = if (showProgressTracker) { id -> store.readerPage(id) } else null,
+                            showReadingProgress = showProgressTracker,
                             showShelfCharm = sec == displayedSections.firstOrNull(),
                             onShelfCharmEasterEgg = {
                                 eggStore.trigger(com.pronotes.app.ui.EasterEggCatalog.BOOKSHELF_CHARM_SECRET)
@@ -744,17 +755,19 @@ fun BookReaderHubScreen(
                         item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }, key = "continue") {
                             ContinueReadingCard(
                                 book = continueBook,
-                                savedPage = store.readerPage(continueBook.id).coerceIn(0, (continueBook.pageCount - 1).coerceAtLeast(0)),
+                                savedPage = if (showProgressTracker) store.readerPage(continueBook.id).coerceIn(0, (continueBook.pageCount - 1).coerceAtLeast(0)) else 0,
+                                showProgress = showProgressTracker,
                                 repo = repo,
                                 onOpen = { onOpenBook(continueBook.id) },
                             )
                         }
                     }
                     items(displayedFlat, key = { it.id }) { book ->
-                        val savedPage = store.readerPage(book.id).coerceIn(0, (book.pageCount - 1).coerceAtLeast(0))
+                        val savedPage = if (showProgressTracker) store.readerPage(book.id).coerceIn(0, (book.pageCount - 1).coerceAtLeast(0)) else 0
                         BookShelfTile(
                             book = book,
                             savedPage = savedPage,
+                            showProgress = showProgressTracker,
                             repo = repo,
                             onClick = { onOpenBook(book.id) },
                             onLongClick = { categoryFor = book },
@@ -1082,6 +1095,7 @@ fun BookReaderHubScreen(
 private fun ContinueReadingCard(
     book: NotebookMeta,
     savedPage: Int,
+    showProgress: Boolean = false,
     repo: Repository,
     onOpen: () -> Unit,
 ) {
@@ -1172,8 +1186,8 @@ private fun ContinueReadingCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        if (savedPage > 0) "Bookmark · Page ${savedPage + 1} of $total"
-                        else if (total == 1) "01 page volume" else "$total pages",
+                        if (showProgress && savedPage > 0) "Bookmark · Page ${savedPage + 1} of $total"
+                        else if (total == 1) "01 PAGE PDF" else "$total PAGES · PDF VOLUME",
                         style = com.pronotes.app.ui.ProFontVoice.microMeta(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1247,7 +1261,8 @@ private fun ContinueReadingCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    if (savedPage > 0) "Bookmark · Page ${savedPage + 1} of $total" else "$total pages",
+                    if (showProgress && savedPage > 0) "Bookmark · Page ${savedPage + 1} of $total"
+                    else if (total == 1) "01 page PDF" else "$total pages",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1269,6 +1284,7 @@ private fun ContinueReadingCard(
 private fun BookShelfTile(
     book: NotebookMeta,
     savedPage: Int,
+    showProgress: Boolean = false,
     repo: Repository,
     onClick: () -> Unit,
     onLongClick: () -> Unit = {},
@@ -1380,10 +1396,11 @@ private fun BookShelfTile(
             Spacer(Modifier.height(2.dp))
             Text(
                 if (studioPrism) {
-                    if (savedPage > 0) "PAGE ${(savedPage + 1).toString().padStart(2, '0')} OF $total"
-                    else "${total.toString().padStart(2, '0')} PAGES"
+                    if (showProgress && savedPage > 0) "PAGE ${(savedPage + 1).toString().padStart(2, '0')} OF $total"
+                    else if (total == 1) "01 PAGE" else "${total.toString().padStart(2, '0')} PAGES"
                 } else {
-                    if (savedPage > 0) "Page ${savedPage + 1} of $total" else "$total pages"
+                    if (showProgress && savedPage > 0) "Page ${savedPage + 1} of $total"
+                    else if (total == 1) "1 page" else "$total pages"
                 },
                 style = if (studioPrism) {
                     MaterialTheme.typography.labelSmall.copy(
@@ -1433,7 +1450,7 @@ fun BookReaderScreen(
     }
     var flipStyle by remember { mutableStateOf(BookFlipStyle.REALISTIC_CURL) }
     var flipSpeed by remember { mutableStateOf(BookFlipSpeed.NATURAL) }
-    var bookMargin by remember { mutableStateOf(BookMargin.CLASSIC) }
+    var bookMargin by remember { mutableStateOf(BookMargin.FULLSCREEN) }
     var brightness by remember { mutableFloatStateOf(1f) }
     var contrast by remember { mutableFloatStateOf(1.05f) }
     var twoPageSpread by remember { mutableStateOf(true) }
@@ -1447,6 +1464,36 @@ fun BookReaderScreen(
     var pan by remember(bookId) { mutableStateOf(Offset.Zero) }
     var warmth by remember(bookId) { mutableFloatStateOf(0f) }
     val readerHazeState = remember { HazeState() }
+
+    val view = androidx.compose.ui.platform.LocalView.current
+    val anyOverlayOpen = showChrome || showDisplaySheet || showContentsSheet || showSearchSheet || showVoiceModels
+    if (!view.isInEditMode) {
+        LaunchedEffect(view, theme.isDark, anyOverlayOpen) {
+            val activity = generateSequence(context) { (it as? android.content.ContextWrapper)?.baseContext }
+                .filterIsInstance<android.app.Activity>()
+                .firstOrNull()
+            val window = activity?.window ?: return@LaunchedEffect
+            val controller = WindowCompat.getInsetsController(window, view)
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.isAppearanceLightStatusBars = !theme.isDark
+            controller.isAppearanceLightNavigationBars = !theme.isDark
+            if (anyOverlayOpen) {
+                controller.show(WindowInsetsCompat.Type.systemBars())
+            } else {
+                controller.hide(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+        DisposableEffect(view) {
+            onDispose {
+                val activity = generateSequence(context) { (it as? android.content.ContextWrapper)?.baseContext }
+                    .filterIsInstance<android.app.Activity>()
+                    .firstOrNull()
+                val window = activity?.window ?: return@onDispose
+                WindowCompat.getInsetsController(window, view)
+                    .show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+    }
 
     val pdfPages = remember(bookId) {
         PdfPages(repo.pdfFile(bookId))
@@ -1548,7 +1595,7 @@ fun BookReaderScreen(
     var dragProgress by remember { mutableFloatStateOf(0f) }
     var settling by remember { mutableStateOf(false) }
 
-    fun settleTurn(commit: Boolean) {
+    fun settleTurn(commit: Boolean, velocityX: Float = 0f) {
         if (settling || turnDir == 0) return
         val origin = currentPage
         val dir = turnDir
@@ -1571,13 +1618,21 @@ fun BookReaderScreen(
                 turnProgress.snapTo(start)
                 settling = true
                 val end = if (commit) 1f else 0f
-                val baseDur = if (reduceMotion) minOf(flipSpeed.durationMs, 170) else flipSpeed.durationMs
-                val duration = (baseDur * abs(end - start)).roundToInt().coerceAtLeast(1)
+                val baseDur = if (reduceMotion) minOf(flipSpeed.durationMs, 160) else flipSpeed.durationMs
+                val velocityBoost = (abs(velocityX) / 3000f).coerceIn(0f, 0.42f)
+                val speedFactor = (1f - velocityBoost).coerceIn(0.55f, 1f)
+                val distanceFraction = abs(end - start).coerceAtLeast(0.08f)
+                val duration = (baseDur * distanceFraction * speedFactor).roundToInt().coerceIn(70, baseDur)
+                val settleEasing = if (start == 0f) {
+                    FastOutSlowInEasing
+                } else {
+                    CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
+                }
                 turnProgress.animateTo(
                     end,
                     tween(
                         durationMillis = duration,
-                        easing = if (start == 0f) FastOutSlowInEasing else androidx.compose.animation.core.LinearOutSlowInEasing,
+                        easing = settleEasing,
                     ),
                 )
             } finally {
@@ -1804,8 +1859,7 @@ fun BookReaderScreen(
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
-            .background(theme.pageBg)
-            .safeDrawingPadding(),
+            .background(theme.pageBg),
     ) {
         if (theme.isDark && !com.pronotes.app.ui.LocalReduceEffects.current) {
             com.pronotes.app.ui.WorkspaceGlow(intensity = 0.88f, paused = false)
@@ -1875,15 +1929,20 @@ fun BookReaderScreen(
 
         val shimmer = 0f
 
+        val isImmersiveMargin = bookMargin == BookMargin.FULLSCREEN
+        val stageHorizPad = when {
+            isImmersiveMargin -> 0.dp
+            isWideTablet -> (bookMargin.padDp + 8).dp
+            else -> bookMargin.padDp.dp
+        }
+        val stageVertPad = if (isImmersiveMargin) 0.dp else (bookMargin.padDp / 3).coerceIn(2, 10).dp
+
         // Main Interactive Book Stage (Haze source for live-blur reader chrome)
         Box(
             Modifier
                 .fillMaxSize()
                 .hazeSource(readerHazeState)
-                .padding(
-                    horizontal = if (isWideTablet) (bookMargin.padDp + 12).dp else bookMargin.padDp.dp,
-                    vertical = 6.dp,
-                )
+                .padding(horizontal = stageHorizPad, vertical = stageVertPad)
                 .pointerInput(bookId) {
                     awaitEachGesture {
                         while (true) {
@@ -1990,10 +2049,10 @@ fun BookReaderScreen(
                             onDragCancel = { if (tracking) settleTurn(false) },
                             onDragEnd = {
                                 if (tracking) {
-                                    val flickThreshold = 340.dp.toPx()
+                                    val flickThreshold = 260.dp.toPx()
                                     val quickFlick = (turnDir == 1 && smoothVx < -flickThreshold) ||
                                         (turnDir == -1 && smoothVx > flickThreshold)
-                                    settleTurn(turnDir != 0 && (dragProgress >= 0.14f || quickFlick))
+                                    settleTurn(turnDir != 0 && (dragProgress >= 0.12f || quickFlick), smoothVx)
                                 }
                             },
                         )
@@ -2013,6 +2072,7 @@ fun BookReaderScreen(
                     title = bookTitle,
                     colorFilter = colorFilter,
                     shimmer = shimmer,
+                    immersive = isImmersiveMargin,
                     modifier = Modifier.fillMaxSize(),
                 )
             } else {
@@ -2045,6 +2105,7 @@ fun BookReaderScreen(
                     curlTouchYProvider = { curlTouchY },
                     colorFilter = colorFilter,
                     shimmer = shimmer,
+                    immersive = isImmersiveMargin,
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
@@ -2082,6 +2143,8 @@ fun BookReaderScreen(
             exit = com.pronotes.app.ui.ProMotion.barExit(fromTop = true, reduceMotion = reduceMotion),
             modifier = Modifier
                 .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .displayCutoutPadding()
                 .then(if (studioPrismReader) Modifier.widthIn(max = 720.dp) else Modifier)
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -2372,6 +2435,8 @@ fun BookReaderScreen(
             exit = com.pronotes.app.ui.ProMotion.barExit(fromTop = false, reduceMotion = reduceMotion),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .displayCutoutPadding()
                 .then(if (studioPrismReader) Modifier.widthIn(max = 560.dp) else Modifier)
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 10.dp),

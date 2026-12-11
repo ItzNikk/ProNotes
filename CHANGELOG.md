@@ -2,6 +2,24 @@
 
 All notable changes to Pro Notes are documented here.
 
+## v21.5.0 - 2026-12-11
+
+### Fixes & Imports
+- **Fixed GitHub Issue #14 (`.flx` / `.flex` / `.flxbackup` Flexcil Imports):** Stopped raw binary archive/PDF streams from being misclassified into garbage text pages (`"Untitled folder"`) by inspecting archive & PDF magic signatures directly on extensionless URIs, extracting `.itemInfo` metadata titles cleanly, and stripping noisy Flexcil backup wrapper folders (`flexcilbackup`, etc.).
+
+### Library, Navigation & Reading Shelves
+- **GoodNotes Studio Notebook Covers:** Added 12 new GoodNotes-inspired notebook cover styles (Composition Book, Classic Bound, Botanical Sketch, Modern Arch, Two-Tone Studio, Color Block, Minimal Frame, Celestial, Soft Horizon, Foil Crest, Gingham, and Seigaiha) in 48 tonal variations plus 6 curated pastel matte solid covers across both Notebook Creation and Change Cover dialogs.
+- **Expanded Library Sort Options:** Added 11 structured sorting options across **Date & Activity** (Modified Newest/Oldest, Created Newest/Oldest, Recently opened), **Title** (Name A–Z / Z–A with natural number ordering), and **Size & Type** (Most/Fewest pages, PDFs first, Favorites first), applied cleanly to both notebooks and folders.
+- **PDFs Navigation Tab:** Replaced **Recents** in the navigation dock and sidebar with a dedicated **PDFs** section showing imported PDF documents directly while preserving compatibility with saved navigation layouts.
+- **No Default Progress Stats:** Removed `"Page X of Y"` captions, percentage pills, and progress tracker overlays across Library, Continue Reading, and Reading Room shelves whenever the optional Progress Tracker is turned off.
+- **Redesigned Reading Shelves & Category Cubbies:** Added vertical plank joinery, deeper bookcase alcove shading, realistic hardcover volumes with visible rear covers, cream page edges, woven cloth headbands, brass/ivory hinge rules, horizontal PDF titles, and tactile wooden miniature category cubbies.
+
+### Reading Mode, Editor & Settings
+- **Immersive Fullscreen PDF Reading Mode & Smoother Flips:** Added true edge-to-edge **Full** page margin default with auto-hiding system bars (swipe edge for transient bars, overlay-safe insets when controls are shown), zero-allocation shared curl frame geometry & bookmark ribbon caching, and velocity-reactive page-turn easing for silky 60/120Hz page flips.
+- **Flush Toolbar-to-Page Canvas:** Removed extra outer padding between docked toolbars/header and the top of the notebook canvas so pages sit flush right beneath the toolbar.
+- **10-Category Settings Reorganization:** Split **Shelves & Studio** and **Speed & Refresh Rate** out of **Themes & Wallpapers**, merged **Eraser & Gestures** cleanly (removing duplicate *Scribble to erase* rows), updated Search indexing, and added a 1-tap horizontal category bar inside category detail views.
+- **Smoother Screen Transitions & Shelf Scrolling:** Removed duplicate full-screen blur layers and per-frame Skia RenderNode blur shader recompiles during One-Flow navigation, deferred route persistence until transitions settle, offloaded startup route repository checks onto background I/O, and eliminated redundant GPU shadow passes and per-item allocations on standing shelf volumes.
+
 ## v21.4.9 - 2026-12-10
 
 ### Editor & Stylus

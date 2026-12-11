@@ -202,27 +202,20 @@ fun AdaptiveFixedToolbar(
         }
     }
 
-    val barShape = if (studioPrism) RoundedCornerShape(28.dp) else RoundedCornerShape(0.dp)
-    val barMarginMod = if (studioPrism) {
-        if (isVertical) Modifier.padding(vertical = 8.dp, horizontal = 6.dp)
-        else Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-    } else {
-        Modifier
-    }
+    val barShape = if (studioPrism) RoundedCornerShape(24.dp) else RoundedCornerShape(0.dp)
 
     AppSurface(
         role = SurfaceRole.Chrome,
         containerColor = if (com.pronotes.app.ui.hasCraftBackgroundImage("Drawing toolbar")) Color.Transparent else barBg,
         contentColor = barFg,
         shape = barShape,
-        shadowElevation = if (reduceEffects) 0.dp else if (studioPrism) 10.dp else 5.dp,
+        shadowElevation = if (reduceEffects) 0.dp else if (studioPrism) 8.dp else 4.dp,
         borderColor = if (studioPrism) null else rimColor,
         contentPadding = PaddingValues(
-            horizontal = if (isVertical) 6.dp else if (studioPrism) 14.dp else 12.dp,
-            vertical = if (isVertical) 8.dp else if (studioPrism) 6.dp else 5.dp,
+            horizontal = if (isVertical) 6.dp else if (studioPrism) 12.dp else 10.dp,
+            vertical = if (isVertical) 6.dp else 4.dp,
         ),
         modifier = modifier
-            .then(barMarginMod)
             .craftElement("Drawing toolbar", isContainer = true)
             .then(if (isVertical) Modifier.fillMaxHeight().width(if (studioPrism) 70.dp else 68.dp) else Modifier.fillMaxWidth()),
     ) {

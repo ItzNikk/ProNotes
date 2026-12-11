@@ -731,6 +731,24 @@ fun ChangelogContent(text: String) {
 
 /** Built-in summary of the latest release highlights for the Settings -> What's New dialog. */
 internal const val BUILT_IN_CHANGELOG_MD: String = """
+## v21.5.0 - 2026-12-11
+
+### Fixes & Imports
+- **Fixed GitHub Issue #14 (Flexcil Archive Imports):** Stops `.flx` / `.flex` / `.flxbackup` files from turning into raw binary text dumps, honors `.itemInfo` titles, and strips Flexcil backup noise folders.
+
+### Library, Navigation & Shelves
+- **GoodNotes Studio Notebook Covers:** Added 12 GoodNotes-inspired notebook covers (Composition, Classic Bound, Botanical, Modern Arch, Two-Tone, Color Block, Minimal Frame, Celestial, Soft Horizon, Foil Crest, Gingham, Seigaiha) plus 6 pastel matte tones.
+- **More Library Sort Options:** Added 11 sort modes (Modified & Created Newest/Oldest, Recently opened, Natural Name A–Z / Z–A, Most/Fewest pages, PDFs first, Favorites first).
+- **PDFs Navigation:** Replaced **Recents** with a dedicated **PDFs** view in the navigation sidebar and dock.
+- **Clean Shelves (No Default Progress Stats):** Removed default `"Page X of Y"` captions and tracker chrome unless explicitly enabled.
+- **Redesigned Bookcases & Cubbies:** Realistic plank joinery, cloth headbands, visible rear covers, horizontal embossed PDF titles, and wooden miniature category cubbies.
+
+### Reading Mode, Editor & Settings
+- **Immersive Fullscreen PDF Reader & Smooth Flips:** True edge-to-edge full-screen margin default, auto-hiding system bars, zero-allocation curl frame caching, and velocity-reactive page-turn easing.
+- **Flush Toolbar-to-Page Alignment:** Removed extra top padding between docked toolbars and pages.
+- **Refined 10-Category Settings:** Dedicated **Shelves & Studio**, **Speed & Refresh Rate**, and unified **Eraser & Gestures** categories plus a 1-tap category switcher bar.
+- **Faster Transitions & Shelf Scrolling:** Eliminated per-frame backdrop blur shader stalls, mid-transition/startup main-thread disk checks, and redundant shelf volume shadow passes for smoother 120Hz scrolling.
+
 ## v21.4.9 - 2026-12-10
 
 ### Editor & Stylus

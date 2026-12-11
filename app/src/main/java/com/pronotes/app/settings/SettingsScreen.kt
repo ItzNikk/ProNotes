@@ -53,6 +53,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -77,6 +79,7 @@ import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -208,14 +211,16 @@ import java.text.DateFormat
 import java.util.Date
 
 private enum class Category(val label: String, val sub: String, val icon: ProIcon, val tint: Long) {
-    STYLUS("Stylus & input", "Drawing, feel, eraser targets, pens", ProIcon.PEN, 0xFF0044EA),
-    GESTURES("Gestures", "Live scribble sensitivity, circle, taps", ProIcon.LASSO, 0xFF00A3F5),
-    PAGES("Pages & paper", "Scroll, templates, paper colour", ProIcon.DOCUMENT, 0xFF10B981),
-    TOOLBAR("Toolbar", "Floating capsule, left/right dock, timer", ProIcon.TOOLBAR, 0xFFF01E6B),
-    LOOK("Appearance & Theme", "UI colour schemes, palette, typography, motion", ProIcon.PALETTE, 0xFFFF8C00),
-    LANGUAGE("Language & Region", "App display language, 58+ handwriting packs, RTL", ProIcon.INFO, 0xFF0EA5E9),
-    LIBRARY("Library & backup", "Covers, local backups and restore", ProIcon.FOLDER, 0xFF7C3AED),
-    ABOUT("About", "Version, resumable updates", ProIcon.INFO, 0xFF475569),
+    STYLUS("Writing & Stylus", "Pen feel, hover cursor, paper sound, pen buttons", ProIcon.PEN, 0xFF0044EA),
+    GESTURES("Eraser & Gestures", "Scribble to erase, eraser filters, pen & touch gestures", ProIcon.ERASER, 0xFF00A3F5),
+    PAGES("Pages & Reading", "Scroll direction, PDF viewing, paper templates", ProIcon.DOCUMENT, 0xFF10B981),
+    TOOLBAR("Toolbar & Workspace", "Capsule dock, tool order, tabs & study timer", ProIcon.TOOLBAR, 0xFFF01E6B),
+    LOOK("Themes & Wallpapers", "Theme mode, color scheme, typography, desk wallpaper", ProIcon.PALETTE, 0xFFFF8C00),
+    SHELVES("Shelves & Studio", "Studio Prism, bookshelf themes, workbench, progress display", ProIcon.BOOKMARK, 0xFFD97706),
+    PERFORMANCE("Speed & Refresh Rate", "Refresh rate, blur, smoothness & motion controls", ProIcon.FOCUS, 0xFF06B6D4),
+    LANGUAGE("Language & Audio", "Display & handwriting packs, voice read-aloud", ProIcon.INFO, 0xFF0EA5E9),
+    LIBRARY("Library & Backups", "Encryption, folder storage, covers & backups", ProIcon.FOLDER, 0xFF7C3AED),
+    ABOUT("Updates & About", "Version, feature guide, changelog & updates", ProIcon.INFO, 0xFF475569),
 }
 
 private fun Category.localizedLabel(strings: com.pronotes.app.data.AppStrings): String = when (this) {
@@ -224,6 +229,8 @@ private fun Category.localizedLabel(strings: com.pronotes.app.data.AppStrings): 
     Category.PAGES -> strings.catPages
     Category.TOOLBAR -> strings.catToolbar
     Category.LOOK -> strings.catLook
+    Category.SHELVES -> strings.catShelves
+    Category.PERFORMANCE -> strings.catPerformance
     Category.LANGUAGE -> strings.catLanguage
     Category.LIBRARY -> strings.catLibrary
     Category.ABOUT -> strings.catAbout
@@ -235,9 +242,21 @@ private fun Category.localizedSub(strings: com.pronotes.app.data.AppStrings): St
     Category.PAGES -> strings.catPagesSub
     Category.TOOLBAR -> strings.catToolbarSub
     Category.LOOK -> strings.catLookSub
+    Category.SHELVES -> strings.catShelvesSub
+    Category.PERFORMANCE -> strings.catPerformanceSub
     Category.LANGUAGE -> strings.catLanguageSub
     Category.LIBRARY -> strings.catLibrarySub
     Category.ABOUT -> strings.catAboutSub
+}
+
+@Composable
+private fun SettingsCategoryIcon(category: Category, tint: Color, size: androidx.compose.ui.unit.Dp) {
+    when (category) {
+        Category.LANGUAGE -> Icon(Icons.Outlined.Language, null, Modifier.size(size), tint = tint)
+        Category.SHELVES -> Icon(Icons.AutoMirrored.Outlined.MenuBook, null, Modifier.size(size), tint = tint)
+        Category.PERFORMANCE -> Icon(Icons.Rounded.Speed, null, Modifier.size(size), tint = tint)
+        else -> com.pronotes.app.ui.WorkspaceIcon(category.icon, tint, Modifier.size(size))
+    }
 }
 
 private data class SettingSearchEntry(
@@ -254,14 +273,15 @@ private val SettingsSearchIndex = listOf(
     SettingSearchEntry("Haptic feedback & pen tick", "Buzz on shapes, selection, and pen landing", Category.STYLUS, "vibration feel"),
     SettingSearchEntry("Pressure sensitivity & nibs", "S Pen pressure curve and stroke feel", Category.STYLUS, "spen pressure"),
     SettingSearchEntry("Your pens & side button", "Hold to erase, click, double-click mapping", Category.STYLUS, "eraser quick actions s pen"),
-    SettingSearchEntry("Eraser filters", "Ink, highlighter, shapes, text, images", Category.STYLUS, "pixel word erase"),
-    SettingSearchEntry("Personal handwriting & align", "Stroke style and spell check", Category.STYLUS, "font spell"),
+    SettingSearchEntry("Hover preview & custom cursor", "Show stylus tip cursor or custom image on hover", Category.STYLUS, "hover icon cursor image"),
+    SettingSearchEntry("Personal handwriting & bold", "Stroke style, auto-bold headings, spell check", Category.STYLUS, "font spell convert text auto bold"),
     SettingSearchEntry("Default tool settings", "Configure defaults per tool (pen, lasso, laser, sticky, tape)", Category.STYLUS, "defaults pen highlighter eraser shape lasso laser text sticky tape image sticker"),
-    SettingSearchEntry("Scribble to erase", "Sensitivity and toggle for pen scribble erase", Category.GESTURES, "delete scratch"),
+    SettingSearchEntry("Eraser mode & auto-switch", "Whole stroke or precision pixel eraser, pen auto-return", Category.GESTURES, "pixel word erase switch"),
+    SettingSearchEntry("Eraser filters", "Choose ink, highlighter, shapes, text, or images to erase", Category.GESTURES, "eraser target filter protect"),
+    SettingSearchEntry("Scribble to erase", "Sensitivity and toggle for pen scribble erase", Category.GESTURES, "delete scratch scribble"),
     SettingSearchEntry("Circle to select", "Circle ink, then hold any part of the shape to select", Category.GESTURES, "select loop lasso"),
     SettingSearchEntry("Hold to shape", "Snap and adjust drawn shapes", Category.GESTURES, "line rectangle triangle"),
     SettingSearchEntry("Two & three finger tap undo/redo", "Quick undo and redo taps", Category.GESTURES, "undo redo"),
-    SettingSearchEntry("Dynamic bold handwriting", "Auto-bold headings when converting handwriting", Category.GESTURES, "convert text auto bold"),
     SettingSearchEntry("Scroll direction", "Vertical or horizontal page swiping", Category.PAGES, "swipe flip page"),
     SettingSearchEntry("Full page mode", "Stretch notebook pages edge-to-edge in portrait and landscape", Category.PAGES, "full page stretch screen fit landscape portrait"),
     SettingSearchEntry("PDF reading mode", "Switch PDFs between Light, Warm eye-comfort, and Dark mode", Category.PAGES, "pdf dark light warm sepia eye comfort night invert"),
@@ -271,15 +291,18 @@ private val SettingsSearchIndex = listOf(
     SettingSearchEntry("Tools in the toolbar", "Reorder and show/hide drawing tools", Category.TOOLBAR, "pen highlighter eraser laser table diagram"),
     SettingSearchEntry("Notebook tabs & study timer", "Multi-tab editing and Pomodoro timer", Category.TOOLBAR, "tabs pomodoro"),
     SettingSearchEntry("Theme & color schemes", "Light, dark, Minimal Dark, accent themes", Category.LOOK, "dark mode minimal monochrome red black palette"),
+    SettingSearchEntry("Typography & app font", "Choose workspace editorial serif, sans, or mono styling", Category.LOOK, "font typography text style"),
     SettingSearchEntry("Custom app icon & dark icon", "Switch launcher icon and dark mode adaptive icon", Category.LOOK, "launcher icon dark mode custom"),
     SettingSearchEntry("Screen background wallpaper", "Set a custom background photo for Documents and Settings", Category.LOOK, "wallpaper photo background image documents"),
-    SettingSearchEntry("Progress tracker", "Optional in-app study and reading progress tracker on Documents home", Category.LOOK, "tracker goals milestones progress home optional"),
-    SettingSearchEntry("Workbench (Experimental)", "Long-press pickaxe in top bar to customize UI elements", Category.LOOK, "procraft pickaxe layout"),
-    SettingSearchEntry("Studio Prism UI (Experimental)", "Modern, colorful, connected redesign with mixed fonts and calm motion", Category.LOOK, "studio prism new ui redesign modern google colorful fonts experimental"),
-    SettingSearchEntry("Material 3 Expressive", "Playful spring physics, extra-rounded pill containers, expressive typography", Category.LOOK, "material3 expressive experimental rounded spring"),
-    SettingSearchEntry("Live blur & corner roundness", "Glass blur effects and corner radius", Category.LOOK, "glass slider gradient"),
-    SettingSearchEntry("Remove animations", "Disable UI transitions, page-turn motion, and spring effects", Category.LOOK, "remove animations motion reduce instant disable transition"),
-    SettingSearchEntry("Typography & performance", "App font, performance mode, screen refresh rate (90/120/144Hz)", Category.LOOK, "font animation speed refresh rate 90hz 120hz 144hz fps smooth"),
+    SettingSearchEntry("Library & bookshelf themes", "Timber, mahogany, birch, or midnight shelves", Category.SHELVES, "shelf reading room wood bookcase category"),
+    SettingSearchEntry("Progress tracker", "Optional in-app study and reading progress tracker on Documents home", Category.SHELVES, "tracker goals milestones progress home optional"),
+    SettingSearchEntry("Workbench (Experimental)", "Long-press pickaxe in top bar to customize UI elements", Category.SHELVES, "procraft pickaxe layout"),
+    SettingSearchEntry("Studio Prism UI (Experimental)", "Modern, colorful, connected redesign with mixed fonts and calm motion", Category.SHELVES, "studio prism new ui redesign modern google colorful fonts experimental"),
+    SettingSearchEntry("Material 3 Expressive", "Playful spring physics, extra-rounded pill containers, expressive typography", Category.SHELVES, "material3 expressive experimental rounded spring"),
+    SettingSearchEntry("Corner roundness", "Customize card and control corner radius", Category.SHELVES, "corner radius roundness"),
+    SettingSearchEntry("Performance & screen refresh rate", "Battery saver, balanced, maximum & 90/120/144Hz panel speed", Category.PERFORMANCE, "speed refresh rate 90hz 120hz 144hz fps smooth battery"),
+    SettingSearchEntry("Live blur & visual effects", "Glass blur effects and reduced visual transparency", Category.PERFORMANCE, "glass blur effects gpu"),
+    SettingSearchEntry("Remove animations", "Disable UI transitions, page-turn motion, and spring effects", Category.PERFORMANCE, "remove animations motion reduce instant disable transition"),
     SettingSearchEntry("App display language", "Switch interface language and RTL", Category.LANGUAGE, "locale translation"),
     SettingSearchEntry("Handwriting recognition packs", "Download offline language models", Category.LANGUAGE, "ocr convert text"),
     SettingSearchEntry("Voice models & read aloud", "Speech voices, read-aloud speed, mini bar, and captions", Category.LANGUAGE, "tts read aloud speak voice model captions subtitles mini bar hide"),
@@ -312,7 +335,8 @@ fun SettingsScreen(onBack: () -> Unit, onSupport: () -> Unit = {}, onOpenGuide: 
             entry.title.lowercase().contains(q) ||
                 entry.subtitle.lowercase().contains(q) ||
                 entry.keywords.lowercase().contains(q) ||
-                entry.category.label.lowercase().contains(q)
+                entry.category.label.lowercase().contains(q) ||
+                entry.category.localizedLabel(appStrings).lowercase().contains(q)
         }
     }
 
@@ -365,7 +389,16 @@ fun SettingsScreen(onBack: () -> Unit, onSupport: () -> Unit = {}, onOpenGuide: 
                                 label = "Settings category",
                             ) { target ->
                                 scrollState.SaveableStateProvider(target.name) {
-                                    Detail(target, s, store, onSupport, onOpenGuide, topContentPadding = topHeaderInset, scrollToTopTick = scrollToTopTick)
+                                    Detail(
+                                        c = target,
+                                        s = s,
+                                        store = store,
+                                        onSupport = onSupport,
+                                        onOpenGuide = onOpenGuide,
+                                        onPickCategory = { selected = it },
+                                        topContentPadding = topHeaderInset,
+                                        scrollToTopTick = scrollToTopTick,
+                                    )
                                 }
                             }
                         }
@@ -410,7 +443,16 @@ fun SettingsScreen(onBack: () -> Unit, onSupport: () -> Unit = {}, onOpenGuide: 
                                 scaleY = scale
                             }) {
                                 scrollState.SaveableStateProvider(targetCat.name) {
-                                    Detail(targetCat, s, store, onSupport, onOpenGuide, topContentPadding = topHeaderInset, scrollToTopTick = scrollToTopTick)
+                                    Detail(
+                                        c = targetCat,
+                                        s = s,
+                                        store = store,
+                                        onSupport = onSupport,
+                                        onOpenGuide = onOpenGuide,
+                                        onPickCategory = { selected = it },
+                                        topContentPadding = topHeaderInset,
+                                        scrollToTopTick = scrollToTopTick,
+                                    )
                                 }
                             }
                         }
@@ -575,12 +617,7 @@ fun SettingsScreen(onBack: () -> Unit, onSupport: () -> Unit = {}, onOpenGuide: 
                                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     ) {
                                         if (!searchIsDark) {
-                                            val accent = Color(hit.category.tint)
-                                            if (hit.category == Category.LANGUAGE) {
-                                                Icon(Icons.Outlined.Language, null, Modifier.size(18.dp), tint = accent)
-                                            } else {
-                                                com.pronotes.app.ui.WorkspaceIcon(hit.category.icon, accent, Modifier.size(18.dp))
-                                            }
+                                            SettingsCategoryIcon(hit.category, Color(hit.category.tint), 18.dp)
                                         }
                                         Column(Modifier.weight(1f)) {
                                             Text(
@@ -1163,11 +1200,7 @@ private fun StudioPrismCategoryBentoCard(
                         .background(accent.copy(alpha = if (dark) 0.24f else 0.15f)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (category == Category.LANGUAGE) {
-                        Icon(Icons.Outlined.Language, null, Modifier.size(20.dp), tint = accent)
-                    } else {
-                        com.pronotes.app.ui.WorkspaceIcon(category.icon, accent, Modifier.size(20.dp))
-                    }
+                    SettingsCategoryIcon(category, accent, 20.dp)
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(
@@ -1271,11 +1304,7 @@ private fun IosNotificationCategoryCard(
                     contentAlignment = Alignment.Center,
                 ) {
                     val iconTint = if (dark) androidx.compose.ui.graphics.lerp(accent, Color.White, 0.25f) else accent
-                    if (category == Category.LANGUAGE) {
-                        Icon(Icons.Outlined.Language, null, Modifier.size(20.dp), tint = iconTint)
-                    } else {
-                        com.pronotes.app.ui.WorkspaceIcon(category.icon, iconTint, Modifier.size(20.dp))
-                    }
+                    SettingsCategoryIcon(category, iconTint, 20.dp)
                 }
             } else {
                 // Minimal monochrome glyph (no bulky colored icon box in dark mode; ultra-clean minimal icon)
@@ -1284,11 +1313,7 @@ private fun IosNotificationCategoryCard(
                     dark -> scheme.onSurfaceVariant.copy(alpha = 0.62f)
                     else -> accent.copy(alpha = 0.85f)
                 }
-                if (category == Category.LANGUAGE) {
-                    Icon(Icons.Outlined.Language, null, Modifier.size(20.dp), tint = glyphTint)
-                } else {
-                    com.pronotes.app.ui.WorkspaceIcon(category.icon, glyphTint, Modifier.size(20.dp))
-                }
+                SettingsCategoryIcon(category, glyphTint, 20.dp)
             }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Row(
@@ -1339,6 +1364,7 @@ private fun Detail(
     store: SettingsStore,
     onSupport: () -> Unit,
     onOpenGuide: () -> Unit,
+    onPickCategory: (Category) -> Unit = {},
     topContentPadding: androidx.compose.ui.unit.Dp = 0.dp,
     scrollToTopTick: Int = 0,
 ) {
@@ -1360,40 +1386,58 @@ private fun Detail(
             val studioPrismHead = com.pronotes.app.ui.LocalStudioPrismUi.current
             val isDarkHead = MaterialTheme.colorScheme.surface.luminance() < 0.5f
             val headAccent = if (studioPrismHead) com.pronotes.app.ui.StudioPrism.accentAt(c.ordinal, isDarkHead) else Color(c.tint)
-            Row(
-                Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 24.dp, vertical = 18.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            Column(
+                Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(top = 12.dp, bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                if (!isDarkHead || studioPrismHead) {
-                    Box(
-                        Modifier
-                            .size(if (studioPrismHead) 48.dp else 44.dp)
-                            .background(
-                                headAccent.copy(alpha = if (isDarkHead) 0.24f else 0.15f),
-                                if (studioPrismHead) CircleShape else RoundedCornerShape(14.dp),
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (c == Category.LANGUAGE) Icon(Icons.Outlined.Language, null, Modifier.size(22.dp), tint = headAccent)
-                        else com.pronotes.app.ui.WorkspaceIcon(c.icon, headAccent, Modifier.size(22.dp))
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    if (!isDarkHead || studioPrismHead) {
+                        Box(
+                            Modifier
+                                .size(if (studioPrismHead) 48.dp else 44.dp)
+                                .background(
+                                    headAccent.copy(alpha = if (isDarkHead) 0.24f else 0.15f),
+                                    if (studioPrismHead) CircleShape else RoundedCornerShape(14.dp),
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            SettingsCategoryIcon(c, headAccent, 22.dp)
+                        }
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            c.localizedLabel(strings),
+                            style = if (studioPrismHead) {
+                                MaterialTheme.typography.headlineSmall.copy(
+                                    fontFamily = com.pronotes.app.ui.ProFonts.DisplaySerif,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            } else {
+                                MaterialTheme.typography.headlineSmall
+                            },
+                            fontWeight = if (studioPrismHead) FontWeight.Bold else FontWeight.SemiBold,
+                            modifier = Modifier.semantics { heading() },
+                        )
+                        Text(c.localizedSub(strings), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        c.localizedLabel(strings),
-                        style = if (studioPrismHead) {
-                            MaterialTheme.typography.headlineSmall.copy(
-                                fontFamily = com.pronotes.app.ui.ProFonts.DisplaySerif,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        } else {
-                            MaterialTheme.typography.headlineSmall
-                        },
-                        fontWeight = if (studioPrismHead) FontWeight.Bold else FontWeight.SemiBold,
-                        modifier = Modifier.semantics { heading() },
-                    )
-                    Text(c.localizedSub(strings), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(Category.entries, key = { it.name }) { itemCat ->
+                        val chipAccent = if (studioPrismHead) com.pronotes.app.ui.StudioPrism.accentAt(itemCat.ordinal, isDarkHead) else Color(itemCat.tint)
+                        AppChip(
+                            selected = itemCat == c,
+                            onClick = { onPickCategory(itemCat) },
+                            label = itemCat.localizedLabel(strings),
+                            tint = chipAccent,
+                        )
+                    }
                 }
             }
         }
@@ -1414,96 +1458,6 @@ private fun Detail(
                         }
                         Toggle("Haptic feedback", "Small buzz on shapes, selection and page add", s.haptics) { v -> up { it.copy(haptics = v) } }
                         Toggle("Pen touch tick", "A light tick when the pen lands", s.penHaptics) { v -> up { it.copy(penHaptics = v) } }
-                    }
-                    Section("Eraser behaviour") {
-                        Segmented(EraserMode.entries.map { it.label }, s.eraserMode.ordinal) { i ->
-                            up { it.copy(eraserMode = EraserMode.entries[i]) }
-                        }
-                        Toggle("Auto-switch back to pen", "Return to your previous tool as soon as you lift the eraser", s.eraserAutoSwitch) { v ->
-                            up { it.copy(eraserAutoSwitch = v) }
-                        }
-                        Toggle("Scribble to erase", "Scrub back and forth with the pen to erase ink or words", s.scribbleToErase) { v ->
-                            up { it.copy(scribbleToErase = v) }
-                        }
-                        if (s.scribbleToErase) {
-                            Text(
-                                "Scribble sensitivity",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(start = 16.dp, top = 6.dp, bottom = 2.dp),
-                            )
-                            Segmented(com.pronotes.app.data.ScribbleSensitivity.entries.map { it.label }, s.scribbleSensitivity.ordinal) { i ->
-                                up { it.copy(scribbleSensitivity = com.pronotes.app.data.ScribbleSensitivity.entries[i]) }
-                            }
-                        }
-                    }
-                    Section("What the eraser erases") {
-                        val ef = s.eraserFilter
-                        FlowRow(
-                            Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            com.pronotes.app.ui.CheckboxFilterPill(
-                                checked = ef.ink && !s.eraseHighlighterOnly,
-                                label = "Pen Ink",
-                                onCheckedChange = { up { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(ink = !ef.ink)) } },
-                                accent = Color(0xFF2563EB),
-                            )
-                            com.pronotes.app.ui.CheckboxFilterPill(
-                                checked = ef.highlighter || s.eraseHighlighterOnly,
-                                label = "Highlighter",
-                                onCheckedChange = {
-                                    val next = !ef.highlighter
-                                    up { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(highlighter = next)) }
-                                },
-                                accent = Color(0xFFF59E0B),
-                            )
-                            com.pronotes.app.ui.CheckboxFilterPill(
-                                checked = ef.shapes && !s.eraseHighlighterOnly,
-                                label = "Shapes & Fills",
-                                onCheckedChange = { up { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(shapes = !ef.shapes)) } },
-                                accent = Color(0xFF8B5CF6),
-                            )
-                            com.pronotes.app.ui.CheckboxFilterPill(
-                                checked = ef.text && !s.eraseHighlighterOnly,
-                                label = "Text & Write Boxes",
-                                onCheckedChange = { up { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(text = !ef.text)) } },
-                                accent = Color(0xFF06B6D4),
-                            )
-                            com.pronotes.app.ui.CheckboxFilterPill(
-                                checked = ef.stickyAndTape && !s.eraseHighlighterOnly,
-                                label = "Sticky notes & masking tape",
-                                onCheckedChange = { up { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(stickyAndTape = !ef.stickyAndTape)) } },
-                                accent = Color(0xFFEC4899),
-                            )
-                            com.pronotes.app.ui.CheckboxFilterPill(
-                                checked = ef.tablesAndCharts && !s.eraseHighlighterOnly,
-                                label = "Tables & Charts",
-                                onCheckedChange = { up { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(tablesAndCharts = !ef.tablesAndCharts)) } },
-                                accent = Color(0xFF10B981),
-                            )
-                            com.pronotes.app.ui.CheckboxFilterPill(
-                                checked = ef.images && !s.eraseHighlighterOnly,
-                                label = "Images & Stickers",
-                                onCheckedChange = { up { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(images = !ef.images)) } },
-                                accent = Color(0xFFFF6B35),
-                            )
-                        }
-                        Toggle("Erase highlighter only", "Quickly restrict erasing to highlighter strokes only", s.eraseHighlighterOnly) { v ->
-                            up {
-                                it.copy(
-                                    eraseHighlighterOnly = v,
-                                    eraserFilter = if (v) it.eraserFilter.copy(highlighter = true) else it.eraserFilter,
-                                )
-                            }
-                        }
-                        Text(
-                            "Locked sticky notes and elements locked via Lasso are always protected from erasing.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                        )
                     }
                     Section("Paper feel & sounds") {
                         Toggle("Writing sound", "A soft pencil-on-paper sound that follows your speed", s.paperSound) { v -> up { it.copy(paperSound = v) } }
@@ -1639,14 +1593,97 @@ private fun Detail(
                     PensSection(store)
                 }
                 Category.GESTURES -> {
-                    Section("Pen gestures") {
-                        Toggle("Scribble to erase", "Zig-zag or scrub over ink to delete it", s.scribbleToErase) { v -> up { it.copy(scribbleToErase = v) } }
+                    Section("Eraser behaviour") {
+                        Segmented(EraserMode.entries.map { it.label }, s.eraserMode.ordinal) { i ->
+                            up { it.copy(eraserMode = EraserMode.entries[i]) }
+                        }
+                        Toggle("Auto-switch back to pen", "Return to your previous tool as soon as you lift the eraser", s.eraserAutoSwitch) { v ->
+                            up { it.copy(eraserAutoSwitch = v) }
+                        }
+                        Toggle("Scribble to erase", "Scrub back and forth with the pen to erase ink or words", s.scribbleToErase) { v ->
+                            up { it.copy(scribbleToErase = v) }
+                        }
                         if (s.scribbleToErase) {
-                            Text("SCRIBBLE SENSITIVITY", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 16.dp, top = 8.dp))
+                            Text(
+                                "Scribble sensitivity",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(start = 16.dp, top = 6.dp, bottom = 2.dp),
+                            )
                             Segmented(ScribbleSensitivity.entries.map { it.label }, s.scribbleSensitivity.ordinal) { i ->
                                 up { it.copy(scribbleSensitivity = ScribbleSensitivity.entries[i]) }
                             }
                         }
+                    }
+                    Section("What the eraser erases") {
+                        val ef = s.eraserFilter
+                        FlowRow(
+                            Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            com.pronotes.app.ui.CheckboxFilterPill(
+                                checked = ef.ink && !s.eraseHighlighterOnly,
+                                label = "Pen Ink",
+                                onCheckedChange = { up { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(ink = !ef.ink)) } },
+                                accent = Color(0xFF2563EB),
+                            )
+                            com.pronotes.app.ui.CheckboxFilterPill(
+                                checked = ef.highlighter || s.eraseHighlighterOnly,
+                                label = "Highlighter",
+                                onCheckedChange = {
+                                    val next = !ef.highlighter
+                                    up { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(highlighter = next)) }
+                                },
+                                accent = Color(0xFFF59E0B),
+                            )
+                            com.pronotes.app.ui.CheckboxFilterPill(
+                                checked = ef.shapes && !s.eraseHighlighterOnly,
+                                label = "Shapes & Fills",
+                                onCheckedChange = { up { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(shapes = !ef.shapes)) } },
+                                accent = Color(0xFF8B5CF6),
+                            )
+                            com.pronotes.app.ui.CheckboxFilterPill(
+                                checked = ef.text && !s.eraseHighlighterOnly,
+                                label = "Text & Write Boxes",
+                                onCheckedChange = { up { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(text = !ef.text)) } },
+                                accent = Color(0xFF06B6D4),
+                            )
+                            com.pronotes.app.ui.CheckboxFilterPill(
+                                checked = ef.stickyAndTape && !s.eraseHighlighterOnly,
+                                label = "Sticky notes & masking tape",
+                                onCheckedChange = { up { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(stickyAndTape = !ef.stickyAndTape)) } },
+                                accent = Color(0xFFEC4899),
+                            )
+                            com.pronotes.app.ui.CheckboxFilterPill(
+                                checked = ef.tablesAndCharts && !s.eraseHighlighterOnly,
+                                label = "Tables & Charts",
+                                onCheckedChange = { up { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(tablesAndCharts = !ef.tablesAndCharts)) } },
+                                accent = Color(0xFF10B981),
+                            )
+                            com.pronotes.app.ui.CheckboxFilterPill(
+                                checked = ef.images && !s.eraseHighlighterOnly,
+                                label = "Images & Stickers",
+                                onCheckedChange = { up { it.copy(eraseHighlighterOnly = false, eraserFilter = ef.copy(images = !ef.images)) } },
+                                accent = Color(0xFFFF6B35),
+                            )
+                        }
+                        Toggle("Erase highlighter only", "Quickly restrict erasing to highlighter strokes only", s.eraseHighlighterOnly) { v ->
+                            up {
+                                it.copy(
+                                    eraseHighlighterOnly = v,
+                                    eraserFilter = if (v) it.eraserFilter.copy(highlighter = true) else it.eraserFilter,
+                                )
+                            }
+                        }
+                        Text(
+                            "Locked sticky notes and elements locked via Lasso are always protected from erasing.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
+                    }
+                    Section("Pen gestures") {
                         Toggle("Draw and hold for shapes", "Hold the pen still at the end of a line", s.holdToShape) { v -> up { it.copy(holdToShape = v) } }
                         Toggle("Circle to select", "Draw a closed shape around content, then press and hold any part of that shape", s.circleToLasso) { v -> up { it.copy(circleToLasso = v) } }
                     }
@@ -1802,44 +1839,8 @@ private fun Detail(
                     }
                 }
                 Category.LOOK -> {
-                    com.pronotes.app.ui.StudioPrismPreviewCard(
-                        enabled = s.studioPrismUiExperimental,
-                        onToggle = { enabled -> up { it.copy(studioPrismUiExperimental = enabled) } },
-                    )
-                    Section("Appearance") {
+                    Section("Theme") {
                         Segmented(ThemeMode.entries.map { it.label }, s.themeMode.ordinal) { i -> up { it.copy(themeMode = ThemeMode.entries[i]) } }
-                        Toggle("Live blur", "Soften menus, reading chrome, and panels on Android 12 or later", s.liveBlur) { enabled ->
-                            up { it.copy(liveBlur = enabled, topScrollBlur = enabled) }
-                        }
-                        Toggle(
-                            stringResource(R.string.setting_reduce_effects),
-                            stringResource(R.string.setting_reduce_effects_sub),
-                            s.reduceEffects,
-                        ) { v -> up { it.copy(reduceEffects = v) } }
-                        Toggle(
-                            "Remove animations",
-                            "Disable transitions, page-turn motion, and animated effects across the app",
-                            s.removeAnimations,
-                        ) { enabled -> up { it.copy(removeAnimations = enabled) } }
-                        Toggle(
-                            "Material 3 Expressive",
-                            "Playful spring physics, extra-rounded pill containers, and emphasized typography",
-                            s.material3ExpressiveExperimental,
-                        ) { enabled -> up { it.copy(material3ExpressiveExperimental = enabled) } }
-                        Toggle(
-                            "Workbench (Experimental)",
-                            "Show the pickaxe in screen top bars — long-press it to rearrange, resize, tint, or hide controls",
-                            s.proCraftEnabled,
-                        ) { enabled -> up { it.copy(proCraftEnabled = enabled) } }
-                        Box(Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
-                            AppSliderRow(
-                                title = "Corner roundness",
-                                valueText = "${s.cornerRoundnessDp.toInt()} dp",
-                                value = s.cornerRoundnessDp.coerceIn(8f, 32f),
-                                valueRange = 8f..32f,
-                                onValueChange = { v -> up { it.copy(cornerRoundnessDp = v.coerceIn(8f, 32f)) } },
-                            )
-                        }
                     }
                     Section("Color themes") {
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1916,47 +1917,6 @@ private fun Detail(
                             }
                         }
                     }
-                    Section("Library & bookshelf themes") {
-                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(
-                                "DOCUMENTS LIBRARY SHELF",
-                                style = com.pronotes.app.ui.ProFontVoice.microMeta(),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                com.pronotes.app.data.LibraryShelfTheme.entries.forEach { theme ->
-                                    AppChip(
-                                        selected = s.libraryShelfTheme == theme,
-                                        onClick = { up { it.copy(libraryShelfTheme = theme, libraryListView = false) } },
-                                        label = theme.label,
-                                        tint = ProButtonPalette.VibrantOrange,
-                                    )
-                                }
-                            }
-                            Text(
-                                "READING ROOM BOOKSHELF",
-                                style = com.pronotes.app.ui.ProFontVoice.microMeta(),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                com.pronotes.app.data.LibraryShelfTheme.entries.forEach { theme ->
-                                    AppChip(
-                                        selected = s.readerShelfTheme == theme,
-                                        onClick = { up { it.copy(readerShelfTheme = theme) } },
-                                        label = theme.label,
-                                        tint = ProButtonPalette.Emerald,
-                                    )
-                                }
-                            }
-                        }
-                        Info("Store your documents and PDF books on warm timber, mahogany, birch, or midnight shelves organized by category.")
-                        HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
-                        Toggle(
-                            "Progress tracker on home",
-                            "Show the optional goal & reading progress tracker on Documents (off by default)",
-                            s.showProgressTracker,
-                        ) { v -> up { it.copy(showProgressTracker = v) } }
-                    }
                     Section("Typography") {
                         FlowRow(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             AppFont.entries.forEach { f ->
@@ -1969,61 +1929,6 @@ private fun Detail(
                             }
                         }
                         Info("Pairs editorial serif titles, crisp sans actions, and tabular monospace metrics across the workspace.")
-                    }
-                    Section("Performance") {
-                        Segmented(PerformanceMode.entries.map { it.label }, s.performanceMode.ordinal) { i ->
-                            up { it.copy(performanceMode = PerformanceMode.entries[i]) }
-                        }
-                        val perfDesc = when (s.performanceMode) {
-                            PerformanceMode.BATTERY_SAVER -> "Battery saver: reduced motion, 2.4 s autosave intervals, 1-page PDF prefetch, and compact cover thumbnails."
-                            PerformanceMode.BALANCED -> "Balanced: crisp spring animations, 3-page PDF prefetch, balanced cover resolution, and 1.2 s debounced saves."
-                            PerformanceMode.MAXIMUM -> "Maximum: snappiest spring physics, 5-page PDF & book prefetch, full-res GPU-uploaded covers, and instant responsiveness."
-                        }
-                        Info(perfDesc)
-                        HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
-                        val refreshInfo = remember(s.screenRefreshRate) {
-                            com.pronotes.app.ui.DisplayRefreshController.inspectContext(context)
-                        }
-                        Text(
-                            "SCREEN REFRESH RATE",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(start = 16.dp, top = 10.dp),
-                        )
-                        FlowRow(
-                            Modifier.padding(12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            val maxDetected = refreshInfo.maxSupportedHz.roundToInt()
-                            val options = ScreenRefreshRate.entries.filter { opt ->
-                                opt == ScreenRefreshRate.AUTO_MAX ||
-                                    opt.targetHz <= refreshInfo.maxSupportedHz + 2f ||
-                                    maxDetected <= 60
-                            }
-                            options.forEach { rateOpt ->
-                                val chipLabel = if (rateOpt == ScreenRefreshRate.AUTO_MAX && maxDetected > 60) {
-                                    "Max (${maxDetected} Hz)"
-                                } else {
-                                    rateOpt.label
-                                }
-                                AppChip(
-                                    selected = s.screenRefreshRate == rateOpt,
-                                    onClick = { up { it.copy(screenRefreshRate = rateOpt) } },
-                                    label = chipLabel,
-                                    tint = ProButtonPalette.ElectricBlue,
-                                )
-                            }
-                        }
-                        val activeHz = refreshInfo.activeHz.roundToInt()
-                        val maxHz = refreshInfo.maxSupportedHz.roundToInt()
-                        Info(
-                            if (maxHz > 60) {
-                                "Panel supports ${refreshInfo.distinctRatesHz.joinToString(" / ") { "${it} Hz" }} (active ${activeHz} Hz, max ${maxHz} Hz). Auto Max unlocks 120 Hz / 144 Hz+ across canvas, menus, and scrolling."
-                            } else {
-                                "Automatically unlocks the highest display refresh rate supported by your device (90 Hz, 120 Hz, 144 Hz+)."
-                            },
-                        )
                     }
                     Section("Accent & Desk") {
                         FlowRow(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -2187,6 +2092,146 @@ private fun Detail(
                                 )
                             }
                         }
+                    }
+                }
+                Category.SHELVES -> {
+                    com.pronotes.app.ui.StudioPrismPreviewCard(
+                        enabled = s.studioPrismUiExperimental,
+                        onToggle = { enabled -> up { it.copy(studioPrismUiExperimental = enabled) } },
+                    )
+                    Section("Studio & UI Style") {
+                        Toggle(
+                            "Material 3 Expressive",
+                            "Playful spring physics, extra-rounded pill containers, and emphasized typography",
+                            s.material3ExpressiveExperimental,
+                        ) { enabled -> up { it.copy(material3ExpressiveExperimental = enabled) } }
+                        Toggle(
+                            "Workbench (Experimental)",
+                            "Show the pickaxe in screen top bars — long-press it to rearrange, resize, tint, or hide controls",
+                            s.proCraftEnabled,
+                        ) { enabled -> up { it.copy(proCraftEnabled = enabled) } }
+                        Box(Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
+                            AppSliderRow(
+                                title = "Corner roundness",
+                                valueText = "${s.cornerRoundnessDp.toInt()} dp",
+                                value = s.cornerRoundnessDp.coerceIn(8f, 32f),
+                                valueRange = 8f..32f,
+                                onValueChange = { v -> up { it.copy(cornerRoundnessDp = v.coerceIn(8f, 32f)) } },
+                            )
+                        }
+                    }
+                    Section("Library & bookshelf themes") {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                "DOCUMENTS LIBRARY SHELF",
+                                style = com.pronotes.app.ui.ProFontVoice.microMeta(),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                com.pronotes.app.data.LibraryShelfTheme.entries.forEach { theme ->
+                                    AppChip(
+                                        selected = s.libraryShelfTheme == theme,
+                                        onClick = { up { it.copy(libraryShelfTheme = theme, libraryListView = false) } },
+                                        label = theme.label,
+                                        tint = ProButtonPalette.VibrantOrange,
+                                    )
+                                }
+                            }
+                            Text(
+                                "READING ROOM BOOKSHELF",
+                                style = com.pronotes.app.ui.ProFontVoice.microMeta(),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                com.pronotes.app.data.LibraryShelfTheme.entries.forEach { theme ->
+                                    AppChip(
+                                        selected = s.readerShelfTheme == theme,
+                                        onClick = { up { it.copy(readerShelfTheme = theme) } },
+                                        label = theme.label,
+                                        tint = ProButtonPalette.Emerald,
+                                    )
+                                }
+                            }
+                        }
+                        Info("Store your documents and PDF books on warm timber, mahogany, birch, or midnight shelves organized by category.")
+                        HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                        Toggle(
+                            "Progress tracker on home",
+                            "Show the optional goal & reading progress tracker on Documents (off by default)",
+                            s.showProgressTracker,
+                        ) { v -> up { it.copy(showProgressTracker = v) } }
+                    }
+                }
+                Category.PERFORMANCE -> {
+                    Section("Performance & Refresh Rate") {
+                        Segmented(PerformanceMode.entries.map { it.label }, s.performanceMode.ordinal) { i ->
+                            up { it.copy(performanceMode = PerformanceMode.entries[i]) }
+                        }
+                        val perfDesc = when (s.performanceMode) {
+                            PerformanceMode.BATTERY_SAVER -> "Battery saver: reduced motion, 2.4 s autosave intervals, 1-page PDF prefetch, and compact cover thumbnails."
+                            PerformanceMode.BALANCED -> "Balanced: crisp spring animations, 3-page PDF prefetch, balanced cover resolution, and 1.2 s debounced saves."
+                            PerformanceMode.MAXIMUM -> "Maximum: snappiest spring physics, 5-page PDF & book prefetch, full-res GPU-uploaded covers, and instant responsiveness."
+                        }
+                        Info(perfDesc)
+                        HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                        val refreshInfo = remember(s.screenRefreshRate) {
+                            com.pronotes.app.ui.DisplayRefreshController.inspectContext(context)
+                        }
+                        Text(
+                            "SCREEN REFRESH RATE",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 16.dp, top = 10.dp),
+                        )
+                        FlowRow(
+                            Modifier.padding(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            val maxDetected = refreshInfo.maxSupportedHz.roundToInt()
+                            val options = ScreenRefreshRate.entries.filter { opt ->
+                                opt == ScreenRefreshRate.AUTO_MAX ||
+                                    opt.targetHz <= refreshInfo.maxSupportedHz + 2f ||
+                                    maxDetected <= 60
+                            }
+                            options.forEach { rateOpt ->
+                                val chipLabel = if (rateOpt == ScreenRefreshRate.AUTO_MAX && maxDetected > 60) {
+                                    "Max (${maxDetected} Hz)"
+                                } else {
+                                    rateOpt.label
+                                }
+                                AppChip(
+                                    selected = s.screenRefreshRate == rateOpt,
+                                    onClick = { up { it.copy(screenRefreshRate = rateOpt) } },
+                                    label = chipLabel,
+                                    tint = ProButtonPalette.ElectricBlue,
+                                )
+                            }
+                        }
+                        val activeHz = refreshInfo.activeHz.roundToInt()
+                        val maxHz = refreshInfo.maxSupportedHz.roundToInt()
+                        Info(
+                            if (maxHz > 60) {
+                                "Panel supports ${refreshInfo.distinctRatesHz.joinToString(" / ") { "${it} Hz" }} (active ${activeHz} Hz, max ${maxHz} Hz). Auto Max unlocks 120 Hz / 144 Hz+ across canvas, menus, and scrolling."
+                            } else {
+                                "Automatically unlocks the highest display refresh rate supported by your device (90 Hz, 120 Hz, 144 Hz+)."
+                            },
+                        )
+                    }
+                    Section("Visual Smoothness & Motion") {
+                        Toggle("Live blur", "Soften menus, reading chrome, and panels on Android 12 or later", s.liveBlur) { enabled ->
+                            up { it.copy(liveBlur = enabled, topScrollBlur = enabled) }
+                        }
+                        Toggle(
+                            stringResource(R.string.setting_reduce_effects),
+                            stringResource(R.string.setting_reduce_effects_sub),
+                            s.reduceEffects,
+                        ) { v -> up { it.copy(reduceEffects = v) } }
+                        Toggle(
+                            "Remove animations",
+                            "Disable transitions, page-turn motion, and animated effects across the app",
+                            s.removeAnimations,
+                        ) { enabled -> up { it.copy(removeAnimations = enabled) } }
                     }
                 }
                 Category.LANGUAGE -> {

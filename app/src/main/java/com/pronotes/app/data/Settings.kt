@@ -22,12 +22,15 @@ enum class ToolbarStyle(val label: String) {
     COMPACT("Compact"),
 }
 internal enum class LibraryDockAction(val title: String) {
-    DOCUMENTS("Documents"), RECENT("Recent"), FAVORITES("Favorites"), READER("Reader"),
+    DOCUMENTS("Documents"), PDFS("PDFs"), FAVORITES("Favorites"), READER("Reader"),
     SEARCH("Search"), SETTINGS("Settings");
 
     companion object {
         fun ordered(spec: String): List<LibraryDockAction> =
-            (spec.split(',').mapNotNull { name -> entries.firstOrNull { it.name == name } } + entries).distinct()
+            (spec.split(',').mapNotNull { raw ->
+                val name = if (raw.trim() == "RECENT") "PDFS" else raw.trim()
+                entries.firstOrNull { it.name == name }
+            } + entries).distinct()
     }
 }
 

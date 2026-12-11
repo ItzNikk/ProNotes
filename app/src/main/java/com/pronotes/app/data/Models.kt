@@ -327,6 +327,13 @@ val CoverColors = listOf(
     0xFF24483F.toInt(), 0xFF2E4A7A.toInt(), 0xFF7A2E42.toInt(), 0xFFB98A2E.toInt(),
     0xFF1E2321.toInt(), 0xFF35655A.toInt(), 0xFF8D6E63.toInt(), 0xFF3D6CF4.toInt(),
     0xFF2BB673.toInt(), 0xFFF2994A.toInt(), 0xFFEB5757.toInt(), 0xFF9B51E0.toInt(),
+    // Curated pastel & editorial matte tones (GoodNotes-inspired)
+    0xFFE5B3B8.toInt(), // Blush Pink
+    0xFFC7B8E6.toInt(), // Lavender Mist
+    0xFF9CAF88.toInt(), // Matcha Sage
+    0xFFD98A6C.toInt(), // Terracotta Clay
+    0xFFE8DFD1.toInt(), // Oat Cream
+    0xFF28364A.toInt(), // Midnight Ink
 )
 
 val FolderColors = listOf(
@@ -339,3 +346,20 @@ val CoverPatterns = listOf(
     "leather", "kraft", "linen", "marble", "terrazzo", "plaid", "geometric", "gradient",
     "spiral", "dots", "waves", "grid", "stripes", "scales",
 )
+
+/** Iconic GoodNotes-inspired illustrated & editorial notebook cover styles. */
+val GoodNotesCoverStyles: List<Triple<String, String, List<Long>>> = listOf(
+    Triple("composition", "Composition", listOf(0xFF1F2329, 0xFF2A4065, 0xFF4A6B5D, 0xFF9B6B78)),
+    Triple("bound", "Classic Bound", listOf(0xFF3A261E, 0xFF1E2A3A, 0xFF2E4D42, 0xFF6B2433)),
+    Triple("botanical", "Botanical", listOf(0xFF5E7863, 0xFFC59B82, 0xFF4F6478, 0xFF7E6882)),
+    Triple("arch", "Modern Arch", listOf(0xFFD68C6E, 0xFF7A947E, 0xFF5B7694, 0xFFB88652)),
+    Triple("two_tone", "Two-Tone Studio", listOf(0xFF3D6CF4, 0xFFE07A5F, 0xFF3D7A68, 0xFF8B68A8)),
+    Triple("color_block", "Color Block", listOf(0xFFD88C7E, 0xFF7B9EB8, 0xFF8BA888, 0xFFB59EC4)),
+    Triple("minimal_frame", "Minimal Frame", listOf(0xFF2B3440, 0xFF4A5D52, 0xFF7A3B48, 0xFFBFA891)),
+    Triple("celestial", "Celestial", listOf(0xFF172038, 0xFF2D2246, 0xFF1C3538, 0xFF3A2432)),
+    Triple("horizon", "Soft Horizon", listOf(0xFFD9886B, 0xFF6E8BA8, 0xFF8AA38D, 0xFF9E7FB0)),
+    Triple("gold_foil", "Foil Crest", listOf(0xFF1B3B32, 0xFF1E2942, 0xFF4E1E2B, 0xFF232328)),
+    Triple("gingham", "Gingham", listOf(0xFFE0A9AF, 0xFF9BB8D3, 0xFFA2C2A8, 0xFFC4B2D8)),
+    Triple("seigaiha", "Seigaiha", listOf(0xFF244263, 0xFF2B5B50, 0xFF7A3744, 0xFF564B73)),
+)
+

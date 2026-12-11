@@ -123,6 +123,7 @@ import com.pronotes.app.data.CoverColors
 import com.pronotes.app.data.CoverPatterns
 import com.pronotes.app.data.Folder
 import com.pronotes.app.data.FolderColors
+import com.pronotes.app.data.GoodNotesCoverStyles
 import com.pronotes.app.data.NotebookMeta
 import com.pronotes.app.data.PagePreset
 import com.pronotes.app.data.PaperStyle
@@ -361,6 +362,11 @@ internal fun FolderDialog(existing: Folder?, onDismiss: () -> Unit, onSave: (Str
 @Composable
 private fun CoverGallery(selected: String, onSelect: (String) -> Unit, onPhoto: () -> Unit) {
     val solidSpecs = remember { CoverColors.map { "solid:$it" } }
+    val goodNotesSpecs = remember {
+        GoodNotesCoverStyles.flatMap { (pattern, _, tones) ->
+            tones.map { tone -> "pattern:$pattern:${tone.toInt()}" }
+        }
+    }
     val patternSpecs = remember {
         CoverPatterns.flatMap { p ->
             val tones = when (p) {
@@ -457,7 +463,21 @@ private fun CoverGallery(selected: String, onSelect: (String) -> Unit, onPhoto: 
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                "TEXTURED & STUDIO",
+                "GOODNOTES STUDIO",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = FontWeight.SemiBold,
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                goodNotesSpecs.forEach { spec ->
+                    CoverTile(spec = spec, selected = spec == selected, onClick = { onSelect(spec) })
+                }
+            }
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                "TEXTURED & PATTERNS",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontWeight = FontWeight.SemiBold,
@@ -561,6 +581,12 @@ private val SolidCoverNames = listOf(
     "Amber",
     "Coral",
     "Violet",
+    "Blush",
+    "Lavender",
+    "Matcha",
+    "Terracotta",
+    "Oat Cream",
+    "Midnight",
 )
 
 private enum class NotebookCreatorPane { COVER, PAPER }
@@ -615,6 +641,10 @@ private val CreatorSolidCoverSpecs: List<Pair<String, String>> = CoverColors.map
     "solid:$argb" to SolidCoverNames.getOrElse(idx) { "Simple" }
 }
 
+private val CreatorGoodNotesCoverSpecs: List<Pair<String, String>> = GoodNotesCoverStyles.flatMap { (pattern, label, tones) ->
+    tones.map { tone -> "pattern:$pattern:${tone.toInt()}" to label }
+}
+
 private val CreatorPatternCoverSpecs: List<Pair<String, String>> = CoverPatterns.flatMap { p ->
     val tones = when (p) {
         "leather" -> listOf(0xFF5D3A23, 0xFF1C1C1E, 0xFF0E2A47, 0xFF6B1E2A)
@@ -639,7 +669,8 @@ private fun coverFriendlyName(spec: String, photo: Uri?): String = when {
     }
     spec.startsWith("pattern:") -> {
         val pat = spec.split(':').getOrNull(1).orEmpty()
-        pat.replaceFirstChar { it.uppercase() }.ifBlank { "Textured" }
+        GoodNotesCoverStyles.firstOrNull { it.first == pat }?.second
+            ?: pat.replaceFirstChar { it.uppercase() }.ifBlank { "Textured" }
     }
     else -> "Simple"
 }
@@ -773,6 +804,7 @@ internal fun NewNotebookDialog(
                 list.forEach { style -> getOrRenderPaperThumb(style, previewPaperColor, effectiveLandscape) }
             }
             CreatorSolidCoverSpecs.take(10).forEach { (spec, _) -> getOrRenderCoverThumb(spec) }
+            CreatorGoodNotesCoverSpecs.take(8).forEach { (spec, _) -> getOrRenderCoverThumb(spec) }
         }
     }
 
@@ -1515,6 +1547,7 @@ private fun CreatorBrowserPane(
                 NotebookCreatorPane.COVER -> {
                     val quickCollapsed = isSectionCollapsed("c:Quick")
                     val simpleCollapsed = isSectionCollapsed("c:Simple")
+                    val studioCollapsed = isSectionCollapsed("c:GoodNotes")
                     val texCollapsed = isSectionCollapsed("c:Textured")
 
                     LazyColumn(
@@ -1679,12 +1712,74 @@ private fun CreatorBrowserPane(
                             }
                         }
 
-                        // Textured & Studio Covers (horizontally stacked carousel)
+                        // GoodNotes Studio Covers (horizontally stacked carousel)
+                        item(key = "c_sec_studio", contentType = "cover_section") {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Box(Modifier.padding(horizontal = 18.dp)) {
+                                    CollapsibleSectionHeader(
+                                        title = "GoodNotes Studio",
+                                        collapsed = studioCollapsed,
+                                        fg = primaryText,
+                                        onClick = { onToggleSection("c:GoodNotes") },
+                                    )
+                                }
+                                if (!studioCollapsed) {
+                                    val rowState = rememberLazyListState()
+                                    LazyRow(
+                                        state = rowState,
+                                        contentPadding = PaddingValues(horizontal = 18.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        lazyItems(
+                                            items = CreatorGoodNotesCoverSpecs,
+                                            key = { it.first },
+                                            contentType = { "cover_tile" },
+                                        ) { (spec, label) ->
+                                            Box(
+                                                modifier = Modifier
+                                                    .width(cardW)
+                                                    .horizontalLazyStackCard(
+                                                        listState = rowState,
+                                                        itemKey = spec,
+                                                        enabled = scrollStacking,
+                                                        startAnchorPx = hStartAnchorPx,
+                                                        endInsetPx = hEndInsetPx,
+                                                        itemGapPx = hGapPx,
+                                                        peekStepPx = hPeekStepPx,
+                                                    ),
+                                            ) {
+                                                CreatorTemplateTile(
+                                                    label = label,
+                                                    selected = cover == spec,
+                                                    accentBlue = accentBlue,
+                                                    mutedText = mutedText,
+                                                    cardBg = if (dark) Color(0xFF2B2E33) else MaterialTheme.colorScheme.surfaceContainerLow,
+                                                    onClick = { onSelectCover(spec) },
+                                                ) {
+                                                    CoverMiniThumbnail(
+                                                        spec = spec,
+                                                        photo = null,
+                                                        landscape = effectiveLandscape,
+                                                        dark = dark,
+                                                        widthDp = tileW.value,
+                                                        heightDp = tileH.value,
+                                                        drawShadow = false,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Textured & Pattern Covers (horizontally stacked carousel)
                         item(key = "c_sec_tex", contentType = "cover_section") {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Box(Modifier.padding(horizontal = 18.dp)) {
                                     CollapsibleSectionHeader(
-                                        title = "Textured & Studio",
+                                        title = "Textured & Patterns",
                                         collapsed = texCollapsed,
                                         fg = primaryText,
                                         onClick = { onToggleSection("c:Textured") },
