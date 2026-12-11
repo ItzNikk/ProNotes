@@ -15,6 +15,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -32,13 +34,19 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.HorizontalSplit
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.Search
@@ -46,6 +54,7 @@ import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material.icons.outlined.VerticalSplit
+import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -94,12 +103,17 @@ import com.pronotes.app.data.NotebookMeta
 import com.pronotes.app.data.PageSize
 import com.pronotes.app.data.Repository
 import com.pronotes.app.data.SettingsStore
+import com.pronotes.app.library.CoverArt
+import com.pronotes.app.library.NotebookShape
 import com.pronotes.app.ui.LocalReduceMotion
 import com.pronotes.app.ui.LocalStudioPrismUi
 import com.pronotes.app.ui.StudioPrism
 import com.pronotes.app.ui.rememberProHaptics
 import com.pronotes.app.ui.tactilePressScale
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -110,9 +124,24 @@ private enum class SplitPickerFilter(val label: String) {
     STARRED("Starred"),
 }
 
+private fun formatSplitRelativeTime(epochMs: Long): String {
+    val diff = (System.currentTimeMillis() - epochMs).coerceAtLeast(0L)
+    val mins = diff / 60_000L
+    val hours = diff / 3_600_000L
+    val days = diff / 86_400_000L
+    return when {
+        mins < 2L -> "Just now"
+        mins < 60L -> "${mins}m ago"
+        hours < 24L -> "${hours}h ago"
+        days < 7L -> "${days}d ago"
+        else -> SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(epochMs))
+    }
+}
+
 /**
- * Playful Studio Prism picker for opening a second note or PDF in Split Notes,
- * or spawning a brand-new blank split note in a single tap.
+ * Studio Prism visual picker for opening a second note or PDF in Split Notes
+ * with real notebook cover / PDF first-page thumbnails, filter counts, grid & list layouts,
+ * and 1-tap New Blank Split Note creation.
  */
 @Composable
 internal fun SplitNotesPickerDialog(
@@ -133,13 +162,26 @@ internal fun SplitNotesPickerDialog(
 
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf(SplitPickerFilter.ALL) }
+    var gridView by remember { mutableStateOf(true) }
     var creatingBlank by remember { mutableStateOf(false) }
 
-    val candidates = remember(library.notebooks, currentNoteId, query, filter) {
-        val q = query.trim().lowercase()
+    val availableDocs = remember(library.notebooks, currentNoteId) {
         library.notebooks
-            .asSequence()
             .filter { it.deletedAt == null && it.id != currentNoteId }
+            .sortedByDescending { it.modified }
+    }
+    val filterCounts = remember(availableDocs) {
+        mapOf(
+            SplitPickerFilter.ALL to availableDocs.size,
+            SplitPickerFilter.NOTES to availableDocs.count { !it.fromPdf },
+            SplitPickerFilter.PDFS to availableDocs.count { it.fromPdf },
+            SplitPickerFilter.STARRED to availableDocs.count { it.favorite },
+        )
+    }
+    val candidates = remember(availableDocs, query, filter) {
+        val q = query.trim().lowercase()
+        availableDocs
+            .asSequence()
             .filter { nb ->
                 when (filter) {
                     SplitPickerFilter.ALL -> true
@@ -151,7 +193,6 @@ internal fun SplitNotesPickerDialog(
             .filter { nb ->
                 q.isEmpty() || nb.title.lowercase().contains(q) || nb.shelfCategory.lowercase().contains(q)
             }
-            .sortedByDescending { it.modified }
             .toList()
     }
 
@@ -178,6 +219,7 @@ internal fun SplitNotesPickerDialog(
     val periwinkle = StudioPrism.periwinkle(darkUi)
     val mint = StudioPrism.mint(darkUi)
     val coral = StudioPrism.coral(darkUi)
+    val tangerine = StudioPrism.tangerine(darkUi)
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -185,9 +227,9 @@ internal fun SplitNotesPickerDialog(
     ) {
         Surface(
             modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .widthIn(max = 520.dp)
-                .heightIn(max = 620.dp)
+                .fillMaxWidth(0.94f)
+                .widthIn(max = 600.dp)
+                .heightIn(max = 680.dp)
                 .shadow(22.dp, RoundedCornerShape(28.dp), ambientColor = periwinkle.copy(alpha = 0.25f))
                 .clip(RoundedCornerShape(28.dp))
                 .border(
@@ -215,6 +257,7 @@ internal fun SplitNotesPickerDialog(
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f),
                     ) {
                         Box(
                             modifier = Modifier
@@ -235,7 +278,7 @@ internal fun SplitNotesPickerDialog(
                                 modifier = Modifier.size(20.dp),
                             )
                         }
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "Split Notes",
                                 style = MaterialTheme.typography.titleLarge.copy(
@@ -245,12 +288,14 @@ internal fun SplitNotesPickerDialog(
                                 color = fg,
                             )
                             Text(
-                                text = "SIDE-BY-SIDE STUDIO · DRAG TO RESIZE",
+                                text = "PICK A SECOND NOTEBOOK OR PDF",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontFamily = FontFamily.Monospace,
-                                    letterSpacing = 0.8.sp,
+                                    letterSpacing = 0.7.sp,
                                 ),
                                 color = muted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
@@ -311,8 +356,8 @@ internal fun SplitNotesPickerDialog(
                         .background(
                             Brush.horizontalGradient(
                                 listOf(
-                                    periwinkle.copy(alpha = if (darkUi) 0.24f else 0.15f),
-                                    mint.copy(alpha = if (darkUi) 0.20f else 0.14f),
+                                    periwinkle.copy(alpha = if (darkUi) 0.24f else 0.14f),
+                                    mint.copy(alpha = if (darkUi) 0.20f else 0.12f),
                                 ),
                             ),
                         )
@@ -340,18 +385,19 @@ internal fun SplitNotesPickerDialog(
                                 onDismiss()
                             }
                         }
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(periwinkle),
+                            .size(width = 32.dp, height = 40.dp)
+                            .clip(NotebookShape)
+                            .background(Brush.linearGradient(listOf(periwinkle, mint)))
+                            .border(1.dp, Color.White.copy(alpha = 0.32f), NotebookShape),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(Icons.Outlined.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Outlined.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
@@ -361,22 +407,29 @@ internal fun SplitNotesPickerDialog(
                             color = fg,
                         )
                         Text(
-                            text = "Start jotting notes right next to your current page",
+                            text = "Open a fresh notebook side-by-side in one tap",
                             style = MaterialTheme.typography.bodySmall,
                             color = muted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Text(
-                        text = "NEW",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.8.sp,
-                        ),
-                        color = periwinkle,
-                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(periwinkle.copy(alpha = 0.16f))
+                            .padding(horizontal = 9.dp, vertical = 4.dp),
+                    ) {
+                        Text(
+                            text = "NEW",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.7.sp,
+                            ),
+                            color = periwinkle,
+                        )
+                    }
                 }
 
                 // Search bar
@@ -408,56 +461,107 @@ internal fun SplitNotesPickerDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                // Filter chips
+                // Filter chips + Grid/List view toggle
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    SplitPickerFilter.entries.forEach { tab ->
-                        val selected = filter == tab
-                        val chipInteraction = remember { MutableInteractionSource() }
-                        val accent = when (tab) {
-                            SplitPickerFilter.ALL -> periwinkle
-                            SplitPickerFilter.NOTES -> mint
-                            SplitPickerFilter.PDFS -> coral
-                            SplitPickerFilter.STARRED -> StudioPrism.tangerine(darkUi)
-                        }
-                        Box(
-                            modifier = Modifier
-                                .tactilePressScale(chipInteraction, pressedScale = 0.92f)
-                                .clip(CircleShape)
-                                .background(if (selected) accent.copy(alpha = 0.22f) else cardSubBg)
-                                .border(
-                                    width = if (selected) 1.2.dp else 0.8.dp,
-                                    color = if (selected) accent.copy(alpha = 0.65f) else fg.copy(alpha = 0.10f),
-                                    shape = CircleShape,
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        SplitPickerFilter.entries.forEach { tab ->
+                            val selected = filter == tab
+                            val count = filterCounts[tab] ?: 0
+                            val chipInteraction = remember { MutableInteractionSource() }
+                            val accent = when (tab) {
+                                SplitPickerFilter.ALL -> periwinkle
+                                SplitPickerFilter.NOTES -> mint
+                                SplitPickerFilter.PDFS -> coral
+                                SplitPickerFilter.STARRED -> tangerine
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .tactilePressScale(chipInteraction, pressedScale = 0.92f)
+                                    .clip(CircleShape)
+                                    .background(if (selected) accent.copy(alpha = 0.20f) else cardSubBg)
+                                    .border(
+                                        width = if (selected) 1.2.dp else 0.8.dp,
+                                        color = if (selected) accent.copy(alpha = 0.65f) else fg.copy(alpha = 0.10f),
+                                        shape = CircleShape,
+                                    )
+                                    .clickable(
+                                        interactionSource = chipInteraction,
+                                        indication = null,
+                                        role = Role.Tab,
+                                    ) {
+                                        haptics.tick()
+                                        filter = tab
+                                    }
+                                    .padding(horizontal = 11.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Text(
+                                    text = tab.label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) accent else muted,
                                 )
-                                .clickable(
-                                    interactionSource = chipInteraction,
-                                    indication = null,
-                                    role = Role.Tab,
-                                ) {
-                                    haptics.tick()
-                                    filter = tab
+                                if (count > 0) {
+                                    Text(
+                                        text = count.toString(),
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = FontFamily.Monospace,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 10.sp,
+                                        ),
+                                        color = if (selected) accent else muted.copy(alpha = 0.72f),
+                                    )
                                 }
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
-                        ) {
-                            Text(
-                                text = tab.label,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (selected) accent else muted,
-                            )
+                            }
                         }
+                    }
+
+                    // Toggle between Thumbnail Grid and Compact Thumbnail List
+                    val viewToggleSrc = remember { MutableInteractionSource() }
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .tactilePressScale(viewToggleSrc, pressedScale = 0.90f)
+                            .clip(CircleShape)
+                            .background(cardSubBg)
+                            .border(0.9.dp, fg.copy(alpha = 0.12f), CircleShape)
+                            .clickable(
+                                interactionSource = viewToggleSrc,
+                                indication = null,
+                                role = Role.Button,
+                                onClickLabel = if (gridView) "Switch to list view" else "Switch to thumbnail grid",
+                            ) {
+                                haptics.tick()
+                                gridView = !gridView
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = if (gridView) Icons.Outlined.ViewAgenda else Icons.Outlined.GridView,
+                            contentDescription = if (gridView) "List view" else "Grid view",
+                            tint = periwinkle,
+                            modifier = Modifier.size(17.dp),
+                        )
                     }
                 }
 
-                // Candidate list
+                // Candidate gallery / list with real cover & PDF thumbnails
                 if (candidates.isEmpty()) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(140.dp)
+                            .height(160.dp)
                             .clip(RoundedCornerShape(18.dp))
                             .background(cardSubBg),
                         contentAlignment = Alignment.Center,
@@ -471,24 +575,57 @@ internal fun SplitNotesPickerDialog(
                             )
                         }
                     }
-                } else {
-                    LazyColumn(
+                } else if (gridView) {
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = 128.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f, fill = false)
-                            .heightIn(max = 280.dp),
-                        verticalArrangement = Arrangement.spacedBy(7.dp),
+                            .heightIn(max = 360.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                         contentPadding = PaddingValues(vertical = 2.dp),
                     ) {
                         items(candidates, key = { it.id }) { nb ->
-                            SplitPickerNotebookRow(
+                            SplitPickerThumbnailCard(
                                 nb = nb,
+                                repo = repo,
                                 isActiveSplit = nb.id == activeSplitNoteId,
                                 darkUi = darkUi,
                                 cardSubBg = cardSubBg,
                                 fg = fg,
                                 muted = muted,
                                 accent = periwinkle,
+                                coral = coral,
+                                tangerine = tangerine,
+                                onClick = {
+                                    haptics.confirm()
+                                    onSelectNote(nb.id)
+                                    onDismiss()
+                                },
+                            )
+                        }
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f, fill = false)
+                            .heightIn(max = 360.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(vertical = 2.dp),
+                    ) {
+                        items(candidates, key = { it.id }) { nb ->
+                            SplitPickerNotebookRow(
+                                nb = nb,
+                                repo = repo,
+                                isActiveSplit = nb.id == activeSplitNoteId,
+                                darkUi = darkUi,
+                                cardSubBg = cardSubBg,
+                                fg = fg,
+                                muted = muted,
+                                accent = periwinkle,
+                                coral = coral,
                                 onClick = {
                                     haptics.confirm()
                                     onSelectNote(nb.id)
@@ -504,19 +641,215 @@ internal fun SplitNotesPickerDialog(
 }
 
 @Composable
-private fun SplitPickerNotebookRow(
+private fun SplitPickerThumbnailCard(
     nb: NotebookMeta,
+    repo: Repository,
     isActiveSplit: Boolean,
     darkUi: Boolean,
     cardSubBg: Color,
     fg: Color,
     muted: Color,
     accent: Color,
+    coral: Color,
+    tangerine: Color,
     onClick: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    val swatchColor = Color(nb.coverColor)
-    val swatchIconTint = if (swatchColor.luminance() > 0.62f) Color(0xFF1F2937) else Color.White
+    val relTime = remember(nb.modified) { formatSplitRelativeTime(nb.modified) }
+    val cardShape = RoundedCornerShape(18.dp)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .tactilePressScale(interaction, pressedScale = 0.95f)
+            .clip(cardShape)
+            .background(if (isActiveSplit) accent.copy(alpha = if (darkUi) 0.22f else 0.12f) else cardSubBg)
+            .border(
+                width = if (isActiveSplit) 1.6.dp else 0.85.dp,
+                color = if (isActiveSplit) accent.copy(alpha = 0.82f) else fg.copy(alpha = 0.09f),
+                shape = cardShape,
+            )
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
+        // Real cover / PDF first-page thumbnail
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(0.78f)
+                .shadow(if (darkUi) 2.dp else 4.dp, NotebookShape)
+                .clip(NotebookShape)
+                .border(
+                    width = 0.85.dp,
+                    color = if (darkUi) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.10f),
+                    shape = NotebookShape,
+                ),
+        ) {
+            CoverArt(
+                spec = nb.coverSpec,
+                title = nb.title,
+                noteDir = repo.noteDirPath(nb.id),
+                cacheKey = nb.modified,
+                modifier = Modifier.fillMaxSize(),
+                showTitle = false,
+                drawShadow = false,
+            )
+            // Soft bottom scrim for legible badges
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(34.dp)
+                    .align(Alignment.BottomCenter)
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.44f)),
+                        ),
+                    ),
+            )
+            // Top-left type badge (PDF / active)
+            if (nb.fromPdf) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp)
+                        .clip(CircleShape)
+                        .background(coral.copy(alpha = 0.92f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Icon(
+                        Icons.Outlined.PictureAsPdf,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(10.dp),
+                    )
+                    Text(
+                        text = "PDF",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 9.sp,
+                        ),
+                        color = Color.White,
+                    )
+                }
+            }
+            // Top-right favorite or active OPEN badge
+            if (isActiveSplit) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                        .clip(CircleShape)
+                        .background(accent)
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Icon(
+                        Icons.Outlined.CheckCircle,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(10.dp),
+                    )
+                    Text(
+                        text = "OPEN",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 9.sp,
+                        ),
+                        color = Color.White,
+                    )
+                }
+            } else if (nb.favorite) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.42f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Outlined.Star,
+                        contentDescription = null,
+                        tint = tangerine,
+                        modifier = Modifier.size(13.dp),
+                    )
+                }
+            }
+            // Bottom-right page count badge
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(6.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.54f))
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            ) {
+                Text(
+                    text = "${nb.pageCount}P",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 9.5.sp,
+                    ),
+                    color = Color.White,
+                )
+            }
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = nb.title,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = fg,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = buildString {
+                    append(if (nb.fromPdf) "PDF" else nb.paper.label)
+                    append(" · ")
+                    append(relTime)
+                },
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.sp,
+                ),
+                color = muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SplitPickerNotebookRow(
+    nb: NotebookMeta,
+    repo: Repository,
+    isActiveSplit: Boolean,
+    darkUi: Boolean,
+    cardSubBg: Color,
+    fg: Color,
+    muted: Color,
+    accent: Color,
+    coral: Color,
+    onClick: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val relTime = remember(nb.modified) { formatSplitRelativeTime(nb.modified) }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -534,24 +867,47 @@ private fun SplitPickerNotebookRow(
                 role = Role.Button,
                 onClick = onClick,
             )
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        // Real cover / PDF thumbnail in list view too
         Box(
             modifier = Modifier
-                .size(width = 34.dp, height = 42.dp)
-                .clip(RoundedCornerShape(9.dp))
-                .background(if (nb.fromPdf) StudioPrism.coral(darkUi).copy(alpha = 0.22f) else swatchColor)
-                .border(0.8.dp, fg.copy(alpha = 0.14f), RoundedCornerShape(9.dp)),
-            contentAlignment = Alignment.Center,
+                .size(width = 44.dp, height = 56.dp)
+                .shadow(if (darkUi) 1.dp else 3.dp, NotebookShape)
+                .clip(NotebookShape)
+                .border(0.8.dp, fg.copy(alpha = 0.14f), NotebookShape),
         ) {
-            Icon(
-                imageVector = if (nb.fromPdf) Icons.Outlined.PictureAsPdf else Icons.Outlined.Description,
-                contentDescription = null,
-                tint = if (nb.fromPdf) StudioPrism.coral(darkUi) else swatchIconTint,
-                modifier = Modifier.size(18.dp),
+            CoverArt(
+                spec = nb.coverSpec,
+                title = nb.title,
+                noteDir = repo.noteDirPath(nb.id),
+                cacheKey = nb.modified,
+                modifier = Modifier.fillMaxSize(),
+                showTitle = false,
+                drawShadow = false,
             )
+            if (nb.fromPdf) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .background(coral.copy(alpha = 0.90f))
+                        .padding(vertical = 1.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "PDF",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 8.sp,
+                        ),
+                        color = Color.White,
+                    )
+                }
+            }
         }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -578,14 +934,12 @@ private fun SplitPickerNotebookRow(
                     append(if (nb.fromPdf) "PDF" else nb.paper.label.uppercase())
                     append(" · ")
                     append("${nb.pageCount} ${if (nb.pageCount == 1) "PAGE" else "PAGES"}")
-                    if (nb.shelfCategory.isNotBlank()) {
-                        append(" · ")
-                        append(nb.shelfCategory.uppercase())
-                    }
+                    append(" · ")
+                    append(relTime.uppercase())
                 },
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontFamily = FontFamily.Monospace,
-                    letterSpacing = 0.5.sp,
+                    letterSpacing = 0.4.sp,
                 ),
                 color = muted,
                 maxLines = 1,

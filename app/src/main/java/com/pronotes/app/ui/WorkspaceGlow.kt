@@ -91,34 +91,34 @@ fun WorkspaceGlow(
     val baseFill = remember(scheme.background, dark, minimalMono, studioPrism) {
         when {
             studioPrism && dark -> Brush.verticalGradient(
-                0.00f to Color(0xFF0A0D16),
-                0.52f to Color(0xFF0E1220),
-                1.00f to Color(0xFF090B12),
+                0.00f to Color(0xFF101522),
+                0.50f to Color(0xFF151C2D),
+                1.00f to Color(0xFF0E1320),
             )
             studioPrism -> Brush.verticalGradient(
-                0.00f to Color(0xFFF6F8FD),
-                0.48f to Color(0xFFFCFDFE),
-                1.00f to Color(0xFFF3F6FC),
+                0.00f to Color(0xFFFFFFFF),
+                0.38f to Color(0xFFFCFDFE),
+                0.76f to Color(0xFFF4F7FD),
+                1.00f to Color(0xFFECEFF9),
             )
             minimalMono && dark -> Brush.verticalGradient(
-                0.00f to Color(0xFF000000),
-                0.55f to Color(0xFF070709),
-                1.00f to Color(0xFF000000),
+                0.00f to Color(0xFF0A0B0E),
+                0.55f to Color(0xFF121318),
+                1.00f to Color(0xFF0A0B0E),
             )
             dark -> {
-                // Deep obsidian black base with subtle atmospheric depth
                 Brush.verticalGradient(
-                    0.00f to Color(0xFF04050A),
-                    0.50f to Color(0xFF06080F),
-                    1.00f to Color(0xFF030408),
+                    0.00f to Color(0xFF10141F),
+                    0.50f to Color(0xFF151A28),
+                    1.00f to Color(0xFF0D111B),
                 )
             }
             else -> {
-                val bg = scheme.background
                 Brush.verticalGradient(
-                    0.00f to bg,
-                    0.55f to lerp(bg, Color.White, 0.14f),
-                    1.00f to bg,
+                    0.00f to Color(0xFFFFFFFF),
+                    0.44f to Color(0xFFFAFBFD),
+                    0.82f to Color(0xFFF2F5FB),
+                    1.00f to Color(0xFFEAEEF8),
                 )
             }
         }
@@ -127,39 +127,41 @@ fun WorkspaceGlow(
     val orbs = remember(accentPrimary, accentSecondary, dark, k, minimalMono, studioPrism) {
         if (studioPrism) {
             return@remember listOf(
-                // 1. Periwinkle-cobalt luminous energy cloud (top-left)
+                // 1. Airy ice-blue & periwinkle whisper (top-left)
                 GlowOrbSpec(
-                    baseX = 0.14f, baseY = 0.10f,
+                    baseX = 0.14f, baseY = 0.08f,
                     ampX = 0.045f, ampY = 0.035f,
                     freqX = 1f, freqY = 1f, phaseOff = 0.2f,
-                    radiusFactor = 0.72f, useMinDim = false, breatheAmp = 0.04f,
-                    color = StudioPrism.cobalt(dark), coreAlpha = (if (dark) 0.18f else 0.11f) * k,
+                    radiusFactor = 0.76f, useMinDim = false, breatheAmp = 0.04f,
+                    color = if (dark) StudioPrism.cobalt(true) else Color(0xFF93C5FD),
+                    coreAlpha = (if (dark) 0.16f else 0.14f) * k,
                 ),
-                // 2. Soft violet-coral warmth (upper-right)
+                // 2. Soft sunlit pearl-lavender sheen (upper-right)
                 GlowOrbSpec(
-                    baseX = 0.88f, baseY = 0.18f,
+                    baseX = 0.88f, baseY = 0.16f,
                     ampX = 0.04f, ampY = 0.04f,
                     freqX = 1f, freqY = 1f, phaseOff = 1.9f,
-                    radiusFactor = 0.64f, useMinDim = false, breatheAmp = 0.035f,
-                    color = lerp(StudioPrism.periwinkle(dark), StudioPrism.coral(dark), 0.35f),
-                    coreAlpha = (if (dark) 0.15f else 0.09f) * k,
+                    radiusFactor = 0.68f, useMinDim = false, breatheAmp = 0.035f,
+                    color = if (dark) lerp(StudioPrism.periwinkle(true), StudioPrism.coral(true), 0.35f) else Color(0xFFD8B4FE),
+                    coreAlpha = (if (dark) 0.14f else 0.11f) * k,
                 ),
-                // 3. Serene sky-cyan luminous accent (mid-left)
+                // 3. Pure alabaster-sky luminous wash (mid-left)
                 GlowOrbSpec(
-                    baseX = 0.22f, baseY = 0.56f,
+                    baseX = 0.20f, baseY = 0.54f,
                     ampX = 0.05f, ampY = 0.04f,
                     freqX = 1f, freqY = 2f, phaseOff = 3.5f,
-                    radiusFactor = 0.58f, useMinDim = true, breatheAmp = 0.035f,
-                    color = StudioPrism.sky(dark), coreAlpha = (if (dark) 0.13f else 0.08f) * k,
+                    radiusFactor = 0.60f, useMinDim = true, breatheAmp = 0.035f,
+                    color = if (dark) StudioPrism.sky(true) else Color(0xFFBAE6FD),
+                    coreAlpha = (if (dark) 0.12f else 0.10f) * k,
                 ),
-                // 4. Warm golden-amber & emerald energy whisper (bottom-right)
+                // 4. Warm champagne-blush whisper (bottom-right)
                 GlowOrbSpec(
-                    baseX = 0.78f, baseY = 0.86f,
+                    baseX = 0.80f, baseY = 0.86f,
                     ampX = 0.05f, ampY = 0.035f,
                     freqX = 2f, freqY = 1f, phaseOff = 5.1f,
-                    radiusFactor = 0.62f, useMinDim = false, breatheAmp = 0.04f,
-                    color = lerp(StudioPrism.emerald(dark), StudioPrism.amber(dark), 0.42f),
-                    coreAlpha = (if (dark) 0.14f else 0.085f) * k,
+                    radiusFactor = 0.64f, useMinDim = false, breatheAmp = 0.04f,
+                    color = if (dark) lerp(StudioPrism.emerald(true), StudioPrism.amber(true), 0.42f) else Color(0xFFFDE68A),
+                    coreAlpha = (if (dark) 0.13f else 0.10f) * k,
                 ),
             )
         }

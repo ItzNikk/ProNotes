@@ -859,6 +859,7 @@ fun EditorScreen(
                         .statusBarsPadding(),
                 ) {
                     LaunchedEffect(noteId, vm.title, vm.pageIndex, vm.pages.size) {
+                        kotlinx.coroutines.delay(180L)
                         com.pronotes.app.data.LiveActivityManager.recordActiveNote(
                             noteId = noteId,
                             title = vm.title,
@@ -1226,6 +1227,8 @@ fun EditorScreen(
                                             }
                                         },
                                     )
+                                } else {
+                                    Box(Modifier.fillMaxSize().background(workspaceBg))
                                 }
                                 if (isSplit) {
                                     androidx.compose.animation.AnimatedVisibility(
@@ -2550,8 +2553,17 @@ fun EditorScreen(
             }
         }
         }
+        var showOpeningLoader by remember(noteId) { mutableStateOf(false) }
+        LaunchedEffect(noteId, vm.loaded) {
+            if (vm.loaded) {
+                showOpeningLoader = false
+            } else {
+                kotlinx.coroutines.delay(180L)
+                if (!vm.loaded) showOpeningLoader = true
+            }
+        }
         val editorLoadingLabel = when {
-            !vm.loaded || vm.pages.isEmpty() -> "Opening notebook…"
+            showOpeningLoader && (!vm.loaded || vm.pages.isEmpty()) -> "Opening notebook…"
             vm.activeLoaderLabel.isNotEmpty() -> vm.activeLoaderLabel
             preparingReadAloud -> "Reading handwriting…"
             vm.handwritingBusy -> "Converting handwriting…"

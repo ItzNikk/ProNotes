@@ -546,12 +546,17 @@ internal fun workspaceBackground(base: Color = MaterialTheme.colorScheme.backgro
             Color(0xFF040508),
         )
         LocalUiColorScheme.current == UiColorScheme.COLORFUL -> listOf(
-            lerp(base, scheme.primaryContainer, 0.34f),
-            base,
-            lerp(base, scheme.secondaryContainer, 0.24f),
-            lerp(base, scheme.tertiaryContainer, 0.20f),
+            Color(0xFFFFFFFF),
+            lerp(Color(0xFFFAFBFD), scheme.primaryContainer, 0.22f),
+            lerp(Color(0xFFF6F8FD), scheme.secondaryContainer, 0.18f),
+            lerp(Color(0xFFF1F5FC), scheme.tertiaryContainer, 0.16f),
         )
-        else -> listOf(base, base)
+        else -> listOf(
+            Color(0xFFFFFFFF),
+            Color(0xFFFAFBFD),
+            Color(0xFFF3F6FC),
+            Color(0xFFECF1FA),
+        )
     }
     return Brush.verticalGradient(stops)
 }

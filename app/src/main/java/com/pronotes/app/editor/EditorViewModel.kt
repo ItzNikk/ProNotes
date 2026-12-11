@@ -23,6 +23,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -91,7 +92,8 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         private set
     var title by mutableStateOf(repo.meta(noteId)?.title ?: "Notebook")
         private set
-    val isPdf: Boolean get() = repo.pdfFile(noteId).exists()
+    var isPdf by mutableStateOf(repo.meta(noteId)?.fromPdf == true)
+        private set
 
     // ---------------------------------------------------------------- tools
     /** Last session's choices: tool, pen type, colours, sizes. */
@@ -178,7 +180,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         tapeFreehand = mode == TapeMode.FREEHAND
         store.setPref("tape_mode", mode.name)
     }
-    var customTapes by mutableStateOf(com.pronotes.app.data.CustomTapeStore.listTapes(app))
+    var customTapes by mutableStateOf<List<String>>(emptyList())
         private set
     var stickyColor by mutableStateOf(saved.getOrNull(8)?.toIntOrNull() ?: StickyColors[0])
     /** 0 = Text (opens inline Notein sticky editor), 1 = Write (places sticky and switches straight to pen). */
@@ -348,7 +350,9 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         detailPdfInstance = null
         thumbPdfInstance = null
         val f = repo.pdfFile(noteId)
-        pdf = if (f.exists()) PdfPages(f) else null
+        val hasPdf = f.exists()
+        pdf = if (hasPdf) PdfPages(f) else null
+        isPdf = hasPdf
     }
 
     // ------------------------------------------------------- flashcards + ink links (must be initialized before init)
@@ -385,24 +389,25 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
 
     init {
         MemoryTrimRegistry.register(memoryTrimListener)
-        // Remember tool choices as they change.
+        // Remember tool choices as they change (drop initial snapshot so Frame 0 never writes prefs).
         viewModelScope.launch {
-            androidx.compose.runtime.snapshotFlow { toolPreferences() }.collect { store.setPref("tools_$noteId", it) }
+            androidx.compose.runtime.snapshotFlow { toolPreferences() }.drop(1).collect { store.setPref("tools_$noteId", it) }
         }
         val initTool = store.pref("startTool_$noteId").takeIf { it.isNotBlank() }?.let { n ->
             store.setPref("startTool_$noteId", "")
             enumValues<Tool>().firstOrNull { it.name == n }
         }
         if (initTool != null) _tool = initTool
-        runCatching { sysClipboard?.addPrimaryClipChangedListener(systemClipListener) }
-        refreshSystemClipboardState()
         viewModelScope.launch {
             val savedStartPage = store.pref("page_$noteId", "0").toIntOrNull()?.coerceAtLeast(0) ?: 0
-            val pdfFile = repo.pdfFile(noteId)
-            val preopenedPdf = if (pdfFile.exists()) runCatching { PdfPages(pdfFile) }.getOrNull() else null
-            val loadOutcome = withContext(Dispatchers.IO) {
-                runCatching { repo.loadPages(noteId) }
+            val (pdfExists, preopenedPdf, loadOutcome) = withContext(Dispatchers.IO) {
+                val pdfFile = repo.pdfFile(noteId)
+                val exists = pdfFile.exists()
+                val openedPdf = if (exists) runCatching { PdfPages(pdfFile) }.getOrNull() else null
+                val pagesResult = runCatching { repo.loadPages(noteId) }
+                Triple(exists, openedPdf, pagesResult)
             }
+            isPdf = pdfExists || preopenedPdf != null
             val hadExistingFiles = loadOutcome.isFailure && withContext(Dispatchers.IO) {
                 runCatching { repo.hasStoredPages(noteId) }.getOrDefault(true)
             }
@@ -434,16 +439,25 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
             // Immediately rasterize the active PDF page (zero delay!) and prefetch neighbors in parallel.
             prefetchPdf(startPage, immediateCenter = true)
 
-            // Secondary metadata, caches, voice memos & handwriting ML Kit model load in the background without delaying the canvas.
-            launch(Dispatchers.IO) {
-                val memos = runCatching { voiceStore.loadAll() }.getOrElse { emptyList() }
-                withContext(Dispatchers.Main) { voiceMemos = memos }
-            }
-            launch { loadStudy() }
-            launch(Dispatchers.IO) { runCatching { repo.markOpened(noteId) } }
-            launch(Dispatchers.IO) {
-                runCatching {
-                    HandwritingRecognizer.ensureModelReady(settingsFlow.value.toolDefaults.handwritingLanguage)
+            // Defer non-critical background init & Binder IPC until after the 150ms opening animation settles.
+            launch {
+                delay(180L)
+                runCatching { sysClipboard?.addPrimaryClipChangedListener(systemClipListener) }
+                refreshSystemClipboardState()
+                launch(Dispatchers.IO) {
+                    val tapes = runCatching { com.pronotes.app.data.CustomTapeStore.listTapes(getApplication()) }.getOrElse { emptyList() }
+                    withContext(Dispatchers.Main) { customTapes = tapes }
+                }
+                launch(Dispatchers.IO) {
+                    val memos = runCatching { voiceStore.loadAll() }.getOrElse { emptyList() }
+                    withContext(Dispatchers.Main) { voiceMemos = memos }
+                }
+                launch { loadStudy() }
+                launch(Dispatchers.IO) { runCatching { repo.markOpened(noteId) } }
+                launch(Dispatchers.IO) {
+                    runCatching {
+                        HandwritingRecognizer.ensureModelReady(settingsFlow.value.toolDefaults.handwritingLanguage)
+                    }
                 }
             }
         }

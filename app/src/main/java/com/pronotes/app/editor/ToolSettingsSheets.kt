@@ -81,6 +81,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -189,11 +190,11 @@ fun ToolPopoverCard(
     val studioPrism = LocalStudioPrismUi.current
     val scheme = MaterialTheme.colorScheme
     val cardBg = when {
-        studioPrism && darkUi -> Color(0xFF131522)
-        studioPrism -> Color(0xFFFCFCFE)
+        studioPrism && darkUi -> Color(0xFF141826)
+        studioPrism -> Color(0xFFFFFFFF)
         minimalMono && darkUi -> scheme.surfaceContainerLow
-        darkUi -> Color(0xFF14171F)
-        else -> Color(0xFFFDFDFE)
+        darkUi -> Color(0xFF161A24)
+        else -> Color(0xFFFFFFFF)
     }
     val cardFg = when {
         studioPrism && darkUi -> StudioPrism.DarkInk
@@ -1072,221 +1073,433 @@ private fun PenCardContent(vm: EditorViewModel, darkUi: Boolean, fgColor: Color)
         }
     }
     if (section == 0) {
-    val penHaptics = com.pronotes.app.ui.rememberProHaptics()
-    val supportsPressure = vm.penType != PenType.FINELINER && vm.penType != PenType.DASHED
-    val activeStyleKey = if (vm.penType == PenType.DASHED) "dashed" else s.toolDefaults.penStrokeStyle
-    StrokePreview(
-        color = Color(style.color).copy(alpha = s.toolDefaults.penOpacity),
-        width = style.size * vm.penType.sizeFactor * 2.2f,
-        taper = supportsPressure && s.toolDefaults.pressureEnabled,
-        darkUi = darkUi,
-        strokeStyle = activeStyleKey,
-        sizeLabel = "%.1f pt · %.0f%%".format(style.size, s.toolDefaults.penOpacity * 100),
-    )
+        val penHaptics = com.pronotes.app.ui.rememberProHaptics()
+        val supportsPressure = vm.penType != PenType.FINELINER && vm.penType != PenType.DASHED
+        val activeStyleKey = if (vm.penType == PenType.DASHED) "dashed" else s.toolDefaults.penStrokeStyle
+        val activeInk = Color(style.color)
+        val stageBgBrush = if (darkUi) {
+            Brush.verticalGradient(listOf(Color(0xFF1B2032), Color(0xFF131724)))
+        } else {
+            Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFF3F6FD)))
+        }
+        val sectionCardBg = if (darkUi) Color(0xFF1A1E2E) else Color(0xFFF7F9FE)
+        val sectionBorder = if (darkUi) Color.White.copy(alpha = 0.09f) else Color(0xFF15192B).copy(alpha = 0.07f)
+        val penSubtitle = when (vm.penType) {
+            PenType.FOUNTAIN -> "Calligraphic tapered flow"
+            PenType.BALL -> "Smooth everyday ink"
+            PenType.BRUSH -> "Expressive pressure brush"
+            PenType.LETTERING -> "Hand-lettering script nib"
+            PenType.CALLIGRAPHY -> "Chisel-edge ribbon tip"
+            PenType.PENCIL -> "Textured graphite sketch"
+            PenType.FINELINER -> "Crisp uniform technical tip"
+            PenType.DASHED -> "Structured dashed line"
+        }
 
-    QuickSizeBubblesRow(
-        presets = listOf("Fine" to 1.5f, "Med" to 3.5f, "Bold" to 6.5f, "Broad" to 12.0f),
-        currentSize = style.size,
-        inkColor = Color(style.color),
-        fgColor = fgColor,
-        darkUi = darkUi,
-    ) { pickedSize ->
-        val sizes = style.sizes.map { if (it == style.size) pickedSize else it }
-        vm.updateStyle(Tool.PEN, style.copy(size = pickedSize, sizes = sizes))
-    }
-
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        PenType.entries.forEachIndexed { idx, type ->
-            val sel = vm.penType == type
-            val penCardShape = RoundedCornerShape(if (studioPrism) 18.dp else 14.dp)
-            val penSrc = remember { MutableInteractionSource() }
-            val penAccent = StudioPrism.accentAt(idx, darkUi)
-            Box(
-                Modifier
-                    .width(if (studioPrism) 80.dp else 76.dp)
-                    .defaultMinSize(minHeight = 48.dp)
-                    .tactilePressScale(penSrc, pressedScale = 0.92f)
-                    .clip(penCardShape)
-                    .background(
-                        when {
-                            studioPrism && sel -> penAccent.copy(alpha = if (darkUi) 0.28f else 0.16f)
-                            sel -> tileBg
-                            else -> tileIdleBg
-                        },
-                    )
-                    .border(
-                        width = if (sel) 1.6.dp else if (studioPrism) 0.9.dp else 0.dp,
-                        color = when {
-                            studioPrism && sel -> penAccent.copy(alpha = if (darkUi) 0.85f else 0.68f)
-                            studioPrism -> fgColor.copy(alpha = if (darkUi) 0.10f else 0.08f)
-                            sel -> ProButtonPalette.ElectricBlue
-                            else -> Color.Transparent
-                        },
-                        shape = penCardShape,
-                    )
-                    .clickable(
-                        interactionSource = penSrc,
-                        indication = null,
-                        role = Role.RadioButton,
-                        onClickLabel = type.label,
-                    ) {
-                        penHaptics.tap()
-                        vm.penType = type
-                    }
-                    .padding(vertical = if (studioPrism) 9.dp else 6.dp),
-                contentAlignment = Alignment.Center,
+        // 1. Hero Live Ink Studio Stage
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(22.dp))
+                .background(stageBgBrush)
+                .border(1.1.dp, activeInk.copy(alpha = if (darkUi) 0.34f else 0.20f), RoundedCornerShape(22.dp))
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                val tileFg = if (studioPrism && sel) fgColor else fgColor.copy(alpha = 0.86f)
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    PenGlyph(type, if (studioPrism && sel) penAccent else tileFg, Color(style.color), Modifier.size(28.dp))
-                    Spacer(Modifier.height(5.dp))
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        type.label,
-                        style = if (studioPrism) {
-                            MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 10.sp,
-                                fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
-                            )
-                        } else {
-                            MaterialTheme.typography.labelSmall
-                        },
-                        color = if (studioPrism && sel) penAccent else tileFg,
+                        text = vm.penType.label,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.3).sp,
+                        ),
+                        color = fgColor,
+                    )
+                    Text(
+                        text = penSubtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = mutedFg,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(if (darkUi) Color.White.copy(alpha = 0.08f) else Color.White)
+                        .border(1.dp, sectionBorder, CircleShape)
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Box(
+                        Modifier
+                            .size(9.dp)
+                            .clip(CircleShape)
+                            .background(activeInk)
+                            .border(1.dp, fgColor.copy(alpha = 0.22f), CircleShape),
+                    )
+                    Text(
+                        text = "%.1f pt · %.0f%%".format(style.size, s.toolDefaults.penOpacity * 100),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 10.5.sp,
+                        ),
+                        color = fgColor,
                     )
                 }
             }
-        }
-    }
-
-    Text(strings.color.uppercase(), style = eyebrowStyle, color = mutedFg)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        StyleOptions(vm, Tool.PEN, style, fgColor, darkUi, vertical = false)
-    }
-    ColorPalettePresetsStrip(vm, Tool.PEN, style, fgColor, darkUi)
-
-    HorizontalDivider(color = fgColor.copy(alpha = 0.08f))
-    SheetSliderRow(strings.size, "%.1f pt".format(style.size), style.size, 0.5f..20f) { v ->
-        val sizes = style.sizes.map { if (it == style.size) v else it }
-        vm.updateStyle(Tool.PEN, style.copy(size = v, sizes = sizes))
-    }
-    SheetSliderRow(strings.opacity, "%.0f%%".format(s.toolDefaults.penOpacity * 100), s.toolDefaults.penOpacity, 0.15f..1f) { v ->
-        store.update { it.copy(toolDefaults = it.toolDefaults.copy(penOpacity = v)) }
-    }
-    Text("STROKE STYLE", style = eyebrowStyle, color = mutedFg)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        listOf("solid" to "Solid", "dashed" to "Dashed", "dotted" to "Dotted").forEach { (key, label) ->
-            AppChip(
-                selected = s.toolDefaults.penStrokeStyle == key,
-                onClick = {
-                    penHaptics.tap()
-                    store.update { it.copy(toolDefaults = it.toolDefaults.copy(penStrokeStyle = key)) }
-                },
-                label = label,
-                tint = StudioPrism.berry(darkUi),
+            StrokePreview(
+                color = activeInk.copy(alpha = s.toolDefaults.penOpacity),
+                width = style.size * vm.penType.sizeFactor * 2.25f,
+                taper = supportsPressure && s.toolDefaults.pressureEnabled,
+                darkUi = darkUi,
+                strokeStyle = activeStyleKey,
+                sizeLabel = "",
             )
         }
-    }
-    if (supportsPressure) {
-        SheetToggleLine("Pressure sensitivity", s.toolDefaults.pressureEnabled, fgColor) { enabled ->
-            store.update { it.copy(toolDefaults = it.toolDefaults.copy(pressureEnabled = enabled)) }
-        }
-    }
 
-    // Collapsible playful "Fine-tune Nib & Flow" studio card keeps the main popover clean & fast
-    var showNibTuner by remember { mutableStateOf(false) }
-    val nibShape = RoundedCornerShape(18.dp)
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(nibShape)
-            .background(tileIdleBg)
-            .border(1.dp, fgColor.copy(alpha = 0.09f), nibShape)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
+        // 2. Tactile Horizontal Pen Nib Carousel
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable {
-                    penHaptics.tap()
-                    showNibTuner = !showNibTuner
-                },
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Column {
-                Text(
-                    "FINE-TUNE NIB & FLOW",
-                    style = eyebrowStyle,
-                    color = if (showNibTuner) StudioPrism.berry(darkUi) else mutedFg,
-                )
-                Text(
-                    "Roundness, angle, stabilization & taper",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = fgColor.copy(alpha = 0.56f),
-                )
-            }
-            Text(
-                if (showNibTuner) "Hide" else "Tune",
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                color = StudioPrism.berry(darkUi),
-            )
-        }
-        AnimatedVisibility(visible = showNibTuner) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (supportsPressure && s.toolDefaults.pressureEnabled) {
-                    SheetSliderRow(
-                        "PRESSURE RESPONSE",
-                        "${(s.toolDefaults.pressureSensitivity * 100).roundToInt()}%",
-                        s.toolDefaults.pressureSensitivity,
-                        0.3f..2.0f,
-                    ) { v ->
-                        store.update { it.copy(toolDefaults = it.toolDefaults.copy(pressureSensitivity = v)) }
+            PenType.entries.forEachIndexed { idx, type ->
+                val sel = vm.penType == type
+                val penCardShape = RoundedCornerShape(18.dp)
+                val penSrc = remember { MutableInteractionSource() }
+                val penAccent = if (sel) activeInk.takeIf { it.alpha > 0.2f } ?: StudioPrism.accentAt(idx, darkUi) else StudioPrism.accentAt(idx, darkUi)
+                val selBg = if (darkUi) {
+                    Brush.verticalGradient(listOf(penAccent.copy(alpha = 0.28f), Color(0xFF1B1F30)))
+                } else {
+                    Brush.verticalGradient(listOf(Color(0xFFFFFFFF), penAccent.copy(alpha = 0.10f)))
+                }
+                val idleBg = if (darkUi) {
+                    Brush.verticalGradient(listOf(Color(0xFF1A1E2D), Color(0xFF161926)))
+                } else {
+                    Brush.verticalGradient(listOf(Color(0xFFFAFBFD), Color(0xFFF3F5FB)))
+                }
+                Box(
+                    Modifier
+                        .width(74.dp)
+                        .defaultMinSize(minHeight = 76.dp)
+                        .tactilePressScale(penSrc, pressedScale = 0.93f)
+                        .clip(penCardShape)
+                        .background(if (sel) selBg else idleBg)
+                        .border(
+                            width = if (sel) 1.7.dp else 1.dp,
+                            color = if (sel) penAccent.copy(alpha = if (darkUi) 0.85f else 0.72f) else sectionBorder,
+                            shape = penCardShape,
+                        )
+                        .clickable(
+                            interactionSource = penSrc,
+                            indication = null,
+                            role = Role.RadioButton,
+                            onClickLabel = type.label,
+                        ) {
+                            penHaptics.tap()
+                            vm.penType = type
+                        }
+                        .padding(vertical = 10.dp, horizontal = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        PenGlyph(type, if (sel) fgColor else fgColor.copy(alpha = 0.68f), activeInk, Modifier.size(28.dp))
+                        Text(
+                            type.label,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.5.sp,
+                                fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
+                            ),
+                            color = if (sel) fgColor else mutedFg,
+                            maxLines = 1,
+                        )
+                        Box(
+                            Modifier
+                                .size(width = if (sel) 18.dp else 5.dp, height = 3.dp)
+                                .clip(CircleShape)
+                                .background(if (sel) penAccent else Color.Transparent),
+                        )
                     }
                 }
-                SheetSliderRow("NIB ROUNDNESS", "${(s.toolDefaults.penNibRoundness * 100).roundToInt()}%", s.toolDefaults.penNibRoundness, 0.1f..1f) { v ->
-                    store.update { it.copy(toolDefaults = it.toolDefaults.copy(penNibRoundness = v)) }
+            }
+        }
+
+        // 3. Ink Color Well Studio Card
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(sectionCardBg)
+                .border(1.dp, sectionBorder, RoundedCornerShape(20.dp))
+                .padding(horizontal = 12.dp, vertical = 11.dp),
+            verticalArrangement = Arrangement.spacedBy(9.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(strings.color.uppercase(), style = eyebrowStyle, color = mutedFg)
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(if (darkUi) Color.White.copy(alpha = 0.08f) else Color.White)
+                        .border(1.dp, sectionBorder, CircleShape)
+                        .clickable {
+                            penHaptics.tap()
+                            savingPreset = true
+                        }
+                        .padding(horizontal = 9.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(Icons.Outlined.StarBorder, contentDescription = null, Modifier.size(13.dp), tint = ProButtonPalette.ElectricBlue)
+                    Text("Save Pen", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold), color = ProButtonPalette.ElectricBlue)
                 }
-                SheetSliderRow("NIB ANGLE", "${s.toolDefaults.penNibAngleDeg.roundToInt()}°", s.toolDefaults.penNibAngleDeg, 0f..180f) { v ->
-                    store.update { it.copy(toolDefaults = it.toolDefaults.copy(penNibAngleDeg = v)) }
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                StyleOptions(vm, Tool.PEN, style, fgColor, darkUi, vertical = false)
+            }
+            ColorPalettePresetsStrip(vm, Tool.PEN, style, fgColor, darkUi)
+        }
+
+        // 4. Tip Size, Opacity & Visual Stroke Pattern Card
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(sectionCardBg)
+                .border(1.dp, sectionBorder, RoundedCornerShape(20.dp))
+                .padding(horizontal = 12.dp, vertical = 11.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text("TIP & FLOW", style = eyebrowStyle, color = mutedFg)
+            QuickSizeBubblesRow(
+                presets = listOf("Fine" to 1.5f, "Med" to 3.5f, "Bold" to 6.5f, "Broad" to 12.0f),
+                currentSize = style.size,
+                inkColor = activeInk,
+                fgColor = fgColor,
+                darkUi = darkUi,
+            ) { pickedSize ->
+                val sizes = style.sizes.map { if (it == style.size) pickedSize else it }
+                vm.updateStyle(Tool.PEN, style.copy(size = pickedSize, sizes = sizes))
+            }
+            SheetSliderRow(strings.size, "%.1f pt".format(style.size), style.size, 0.5f..20f) { v ->
+                val sizes = style.sizes.map { if (it == style.size) v else it }
+                vm.updateStyle(Tool.PEN, style.copy(size = v, sizes = sizes))
+            }
+            SheetSliderRow(strings.opacity, "%.0f%%".format(s.toolDefaults.penOpacity * 100), s.toolDefaults.penOpacity, 0.15f..1f) { v ->
+                store.update { it.copy(toolDefaults = it.toolDefaults.copy(penOpacity = v)) }
+            }
+
+            // Visual 3-column stroke pattern selector (Solid / Dashed / Dotted)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                listOf("solid" to "Solid", "dashed" to "Dashed", "dotted" to "Dotted").forEach { (key, label) ->
+                    val sel = s.toolDefaults.penStrokeStyle == key
+                    val pillShape = RoundedCornerShape(14.dp)
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(pillShape)
+                            .background(
+                                if (sel) {
+                                    if (darkUi) activeInk.copy(alpha = 0.24f) else Color.White
+                                } else {
+                                    if (darkUi) Color.White.copy(alpha = 0.04f) else Color.White.copy(alpha = 0.55f)
+                                },
+                            )
+                            .border(
+                                width = if (sel) 1.5.dp else 1.dp,
+                                color = if (sel) activeInk.copy(alpha = 0.72f) else sectionBorder,
+                                shape = pillShape,
+                            )
+                            .clickable {
+                                penHaptics.tap()
+                                store.update { it.copy(toolDefaults = it.toolDefaults.copy(penStrokeStyle = key)) }
+                            }
+                            .padding(vertical = 8.dp, horizontal = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        androidx.compose.foundation.Canvas(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(10.dp)
+                                .padding(horizontal = 4.dp),
+                        ) {
+                            val y = size.height / 2f
+                            val strokeW = 2.6.dp.toPx()
+                            val effect = when (key) {
+                                "dashed" -> androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f)
+                                "dotted" -> androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(2f, 9f), 0f)
+                                else -> null
+                            }
+                            drawLine(
+                                color = if (sel) activeInk else fgColor.copy(alpha = 0.55f),
+                                start = Offset(2f, y),
+                                end = Offset(size.width - 2f, y),
+                                strokeWidth = strokeW,
+                                cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                                pathEffect = effect,
+                            )
+                        }
+                        Text(
+                            label,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = 10.5.sp,
+                            ),
+                            color = if (sel) fgColor else mutedFg,
+                        )
+                    }
                 }
-                SheetSliderRow("STABILIZATION", "${(s.toolDefaults.penStabilization * 100).roundToInt()}%", s.toolDefaults.penStabilization, 0f..1f) { v ->
-                    store.update { it.copy(toolDefaults = it.toolDefaults.copy(penStabilization = v)) }
-                }
-                SheetSliderRow("TIP TAPER", "${(s.toolDefaults.penTaper * 100).roundToInt()}%", s.toolDefaults.penTaper, 0f..1f) { v ->
-                    store.update { it.copy(toolDefaults = it.toolDefaults.copy(penTaper = v)) }
+            }
+
+            if (supportsPressure) {
+                SheetToggleLine("Pressure sensitivity", s.toolDefaults.pressureEnabled, fgColor) { enabled ->
+                    store.update { it.copy(toolDefaults = it.toolDefaults.copy(pressureEnabled = enabled)) }
                 }
             }
         }
-    }
 
+        // 5. Collapsible Precision Nib & Stabilization Studio Card
+        var showNibTuner by remember { mutableStateOf(false) }
+        val nibShape = RoundedCornerShape(18.dp)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(nibShape)
+                .background(sectionCardBg)
+                .border(1.dp, sectionBorder, nibShape)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        penHaptics.tap()
+                        showNibTuner = !showNibTuner
+                    },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "PRECISION NIB TUNER",
+                        style = eyebrowStyle,
+                        color = if (showNibTuner) StudioPrism.berry(darkUi) else mutedFg,
+                    )
+                    Text(
+                        "Roundness, angle, stabilization & taper",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = fgColor.copy(alpha = 0.56f),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(if (showNibTuner) StudioPrism.berry(darkUi).copy(alpha = 0.14f) else fgColor.copy(alpha = 0.06f))
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        if (showNibTuner) "Hide" else "Tune",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = if (showNibTuner) StudioPrism.berry(darkUi) else fgColor,
+                    )
+                }
+            }
+            AnimatedVisibility(visible = showNibTuner) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (supportsPressure && s.toolDefaults.pressureEnabled) {
+                        SheetSliderRow(
+                            "PRESSURE RESPONSE",
+                            "${(s.toolDefaults.pressureSensitivity * 100).roundToInt()}%",
+                            s.toolDefaults.pressureSensitivity,
+                            0.3f..2.0f,
+                        ) { v ->
+                            store.update { it.copy(toolDefaults = it.toolDefaults.copy(pressureSensitivity = v)) }
+                        }
+                    }
+                    SheetSliderRow("NIB ROUNDNESS", "${(s.toolDefaults.penNibRoundness * 100).roundToInt()}%", s.toolDefaults.penNibRoundness, 0.1f..1f) { v ->
+                        store.update { it.copy(toolDefaults = it.toolDefaults.copy(penNibRoundness = v)) }
+                    }
+                    SheetSliderRow("NIB ANGLE", "${s.toolDefaults.penNibAngleDeg.roundToInt()}°", s.toolDefaults.penNibAngleDeg, 0f..180f) { v ->
+                        store.update { it.copy(toolDefaults = it.toolDefaults.copy(penNibAngleDeg = v)) }
+                    }
+                    SheetSliderRow("STABILIZATION", "${(s.toolDefaults.penStabilization * 100).roundToInt()}%", s.toolDefaults.penStabilization, 0f..1f) { v ->
+                        store.update { it.copy(toolDefaults = it.toolDefaults.copy(penStabilization = v)) }
+                    }
+                    SheetSliderRow("TIP TAPER", "${(s.toolDefaults.penTaper * 100).roundToInt()}%", s.toolDefaults.penTaper, 0f..1f) { v ->
+                        store.update { it.copy(toolDefaults = it.toolDefaults.copy(penTaper = v)) }
+                    }
+                }
+            }
+        }
     }
     if (section == 2) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("FAVOURITE PENS", style = MaterialTheme.typography.labelSmall, color = mutedFg, modifier = Modifier.weight(1f))
-        TextButton(onClick = { savingPreset = true }, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) {
-            Icon(Icons.Outlined.StarBorder, contentDescription = null, Modifier.size(16.dp), tint = ProButtonPalette.ElectricBlue)
-            Spacer(Modifier.width(4.dp))
-            Text("Save pen", color = ProButtonPalette.ElectricBlue)
-        }
-    }
-    if (presets.isNotEmpty()) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            presets.forEach { p ->
-                PresetChip(
-                    p = p,
-                    fgColor = fgColor,
-                    onClick = { vm.applyPreset(p) },
-                    onRename = { renamingPreset = p },
-                    onRemove = { vm.removePreset(p) },
-                )
+        val presetCardBg = if (darkUi) Color(0xFF1A1E2E) else Color(0xFFF7F9FE)
+        val presetBorder = if (darkUi) Color.White.copy(alpha = 0.09f) else Color(0xFF15192B).copy(alpha = 0.08f)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(presetCardBg)
+                .border(1.dp, presetBorder, RoundedCornerShape(20.dp))
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("SAVED STUDIO PENS", style = eyebrowStyle, color = mutedFg)
+                    Text(
+                        if (presets.isEmpty()) "Save your go-to pen & ink combos" else "${presets.size} saved · long-press to edit",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = fgColor.copy(alpha = 0.56f),
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(ProButtonPalette.ElectricBlue)
+                        .clickable { savingPreset = true }
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Icon(Icons.Outlined.StarBorder, contentDescription = null, Modifier.size(14.dp), tint = Color.White)
+                    Text("Save", color = Color.White, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold))
+                }
+            }
+            if (presets.isNotEmpty()) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    presets.forEach { p ->
+                        PresetChip(
+                            p = p,
+                            fgColor = fgColor,
+                            onClick = { vm.applyPreset(p) },
+                            onRename = { renamingPreset = p },
+                            onRemove = { vm.removePreset(p) },
+                        )
+                    }
+                }
             }
         }
-    }
-
-    HorizontalDivider(color = fgColor.copy(alpha = 0.08f))
-    ColorPalettePresetsStrip(vm, Tool.PEN, style, fgColor, darkUi)
+        ColorPalettePresetsStrip(vm, Tool.PEN, style, fgColor, darkUi)
     }
     if (section == 3) {
         Column(

@@ -204,7 +204,7 @@ class ThemeStyleScreenshotTest {
             screenName = "books",
             variants = listOf(AppearanceVariant(ThemeMode.LIGHT), AppearanceVariant(ThemeMode.DARK)),
         ) {
-            assertAnyTextDisplayed("Reading Room")
+            assertAnyTextDisplayed("READING ROOM")
         }
     }
 

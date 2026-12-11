@@ -148,8 +148,15 @@ object OneFlowMotion {
  */
 @Composable
 fun AnimatedContentScope.OneFlowScreenStage(
+    enabled: Boolean = true,
     content: @Composable () -> Unit,
 ) {
+    if (!enabled) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            content()
+        }
+        return
+    }
     val reduceMotion = LocalReduceMotion.current
     val darkUi = MaterialTheme.colorScheme.background.luminance() < 0.4f
 

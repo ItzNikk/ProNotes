@@ -511,7 +511,7 @@ data class AppSettings(
     val lassoFilter: LassoFilter = LassoFilter(),
     val lassoTouching: Boolean = false,
     // look & customization
-    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val themeMode: ThemeMode = ThemeMode.LIGHT,
     val uiColorScheme: UiColorScheme = UiColorScheme.SLATE_STUDIO,
     val accent: AccentColor = AccentColor.BLUE,
     val gradientTitles: Boolean = true,

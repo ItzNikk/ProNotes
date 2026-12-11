@@ -185,13 +185,6 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
-                        androidx.compose.runtime.DisposableEffect(nav) {
-                            val listener = androidx.navigation.NavController.OnDestinationChangedListener { _, _, _ ->
-                                enableHighRefreshRate()
-                            }
-                            nav.addOnDestinationChangedListener(listener)
-                            onDispose { nav.removeOnDestinationChangedListener(listener) }
-                        }
                         val reduceMotion = com.pronotes.app.ui.LocalReduceMotion.current
                         val reduceEffects = com.pronotes.app.ui.LocalReduceEffects.current
                         val perfMode = com.pronotes.app.ui.LocalPerformanceMode.current
@@ -301,11 +294,13 @@ class MainActivity : ComponentActivity() {
                                 ),
                         ) {
                             com.pronotes.app.ui.ProCraftWorkspace(activeRoute, proCraftEnabled) {
-                            @OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
-                            androidx.compose.animation.SharedTransitionLayout {
-                            androidx.compose.runtime.CompositionLocalProvider(
-                                com.pronotes.app.ui.LocalSharedTransitionScope provides this,
-                            ) {
+                                var lastNonLibraryRoute by androidx.compose.runtime.remember { mutableStateOf("") }
+                                if (activeRoute.isNotEmpty() && activeRoute != "library") {
+                                    lastNonLibraryRoute = activeRoute
+                                }
+                                val isDocumentTransition = inDocumentView ||
+                                    lastNonLibraryRoute.startsWith("editor/") ||
+                                    lastNonLibraryRoute.startsWith("reader/")
                                 NavHost(
                                     navController = nav,
                                     startDestination = "library",
@@ -326,16 +321,31 @@ class MainActivity : ComponentActivity() {
                                     composable(
                                         route = "library",
                                         exitTransition = {
-                                            com.pronotes.app.ui.OneFlowMotion.continuousExit(reduceMotion, perfMode)
+                                            val target = targetState.destination.route.orEmpty()
+                                            if (target.startsWith("editor/") || target.startsWith("reader/")) {
+                                                com.pronotes.app.ui.ProMotion.libraryToDocumentExit(reduceMotion, reduceEffects)
+                                            } else {
+                                                com.pronotes.app.ui.OneFlowMotion.continuousExit(reduceMotion, perfMode)
+                                            }
                                         },
                                         popEnterTransition = {
-                                            com.pronotes.app.ui.OneFlowMotion.continuousPopEnter(reduceMotion, perfMode)
+                                            val source = initialState.destination.route.orEmpty()
+                                            if (source.startsWith("editor/") || source.startsWith("reader/")) {
+                                                com.pronotes.app.ui.ProMotion.libraryFromDocumentPopEnter(
+                                                    reduceMotion = reduceMotion,
+                                                    reduceEffects = reduceEffects,
+                                                    mode = perfMode,
+                                                    style = motionStyle,
+                                                )
+                                            } else {
+                                                com.pronotes.app.ui.OneFlowMotion.continuousPopEnter(reduceMotion, perfMode)
+                                            }
                                         },
                                     ) {
                                         androidx.compose.runtime.CompositionLocalProvider(
                                             com.pronotes.app.ui.LocalAnimatedVisibilityScope provides this,
                                         ) {
-                                            OneFlowScreenStage {
+                                            OneFlowScreenStage(enabled = !isDocumentTransition) {
                                                 LibraryScreen(
                                                     onOpen = { id -> nav.navigate("editor/$id") { launchSingleTop = true } },
                                                     onSettings = openSettings,
@@ -350,16 +360,31 @@ class MainActivity : ComponentActivity() {
                                     composable(
                                         route = "books",
                                         exitTransition = {
-                                            com.pronotes.app.ui.OneFlowMotion.continuousExit(reduceMotion, perfMode)
+                                            val target = targetState.destination.route.orEmpty()
+                                            if (target.startsWith("reader/")) {
+                                                com.pronotes.app.ui.ProMotion.libraryToDocumentExit(reduceMotion, reduceEffects)
+                                            } else {
+                                                com.pronotes.app.ui.OneFlowMotion.continuousExit(reduceMotion, perfMode)
+                                            }
                                         },
                                         popEnterTransition = {
-                                            com.pronotes.app.ui.OneFlowMotion.continuousPopEnter(reduceMotion, perfMode)
+                                            val source = initialState.destination.route.orEmpty()
+                                            if (source.startsWith("reader/")) {
+                                                com.pronotes.app.ui.ProMotion.libraryFromDocumentPopEnter(
+                                                    reduceMotion = reduceMotion,
+                                                    reduceEffects = reduceEffects,
+                                                    mode = perfMode,
+                                                    style = motionStyle,
+                                                )
+                                            } else {
+                                                com.pronotes.app.ui.OneFlowMotion.continuousPopEnter(reduceMotion, perfMode)
+                                            }
                                         },
                                     ) {
                                         androidx.compose.runtime.CompositionLocalProvider(
                                             com.pronotes.app.ui.LocalAnimatedVisibilityScope provides this,
                                         ) {
-                                            OneFlowScreenStage {
+                                            OneFlowScreenStage(enabled = !isDocumentTransition) {
                                                 BookReaderHubScreen(
                                                     onOpenBook = { id -> nav.navigate("reader/$id") { launchSingleTop = true } },
                                                     onBackToLibrary = { nav.popBackStack("library", inclusive = false) },
@@ -371,17 +396,22 @@ class MainActivity : ComponentActivity() {
                                     composable(
                                         route = "reader/{id}",
                                         enterTransition = {
-                                            com.pronotes.app.ui.OneFlowMotion.continuousEnter(reduceMotion, perfMode, motionStyle)
+                                            com.pronotes.app.ui.ProMotion.documentEnter(
+                                                reduceMotion = reduceMotion,
+                                                reduceEffects = reduceEffects,
+                                                mode = perfMode,
+                                                style = motionStyle,
+                                            )
                                         },
                                         popExitTransition = {
-                                            com.pronotes.app.ui.OneFlowMotion.continuousPopExit(reduceMotion, perfMode)
+                                            com.pronotes.app.ui.ProMotion.documentPopExit(reduceMotion, reduceEffects)
                                         },
                                     ) { entry ->
                                         val id = entry.arguments?.getString("id") ?: return@composable
                                         androidx.compose.runtime.CompositionLocalProvider(
                                             com.pronotes.app.ui.LocalAnimatedVisibilityScope provides this,
                                         ) {
-                                            OneFlowScreenStage {
+                                            OneFlowScreenStage(enabled = false) {
                                                 BookReaderScreen(
                                                     bookId = id,
                                                     onBack = { nav.popBackStack() },
@@ -392,17 +422,36 @@ class MainActivity : ComponentActivity() {
                                     composable(
                                         route = "editor/{id}",
                                         enterTransition = {
-                                            com.pronotes.app.ui.OneFlowMotion.continuousEnter(reduceMotion, perfMode, motionStyle)
+                                            if (initialState.destination.route.orEmpty().startsWith("editor/")) {
+                                                com.pronotes.app.ui.ProMotion.noteTabEnter(reduceMotion, reduceEffects)
+                                            } else {
+                                                com.pronotes.app.ui.ProMotion.documentEnter(
+                                                    reduceMotion = reduceMotion,
+                                                    reduceEffects = reduceEffects,
+                                                    mode = perfMode,
+                                                    style = motionStyle,
+                                                )
+                                            }
+                                        },
+                                        exitTransition = {
+                                            if (targetState.destination.route.orEmpty().startsWith("editor/")) {
+                                                com.pronotes.app.ui.ProMotion.noteTabExit(reduceMotion, reduceEffects)
+                                            } else {
+                                                com.pronotes.app.ui.OneFlowMotion.continuousExit(reduceMotion, perfMode)
+                                            }
+                                        },
+                                        popEnterTransition = {
+                                            com.pronotes.app.ui.OneFlowMotion.continuousPopEnter(reduceMotion, perfMode)
                                         },
                                         popExitTransition = {
-                                            com.pronotes.app.ui.OneFlowMotion.continuousPopExit(reduceMotion, perfMode)
+                                            com.pronotes.app.ui.ProMotion.documentPopExit(reduceMotion, reduceEffects)
                                         },
                                     ) { entry ->
                                         val id = entry.arguments?.getString("id") ?: return@composable
                                         androidx.compose.runtime.CompositionLocalProvider(
                                             com.pronotes.app.ui.LocalAnimatedVisibilityScope provides this,
                                         ) {
-                                            OneFlowScreenStage {
+                                            OneFlowScreenStage(enabled = false) {
                                                 EditorScreen(
                                                     noteId = id,
                                                     onBack = { nav.popBackStack("library", inclusive = false) },
@@ -438,8 +487,6 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                             }
-                        }
-                        }
                         }
 
                         if (!onboardingDone && !showPostUpdateWelcome) {

@@ -4,6 +4,7 @@ import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
@@ -131,6 +132,10 @@ object ProMotion {
     fun <T> quickTween(reduceMotion: Boolean, durationMs: Int = 145): FiniteAnimationSpec<T> =
         if (reduceMotion) snap() else tween(durationMillis = durationMs, easing = FastOutSlowInEasing)
 
+    /** Exponential ease-out: snappy immediate response with a butter-smooth 120Hz glide to rest. */
+    private val DocumentOpenEasing = CubicBezierEasing(0.16f, 1f, 0.30f, 1f)
+    private val DocumentCloseEasing = CubicBezierEasing(0.22f, 0f, 0.16f, 1f)
+
     private var lastDocumentOrigin: androidx.compose.ui.graphics.TransformOrigin =
         androidx.compose.ui.graphics.TransformOrigin.Center
 
@@ -139,8 +144,8 @@ object ProMotion {
         val size = WindowAnchorTracker.windowSize
         val origin = if (pos != null && size.width > 0 && size.height > 0) {
             androidx.compose.ui.graphics.TransformOrigin(
-                pivotFractionX = (pos.x / size.width.toFloat()).coerceIn(0.12f, 0.88f),
-                pivotFractionY = (pos.y / size.height.toFloat()).coerceIn(0.12f, 0.88f),
+                pivotFractionX = (pos.x / size.width.toFloat()).coerceIn(0.08f, 0.92f),
+                pivotFractionY = (pos.y / size.height.toFloat()).coerceIn(0.08f, 0.92f),
             )
         } else {
             androidx.compose.ui.graphics.TransformOrigin.Center
@@ -149,7 +154,7 @@ object ProMotion {
         return origin
     }
 
-    /** Cover-anchored crisp unfold when opening a notebook or book without heavy AndroidView raster churn. */
+    /** Fast tap-anchored unfold when opening a notebook from Documents or Recent notes tabs. */
     fun documentEnter(
         reduceMotion: Boolean,
         reduceEffects: Boolean,
@@ -158,46 +163,50 @@ object ProMotion {
     ): EnterTransition {
         if (reduceMotion) return EnterTransition.None
         val origin = captureDocumentOrigin()
-        val fade = fadeIn(tween(90, easing = FastOutSlowInEasing))
+        val fast = mode == PerformanceMode.MAXIMUM || style == MotionStyle.MINIMAL_CRISP
+        val fadeMs = if (fast) 70 else 90
+        val scaleMs = if (fast) 120 else 150
+        val fade = fadeIn(tween(fadeMs, easing = FastOutSlowInEasing))
         return if (reduceEffects) {
             fade
         } else {
             fade + scaleIn(
-                initialScale = 0.965f,
+                initialScale = 0.92f,
                 transformOrigin = origin,
-                animationSpec = tween(115, easing = FastOutSlowInEasing),
+                animationSpec = tween(scaleMs, easing = DocumentOpenEasing),
             )
         }
     }
 
-    /** Smoothly tucks an open notebook or book back toward the cover card it opened from. */
+    /** Smoothly tucks an open notebook or book back into the cover card or tab it opened from. */
     fun documentPopExit(reduceMotion: Boolean, reduceEffects: Boolean): ExitTransition {
         if (reduceMotion) return ExitTransition.None
         val origin = lastDocumentOrigin
-        val fade = fadeOut(tween(80, easing = FastOutLinearInEasing))
+        val fade = fadeOut(tween(95, easing = FastOutSlowInEasing))
         return if (reduceEffects) {
             fade
         } else {
             fade + scaleOut(
-                targetScale = 0.965f,
+                targetScale = 0.92f,
                 transformOrigin = origin,
-                animationSpec = tween(100, easing = FastOutLinearInEasing),
+                animationSpec = tween(130, easing = DocumentCloseEasing),
             )
         }
     }
 
-    /** Subtle depth recession on Library / Books shelf while a document opens forward. */
+    /** Subtle forward optical zoom on Library while a notebook expands out of the tapped card/tab. */
     fun libraryToDocumentExit(reduceMotion: Boolean, reduceEffects: Boolean): ExitTransition {
         if (reduceMotion) return ExitTransition.None
-        val fade = fadeOut(tween(90, easing = FastOutSlowInEasing))
+        val origin = captureDocumentOrigin()
+        val fade = fadeOut(tween(105, easing = FastOutSlowInEasing))
         return if (reduceEffects) fade else fade + scaleOut(
-            targetScale = 0.98f,
-            transformOrigin = lastDocumentOrigin,
-            animationSpec = tween(110, easing = FastOutSlowInEasing),
+            targetScale = 1.032f,
+            transformOrigin = origin,
+            animationSpec = tween(140, easing = DocumentOpenEasing),
         )
     }
 
-    /** Smooth depth lift on Library / Books shelf as an open document closes back into its card. */
+    /** Smooth optical settle back onto Library as an open notebook folds back into its card/tab. */
     fun libraryFromDocumentPopEnter(
         reduceMotion: Boolean,
         reduceEffects: Boolean,
@@ -205,12 +214,33 @@ object ProMotion {
         style: MotionStyle = MotionStyle.SPRING,
     ): EnterTransition {
         if (reduceMotion) return EnterTransition.None
-        val fade = fadeIn(tween(95, easing = FastOutSlowInEasing))
+        val fast = mode == PerformanceMode.MAXIMUM || style == MotionStyle.MINIMAL_CRISP
+        val fade = fadeIn(tween(if (fast) 85 else 105, easing = FastOutSlowInEasing))
         return if (reduceEffects) fade else fade + scaleIn(
-            initialScale = 0.98f,
+            initialScale = 1.032f,
             transformOrigin = lastDocumentOrigin,
-            animationSpec = tween(120, easing = FastOutSlowInEasing),
+            animationSpec = tween(if (fast) 115 else 140, easing = DocumentOpenEasing),
         )
+    }
+
+    /** Ultra-fast crossfade lift when switching directly between recent/open note tabs. */
+    fun noteTabEnter(reduceMotion: Boolean, reduceEffects: Boolean): EnterTransition {
+        if (reduceMotion) return EnterTransition.None
+        val fade = fadeIn(tween(80, easing = FastOutSlowInEasing))
+        return if (reduceEffects) {
+            fade
+        } else {
+            fade + scaleIn(
+                initialScale = 0.982f,
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.14f),
+                animationSpec = tween(110, easing = DocumentOpenEasing),
+            )
+        }
+    }
+
+    fun noteTabExit(reduceMotion: Boolean, reduceEffects: Boolean): ExitTransition {
+        if (reduceMotion) return ExitTransition.None
+        return fadeOut(tween(75, easing = FastOutLinearInEasing))
     }
 
     /** Forward screen navigation enter. */

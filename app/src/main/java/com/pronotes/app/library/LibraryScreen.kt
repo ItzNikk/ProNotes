@@ -7,7 +7,6 @@ import com.pronotes.app.data.LibraryDockAction
 import android.net.Uri
 import com.pronotes.app.ui.scrollRevealItem
 import com.pronotes.app.ui.sharedCardElement
-import com.pronotes.app.ui.sharedDockElement
 import java.text.SimpleDateFormat
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -162,6 +161,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -341,7 +341,7 @@ internal fun LibraryDock(
 
     val dockHasBgImage = com.pronotes.app.ui.hasCraftBackgroundImage("Navigation dock")
     AppSurface(
-        modifier = modifier.craftElement("Navigation dock", isContainer = true).sharedDockElement("shared-bottom-dock"),
+        modifier = modifier.craftElement("Navigation dock", isContainer = true),
         role = SurfaceRole.Chrome,
         shape = RoundedCornerShape(30.dp),
         containerColor = when {
@@ -1077,13 +1077,8 @@ fun LibraryScreen(
 
     val drag = remember { DragController() }
     val trashCount = remember(lib.notebooks) { lib.notebooks.count { it.deletedAt != null } }
-    val listScrollState = rememberLazyListState()
-    val gridScrollState = rememberLazyGridState()
-    val isScrolling by remember(listView, listScrollState, gridScrollState) {
-        derivedStateOf {
-            if (listView) listScrollState.isScrollInProgress else gridScrollState.isScrollInProgress
-        }
-    }
+    var isScrolling by remember { mutableStateOf(false) }
+    var scrollToTopSeq by remember { mutableIntStateOf(0) }
     val sidebarOpenState = wideSidebar || compactSidebar
     val sidebarProgress by animateFloatAsState(
         targetValue = if (sidebarOpenState) 1f else 0f,
@@ -1465,10 +1460,7 @@ fun LibraryScreen(
                                         interactionSource = remember { MutableInteractionSource() },
                                         indication = null,
                                     ) {
-                                        scope.launch {
-                                            if (listView) listScrollState.animateScrollToItem(0)
-                                            else gridScrollState.animateScrollToItem(0)
-                                        }
+                                        scrollToTopSeq++
                                     },
                             ) { t ->
                                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1817,94 +1809,121 @@ fun LibraryScreen(
                     }
                 }
 
-                // Pure full-bleed document surface with smooth horizontal section swipe switching
+                // Pure full-bleed document surface with 120Hz zero-recomposition horizontal section swipe
                 val swipeSections = remember { listOf(Section.DOCUMENTS, Section.PDFS, Section.FAVORITES, Section.TRASH) }
-                var sectionSwipeDragPx by remember { mutableFloatStateOf(0f) }
-                var sectionSwipeCommitted by remember { mutableStateOf(false) }
+                val swipeShiftAnim = remember { androidx.compose.animation.core.Animatable(0f) }
+                // Triple(targetSection, goingNext, committed) — read only by the tiny floating badge overlay
+                val swipePreviewState = remember { mutableStateOf<Triple<Section, Boolean, Boolean>?>(null) }
                 val swipeEnabled = folderId == null && !selectionMode && !sidebarOpenState && drag.payload == null && !anyModalOpen
                 val currentSectionIdx = swipeSections.indexOf(section).coerceAtLeast(0)
                 val swipeDensity = LocalDensity.current.density
-                val swipeCommitPx = 74f * swipeDensity
-                val animatedSwipeShift by animateFloatAsState(
-                    targetValue = sectionSwipeDragPx,
-                    animationSpec = if (reduceMotion || sectionSwipeDragPx != 0f) snap() else spring(dampingRatio = 0.78f, stiffness = 480f),
-                    label = "sectionSwipeShift",
-                )
+                val swipeCommitPx = 68f * swipeDensity
+                val swipeFlingVelocityPx = 380f * swipeDensity
                 val latestSectionIdx by androidx.compose.runtime.rememberUpdatedState(currentSectionIdx)
                 val latestSwipeEnabled by androidx.compose.runtime.rememberUpdatedState(swipeEnabled)
                 val latestWide by androidx.compose.runtime.rememberUpdatedState(wide)
+                val latestReduceMotion by androidx.compose.runtime.rememberUpdatedState(reduceMotion)
                 val swipeModifier = Modifier.pointerInput(Unit) {
                     val slop = viewConfiguration.touchSlop
-                    val edgeGuardPx = 30f * swipeDensity
+                    val edgeGuardPx = 28f * swipeDensity
+                    val velocityTracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
                     awaitPointerEventScope {
                         while (true) {
-                            val down = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Final)
-                                .changes.firstOrNull { it.pressed && !it.previousPressed } ?: continue
+                            val down = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Main)
+                                .changes.firstOrNull { it.pressed && !it.previousPressed && !it.isConsumed } ?: continue
                             if (!latestSwipeEnabled) continue
                             // Keep left-edge swipe reserved for compact sidebar drawer
                             if (!latestWide && down.position.x < edgeGuardPx) continue
                             val pointerId = down.id
                             val startPos = down.position
                             var trackingHorizontal = false
-                            var cancelledByChild = false
                             var totalDx = 0f
                             var crossedThreshold = false
+                            var committedSwitch = false
+                            velocityTracker.resetTracking()
+                            velocityTracker.addPosition(down.uptimeMillis, down.position)
 
-                            while (true) {
-                                val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Final)
-                                val change = event.changes.firstOrNull { it.id == pointerId } ?: break
-                                if (!change.pressed) {
-                                    if (trackingHorizontal && !cancelledByChild) {
-                                        val idx = latestSectionIdx
-                                        if (totalDx <= -swipeCommitPx && idx < swipeSections.lastIndex) {
-                                            libHaptics.tap()
-                                            section = swipeSections[idx + 1]
-                                            folderId = null
-                                            searching = false
-                                        } else if (totalDx >= swipeCommitPx && idx > 0) {
-                                            libHaptics.tap()
-                                            section = swipeSections[idx - 1]
-                                            folderId = null
-                                            searching = false
+                            try {
+                                while (true) {
+                                    val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Main)
+                                    val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                                    // Cancel immediately if multi-touch begins so pinch/scroll never locks
+                                    if (event.changes.count { it.pressed } > 1) break
+                                    if (!change.pressed) {
+                                        if (trackingHorizontal) {
+                                            val idx = latestSectionIdx
+                                            val vx = velocityTracker.calculateVelocity().x
+                                            val flickNext = vx <= -swipeFlingVelocityPx && totalDx < -24f * swipeDensity
+                                            val flickPrev = vx >= swipeFlingVelocityPx && totalDx > 24f * swipeDensity
+                                            if ((totalDx <= -swipeCommitPx || flickNext) && idx < swipeSections.lastIndex) {
+                                                committedSwitch = true
+                                                libHaptics.tap()
+                                                section = swipeSections[idx + 1]
+                                                folderId = null
+                                                searching = false
+                                            } else if ((totalDx >= swipeCommitPx || flickPrev) && idx > 0) {
+                                                committedSwitch = true
+                                                libHaptics.tap()
+                                                section = swipeSections[idx - 1]
+                                                folderId = null
+                                                searching = false
+                                            }
+                                        }
+                                        break
+                                    }
+                                    if (change.isConsumed) {
+                                        // A child horizontal scroller (e.g. bookshelf row or chip rail) or vertical list claimed this gesture
+                                        break
+                                    }
+                                    velocityTracker.addPosition(change.uptimeMillis, change.position)
+                                    val dx = change.position.x - startPos.x
+                                    val dy = change.position.y - startPos.y
+                                    if (!trackingHorizontal) {
+                                        // Yield immediately to vertical scrolling so scrolling NEVER gets stuck
+                                        if (kotlin.math.abs(dy) > slop * 0.72f && kotlin.math.abs(dy) >= kotlin.math.abs(dx) * 0.85f) {
+                                            break
+                                        }
+                                        if (kotlin.math.abs(dx) > slop * 1.45f && kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.85f) {
+                                            trackingHorizontal = true
                                         }
                                     }
-                                    sectionSwipeDragPx = 0f
-                                    sectionSwipeCommitted = false
-                                    break
-                                }
-                                if (change.isConsumed) {
-                                    // A nested horizontal scroller (e.g. bookshelf row or chip rail) handled this drag
-                                    cancelledByChild = true
-                                    sectionSwipeDragPx = 0f
-                                    sectionSwipeCommitted = false
-                                    break
-                                }
-                                val dx = change.position.x - startPos.x
-                                val dy = change.position.y - startPos.y
-                                if (!trackingHorizontal) {
-                                    if (kotlin.math.abs(dy) > slop * 1.15f && kotlin.math.abs(dy) > kotlin.math.abs(dx) * 0.9f) {
-                                        break // Vertical scroll takes priority
+                                    if (trackingHorizontal) {
+                                        change.consume()
+                                        totalDx = dx
+                                        val idx = latestSectionIdx
+                                        val canGoLeft = idx < swipeSections.lastIndex
+                                        val canGoRight = idx > 0
+                                        val resisting = (dx < 0f && !canGoLeft) || (dx > 0f && !canGoRight)
+                                        val damp = if (resisting) 0.14f else 0.34f
+                                        val targetShift = (dx * damp).coerceIn(-108f * swipeDensity, 108f * swipeDensity)
+                                        scope.launch { swipeShiftAnim.snapTo(targetShift) }
+                                        val nowCrossed = !resisting && kotlin.math.abs(dx) >= swipeCommitPx
+                                        if (nowCrossed && !crossedThreshold) {
+                                            crossedThreshold = true
+                                            libHaptics.snap()
+                                        } else if (!nowCrossed && crossedThreshold) {
+                                            crossedThreshold = false
+                                        }
+                                        val previewTarget = when {
+                                            dx < -14f && canGoLeft -> Triple(swipeSections[idx + 1], true, nowCrossed)
+                                            dx > 14f && canGoRight -> Triple(swipeSections[idx - 1], false, nowCrossed)
+                                            else -> null
+                                        }
+                                        if (swipePreviewState.value != previewTarget) {
+                                            swipePreviewState.value = previewTarget
+                                        }
                                     }
-                                    if (kotlin.math.abs(dx) > slop * 1.35f && kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.65f) {
-                                        trackingHorizontal = true
-                                    }
                                 }
-                                if (trackingHorizontal) {
-                                    totalDx = dx
-                                    val idx = latestSectionIdx
-                                    val canGoLeft = idx < swipeSections.lastIndex // swipe left -> next section
-                                    val canGoRight = idx > 0 // swipe right -> prev section
-                                    val resisting = (dx < 0f && !canGoLeft) || (dx > 0f && !canGoRight)
-                                    val damp = if (resisting) 0.14f else 0.36f
-                                    sectionSwipeDragPx = (dx * damp).coerceIn(-110f * swipeDensity, 110f * swipeDensity)
-                                    val nowCrossed = !resisting && kotlin.math.abs(dx) >= swipeCommitPx
-                                    if (nowCrossed && !crossedThreshold) {
-                                        crossedThreshold = true
-                                        sectionSwipeCommitted = true
-                                        libHaptics.snap()
-                                    } else if (!nowCrossed && crossedThreshold) {
-                                        crossedThreshold = false
-                                        sectionSwipeCommitted = false
+                            } finally {
+                                swipePreviewState.value = null
+                                if (committedSwitch || latestReduceMotion) {
+                                    scope.launch { swipeShiftAnim.snapTo(0f) }
+                                } else if (swipeShiftAnim.value != 0f) {
+                                    scope.launch {
+                                        swipeShiftAnim.animateTo(
+                                            targetValue = 0f,
+                                            animationSpec = spring(dampingRatio = 0.82f, stiffness = 560f),
+                                        )
                                     }
                                 }
                             }
@@ -1919,7 +1938,7 @@ fun LibraryScreen(
                       busy = pdfImportProgress != null,
                       modifier = Modifier
                           .fillMaxSize()
-                          .graphicsLayer { translationX = animatedSwipeShift }
+                          .graphicsLayer { translationX = swipeShiftAnim.value }
                           .hazeSource(libraryHazeState),
                       onImport = { uris ->
                           val destinationFolder = dropFolderId
@@ -2019,8 +2038,20 @@ fun LibraryScreen(
                                   val shownSections = remember(allSections, activeCat) {
                                       if (activeCat == "All") allSections else allSections.filter { it.categoryName == activeCat }
                                   }
+                                  val paneShelfState = rememberLazyListState()
+                                  LaunchedEffect(paneShelfState) {
+                                      try {
+                                          androidx.compose.runtime.snapshotFlow { paneShelfState.isScrollInProgress }
+                                              .collect { isScrolling = it }
+                                      } finally {
+                                          isScrolling = false
+                                      }
+                                  }
+                                  LaunchedEffect(scrollToTopSeq) {
+                                      if (scrollToTopSeq > 0) paneShelfState.animateScrollToItem(0)
+                                  }
                                   LazyColumn(
-                                      state = listScrollState,
+                                      state = paneShelfState,
                                       modifier = Modifier.fillMaxSize(),
                                       contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = topHeaderInset, bottom = listBottomPad),
                                       verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -2102,8 +2133,20 @@ fun LibraryScreen(
                                   val topStackAnchorOffsetPx = with(density) { 12.dp.toPx() }
                                   val bottomStackInsetPx = with(density) { (navBottom + 96.dp).toPx() }
                                   val peekStepPx = with(density) { 8.5.dp.toPx() }
+                                  val paneListState = rememberLazyListState()
+                                  LaunchedEffect(paneListState) {
+                                      try {
+                                          androidx.compose.runtime.snapshotFlow { paneListState.isScrollInProgress }
+                                              .collect { isScrolling = it }
+                                      } finally {
+                                          isScrolling = false
+                                      }
+                                  }
+                                  LaunchedEffect(scrollToTopSeq) {
+                                      if (scrollToTopSeq > 0) paneListState.animateScrollToItem(0)
+                                  }
                                   LazyColumn(
-                                      state = listScrollState,
+                                      state = paneListState,
                                       modifier = Modifier.fillMaxSize(),
                                       contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = topHeaderInset, bottom = listBottomPad),
                                       verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -2124,7 +2167,7 @@ fun LibraryScreen(
                                               modifier = animMod
                                                   .fillMaxWidth()
                                                   .verticalLazyStackCard(
-                                                      listState = listScrollState,
+                                                      listState = paneListState,
                                                       itemKey = itemKey,
                                                       enabled = scrollStacking,
                                                       topAnchorPx = topStackAnchorOffsetPx,
@@ -2140,8 +2183,20 @@ fun LibraryScreen(
                               } else {
                                   val gridTopEdgePx = with(density) { 8.dp.toPx() }
                                   val gridBottomInsetPx = with(density) { (navBottom + 44.dp).toPx() }
+                                  val paneGridState = rememberLazyGridState()
+                                  LaunchedEffect(paneGridState) {
+                                      try {
+                                          androidx.compose.runtime.snapshotFlow { paneGridState.isScrollInProgress }
+                                              .collect { isScrolling = it }
+                                      } finally {
+                                          isScrolling = false
+                                      }
+                                  }
+                                  LaunchedEffect(scrollToTopSeq) {
+                                      if (scrollToTopSeq > 0) paneGridState.animateScrollToItem(0)
+                                  }
                                   LazyVerticalGrid(
-                                      state = gridScrollState,
+                                      state = paneGridState,
                                       columns = GridCells.Adaptive(if (studioPrism) 166.dp else 154.dp),
                                       modifier = Modifier.fillMaxSize(),
                                       contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = topHeaderInset, bottom = listBottomPad),
@@ -2166,7 +2221,7 @@ fun LibraryScreen(
                                               .then(if (e is Entry.N) Modifier.sharedCardElement("note-${e.note.id}") else Modifier)
                                           Box(
                                               modifier = animMod.gridEdgeDepthCard(
-                                                  gridState = gridScrollState,
+                                                  gridState = paneGridState,
                                                   itemKey = itemKey,
                                                   enabled = scrollStacking,
                                                   topEdgePx = gridTopEdgePx,
@@ -2185,15 +2240,11 @@ fun LibraryScreen(
                       }
                   }
 
-                  // Floating Studio Prism directional swipe preview badge
-                  val swipeTargetSection = when {
-                      sectionSwipeDragPx < -14f && currentSectionIdx < swipeSections.lastIndex -> swipeSections[currentSectionIdx + 1]
-                      sectionSwipeDragPx > 14f && currentSectionIdx > 0 -> swipeSections[currentSectionIdx - 1]
-                      else -> null
-                  }
-                  if (swipeTargetSection != null) {
+                  // Floating directional swipe preview badge (isolated state read: zero LibraryScreen recomposition on drag)
+                  val preview = swipePreviewState.value
+                  if (preview != null) {
+                      val (swipeTargetSection, swipeGoingNext, committed) = preview
                       val swDark = barScheme.surface.luminance() < 0.45f
-                      val swipeGoingNext = sectionSwipeDragPx < 0f
                       val swAccent = when (swipeTargetSection) {
                           Section.DOCUMENTS -> com.pronotes.app.ui.StudioPrism.berry(swDark)
                           Section.PDFS -> com.pronotes.app.ui.StudioPrism.tangerine(swDark)
@@ -2201,15 +2252,15 @@ fun LibraryScreen(
                           Section.TRASH -> com.pronotes.app.ui.StudioPrism.coral(swDark)
                       }
                       val pillScale by animateFloatAsState(
-                          targetValue = if (sectionSwipeCommitted) 1.07f else 0.96f,
+                          targetValue = if (committed) 1.07f else 0.96f,
                           animationSpec = spring(dampingRatio = 0.65f, stiffness = 520f),
                           label = "swipePillScale",
                       )
                       Surface(
                           shape = CircleShape,
-                          color = if (sectionSwipeCommitted) swAccent else barScheme.surfaceContainerHigh.copy(alpha = 0.94f),
-                          border = BorderStroke(1.3.dp, swAccent.copy(alpha = if (sectionSwipeCommitted) 0.95f else 0.55f)),
-                          shadowElevation = if (sectionSwipeCommitted) 10.dp else 4.dp,
+                          color = if (committed) swAccent else barScheme.surfaceContainerHigh.copy(alpha = 0.94f),
+                          border = BorderStroke(1.3.dp, swAccent.copy(alpha = if (committed) 0.95f else 0.55f)),
+                          shadowElevation = if (committed) 10.dp else 4.dp,
                           modifier = Modifier
                               .align(if (swipeGoingNext) Alignment.CenterEnd else Alignment.CenterStart)
                               .padding(horizontal = 16.dp)
@@ -2226,7 +2277,7 @@ fun LibraryScreen(
                               Text(
                                   text = if (swipeGoingNext) "${swipeTargetSection.localizedLabel(appStrings)} →" else "← ${swipeTargetSection.localizedLabel(appStrings)}",
                                   style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                  color = if (sectionSwipeCommitted) Color.White else swAccent,
+                                  color = if (committed) Color.White else swAccent,
                                   maxLines = 1,
                               )
                           }
@@ -2299,6 +2350,7 @@ fun LibraryScreen(
                                   )
                               }
                           }
+                          val tabHaptics = com.pronotes.app.ui.rememberProHaptics()
                           open.forEach { n ->
                               AppSurface(
                                   role = SurfaceRole.Control,
@@ -2307,7 +2359,7 @@ fun LibraryScreen(
                                   borderColor = barScheme.outlineVariant.copy(alpha = 0.30f),
                                   shape = RoundedCornerShape(12.dp),
                                   contentPadding = PaddingValues(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-                                  onClick = { onOpen(n.id) },
+                                  onClick = { tabHaptics.tap(); onOpen(n.id) },
                                   modifier = Modifier.widthIn(max = 200.dp),
                               ) {
                                   Row(verticalAlignment = Alignment.CenterVertically) {
