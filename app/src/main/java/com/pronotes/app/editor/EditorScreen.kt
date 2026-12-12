@@ -792,7 +792,7 @@ fun EditorScreen(
             },
     ) {
         if (darkUi && !reduceEffects) {
-            com.pronotes.app.ui.WorkspaceGlow(intensity = 0.94f, paused = false)
+            com.pronotes.app.ui.WorkspaceGlow(intensity = 0.94f, paused = true)
         }
     val toolAnchors = remember { mutableStateMapOf<Tool, androidx.compose.ui.geometry.Rect>() }
     androidx.compose.runtime.CompositionLocalProvider(

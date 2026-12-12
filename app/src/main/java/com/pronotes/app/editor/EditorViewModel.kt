@@ -510,6 +510,8 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         }
         prefetchJob?.cancel()
         prefetchJob = viewModelScope.launch {
+            // Let visible pages claim the renderer before speculative work during a fling.
+            if (!immediateCenter) delay(100)
             for (d in offsets) {
                 val page = pages.getOrNull(center + d) ?: continue
                 if (page.pdfPage < 0 || src.cached(page.pdfPage) != null) continue
@@ -518,11 +520,13 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
                     // Do not compete with a page that is actively rendering on screen right now.
                     while (pendingPdf.isNotEmpty()) kotlinx.coroutines.delay(18)
                 }
+                if (src !== pdf) return@launch
+                if (page.pdfPage in pendingPdf || src.cached(page.pdfPage) != null) continue
                 val aspect = page.baseHeight / page.baseWidth.coerceAtLeast(1f)
                 val w = src.fitWidth(if (d == 0) 960 else 900, aspect)
                 val h = (w * aspect).toInt().coerceIn(1, 8192)
                 withContext(Dispatchers.IO) { src.render(page.pdfPage, w, h) }
-                onRedraw?.invoke()
+                if (d == 0 && src === pdf) onRedraw?.invoke()
             }
         }
     }
@@ -3569,11 +3573,16 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         val aspect = page.baseHeight / page.baseWidth.coerceAtLeast(1f)
         val want = src.fitWidth(PdfQualityPolicy.editorBaseRenderWidth(widthPx, aspect), aspect)
         val key = page.pdfPage
+        // A sharp cache hit requires no timestamp or concurrent map writes.
+        if (have != null && have.width >= want * PdfQualityPolicy.CACHE_SHARPNESS_THRESHOLD) {
+            if (key in pendingPdf) pdfWant[key] = want
+            return have
+        }
         val now = android.os.SystemClock.uptimeMillis()
         pdfSeen[key] = now
         pdfWant[key] = want
         if (now < (retryPdfAfter[key] ?: 0L)) return have
-        if ((have == null || have.width < want * PdfQualityPolicy.CACHE_SHARPNESS_THRESHOLD) && pendingPdf.add(key)) {
+        if (pendingPdf.add(key)) {
             viewModelScope.launch {
                 try {
                     if (have != null) delay(90)

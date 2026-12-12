@@ -2181,7 +2181,7 @@ class PageRenderer(
         worldToScreen.getValues(cacheMatrixVals)
         val zoom = kotlin.math.hypot(cacheMatrixVals[Matrix.MSCALE_X].toDouble(), cacheMatrixVals[Matrix.MSKEW_Y].toDouble()).toFloat()
 
-        val hasSharpMedia = cacheItems.any { it is ImageItem || it is TableItem || it is DiagramItem }
+        val hasSharpMedia = parts.hasSharpMedia
         val canUseBitmapCache = !isBackgroundRenderer &&
             !page.isWhiteboard &&
             cacheItems.size >= 16 &&
@@ -2461,23 +2461,29 @@ class PageRenderer(
 
     /** Items split into fills / highlights / the rest, remembered per list so we do not rebuild it every frame. */
     private class Parts(
+        original: List<PageItem>,
+        val behind: Boolean,
         val fills: List<PageItem>,
         val highlights: List<PageItem>,
         val rest: List<PageItem>,
         val hasMindNodes: Boolean,
     ) {
         val hasHighlight get() = highlights.isNotEmpty()
+        // Parts are reused for the lifetime of this immutable page snapshot.
+        val hasSharpMedia = (if (hasHighlight) rest else original).any {
+            it is ImageItem || it is TableItem || it is DiagramItem
+        }
     }
 
     private val partsCache = java.util.IdentityHashMap<List<PageItem>, Parts>()
 
     private fun partsOf(items: List<PageItem>): Parts {
         synchronized(cacheLock) {
-            partsCache[items]?.let { return it }
+            partsCache[items]?.let { if (it.behind == highlighterBehind) return it }
         }
         val hasMind = items.any { it is MindNodeItem }
         val built = if (!highlighterBehind) {
-            Parts(emptyList(), emptyList(), items, hasMind)
+            Parts(items, false, emptyList(), emptyList(), items, hasMind)
         } else {
             val expandedStickies = items.filterIsInstance<StickyItem>().filter { !it.collapsed }
             val fills = ArrayList<PageItem>(); val hl = ArrayList<PageItem>(); val rest = ArrayList<PageItem>()
@@ -2490,7 +2496,7 @@ class PageRenderer(
                 }
                 else -> rest += it
             }
-            Parts(fills, hl, rest, hasMind)
+            Parts(items, true, fills, hl, rest, hasMind)
         }
         synchronized(cacheLock) {
             if (partsCache.size > 16) partsCache.clear()

@@ -1096,7 +1096,7 @@ fun LibraryScreen(
         coverFor != null || forever != null || emptyTrash || pendingImport != null ||
         pdfImportProgress != null
     LibraryWorkspace(drag) {
-        GlowingWorkspace(documentPaper = section == Section.DOCUMENTS, paused = anyModalOpen || isScrolling || sidebarAnimating) {
+        GlowingWorkspace(documentPaper = section == Section.DOCUMENTS, paused = anyModalOpen || sidebarAnimating, scrolling = { isScrolling }) {
             val wide = maxWidth >= 840.dp
             val sidebar = wideSidebar || compactSidebar
             val closeSidebar = {
@@ -1145,10 +1145,10 @@ fun LibraryScreen(
             }
             Box(Modifier.fillMaxSize()) {
 
-                val libraryHazeState = remember { HazeState() }
+                val libraryHazeState = if (com.pronotes.app.ui.useScrollEdgeBlur()) remember { HazeState() } else null
                 val barScheme = MaterialTheme.colorScheme
                 val density = LocalDensity.current
-                val scrollStacking = LocalScrollStacking.current
+                val scrollStacking = LocalScrollStacking.current && !reduceMotion && !com.pronotes.app.ui.LocalReduceEffects.current
                 val topHeaderInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 62.dp
                 val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                 val listBottomPad = appContentBottomPadding(if (listView && scrollStacking) 128.dp else 82.dp)
@@ -1939,7 +1939,7 @@ fun LibraryScreen(
                       modifier = Modifier
                           .fillMaxSize()
                           .graphicsLayer { translationX = swipeShiftAnim.value }
-                          .hazeSource(libraryHazeState),
+                          .then(if (libraryHazeState != null) Modifier.hazeSource(libraryHazeState) else Modifier),
                       onImport = { uris ->
                           val destinationFolder = dropFolderId
                           var failures = 0
@@ -2288,6 +2288,7 @@ fun LibraryScreen(
                   com.pronotes.app.ui.SoftEdgeBackdrop(
                       top = true,
                       hazeState = libraryHazeState,
+                      scrolling = { isScrolling },
                       surfaceColor = barScheme.surface,
                       extraHeight = 68.dp,
                       modifier = Modifier.align(Alignment.TopCenter),

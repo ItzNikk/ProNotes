@@ -274,6 +274,7 @@ fun GlowingWorkspace(
     modifier: Modifier = Modifier,
     intensity: Float = 1f,
     paused: Boolean = false,
+    scrolling: () -> Boolean = { false },
     content: @Composable BoxWithConstraintsScope.() -> Unit,
 ) {
     BoxWithConstraints(modifier.fillMaxSize()) {
@@ -307,9 +308,20 @@ fun GlowingWorkspace(
                 }
             })
         } else {
-            WorkspaceGlow(intensity = intensity, paused = paused)
+            ScrollAwareGlow(intensity, paused, scrolling)
         }
-        WorkspaceBackdropWallpaper(Modifier.fillMaxSize(), paused = paused)
+        ScrollAwareWallpaper(paused, scrolling)
         content()
     }
+}
+
+// Read scroll state here so the library and reader content can skip recomposition.
+@Composable
+internal fun ScrollAwareGlow(intensity: Float, paused: Boolean, scrolling: () -> Boolean) {
+    WorkspaceGlow(intensity = intensity, paused = paused || scrolling())
+}
+
+@Composable
+private fun ScrollAwareWallpaper(paused: Boolean, scrolling: () -> Boolean) {
+    WorkspaceBackdropWallpaper(Modifier.fillMaxSize(), paused = paused || scrolling())
 }

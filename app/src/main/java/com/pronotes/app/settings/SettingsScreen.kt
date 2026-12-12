@@ -359,7 +359,7 @@ fun SettingsScreen(onBack: () -> Unit, onSupport: () -> Unit = {}, onOpenGuide: 
             }
         }
 
-        val settingsHazeState = remember { HazeState() }
+        val settingsHazeState = if (com.pronotes.app.ui.useScrollEdgeBlur()) remember { HazeState() } else null
         val topHeaderInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 72.dp
 
         Box(Modifier.fillMaxSize()) {
@@ -367,7 +367,7 @@ fun SettingsScreen(onBack: () -> Unit, onSupport: () -> Unit = {}, onOpenGuide: 
             Box(
                 Modifier
                     .fillMaxSize()
-                    .hazeSource(settingsHazeState),
+                    .then(if (settingsHazeState != null) Modifier.hazeSource(settingsHazeState) else Modifier),
             ) {
                 if (wide) {
                     Row(Modifier.fillMaxSize().padding(end = 16.dp)) {

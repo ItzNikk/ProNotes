@@ -488,7 +488,12 @@ fun BookReaderHubScreen(
             1.00f to Color(0xFFECEFF9),
         )
     }
-    val readerHazeState = remember { HazeState() }
+    val readerHazeState = if (com.pronotes.app.ui.useScrollEdgeBlur()) remember { HazeState() } else null
+    val shelfGridState = rememberLazyGridState()
+    val shelfListState = rememberLazyListState()
+    val shelfMoving = remember(shelfGridState, shelfListState) {
+        { shelfGridState.isScrollInProgress || shelfListState.isScrollInProgress }
+    }
     val readerScheme = MaterialTheme.colorScheme
     val topReaderInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 72.dp
     val bottomPad = appContentBottomPadding(24.dp)
@@ -510,7 +515,7 @@ fun BookReaderHubScreen(
             .background(readingBgBrush),
     ) {
         if (!com.pronotes.app.ui.LocalReduceEffects.current) {
-            com.pronotes.app.ui.WorkspaceGlow(intensity = if (dark) 0.72f else 0.60f, paused = false)
+            com.pronotes.app.ui.ScrollAwareGlow(if (dark) 0.72f else 0.60f, false, shelfMoving)
         }
 
         val hubHeader: @Composable () -> Unit = {
@@ -668,7 +673,7 @@ fun BookReaderHubScreen(
             }
         }
 
-        Box(Modifier.fillMaxSize().hazeSource(readerHazeState)) {
+        Box(Modifier.fillMaxSize().then(if (readerHazeState != null) Modifier.hazeSource(readerHazeState) else Modifier)) {
             val showEmptyPlaceholder = if (readerShelfTheme.isBookshelf) {
                 displayedSections.isEmpty() && pdfBooks.isEmpty()
             } else {
@@ -739,6 +744,7 @@ fun BookReaderHubScreen(
             } else if (readerShelfTheme.isBookshelf) {
                 // Categorized Bookshelf Theme View (Oak, Mahogany, Nordic Birch, Midnight Shelf)
                 LazyColumn(
+                    state = shelfListState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topReaderInset, bottom = bottomPad),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -819,7 +825,7 @@ fun BookReaderHubScreen(
                 }
             } else {
                 // Gallery Grid View (strictly PDF books only)
-                val shelfGridState = rememberLazyGridState()
+
                 val stackingEnabled = LocalScrollStacking.current && !LocalReduceEffects.current
                 val density = LocalDensity.current
                 val topEdgePx = with(density) { topReaderInset.toPx() }
@@ -872,6 +878,7 @@ fun BookReaderHubScreen(
         com.pronotes.app.ui.SoftEdgeBackdrop(
             top = true,
             hazeState = readerHazeState,
+            scrolling = shelfMoving,
             surfaceColor = readerScheme.surface,
             extraHeight = 72.dp,
             modifier = Modifier.align(Alignment.TopCenter),
@@ -948,6 +955,7 @@ fun BookReaderHubScreen(
         com.pronotes.app.ui.SoftEdgeBackdrop(
             top = false,
             hazeState = readerHazeState,
+            scrolling = shelfMoving,
             surfaceColor = readerScheme.surface,
             extraHeight = 68.dp,
             modifier = Modifier.align(Alignment.BottomCenter),
@@ -1541,6 +1549,7 @@ fun BookReaderScreen(
     var pan by remember(bookId) { mutableStateOf(Offset.Zero) }
     var warmth by remember(bookId) { mutableFloatStateOf(0f) }
     val readerHazeState = remember { HazeState() }
+    val readerLiveBlur = com.pronotes.app.ui.LocalLiveBlur.current && !LocalReduceEffects.current && android.os.Build.VERSION.SDK_INT >= 31
 
     val view = androidx.compose.ui.platform.LocalView.current
     val anyOverlayOpen = showChrome || showDisplaySheet || showContentsSheet || showSearchSheet || showVoiceModels
@@ -1943,7 +1952,7 @@ fun BookReaderScreen(
             .background(theme.pageBg),
     ) {
         if (theme.isDark && !com.pronotes.app.ui.LocalReduceEffects.current) {
-            com.pronotes.app.ui.WorkspaceGlow(intensity = 0.88f, paused = false)
+            com.pronotes.app.ui.WorkspaceGlow(intensity = 0.88f, paused = true)
         }
         val density = LocalDensity.current
         val renderWidthPx = with(density) {
@@ -2022,7 +2031,7 @@ fun BookReaderScreen(
         Box(
             Modifier
                 .fillMaxSize()
-                .hazeSource(readerHazeState)
+                .then(if (readerLiveBlur) Modifier.hazeSource(readerHazeState) else Modifier)
                 .padding(horizontal = stageHorizPad, vertical = stageVertPad)
                 .pointerInput(bookId) {
                     awaitEachGesture {
@@ -2212,7 +2221,7 @@ fun BookReaderScreen(
             }
         }
 
-        val readerLiveBlur = com.pronotes.app.ui.LocalLiveBlur.current && !LocalReduceEffects.current && android.os.Build.VERSION.SDK_INT >= 31
+
         val readerBarShape = RoundedCornerShape(28.dp)
         val studioPrismReader = com.pronotes.app.ui.LocalStudioPrismUi.current
         val readerOrange = com.pronotes.app.ui.StudioPrism.orangeFabContainer(theme.isDark)

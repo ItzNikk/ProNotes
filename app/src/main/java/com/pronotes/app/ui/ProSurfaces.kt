@@ -928,6 +928,12 @@ fun AnimatedGradientSearchPlaceholder(
     }
 }
 
+@Composable
+internal fun useScrollEdgeBlur(): Boolean =
+    Build.VERSION.SDK_INT >= 31 && LocalLiveBlur.current && !LocalClassicAppearance.current &&
+        !LocalReduceEffects.current && LocalPerformanceMode.current != com.pronotes.app.data.PerformanceMode.MAXIMUM &&
+        !Build.FINGERPRINT.equals("robolectric", ignoreCase = true)
+
 /**
  * Ultra-soft, high-performance edge blur + feathered gradient fade that extends seamlessly from the
  * screen edge (behind system bars, with zero seam or hard top strip).
@@ -939,11 +945,9 @@ fun SoftEdgeBackdrop(
     surfaceColor: Color,
     modifier: Modifier = Modifier,
     extraHeight: Dp = 74.dp,
+    scrolling: () -> Boolean = { false },
 ) {
-    val classic = LocalClassicAppearance.current
-    val reduceEffects = LocalReduceEffects.current || LocalPerformanceMode.current == com.pronotes.app.data.PerformanceMode.MAXIMUM
-    val isRobolectric = remember { Build.FINGERPRINT.equals("robolectric", ignoreCase = true) }
-    val liveBlur = LocalLiveBlur.current && !classic && !reduceEffects && hazeState != null && !isRobolectric
+    val liveBlur = hazeState != null && useScrollEdgeBlur()
     val insetPadding = if (top) {
         WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     } else {
@@ -981,7 +985,7 @@ fun SoftEdgeBackdrop(
             .fillMaxWidth()
             .height(totalHeight)
             .then(
-                if (liveBlur && Build.VERSION.SDK_INT >= 31) {
+                if (liveBlur && !scrolling() && Build.VERSION.SDK_INT >= 31) {
                     Modifier.hazeEffect(
                         state = hazeState,
                         style = softHazeStyle,
