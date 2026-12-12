@@ -24,6 +24,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -369,7 +370,7 @@ internal fun StudioPrismHeroDesk(
                         waveNonce = if (reduceMotion) 0 else waveNonce,
                         modifier = Modifier.weight(1f, fill = false),
                     )
-                    Text(
+                    if (wide) Text(
                         text = "· $dayOfWeek",
                         style = ProFontVoice.microMeta(),
                         color = scheme.onSurfaceVariant.copy(alpha = 0.88f),
@@ -433,17 +434,17 @@ internal fun StudioPrismHeroDesk(
                         shape = CircleShape,
                     )
                     .clickable(interactionSource = folderSrc, indication = null, onClick = onNewFolder)
-                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                    .padding(horizontal = if (wide) 14.dp else 12.dp, vertical = if (wide) 9.dp else 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Icon(
                     Icons.Rounded.CreateNewFolder,
                     contentDescription = "New folder",
-                    modifier = Modifier.size(16.dp),
+                    modifier = Modifier.size(if (wide) 16.dp else 22.dp),
                     tint = scheme.primary,
                 )
-                Text(
+                if (wide) Text(
                     text = "Folder",
                     style = ProFontVoice.actionLabel(),
                     color = scheme.onSurface,
@@ -478,8 +479,13 @@ private fun StudioPrismSpotlightCard(
     dark: Boolean,
     onClick: () -> Unit,
 ) {
-    val scheme = MaterialTheme.colorScheme
+    val entrance = rememberDocumentEntrance()
+    val reduced = LocalReduceMotion.current
     val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val push by animateFloatAsState(if (pressed) 1f else 0f,
+        animationSpec = if (reduced) tween(0) else spring(dampingRatio = .62f, stiffness = 380f),
+        label = "Resume press")
     val relTime = remember(note.modified) { studioPrismRelativeTime(note.modified).uppercase() }
     val metaLine = remember(note.pageCount, note.isWhiteboard, note.fromPdf, relTime) {
         val kind = when {
@@ -492,8 +498,8 @@ private fun StudioPrismSpotlightCard(
 
     Surface(
         shape = RoundedCornerShape(26.dp),
-        color = scheme.surface.copy(alpha = if (dark) 0.94f else 0.99f),
-        border = BorderStroke(1.dp, if (dark) Color(0xFF433F60) else Color(0xFFE0DEFA)),
+        color = Color(0xFF222043),
+        border = BorderStroke(1.dp, Color(0x408F86FA)),
         shadowElevation = if (dark) 3.dp else 5.dp,
         modifier = Modifier
             .fillMaxWidth()
@@ -507,9 +513,9 @@ private fun StudioPrismSpotlightCard(
                 .background(
                     Brush.horizontalGradient(
                         colors = listOf(
-                            Color(0xFF82BCFF).copy(alpha = if (dark) 0.14f else 0.10f),
-                            StudioPrism.berry(dark).copy(alpha = if (dark) 0.09f else 0.045f),
-                            Color(0xFFAE91FF).copy(alpha = .09f),
+                            Color(0xFF222043),
+                            Color(0xFF383075),
+                            Color(0xFF6352C3),
                         ),
                     ),
                 ),
@@ -524,27 +530,37 @@ private fun StudioPrismSpotlightCard(
                         cubicTo(w * .62f, y + h * .6f, w * .66f, y - h * .52f, w * 1.06f, y)
                     }
                 }
-                val tint = if (dark) Color(0xFFB9AAFF) else Color(0xFF6246BD)
+                val tint = Color(0xFF9CE6FF)
                 val wash = Brush.radialGradient(
-                    listOf(tint.copy(alpha = if (dark) .22f else .13f), Color.Transparent),
+                    listOf(tint.copy(alpha = .44f), Color.Transparent),
                     center = Offset(w * .89f, h), radius = maxOf(1f, w * .48f),
                 )
                 val stroke = androidx.compose.ui.graphics.drawscope.Stroke(.85.dp.toPx())
                 onDrawBehind {
+                    val shift = (1f - entrance.value) * w * .23f
+                    drawContext.canvas.save()
+                    drawContext.canvas.translate(shift, 0f)
                     drawRect(wash)
-                    drawPath(contours, tint.copy(alpha = if (dark) .16f else .105f), style = stroke)
+                    drawPath(contours, tint.copy(alpha = .23f), style = stroke)
+                    drawContext.canvas.restore()
                 }
             })
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                    .padding(horizontal = 18.dp, vertical = 19.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Box(
                     modifier = Modifier
-                        .size(width = 58.dp, height = 76.dp)
+                        .size(width = 60.dp, height = 78.dp)
+                        .graphicsLayer {
+                            val left = 1f - entrance.value
+                            rotationZ = -6f - 13f * left + push * 6f
+                            translationY = 20.dp.toPx() * left
+                        }
+                        .shadow(8.dp, RoundedCornerShape(12.dp))
                         .clip(RoundedCornerShape(14.dp))
                         .border(1.dp, (if (dark) Color.White else Color.Black).copy(alpha = if (dark) 0.16f else 0.10f), RoundedCornerShape(14.dp)),
                 ) {
@@ -564,20 +580,20 @@ private fun StudioPrismSpotlightCard(
                     Text(
                         text = if (note.fromPdf) "RESUME PDF" else "CONTINUE WRITING",
                         style = ProFontVoice.microMeta(),
-                        color = if (dark) Color(0xFFC7BAFF) else Color(0xFF503DA9),
+                        color = Color(0xFFB7E9FF),
                         maxLines = 1,
                     )
                     Text(
                         text = note.title.ifBlank { "Untitled notebook" },
-                        style = ProFontVoice.sectionEditorial().copy(fontSize = 19.sp),
-                        color = scheme.onSurface,
+                        style = ProFontVoice.sectionEditorial().copy(fontSize = 21.sp),
+                        color = Color.White,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         text = metaLine,
                         style = ProFontVoice.microMeta(),
-                        color = scheme.onSurfaceVariant,
+                        color = Color(0xFFE0E0FF),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -587,15 +603,17 @@ private fun StudioPrismSpotlightCard(
                     modifier = Modifier
                         .size(42.dp)
                         .clip(CircleShape)
-                        .background(if (dark) Color(0xFFE8E4FF) else Color(0xFF252044))
+                        .background(Color.White)
                         .border(1.dp, StudioPrism.sculpturalFabBorder(dark), CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                         contentDescription = "Open ${note.title}",
-                        tint = if (dark) Color(0xFF252044) else Color.White,
-                        modifier = Modifier.size(18.dp),
+                        tint = Color(0xFF423395),
+                        modifier = Modifier.size(20.dp).graphicsLayer {
+                            translationX = push * 5.dp.toPx()
+                        },
                     )
                 }
             }
@@ -624,7 +642,8 @@ private fun KineticGreetingHeadline(
     }
     Text(
         text = text,
-        style = ProFontVoice.heroDisplay().copy(brush = brush),
+        style = ProFontVoice.heroDisplay().copy(brush = brush,
+            fontSize = if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 440) 25.sp else 36.sp),
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = modifier.graphicsLayer {
@@ -670,13 +689,7 @@ internal fun StudioPrismGalleryHeader(
         }
     }
 
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(top = 4.dp, bottom = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
+    val heading: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
         Row(
             modifier = Modifier.weight(1f),
             verticalAlignment = Alignment.CenterVertically,
@@ -684,6 +697,7 @@ internal fun StudioPrismGalleryHeader(
         ) {
             Text(
                 text = title,
+                modifier = Modifier.weight(1f, fill = false),
                 style = ProFontVoice.sectionEditorial(),
                 color = scheme.onSurface,
                 maxLines = 1,
@@ -701,7 +715,7 @@ internal fun StudioPrismGalleryHeader(
 
         if (showSelect) {
             val selectBg = if (selectionMode) scheme.primary else scheme.primary.copy(alpha = if (dark) 0.20f else 0.12f)
-            val selectFg = if (selectionMode) Color.White else scheme.primary
+            val selectFg = if (selectionMode) scheme.onPrimary else scheme.primary
             val selectSrc = remember { MutableInteractionSource() }
             Box(
                 modifier = Modifier
@@ -721,6 +735,8 @@ internal fun StudioPrismGalleryHeader(
             }
         }
 
+    }
+    val controls: @Composable () -> Unit = {
         // Bookshelf / Theme picker pill
         AppMenuButton(
             contentPadding = PaddingValues(0.dp),
@@ -819,6 +835,21 @@ internal fun StudioPrismGalleryHeader(
                         tint = if (listView) StudioPrism.berry(dark) else scheme.onSurfaceVariant,
                     )
                 }
+            }
+        }
+    }
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        if (maxWidth < 580.dp) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { heading() }
+                Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) { controls() }
+            }
+        } else {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                heading()
+                controls()
             }
         }
     }

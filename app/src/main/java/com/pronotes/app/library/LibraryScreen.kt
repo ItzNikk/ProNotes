@@ -395,7 +395,7 @@ internal fun LibraryDock(
                         .width(pillWidthDp)
                         .height(pillHeightDp)
                         .clip(if (expressive) CircleShape else RoundedCornerShape(26.dp))
-                        .background(pillBg)
+                        .background(Brush.linearGradient(listOf(pillBg, pillBorder.copy(alpha = .32f))))
                         .border(1.dp, pillBorder, if (expressive) CircleShape else RoundedCornerShape(26.dp)),
                 )
             }
@@ -446,6 +446,11 @@ private fun DockTab(
         selected -> scheme.onSecondaryContainer
         else -> scheme.onSurfaceVariant
     }
+    val emphasis by animateFloatAsState(
+        if (selected) 1f else 0f,
+        animationSpec = if (LocalReduceMotion.current) snap() else spring(dampingRatio = .58f, stiffness = 460f),
+        label = "Dock focus",
+    )
     val pillBg = Color.Transparent
     val tabShape = if (expressive) CircleShape else RoundedCornerShape(26.dp)
     Box(
@@ -468,7 +473,12 @@ private fun DockTab(
             icon,
             contentDescription = label,
             tint = tint,
-            modifier = Modifier.size(if (expressive) 25.dp else 23.dp),
+            modifier = Modifier.size(if (expressive) 25.dp else 23.dp).graphicsLayer {
+                translationY = -2.dp.toPx() * emphasis
+                scaleX = 1f + .12f * emphasis
+                scaleY = scaleX
+                rotationZ = -12f * emphasis * (1f - emphasis)
+            },
         )
     }
 }
@@ -1098,6 +1108,7 @@ fun LibraryScreen(
     LibraryWorkspace(drag) {
         GlowingWorkspace(documentPaper = section == Section.DOCUMENTS, paused = anyModalOpen || isScrolling || sidebarAnimating) {
             val wide = maxWidth >= 840.dp
+            val compactCovers = maxWidth < 420.dp
             val sidebar = wideSidebar || compactSidebar
             val closeSidebar = {
                 wideSidebar = false
@@ -2013,6 +2024,10 @@ fun LibraryScreen(
                               },
                               label = "grid",
                           ) { (_, _, viewMode) ->
+                              val entrance = rememberDocumentEntrance()
+                              val revealOrder = remember(entries) {
+                                  entries.take(10).mapIndexed { i, entry -> keyOf(entry) to i }.toMap()
+                              }
                               if (viewMode.startsWith("shelf_")) {
                                   val folderEntries = remember(entries) { entries.filterIsInstance<Entry.F>() }
                                   val noteEntries = remember(entries) { entries.filterIsInstance<Entry.N>().map { it.note } }
@@ -2161,7 +2176,9 @@ fun LibraryScreen(
                                       ) { e ->
                                           val itemKey = remember(e) { keyOf(e) }
                                           val animMod = (if (reduceMotion) Modifier else Modifier.animateItem())
-                                              .scrollRevealItem(itemKey)
+                                              .then(if (com.pronotes.app.ui.LocalScrollRevealExperimental.current)
+                                                  Modifier.scrollRevealItem(itemKey)
+                                              else Modifier.documentEntrance(entrance, revealOrder[itemKey] ?: -1))
                                               .then(if (e is Entry.N) Modifier.sharedCardElement("note-${e.note.id}") else Modifier)
                                           Box(
                                               modifier = animMod
@@ -2197,7 +2214,7 @@ fun LibraryScreen(
                                   }
                                   LazyVerticalGrid(
                                       state = paneGridState,
-                                      columns = GridCells.Adaptive(if (studioPrism) 166.dp else 154.dp),
+                                      columns = GridCells.Adaptive(if (compactCovers) 128.dp else if (studioPrism) 166.dp else 154.dp),
                                       modifier = Modifier.fillMaxSize(),
                                       contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = topHeaderInset, bottom = listBottomPad),
                                       horizontalArrangement = Arrangement.spacedBy(if (studioPrism) 18.dp else 20.dp),
@@ -2217,7 +2234,9 @@ fun LibraryScreen(
                                       ) { e ->
                                           val itemKey = remember(e) { keyOf(e) }
                                           val animMod = (if (reduceMotion) Modifier else Modifier.animateItem())
-                                              .scrollRevealItem(itemKey)
+                                              .then(if (com.pronotes.app.ui.LocalScrollRevealExperimental.current)
+                                                  Modifier.scrollRevealItem(itemKey)
+                                              else Modifier.documentEntrance(entrance, revealOrder[itemKey] ?: -1))
                                               .then(if (e is Entry.N) Modifier.sharedCardElement("note-${e.note.id}") else Modifier)
                                           Box(
                                               modifier = animMod.gridEdgeDepthCard(
@@ -3214,12 +3233,13 @@ private fun Sidebar(
 @Composable
 private fun EmptyState(section: Section, inFolder: Boolean, onNew: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        if (section == Section.DOCUMENTS) EmptyNotebookArt()
         Text(
             when (section) {
                 Section.FAVORITES -> "No favorites yet"
                 Section.PDFS -> "No PDFs yet"
                 Section.TRASH -> "Trash is empty"
-                else -> if (inFolder) "This folder is empty" else "Your library is empty"
+                else -> if (inFolder) "This folder is empty" else "Start your first notebook"
             },
             style = MaterialTheme.typography.headlineSmall,
         )
@@ -3242,7 +3262,7 @@ private fun EmptyState(section: Section, inFolder: Boolean, onNew: () -> Unit) {
                 shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = when {
-                        studioPrismEmpty -> com.pronotes.app.ui.StudioPrism.orangeFabContainer(emptyDark)
+                        studioPrismEmpty -> if (emptyDark) Color(0xFF7052CC) else Color(0xFF5138BC)
                         minimalMonoEmpty -> MaterialTheme.colorScheme.primary
                         else -> ProButtonPalette.ElectricBlue
                     },
@@ -3382,6 +3402,11 @@ private fun NotebookTile(note: NotebookMeta, repo: Repository, a: TileActions) {
     val src = remember { MutableInteractionSource() }
     val studioPrism = com.pronotes.app.ui.LocalStudioPrismUi.current
     val prismDark = MaterialTheme.colorScheme.surface.luminance() < 0.4f
+    val selectedScale by animateFloatAsState(
+        targetValue = if (note.id in a.selectedIds) .94f else 1f,
+        animationSpec = if (LocalReduceMotion.current) snap() else spring(dampingRatio = .62f, stiffness = 470f),
+        label = "Cover selection",
+    )
     val prismCoverShape = RoundedCornerShape(topStart = 6.dp, bottomStart = 6.dp, topEnd = 18.dp, bottomEnd = 18.dp)
     val coverShape = if (studioPrism) prismCoverShape else appCardShape()
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -3390,7 +3415,8 @@ private fun NotebookTile(note: NotebookMeta, repo: Repository, a: TileActions) {
                 .fillMaxWidth()
                 .aspectRatio(0.75f)
                 .tactilePressScale(src, pressedScale = 0.962f)
-                .then(if (studioPrism && !com.pronotes.app.ui.LocalReduceEffects.current) Modifier.shadow(5.dp, coverShape, clip = false) else Modifier)
+                .graphicsLayer { scaleX = selectedScale; scaleY = selectedScale }
+                .then(if (studioPrism && !com.pronotes.app.ui.LocalReduceEffects.current) Modifier.shadow(7.dp, coverShape, clip = false) else Modifier)
                 .clip(coverShape)
                 .border(
                     width = if (studioPrism) 1.1.dp else 0.85.dp,

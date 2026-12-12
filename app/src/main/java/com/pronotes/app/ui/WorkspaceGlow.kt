@@ -12,6 +12,11 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -277,39 +282,104 @@ fun GlowingWorkspace(
     content: @Composable BoxWithConstraintsScope.() -> Unit,
 ) {
     BoxWithConstraints(modifier.fillMaxSize()) {
-        if (documentPaper && MaterialTheme.colorScheme.background.luminance() > 0.5f) {
-            androidx.compose.foundation.layout.Spacer(Modifier.fillMaxSize().drawWithCache {
-                // Anchor washes to the edges, leaving the reading area pure paper white.
-                val edge = size.minDimension.coerceAtLeast(1f)
-                fun bloom(x: Float, y: Float, radius: Float, tint: Color): Pair<Brush, androidx.compose.ui.geometry.Rect> {
-                    val center = Offset(size.width * x, size.height * y)
-                    val r = radius * edge
-                    val brush = Brush.radialGradient(
-                        0f to tint, .48f to tint.copy(alpha = tint.alpha * .42f),
-                        1f to tint.copy(alpha = 0f),
-                        center = center, radius = r,
-                    )
-                    return brush to androidx.compose.ui.geometry.Rect(
-                        maxOf(0f, center.x - r), maxOf(0f, center.y - r),
-                        minOf(size.width, center.x + r), minOf(size.height, center.y + r),
-                    )
-                }
-                val corners = listOf(
-                    bloom(.02f, 0f, .43f, Color(0x537BAAFF)),
-                    bloom(.96f, -.01f, .46f, Color(0x52BA91FF)),
-                    bloom(1f, .08f, .22f, Color(0x38FFB0C5)),
-                    bloom(0f, 1f, .32f, Color(0x4074DFCF)),
-                    bloom(1f, 1f, .36f, Color(0x40A2A9FF)),
-                )
-                onDrawBehind {
-                    drawRect(Color.White)
-                    corners.forEach { (brush, bounds) -> drawRect(brush, bounds.topLeft, bounds.size) }
-                }
-            })
+        if (documentPaper) {
+            DocumentPaper(paused)
         } else {
             WorkspaceGlow(intensity = intensity, paused = paused)
         }
         WorkspaceBackdropWallpaper(Modifier.fillMaxSize(), paused = paused)
         content()
+    }
+}
+
+// Four small cached layers keep the white reading area free of any tint.
+// Animate only the transforms. The brushes and contour geometry stay fixed.
+@Composable
+private fun androidx.compose.foundation.layout.BoxWithConstraintsScope.DocumentPaper(paused: Boolean) {
+    val dark = MaterialTheme.colorScheme.background.luminance() < .5f
+    val simple = LocalReduceEffects.current
+    val phase = remember { mutableFloatStateOf(.06f) }
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+        .currentStateFlow.collectAsStateWithLifecycle()
+    val animate = !paused && !simple && !LocalReduceMotion.current &&
+        lifecycle.value == androidx.lifecycle.Lifecycle.State.RESUMED &&
+        !android.os.Build.FINGERPRINT.equals("robolectric", true)
+    LaunchedEffect(animate) {
+        if (!animate) return@LaunchedEffect
+        var last = 0L
+        while (true) {
+            withFrameNanos { now ->
+                if (last != 0L) {
+                    phase.floatValue = (phase.floatValue + (now - last).coerceAtMost(60000000L) / 14500000000f) % 1f
+                }
+                last = now
+            }
+        }
+    }
+    val edge = minOf(maxWidth, maxHeight)
+    Box(Modifier.fillMaxSize().background(if (dark) Color(0xFF090A15) else Color.White)) {
+        repeat(4) { i ->
+            val right = i % 2 == 1
+            val low = i > 1
+            val x = if (right) 1f else 0f
+            val y = if (low) 1f else 0f
+            val origin = TransformOrigin(x, y)
+            val primary = when (i) {
+                0 -> Color(0xFF659CFF)
+                1 -> Color(0xFF9863FF)
+                2 -> Color(0xFF38CFCC)
+                else -> Color(0xFF7885FF)
+            }
+            val secondary = when (i) {
+                0 -> Color(0xFF76E2FF)
+                1 -> Color(0xFFFF92C6)
+                2 -> Color(0xFF71ACFF)
+                else -> Color(0xFFC88CFF)
+            }
+            Box(Modifier.align(when (i) {
+                0 -> Alignment.TopStart
+                1 -> Alignment.TopEnd
+                2 -> Alignment.BottomStart
+                else -> Alignment.BottomEnd
+            }).size(edge * (if (low) .45f else .54f))
+                .graphicsLayer {
+                    val a = phase.floatValue * 6.2831855f + i * 1.57f
+                    transformOrigin = origin
+                    scaleX = .96f + .15f * sin(a)
+                    scaleY = .98f + .16f * cos(a)
+                    alpha = if (simple) .60f else .91f + .09f * sin(a)
+                }
+                .drawWithCache {
+                    val w = size.minDimension.coerceAtLeast(1f)
+                    val anchor = Offset(w * x, w * y)
+                    val dx = if (right) -1f else 1f
+                    val dy = if (low) -1f else 1f
+                    val strength = if (dark) .37f else if (low) .46f else .62f
+                    fun haze(c: Color, at: Offset, r: Float) = Brush.radialGradient(
+                        0f to c.copy(alpha = strength), .42f to c.copy(alpha = strength * .56f),
+                        .78f to c.copy(alpha = strength * .12f), 1f to c.copy(alpha = 0f),
+                        center = at, radius = w * r,
+                    )
+                    val outer = haze(primary, anchor, .98f)
+                    val inner = haze(secondary, anchor + Offset(.09f * dx * w, .26f * dy * w), .55f)
+                    val glint = Brush.radialGradient(listOf(Color.White.copy(alpha = .52f), Color.Transparent),
+                        center = anchor, radius = w * .72f)
+                    val ribbons = androidx.compose.ui.graphics.Path().apply {
+                        repeat(3) { j ->
+                            fun px(v: Float) = anchor.x + w * v * dx
+                            fun py(v: Float) = anchor.y + w * v * dy
+                            moveTo(px(0f), py(.40f + j * .066f))
+                            cubicTo(px(.36f), py(.43f + j * .04f), px(.17f + j * .08f), py(.08f),
+                                px(.72f), py(0f))
+                        }
+                    }
+                    val stroke = androidx.compose.ui.graphics.drawscope.Stroke(w * .0036f)
+                    onDrawBehind {
+                        drawRect(outer)
+                        drawRect(inner)
+                        if (!simple) drawPath(ribbons, glint, style = stroke)
+                    }
+                })
+        }
     }
 }

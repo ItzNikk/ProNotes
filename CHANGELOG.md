@@ -16,7 +16,8 @@ All notable changes to Pro Notes are documented here.
 
 ### Library
 
-- Documents opens on a pure white canvas with soft color at the corners in light mode. Dark mode and custom wallpapers remain available.
+- Soft color drifts at the corners of the white Documents screen. Covers settle into place on entry, the recent notebook responds to touch, and the empty library opens with an illustrated stack of notebooks.
+- On phones, library controls have their own row and the default grid fits two covers side by side at 320 dp and above. Dark mode and custom wallpapers remain available.
 - Notebook covers have a subtle binding and page counts. The greeting uses a single text layout, and the layout picker now updates when you switch to list view.
 - Folders now show layered paper and a curved pocket in your chosen color. The spotlight card has a soft violet contour pattern in light and dark themes.
 
