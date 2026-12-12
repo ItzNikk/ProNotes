@@ -29,6 +29,18 @@ import java.io.File
 @Config(sdk = [34])
 class PdfQualityFidelityTest {
 
+    @Test
+    fun zoomedPagesLeaveCacheSpaceForNeighbours() {
+        val bytes = 32 * 1024 * 1024
+        for (aspect in listOf(0.5f, 1.414f, 8f, 24f)) {
+            val width = PdfQualityPolicy.cachedPageWidth(2688, aspect, bytes)
+            val height = (width * aspect).toInt()
+            assertTrue(width > 0 && height in 1..8192)
+            assertTrue(width.toLong() * height * 4 * 3 <= bytes)
+        }
+        assertEquals(1080, PdfQualityPolicy.cachedPageWidth(1080, 1.414f, bytes))
+    }
+
     private val app: Application get() = ApplicationProvider.getApplicationContext()
 
     private fun createVectorPdf(file: File, pagesSpec: List<Pair<String, PDRectangle>>) {

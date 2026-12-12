@@ -90,19 +90,19 @@ private val CreateMenuAccents = listOf(
     Color(0xFFFBBF24), // Import — warm amber
 )
 
+private val CreateMenuInk = listOf(Color(0xFF4058AD), Color(0xFF6341AF), Color(0xFF126B5A), Color(0xFF955409))
 private val CreateMenuBadgeTints = CreateMenuAccents.map { it.copy(alpha = 0.14f) }
 private val CreateMenuGroupTitles = listOf("CREATE", "EXPLORE", "ORGANIZE", "IMPORT")
-private val CreateMenuRowShape = RoundedCornerShape(12.dp)
-private val CreateMenuBadgeShape = RoundedCornerShape(10.dp)
+private val CreateMenuRowShape = RoundedCornerShape(16.dp)
+private val CreateMenuBadgeShape = RoundedCornerShape(11.dp)
 
-private fun groupForIndex(index: Int): Int = when {
+// Templates are optional. Keep the two folder actions and four imports in their groups.
+private fun groupForIndex(index: Int, count: Int): Int = when {
     index < 4 -> 0
-    index < 9 -> 1
-    index < 12 -> 2
+    index < count - 6 -> 1
+    index < count - 4 -> 2
     else -> 3
 }
-
-private fun isGroupStart(index: Int): Boolean = index == 0 || index == 4 || index == 9 || index == 12
 
 /**
  * Silky 120Hz library creation menu (+ button & connected spring popover).
@@ -154,7 +154,7 @@ internal fun LibraryCreateMenu(
         label = "createBtnBg",
     )
     val triggerShape = if (expressive) androidx.compose.foundation.shape.CircleShape else appCardShape()
-    val cardShape = RoundedCornerShape(22.dp)
+    val cardShape = RoundedCornerShape(26.dp)
     val glowModifier = Modifier
     val density = LocalDensity.current
     val yOffsetPx = remember(density) { with(density) { 46.dp.roundToPx() } }
@@ -212,8 +212,8 @@ internal fun LibraryCreateMenu(
             val glassBg = remember(isDark, reduceEffects, scheme.surfaceContainerHigh) {
                 when {
                     reduceEffects -> scheme.surfaceContainerHigh
-                    isDark -> Color(0xDC0B0D14)
-                    else -> Color(0xEAF8FAFF)
+                    isDark -> Color(0xFA141620)
+                    else -> Color(0xFAF9F8FF)
                 }
             }
             val rowBg = remember(isDark) {
@@ -250,21 +250,21 @@ internal fun LibraryCreateMenu(
                         reduceMotion = reduceMotion,
                         pivotX = 0.92f,
                         pivotY = 0f,
-                        shiftYFraction = -0.18f,
-                        initialScale = 0.22f,
+                        shiftYFraction = -0.035f,
+                        initialScale = 0.91f,
                     ),
                     exit = com.pronotes.app.ui.ProMotion.anchoredPopExit(
                         reduceMotion = reduceMotion,
                         pivotX = 0.92f,
                         pivotY = 0f,
-                        shiftYFraction = -0.18f,
-                        targetScale = 0.22f,
+                        shiftYFraction = -0.035f,
+                        targetScale = 0.91f,
                     ),
                 ) {
                     Column(
                         horizontalAlignment = Alignment.End,
                         modifier = Modifier
-                            .width(296.dp)
+                            .width(316.dp)
                             .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha },
                     ) {
                         // Connected caret aligned directly under the center of the 48.dp + button
@@ -346,10 +346,10 @@ internal fun LibraryCreateMenu(
                                             }
                                         }
                                         items.forEachIndexed { index, item ->
-                                            val group = groupForIndex(index)
-                                            val accent = CreateMenuAccents[group]
+                                            val group = groupForIndex(index, items.size)
+                                            val accent = if (isDark) CreateMenuAccents[group] else CreateMenuInk[group]
                                             val badgeTint = CreateMenuBadgeTints[group]
-                                            if (isGroupStart(index)) {
+                                            if (index == 0 || group != groupForIndex(index - 1, items.size)) {
                                                 item(key = "__group_$group") {
                                                     Column(
                                                         modifier = Modifier
@@ -393,7 +393,7 @@ internal fun LibraryCreateMenu(
                                                             peekStepPx = peekStepPx,
                                                         )
                                                         .padding(horizontal = 8.dp, vertical = 2.dp)
-                                                        .height(44.dp)
+                                                        .heightIn(min = 48.dp)
                                                         .clip(CreateMenuRowShape)
                                                         .background(rowBg)
                                                         .clickable(enabled = item.enabled) {
@@ -406,7 +406,7 @@ internal fun LibraryCreateMenu(
                                                 ) {
                                                     Box(
                                                         Modifier
-                                                            .size(32.dp)
+                                                            .size(34.dp)
                                                             .background(badgeTint, CreateMenuBadgeShape),
                                                         contentAlignment = Alignment.Center,
                                                     ) {
@@ -434,7 +434,7 @@ internal fun LibraryCreateMenu(
                                                         style = MaterialTheme.typography.bodyMedium,
                                                         fontWeight = FontWeight.Medium,
                                                         color = if (item.enabled) scheme.onSurface else disabledColor,
-                                                        maxLines = 1,
+                                                        maxLines = 2,
                                                         overflow = TextOverflow.Ellipsis,
                                                         modifier = Modifier.weight(1f),
                                                     )

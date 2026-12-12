@@ -264,6 +264,14 @@ object PdfQualityPolicy {
     const val BOOK_READER_MIN_WIDTH_PX = 1080
     const val BOOK_READER_MAX_WIDTH_PX = 2880
 
+    // Leave room for two adjacent pages. Deep zoom uses separate detail tiles.
+    fun cachedPageWidth(target: Int, aspect: Float, cacheBytes: Int): Int {
+        val ratio = if (aspect.isFinite() && aspect > 0f) aspect.toDouble() else 1.0
+        val pixelLimit = cacheBytes / 12.0
+        return minOf(target, kotlin.math.sqrt(pixelLimit / ratio).toInt(), (8192 / ratio).toInt())
+            .coerceAtLeast(1)
+    }
+
     fun editorBaseRenderWidth(displayedWidthPx: Int, aspectRatio: Float): Int {
         val safeAspect = aspectRatio.coerceIn(0.2f, 8f)
         var want = (((displayedWidthPx.coerceAtLeast(1) + 127) / 128) * 128)
@@ -331,7 +339,13 @@ class PdfPages(private val file: File) {
         if (closed) return null
         if (renderer == null && file.exists()) {
             renderer = runCatching {
-                PdfRenderer(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY))
+                val fd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+                try {
+                    PdfRenderer(fd)
+                } catch (failure: Throwable) {
+                    fd.close()
+                    throw failure
+                }
             }.getOrNull()
         }
         return renderer
@@ -359,6 +373,9 @@ class PdfPages(private val file: File) {
     }
 
     fun cached(index: Int): Bitmap? = cache.get(index)?.takeUnless { it.isRecycled }
+
+    fun fitWidth(target: Int, aspect: Float) =
+        PdfQualityPolicy.cachedPageWidth(target, aspect, cache.maxSize())
 
     fun evictCache() {
         cache.evictAll()

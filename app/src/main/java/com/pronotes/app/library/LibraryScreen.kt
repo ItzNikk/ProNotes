@@ -313,13 +313,13 @@ internal fun LibraryDock(
         label = "dockPill",
     )
     val pillBg = when {
-        studioPrism -> selectedPrismAccent.copy(alpha = if (darkDock) 0.22f else 0.14f)
+        studioPrism -> if (darkDock) selectedPrismAccent.copy(alpha = .22f) else Color(0xFFECEBFF)
         minimalMono -> scheme.primary.copy(alpha = 0.18f)
         expressive -> scheme.primaryContainer
         else -> scheme.secondaryContainer
     }
     val pillBorder = when {
-        studioPrism -> selectedPrismAccent.copy(alpha = if (darkDock) 0.48f else 0.34f)
+        studioPrism -> if (darkDock) selectedPrismAccent.copy(alpha = .48f) else Color(0xFFD9D6FF)
         minimalMono -> scheme.primary.copy(alpha = 0.42f)
         expressive -> scheme.primary.copy(alpha = 0.35f)
         else -> scheme.outlineVariant.copy(alpha = 0.45f)
@@ -440,7 +440,7 @@ private fun DockTab(
     val minimalMono = prismAccent == null && com.pronotes.app.ui.LocalUiColorScheme.current == com.pronotes.app.data.UiColorScheme.MINIMAL_DARK
     val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val tint = when {
-        selected && prismAccent != null -> prismAccent
+        selected && prismAccent != null -> if (scheme.background.luminance() > .5f) Color(0xFF4634AD) else prismAccent
         selected && minimalMono -> scheme.primary
         selected && expressive -> scheme.onPrimaryContainer
         selected -> scheme.onSecondaryContainer
@@ -1096,7 +1096,7 @@ fun LibraryScreen(
         coverFor != null || forever != null || emptyTrash || pendingImport != null ||
         pdfImportProgress != null
     LibraryWorkspace(drag) {
-        GlowingWorkspace(paused = anyModalOpen || isScrolling || sidebarAnimating) {
+        GlowingWorkspace(documentPaper = section == Section.DOCUMENTS, paused = anyModalOpen || isScrolling || sidebarAnimating) {
             val wide = maxWidth >= 840.dp
             val sidebar = wideSidebar || compactSidebar
             val closeSidebar = {
@@ -3276,9 +3276,29 @@ fun FolderArt(color: Int, tag: String, modifier: Modifier = Modifier) {
                 moveTo(0f, h * 0.18f); lineTo(w * 0.36f, h * 0.18f); lineTo(w * 0.44f, h * 0.28f); lineTo(w, h * 0.28f)
                 lineTo(w, h * 0.92f); lineTo(0f, h * 0.92f); close()
             }
-            drawPath(back, c.copy(alpha = 0.78f))
-            drawRoundRect(c, Offset(0f, h * 0.34f), Size(w, h * 0.6f), CornerRadius(w * 0.06f))
-            drawRoundRect(Color.White.copy(alpha = 0.18f), Offset(0f, h * 0.34f), Size(w, h * 0.06f), CornerRadius(w * 0.06f))
+            val radius = CornerRadius(minOf(w, h) * 0.09f)
+            drawPath(back, androidx.compose.ui.graphics.lerp(c, Color.Black, 0.26f))
+            // Two inset sheets peek above the sloped pocket.
+            drawRoundRect(Color(0xFFBBCBE5), Offset(w * .10f, h * .255f), Size(w * .80f, h * .45f), radius)
+            drawRoundRect(Color(0xFFF6FAFF), Offset(w * .055f, h * .30f), Size(w * .89f, h * .45f), radius)
+            val pocket = Path().apply {
+                moveTo(0f, h * .51f)
+                cubicTo(0f, h * .33f, w * .26f, h * .51f, w * .52f, h * .39f)
+                cubicTo(w * .65f, h * .33f, w, h * .29f, w, h * .42f)
+                lineTo(w, h * .84f)
+                quadraticBezierTo(w, h * .96f, w * .89f, h * .96f)
+                lineTo(w * .11f, h * .96f)
+                quadraticBezierTo(0f, h * .96f, 0f, h * .84f)
+                close()
+            }
+            drawPath(pocket, Brush.linearGradient(listOf(
+                androidx.compose.ui.graphics.lerp(c, Color.White, .48f), c,
+                androidx.compose.ui.graphics.lerp(c, Color.Black, .17f),
+            ), Offset(0f, h * .34f), Offset(w, h)))
+            drawPath(pocket, Color.White.copy(alpha = .30f),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = .8.dp.toPx()))
+            drawRoundRect(Color.White.copy(alpha = .62f), Offset(w * .1f, h * .78f),
+                Size(w * .21f, h * .036f), radius)
         }
         if (tag.isNotBlank()) {
             AppPill(
@@ -3362,7 +3382,7 @@ private fun NotebookTile(note: NotebookMeta, repo: Repository, a: TileActions) {
     val src = remember { MutableInteractionSource() }
     val studioPrism = com.pronotes.app.ui.LocalStudioPrismUi.current
     val prismDark = MaterialTheme.colorScheme.surface.luminance() < 0.4f
-    val prismCoverShape = RoundedCornerShape(22.dp)
+    val prismCoverShape = RoundedCornerShape(topStart = 6.dp, bottomStart = 6.dp, topEnd = 18.dp, bottomEnd = 18.dp)
     val coverShape = if (studioPrism) prismCoverShape else appCardShape()
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
@@ -3370,6 +3390,7 @@ private fun NotebookTile(note: NotebookMeta, repo: Repository, a: TileActions) {
                 .fillMaxWidth()
                 .aspectRatio(0.75f)
                 .tactilePressScale(src, pressedScale = 0.962f)
+                .then(if (studioPrism && !com.pronotes.app.ui.LocalReduceEffects.current) Modifier.shadow(5.dp, coverShape, clip = false) else Modifier)
                 .clip(coverShape)
                 .border(
                     width = if (studioPrism) 1.1.dp else 0.85.dp,
@@ -3385,6 +3406,17 @@ private fun NotebookTile(note: NotebookMeta, repo: Repository, a: TileActions) {
                 ),
         ) {
             CoverArt(note.coverSpec, note.title, repo.noteDirPath(note.id), note.modified, Modifier.fillMaxSize())
+            if (studioPrism && !note.fromPdf) {
+                // A narrow debossed hinge leaves custom cover artwork visible.
+                Box(Modifier.matchParentSize().background(Brush.horizontalGradient(
+                    0f to Color.Black.copy(alpha = .16f),
+                    .025f to Color.White.copy(alpha = .16f),
+                    .054f to Color.Black.copy(alpha = .08f),
+                    .063f to Color.Black.copy(alpha = .21f),
+                    .073f to Color.White.copy(alpha = .12f),
+                    .10f to Color.Transparent,
+                )))
+            }
             if (note.id in a.selectedIds) {
                 Box(
                     Modifier
@@ -3411,9 +3443,9 @@ private fun NotebookTile(note: NotebookMeta, repo: Repository, a: TileActions) {
                 }
             }
         }
-        val formattedDate = remember(note.modified, studioPrism) {
+        val formattedDate = remember(note.modified, note.pageCount, studioPrism) {
             val base = (libraryDateFormat.get() ?: SimpleDateFormat("MMM d", Locale.getDefault())).format(Date(note.modified))
-            if (studioPrism) base.uppercase(Locale.getDefault()) else base
+            if (studioPrism) "$base  ·  ${note.pageCount} ${if (note.pageCount == 1) "page" else "pages"}" else base
         }
         Caption(
             note.title,

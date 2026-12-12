@@ -34,45 +34,54 @@ fun EditorViewModel.captureBack(draft: EditorViewModel.CardDraft) {
     capturingCard = true
 }
 
+fun EditorViewModel.cancelStudyCapture() {
+    capturingCard = false
+    capturingFront = false
+    backFor?.let { cardDraft = it }
+    backFor = null
+}
+
 fun EditorViewModel.onAreaPicked(page: Int, rect: RectF) {
     capturingCard = false
     val waiting = backFor
-    if (waiting != null) {
-        backFor = null
-        val p = pages.getOrNull(page) ?: return
-        viewModelScope.launch {
-            val bmp = regionImage(p, rect) ?: return@launch
-            val name = "c_${UUID.randomUUID().toString().take(8)}.png"
-            withContext(Dispatchers.IO) {
-                FileOutputStream(File(study.cardDir(), name)).use { bmp.compress(Bitmap.CompressFormat.PNG, 92, it) }
-            }
-            bmp.recycle()
-            cardDraft = waiting.copy(card = waiting.card.copy(backImage = name))
-        }
-        return
-    }
-    cutAreaFromPage(page, rect)
+    backFor = null
+    val forCard = capturingFront || waiting != null
+    capturingFront = false
+    if (forCard) startCardFromArea(page, rect, waiting) else cutAreaFromPage(page, rect)
 }
 
-fun EditorViewModel.startCardFromArea(page: Int, rect: RectF) {
+fun EditorViewModel.startCardFromArea(page: Int, rect: RectF, waiting: EditorViewModel.CardDraft? = null) {
     capturingCard = false
-    val p = pages.getOrNull(page) ?: return
+    val p = pages.getOrNull(page)
+    if (p == null) {
+        cardDraft = waiting
+        return
+    }
     viewModelScope.launch {
-        val bmp = regionImage(p, rect) ?: return@launch
-        val name = "c_${UUID.randomUUID().toString().take(8)}.png"
-        withContext(Dispatchers.IO) {
-            FileOutputStream(File(study.cardDir(), name)).use { bmp.compress(Bitmap.CompressFormat.PNG, 92, it) }
+        val name = "c_${UUID.randomUUID()}.png"
+        try {
+            val bmp = regionImage(p, rect) ?: error("Empty selection")
+            try {
+                withContext(Dispatchers.IO) {
+                    FileOutputStream(File(study.cardDir(), name)).use {
+                        check(bmp.compress(Bitmap.CompressFormat.PNG, 92, it))
+                    }
+                }
+            } finally {
+                bmp.recycle()
+            }
+            cardDraft = if (waiting != null) waiting.copy(card = waiting.card.copy(backImage = name))
+            else EditorViewModel.CardDraft(
+                Flashcard(id = UUID.randomUUID().toString(), frontImage = name,
+                    pageId = p.id, created = System.currentTimeMillis()),
+                isNew = true,
+            )
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            cardDraft = waiting
+            say("Could not capture this area. Try a smaller selection.")
         }
-        bmp.recycle()
-        cardDraft = EditorViewModel.CardDraft(
-            Flashcard(
-                id = UUID.randomUUID().toString(),
-                frontImage = name,
-                pageId = p.id,
-                created = System.currentTimeMillis(),
-            ),
-            isNew = true,
-        )
     }
 }
 
@@ -436,7 +445,7 @@ fun EditorViewModel.autoGenerateFlashcards() {
                     }
                 }
                 is MindNodeItem -> {
-                    if (item.notes.isNotBlank()) {
+                    if (item.label.isNotBlank() && item.notes.isNotBlank()) {
                         val key = item.label.trim().lowercase()
                         if (existingFronts.add(key)) {
                             added += Flashcard(

@@ -270,13 +270,45 @@ fun WorkspaceGlow(
 /** Convenience container that layers [WorkspaceGlow] behind full-screen workspace content. */
 @Composable
 fun GlowingWorkspace(
+    documentPaper: Boolean = false,
     modifier: Modifier = Modifier,
     intensity: Float = 1f,
     paused: Boolean = false,
     content: @Composable BoxWithConstraintsScope.() -> Unit,
 ) {
     BoxWithConstraints(modifier.fillMaxSize()) {
-        WorkspaceGlow(intensity = intensity, paused = paused)
+        if (documentPaper && MaterialTheme.colorScheme.background.luminance() > 0.5f) {
+            androidx.compose.foundation.layout.Spacer(Modifier.fillMaxSize().drawWithCache {
+                // Anchor washes to the edges, leaving the reading area pure paper white.
+                val edge = size.minDimension.coerceAtLeast(1f)
+                fun bloom(x: Float, y: Float, radius: Float, tint: Color): Pair<Brush, androidx.compose.ui.geometry.Rect> {
+                    val center = Offset(size.width * x, size.height * y)
+                    val r = radius * edge
+                    val brush = Brush.radialGradient(
+                        0f to tint, .48f to tint.copy(alpha = tint.alpha * .42f),
+                        1f to tint.copy(alpha = 0f),
+                        center = center, radius = r,
+                    )
+                    return brush to androidx.compose.ui.geometry.Rect(
+                        maxOf(0f, center.x - r), maxOf(0f, center.y - r),
+                        minOf(size.width, center.x + r), minOf(size.height, center.y + r),
+                    )
+                }
+                val corners = listOf(
+                    bloom(.02f, 0f, .43f, Color(0x537BAAFF)),
+                    bloom(.96f, -.01f, .46f, Color(0x52BA91FF)),
+                    bloom(1f, .08f, .22f, Color(0x38FFB0C5)),
+                    bloom(0f, 1f, .32f, Color(0x4074DFCF)),
+                    bloom(1f, 1f, .36f, Color(0x40A2A9FF)),
+                )
+                onDrawBehind {
+                    drawRect(Color.White)
+                    corners.forEach { (brush, bounds) -> drawRect(brush, bounds.topLeft, bounds.size) }
+                }
+            })
+        } else {
+            WorkspaceGlow(intensity = intensity, paused = paused)
+        }
         WorkspaceBackdropWallpaper(Modifier.fillMaxSize(), paused = paused)
         content()
     }

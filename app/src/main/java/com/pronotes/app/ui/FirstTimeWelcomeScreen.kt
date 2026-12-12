@@ -124,7 +124,7 @@ fun FirstTimeWelcomeScreen(
     val accentBright = lerp(accentColor, Color.White, 0.16f)
 
     Dialog(
-        onDismissRequest = onStartGuide,
+        onDismissRequest = onSkipToApp,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         ForceHighRefreshDialogWindow()
@@ -325,7 +325,7 @@ fun FirstTimeWelcomeScreen(
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            text = "Get Started",
+                            text = "Play tour",
                             color = accentBright,
                             fontSize = 17.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -345,7 +345,7 @@ fun FirstTimeWelcomeScreen(
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            text = "Skip Guide",
+                            text = "Skip tour",
                             color = accentBright.copy(alpha = 0.88f),
                             fontSize = 17.sp,
                             fontWeight = FontWeight.Medium,

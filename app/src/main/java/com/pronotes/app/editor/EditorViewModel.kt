@@ -278,6 +278,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
     @Volatile internal var structureDirty = false
     private var pdf: PdfPages? = null
     private val pendingPdf = HashSet<Int>()
+    private val retryPdfAfter = HashMap<Int, Long>()
     /** When each PDF page was last asked for by the canvas, and the width it wants now. */
     private val pdfSeen = java.util.concurrent.ConcurrentHashMap<Int, Long>()
     private val pdfWant = java.util.concurrent.ConcurrentHashMap<Int, Int>()
@@ -343,6 +344,8 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         detailJob?.cancel()
         details = emptyList()
         pendingPdf.clear()
+        retryPdfAfter.clear()
+        pdfSeen.clear()
         pdfWant.clear()
         runCatching { pdf?.close() }
         runCatching { detailPdfInstance?.close() }
@@ -365,6 +368,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         internal set
     var showSlideShow by mutableStateOf(false)
     /** Canvas is waiting for the user to drag a box for a new flashcard. */
+    var capturingFront by mutableStateOf(false)
     var capturingCard by mutableStateOf(false)
     /** Card being created or edited (front picture already cut). */
     data class CardDraft(val card: com.pronotes.app.data.Flashcard, val isNew: Boolean)
@@ -514,8 +518,9 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
                     // Do not compete with a page that is actively rendering on screen right now.
                     while (pendingPdf.isNotEmpty()) kotlinx.coroutines.delay(18)
                 }
-                val w = if (d == 0) 960 else 900
-                val h = (w * page.height / page.width).toInt().coerceAtLeast(1)
+                val aspect = page.baseHeight / page.baseWidth.coerceAtLeast(1f)
+                val w = src.fitWidth(if (d == 0) 960 else 900, aspect)
+                val h = (w * aspect).toInt().coerceIn(1, 8192)
                 withContext(Dispatchers.IO) { src.render(page.pdfPage, w, h) }
                 onRedraw?.invoke()
             }
@@ -3562,27 +3567,33 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         val src = pdf ?: return null
         val have = src.cached(page.pdfPage)
         val aspect = page.baseHeight / page.baseWidth.coerceAtLeast(1f)
-        val want = PdfQualityPolicy.editorBaseRenderWidth(widthPx, aspect)
+        val want = src.fitWidth(PdfQualityPolicy.editorBaseRenderWidth(widthPx, aspect), aspect)
         val key = page.pdfPage
-        pdfSeen[key] = android.os.SystemClock.uptimeMillis()
+        val now = android.os.SystemClock.uptimeMillis()
+        pdfSeen[key] = now
         pdfWant[key] = want
+        if (now < (retryPdfAfter[key] ?: 0L)) return have
         if ((have == null || have.width < want * PdfQualityPolicy.CACHE_SHARPNESS_THRESHOLD) && pendingPdf.add(key)) {
             viewModelScope.launch {
-                // First sight renders immediately at full native target width so pages never get stuck blurry.
-                // Subsequent zoom upgrades wait briefly so pinch-to-zoom remains silky smooth.
-                if (have != null) kotlinx.coroutines.delay(90)
-                val seen = pdfSeen[key] ?: 0L
-                if (android.os.SystemClock.uptimeMillis() - seen < 900) {
+                try {
+                    if (have != null) delay(90)
+                    if (pdf !== src) return@launch
                     val w = pdfWant[key] ?: want
-                    val h = (w * aspect).toInt().coerceAtLeast(1)
-                    withContext(Dispatchers.IO) {
-                        if (android.os.SystemClock.uptimeMillis() - (pdfSeen[key] ?: 0L) < 900) {
-                            src.render(key, w, h)
+                    val h = (w * aspect).toInt().coerceIn(1, 8192)
+                    val success = withContext(Dispatchers.IO) {
+                        if (android.os.SystemClock.uptimeMillis() - (pdfSeen[key] ?: 0L) >= 900) {
+                            return@withContext null
                         }
+                        runCatching { src.render(key, w, h) }.getOrNull() != null
                     }
+                    if (pdf === src && success != null) {
+                        if (success) retryPdfAfter.remove(key)
+                        else retryPdfAfter[key] = android.os.SystemClock.uptimeMillis() + 3000L
+                    }
+                } finally {
+                    if (pdf === src) pendingPdf.remove(key)
                 }
-                pendingPdf.remove(key)
-                onReady()
+                if (pdf === src) onReady()
             }
         }
         return have
@@ -3662,9 +3673,17 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         }
     }
 
+    private val studyWriteLock = Any()
+    private val studyRevision = java.util.concurrent.atomic.AtomicLong()
+
     internal fun saveStudy() {
         val d = com.pronotes.app.data.StudyData(cards, links, slides)
-        viewModelScope.launch(Dispatchers.IO) { runCatching { study.save(d) } }
+        val revision = studyRevision.incrementAndGet()
+        viewModelScope.launch(Dispatchers.IO) {
+            synchronized(studyWriteLock) {
+                if (revision == studyRevision.get()) runCatching { study.save(d) }
+            }
+        }
     }
 
     // --------------------------------------------------------------- search

@@ -731,6 +731,36 @@ fun ChangelogContent(text: String) {
 
 /** Built-in summary of the latest release highlights for the Settings -> What's New dialog. */
 internal const val BUILT_IN_CHANGELOG_MD: String = """
+## v22.0.0 - 2026-12-12
+
+### Tour and menus
+
+- Play the four-part tour during setup or reopen it from Documents or Settings. Pause, replay, jump to a chapter or try the interactive lessons. Reduced motion uses still scenes.
+- Shared dropdowns now use tinted icon tiles, larger touch targets, clearer selected rows and a shorter opening motion. Smaller screens get narrower menus.
+- First-time setup now takes precedence over update notices.
+
+### Website
+
+- The new light design includes a three-card practice deck with answer reveals and review interval previews.
+
+### Library
+
+- Documents opens on a pure white canvas with soft color at the corners in light mode. Dark mode and custom wallpapers remain available.
+- Notebook covers have a subtle binding and page counts. The greeting uses a single text layout, and the layout picker now updates when you switch to list view.
+- Folders now show layered paper and a curved pocket in your chosen color. The spotlight card has a soft violet contour pattern in light and dark themes.
+
+### Flashcards
+
+- Review due cards first or study a search result. Filter by starred, missed, new, mastered or incomplete cards.
+- See the next interval before grading. Quiz rounds show the correct answer and offer a retry for missed cards. Image answers use self-review.
+- Capture a question without pasting it into the notebook. Cancelling answer capture restores the draft.
+- Review images load off the main thread. Card reveals and progress respect reduced motion, and deletion asks for confirmation.
+
+### PDF editor
+
+- Zoomed pages now share the bitmap cache with neighboring pages to reduce flashing while scrolling. Fine detail still loads separately after a pinch.
+- Fixed distorted previews on extended pages, limited memory use for tall scans, and slowed repeated attempts to open unreadable pages.
+
 ## v21.6.0 - 2026-12-11
 
 ### Studio Prism & Motion

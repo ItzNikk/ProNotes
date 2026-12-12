@@ -2222,6 +2222,7 @@ fun EditorScreen(
                     // Area-capture / Link-target banner (animated open & close)
                     val banner = when {
                         vm.capturingCard && vm.backFor != null -> "Drag a box over the answer"
+                        vm.capturingCard && vm.capturingFront -> "Drag a box over the question"
                         vm.capturingCard -> "Drag a box to cut from page"
                         vm.linkFrom != null -> "Tap where this should link to"
                         else -> null
@@ -2245,7 +2246,7 @@ fun EditorScreen(
                         ) {
                             Text(bText, style = MaterialTheme.typography.labelLarge, color = Color.White)
                             Spacer(Modifier.width(8.dp))
-                            TextButton(onClick = { vm.capturingCard = false; vm.linkFrom = null }) {
+                            TextButton(onClick = { vm.cancelStudyCapture(); vm.linkFrom = null }) {
                                 Text("Cancel", color = Color.White)
                             }
                         }
@@ -2580,10 +2581,11 @@ fun EditorScreen(
 
     // ------------------------------------------------------------------ dialogs & sheets
     vm.mindNodeEdit?.let { edit -> MindNodeDialog(vm, edit) }
-    vm.cardDraft?.let { d -> CardEditorDialog(vm, d) }
+    LaunchedEffect(vm.capturingCard) { if (vm.capturingCard) showCards = false }
     if (vm.linkSheet != null) LinkSheet(vm)
     if (stickyBoard) StickyBoard(vm) { stickyBoard = false }
     if (showCards) FlashcardsDialog(vm, onClose = { showCards = false })
+    vm.cardDraft?.let { d -> CardEditorDialog(vm, d) }
     if (showTemplates) TemplateSheet(vm, onClose = { showTemplates = false })
 
     vm.linkToDelete?.let { id ->

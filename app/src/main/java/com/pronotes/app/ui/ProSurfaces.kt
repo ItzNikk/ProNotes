@@ -1601,7 +1601,7 @@ fun AppContextMenu(
     val scrollStacking = LocalScrollStacking.current
     val expressive = LocalMaterial3Expressive.current
     val minimalMonoDark = LocalUiColorScheme.current == com.pronotes.app.data.UiColorScheme.MINIMAL_DARK
-    val progress = remember { Animatable(if (expanded) 1f else 0f) }
+    val progress = remember { Animatable(0f) }
 
     DisposableEffect(menuOwner) {
         onDispose { PopupMenuCoordinator.release(menuOwner) }
@@ -1612,7 +1612,7 @@ fun AppContextMenu(
             PopupMenuCoordinator.activate(menuOwner, onDismissRequest)
             mounted = true
             if (reduceMotion) {
-                progress.animateTo(1f, tween(90, easing = FastOutSlowInEasing))
+                progress.snapTo(1f)
             } else {
                 progress.animateTo(
                     targetValue = 1f,
@@ -1625,7 +1625,7 @@ fun AppContextMenu(
         } else if (mounted) {
             PopupMenuCoordinator.release(menuOwner)
             if (reduceMotion) {
-                progress.animateTo(0f, tween(75, easing = FastOutSlowInEasing))
+                progress.snapTo(0f)
             } else {
                 progress.animateTo(
                     targetValue = 0f,
@@ -1646,10 +1646,10 @@ fun AppContextMenu(
     val screenW = config.screenWidthDp
     val screenH = config.screenHeightDp
     val menuWidthDp = remember(screenW) {
-        if (screenW < 420) 276.dp else 304.dp
+        minOf(if (screenW < 420) 292 else 320, (screenW - 24).coerceAtLeast(1)).dp
     }
     val maxMenuHeightDp = remember(screenH) {
-        (screenH * 0.72f).coerceIn(340f, 580f).dp
+        (screenH * 0.76f).coerceIn(1f, 600f).dp
     }
 
     val anchorH = anchorBoundsInWindow?.height ?: with(density) { 40.dp.toPx() }
@@ -1677,12 +1677,12 @@ fun AppContextMenu(
     val liveBlurActive = LocalLiveBlur.current && !reduceEffects && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val studioPrismMenu = LocalStudioPrismUi.current
     val menuShape = when {
-        studioPrismMenu -> RoundedCornerShape(22.dp)
+        studioPrismMenu -> RoundedCornerShape(26.dp)
         expressive -> RoundedCornerShape(26.dp)
         else -> ContextMenuShape
     }
     val rowShape = when {
-        studioPrismMenu -> RoundedCornerShape(13.dp)
+        studioPrismMenu -> RoundedCornerShape(16.dp)
         expressive -> RoundedCornerShape(16.dp)
         else -> ContextMenuRowShape
     }
@@ -1727,7 +1727,7 @@ fun AppContextMenu(
         }
     }
     val selectedColor = when {
-        studioPrismMenu -> scheme.onSurface
+        studioPrismMenu -> if (isDark) Color(0xFFC6BBFF) else Color(0xFF5139B4)
         minimalMonoDark -> scheme.primary
         else -> ProButtonPalette.ElectricBlue
     }
@@ -1787,7 +1787,7 @@ fun AppContextMenu(
                         translationY = 0f
                     } else {
                         alpha = (p / 0.55f).coerceIn(0f, 1f)
-                        val sc = 0.18f + 0.82f * p
+                        val sc = 0.91f + 0.09f * p
                         scaleX = sc
                         scaleY = sc
                         val a = anchorBoundsInWindow
@@ -1905,15 +1905,15 @@ fun AppContextMenu(
                         itemsIndexed(items, key = { idx, it -> "${idx}_${it.label}" }) { idx, item ->
                             val color = when {
                                 !item.enabled -> disabledColor
-                                item.destructive -> if (studioPrismMenu) StudioPrism.coral(isDark) else scheme.error
+                                item.destructive -> scheme.error
                                 item.selected -> selectedColor
                                 else -> scheme.onSurface
                             }
                             val iconTint = when {
                                 !item.enabled -> disabledColor
-                                item.destructive -> if (studioPrismMenu) StudioPrism.coral(isDark) else scheme.error
+                                item.destructive -> scheme.error
                                 item.selected -> selectedColor
-                                studioPrismMenu -> scheme.onSurfaceVariant
+                                studioPrismMenu -> selectedColor
                                 else -> color
                             }
                             if (item.dividerBefore && idx > 0) {
@@ -1935,7 +1935,7 @@ fun AppContextMenu(
                                     } else {
                                         MaterialTheme.typography.labelSmall
                                     },
-                                    color = scheme.onSurfaceVariant.copy(alpha = if (studioPrismMenu) 0.62f else 0.75f),
+                                    color = scheme.onSurfaceVariant.copy(alpha = 0.84f),
                                     fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier.padding(start = 12.dp, top = if (idx == 0) 4.dp else 8.dp, bottom = 3.dp),
                                 )
@@ -1953,7 +1953,7 @@ fun AppContextMenu(
                                         peekStepPx = peekStepPx,
                                     )
                                     .tactilePressScale(rowInteraction, enabled = item.enabled, pressedScale = 0.975f)
-                                    .heightIn(min = if (studioPrismMenu) 42.dp else 44.dp)
+                                    .heightIn(min = 48.dp)
                                     .clip(rowShape)
                                     .background(
                                         when {
@@ -1973,22 +1973,25 @@ fun AppContextMenu(
                                             item.onClick()
                                         }
                                     }
-                                    .padding(horizontal = 12.dp, vertical = if (studioPrismMenu) 8.dp else 9.dp),
+                                    .padding(horizontal = 12.dp, vertical = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                when {
-                                    item.iconVector != null -> {
-                                        Icon(
-                                            imageVector = item.iconVector,
-                                            contentDescription = null,
-                                            tint = iconTint,
-                                            modifier = Modifier.size(if (studioPrismMenu) 18.dp else 19.dp),
-                                        )
-                                    }
-                                    item.icon != null -> {
-                                        CompositionLocalProvider(LocalContentColor provides iconTint) {
-                                            item.icon.invoke()
+                                if (item.iconVector != null || item.icon != null) {
+                                    Box(
+                                        Modifier.size(34.dp).clip(RoundedCornerShape(11.dp))
+                                            .background(Brush.linearGradient(listOf(
+                                                iconTint.copy(alpha = if (isDark) .22f else .12f),
+                                                iconTint.copy(alpha = .045f),
+                                            ))),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        if (item.iconVector != null) {
+                                            Icon(item.iconVector, null, Modifier.size(19.dp), tint = iconTint)
+                                        } else {
+                                            CompositionLocalProvider(LocalContentColor provides iconTint) {
+                                                item.icon?.invoke()
+                                            }
                                         }
                                     }
                                 }
@@ -2002,21 +2005,10 @@ fun AppContextMenu(
                                     modifier = Modifier.weight(1f),
                                 )
                                 if (item.selected) {
-                                    if (studioPrismMenu) {
-                                        Icon(
-                                            Icons.Outlined.Check,
-                                            contentDescription = null,
-                                            tint = StudioPrism.berry(isDark),
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                    } else {
-                                        Icon(
-                                            Icons.Outlined.Check,
-                                            contentDescription = null,
-                                            tint = selectedColor,
-                                            modifier = Modifier.size(17.dp),
-                                        )
-                                    }
+                                    Icon(Icons.Outlined.Check, "Selected",
+                                        modifier = Modifier.size(22.dp).clip(CircleShape)
+                                            .background(selectedColor).padding(4.dp),
+                                        tint = if (selectedColor.luminance() > .45f) Color.Black else Color.White)
                                 }
                             }
                         }

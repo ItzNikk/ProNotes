@@ -208,7 +208,7 @@ private val GUIDE_SLIDES = listOf(
  * Shown automatically for beginners and accessible anytime from Library or Settings.
  */
 @Composable
-fun FeatureGuideScreen(
+internal fun HandsOnGuide(
     isBeginnerFlow: Boolean = false,
     onFinish: () -> Unit,
 ) {

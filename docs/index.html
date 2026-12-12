@@ -8,7 +8,7 @@
     name="description"
     content="ProNotes is a native Jetpack Ink note-taking, PDF &amp; Office document annotation, Diagram &amp; Table studio, and Reading Mode workspace crafted for Android tablets and foldables."
   />
-  <meta name="theme-color" content="#07090F" />
+  <meta name="theme-color" content="#ffffff" />
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <link rel="icon" href="data:," />
   <meta property="og:title" content="ProNotes — Precision Stylus Studio for Android" />
@@ -740,6 +740,57 @@
         height: 320px;
       }
     }
+    /* Paper light, with a dark inset for the live ink canvas. */
+    :root {
+      --bg:#fff; --bg-raised:#fff; --bg-panel:#f5f4ff; --ink:#1d1c37;
+      --ink-soft:#51536c; --ink-muted:#64667f; --line:#e2e1f0; --line-strong:#c6c3de;
+      --g-blue:#5440bf; --g-violet:#7352da; --g-pink:#ab74e6;
+    }
+    .studio-backdrop::before { background:radial-gradient(ellipse 43% 55% at 0 0,#d9eaff,transparent),
+      radial-gradient(ellipse 46% 64% at 100% 0,#ebdfff,transparent),radial-gradient(ellipse 36% 42% at 0 100%,#dff9f5,transparent); }
+    .studio-grid { display:none }
+    .topbar { background:#ffffffed; border-bottom:1px solid var(--line) }
+    .brand-icon,.btn-primary,.nav-cta,.nav-cta:hover { background:#5039b4;color:white }
+    .hero h1 { font-size:clamp(3.2rem,5.7vw,5.45rem);line-height:1.02;letter-spacing:-.055em }
+    .hero h1 em { display:block; background:linear-gradient(106deg,#4331a1,#8050cc 65%,#2e78bc);
+      background-clip:text;-webkit-background-clip:text;color:transparent;font-family:Georgia,serif;font-weight:400 }
+    .hero-copy { max-width:46ch;line-height:1.65 }
+    .hero-meta,.section-kicker,.format-line,.card-index {color:#5540a5}
+    .gradient-bar {background:linear-gradient(90deg,#8bc1ff,#724de5)}
+    .studio-frame { --ink-soft:#c8ccdf; --ink:#fff; --ink-muted:#b8bad5; --line:#ffffff21;
+      border:6px solid #252541;box-shadow:0 25px 65px #33256c30,0 4px 12px #14143120;border-radius:30px;min-width:0 }
+    .studio-tabs {overflow-x:auto;max-width:100%}
+    .studio-tab {white-space:nowrap}
+    .studio-tab.active {background:#5441a6}
+    .spec-strip {gap:16px}
+    .spec-num {font-size:1.05rem}
+    .card,.workflow-col,.faq-item {box-shadow:0 8px 24px #40347f08}
+    .card.highlight {background:linear-gradient(130deg,#eeeaff,#faf9ff 62%,#e0f5ff)}
+    .card-list {color:var(--ink-soft)}
+    .filter-btn.active,.filter-btn:hover {background:#5039b4;color:white}
+    .faq-chevron {background:#ebe9fe;color:#4f39ae}
+    .faq-search {color:var(--ink)}
+    .recall {display:grid;grid-template-columns:1fr 1fr;gap:clamp(24px,6vw,80px);align-items:center;
+      background:radial-gradient(circle at 100% 0,#d9f4ff,transparent 48%),linear-gradient(130deg,#ebe7ff,#f8f7ff);
+      padding:clamp(22px,5vw,68px);border-radius:36px;scroll-margin-top:90px;margin:24px 0 50px}
+    .recall h2 {font-size:clamp(2rem,3.8vw,3.7rem);line-height:1.05;letter-spacing:-.045em;margin:18px 0}
+    .recall p {line-height:1.65;color:var(--ink-soft)}
+    .sample {background:white;box-shadow:0 16px 42px #443b8521,0 9px 0 -3px #d2ccff,0 18px 0 -7px #b4ade4;
+      border-radius:24px;padding:clamp(18px,3vw,36px);min-width:0}
+    .sample h3 {font-size:1.55rem;line-height:1.24;margin:18px 0}
+    .sample button {border-radius:14px;background:#5039b4;color:white;padding:13px 16px;font-weight:600;cursor:pointer}
+    .sample button:focus-visible,a:focus-visible,button:focus-visible {outline:3px solid #3378ce;outline-offset:3px}
+    #grades {display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+    #grades button {color:#272042;background:#ede9ff}
+    #grades button:first-child {background:#ffe5ea}
+    #grades button:nth-child(2) {background:#fff0ce}
+    #grades button:last-child {background:#dcf6e9}
+    #grades[hidden],.sample [hidden]{display:none}
+    #sampleAnswer:not([hidden]) {animation:answerIn .32s ease-out}
+    @keyframes answerIn {from{opacity:0;transform:translateY(9px)}}
+    @media(max-width:760px){.recall{grid-template-columns:1fr}.hero h1{font-size:clamp(2.7rem,11vw,4.4rem)}
+      .hero>div{min-width:0}.spec-strip{grid-template-columns:1fr}.studio-chrome{padding:10px}}
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
   </style>
 </head>
 <body>
@@ -776,14 +827,10 @@
         <div>
           <div class="hero-meta">
             <span class="gradient-bar" aria-hidden="true"></span>
-            <span>Native Android · Jetpack Ink · Offline-First Studio</span>
+            <span>Pro Notes for Android</span>
           </div>
-          <h1>A stylus studio that feels like <em>ink on real paper</em> — with diagrams, decks, and books built in.</h1>
-          <p class="hero-copy">
-            ProNotes combines low-latency stylus ink, edge-to-edge Full Page Mode, one-tap Table presets,
-            a live Diagram &amp; Chart builder, Laser Dot pointing, Classic Sticky Notes, and full PPTX/DOCX/XLSX/PDF import —
-            with zero mandatory accounts and local encrypted backups.
-          </p>
+          <h1>Write it down.<em>Make it stick.</em></h1>
+          <p class="hero-copy">Write with a stylus, mark up a textbook and turn the tricky parts into flashcards. Keep it all in one Android notebook, even offline.</p>
           <div class="hero-actions">
             <a class="btn-primary" id="heroDownloadBtn" href="https://github.com/ItzNikk/ProNotes/releases/latest" target="_blank" rel="noopener">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -793,25 +840,16 @@
               </svg>
               <span id="downloadLabel">Get Latest APK</span>
             </a>
-            <a class="btn-secondary" href="#studio">
+            <a class="btn-secondary" href="#recall">
               <span>Explore What’s New</span>
             </a>
           </div>
           <div class="release-line mono" id="releaseMeta">Resolving latest signed release from GitHub…</div>
 
           <div class="spec-strip">
-            <div>
-              <div class="spec-num">8 Nibs + Dot Laser</div>
-              <div class="spec-label">Fountain, Brush, Pencil, Crayon, Calligraphy &amp; zero-trail Dot pointer</div>
-            </div>
-            <div>
-              <div class="spec-num">PDF · PPT · DOCX</div>
-              <div class="spec-label">Import slides, spreadsheets, Word docs, EPUBs, and high-DPI PDFs</div>
-            </div>
-            <div>
-              <div class="spec-num">100% On-Device</div>
-              <div class="spec-label">58+ handwriting OCR languages &amp; AES-encrypted .pnbak backups</div>
-            </div>
+            <div><div class="spec-num">Handwriting</div><div class="spec-label">Pens, pencils and highlighters</div></div>
+            <div><div class="spec-num">Reading</div><div class="spec-label">PDFs, books and slides</div></div>
+            <div><div class="spec-num">Recall</div><div class="spec-label">Image cards and spaced review</div></div>
           </div>
         </div>
 
@@ -839,10 +877,28 @@
         </div>
       </section>
 
+      <section id="recall" class="recall" aria-labelledby="practiceHeading">
+        <div>
+          <span class="section-kicker mono">FLASHCARDS / INTERACTIVE PREVIEW</span>
+          <h2 id="practiceHeading">One question at a time.</h2>
+          <p>Think of your answer before you reveal the card. Choose how hard it felt to see when a new card would return. This preview saves nothing.</p>
+        </div>
+        <div class="sample">
+          <span class="section-kicker mono" id="sampleCount">QUESTION 01 / 03</span>
+          <h3 id="sampleQuestion">What is the slope of a distance–time graph?</h3>
+          <button id="reveal" aria-expanded="false" aria-controls="sampleAnswer">Reveal answer</button>
+          <div id="sampleAnswer" hidden>
+            <p id="definition">Speed. Divide the change in distance by the elapsed time.</p>
+            <div id="grades"><button>Again</button><button>Hard</button><button>Good</button><button>Easy</button></div>
+          </div>
+          <p id="outcome" role="status" aria-live="polite"></p>
+          <button id="advance" hidden>Next card</button>
+        </div>
+      </section>
       <section class="block" id="studio">
         <div class="section-header">
           <div class="section-kicker mono">01 · Canvas &amp; Creation</div>
-          <h2>Engineered for precision writing, structured tables, and crisp diagrams.</h2>
+          <h2>From a quick sketch to a clear diagram.</h2>
           <p>
             Every interaction — from spring-weighted touch response and subtle canvas tap ripples to opaque live-blur menus —
             is tuned to feel calm, tactile, and immediate.
@@ -914,7 +970,7 @@
       <section class="block" id="documents">
         <div class="section-header">
           <div class="section-kicker mono">02 · Universal Documents &amp; Reading</div>
-          <h2>Bring slides, spreadsheets, Word docs, PDFs, and books into one quiet shelf.</h2>
+          <h2>Your course material, together.</h2>
           <p>
             Open files directly from Android’s share sheet or drag and drop them into the Library. ProNotes converts Office documents into crisp, annotatable pages automatically.
           </p>
@@ -942,7 +998,7 @@
       <section class="block" id="faq">
         <div class="section-header">
           <div class="section-kicker mono">03 · Feature Guide &amp; FAQ</div>
-          <h2>Quick answers for everyday workflows.</h2>
+          <h2>Questions about Pro Notes</h2>
         </div>
 
         <div class="faq-controls">
@@ -1034,7 +1090,7 @@
             <div class="faq-body">
               <div class="faq-body-inner">
                 <div class="faq-content">
-                  New users automatically get the animated Feature Guide after first-time setup. Existing users can launch it anytime from <strong>Settings → About → Interactive Feature Guide</strong> or from the Library menu.
+                  Choose Play tour during setup for a four-part animated walkthrough. Existing users can launch it anytime from <strong>Settings → Updates &amp; About → Play the guided tour</strong> or from the Library menu.
                 </div>
               </div>
             </div>
@@ -1057,6 +1113,38 @@
   </footer>
 
   <script>
+    (() => {
+      const el = id => document.getElementById(id);
+      const cards = [
+        [el("sampleQuestion").textContent, el("definition").textContent],
+        ["How do you calculate gross profit?", "Subtract the cost of goods sold from net sales."],
+        ["What does a median tell you?", "It marks the middle of ordered data. For an even count, average the two middle values."]
+      ];
+      let n = 0;
+      el("reveal").onclick = () => {
+        el("sampleAnswer").hidden = false;
+        el("reveal").setAttribute("aria-expanded","true");
+        el("reveal").hidden = true;
+        el("grades").firstElementChild.focus({preventScroll:true});
+      };
+      Array.from(el("grades").children).forEach((btn,i) => btn.onclick = () => {
+        el("outcome").textContent = "Next review in " + ["10 minutes","12 hours","1 day","3 days"][i] + ".";
+        el("grades").hidden = true;
+        el("advance").textContent = n === 2 ? "Start over" : "Next card";
+        el("advance").hidden = false;
+        el("advance").focus({preventScroll:true});
+      });
+      el("advance").onclick = () => {
+        n = (n+1)%cards.length;
+        el("sampleCount").textContent = "QUESTION 0" + (n+1) + " / 03";
+        [el("sampleQuestion").textContent, el("definition").textContent] = cards[n];
+        el("sampleAnswer").hidden = el("advance").hidden = true;
+        el("grades").hidden = el("reveal").hidden = false;
+        el("outcome").textContent = "";
+        el("reveal").setAttribute("aria-expanded","false");
+        el("reveal").focus({preventScroll:true});
+      };
+    })();
     (function () {
       // Interactive Studio Canvas Showcase
       const canvas = document.getElementById("studioCanvas");
@@ -1315,8 +1403,13 @@
             ctx.fillText("• Add Venn diagram", sx + 14, sy + 110);
           }
 
-          requestAnimationFrame(render);
+          if (!motion.matches) requestAnimationFrame(render);
         }
+        const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+        const drawStill = () => { if (motion.matches) render(2300); };
+        tabs.forEach(tab => tab.addEventListener("click", drawStill));
+        window.addEventListener("resize", drawStill);
+        motion.addEventListener("change", () => { if (!motion.matches) requestAnimationFrame(render); });
         requestAnimationFrame(render);
       }
 

@@ -308,7 +308,7 @@ private val SettingsSearchIndex = listOf(
     SettingSearchEntry("Voice models & read aloud", "Speech voices, read-aloud speed, mini bar, and captions", Category.LANGUAGE, "tts read aloud speak voice model captions subtitles mini bar hide"),
     SettingSearchEntry("Local encryption & .pnbak", "Android Keystore AES-256-GCM encryption and encrypted backups", Category.LIBRARY, "security keystore encrypt password"),
     SettingSearchEntry("Library covers & backups", "Page 1 thumbnails, export/import backup zip", Category.LIBRARY, "cover restore"),
-    SettingSearchEntry("Interactive Feature Guide", "Animated walkthrough of ProNotes tools and gestures", Category.ABOUT, "guide tutorial walkthrough help beginner"),
+    SettingSearchEntry("Play the guided tour", "Animated walkthrough of ProNotes tools and gestures", Category.ABOUT, "guide tutorial walkthrough help beginner"),
     SettingSearchEntry("App version & updates", "Check for updates, changelog, official website, feedback", Category.ABOUT, "update version support website crash github"),
 )
 
@@ -2639,8 +2639,8 @@ private fun Detail(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(Modifier.weight(1f)) {
-                                Text("Interactive Feature Guide", fontWeight = FontWeight.SemiBold)
-                                Text("Animated walkthrough of ink, Full Page, tables, charts, and Workbench", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("Play the guided tour", fontWeight = FontWeight.SemiBold)
+                                Text("Watch four short chapters or try interactive lessons", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }

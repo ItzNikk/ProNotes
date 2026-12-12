@@ -3,7 +3,6 @@ package com.pronotes.app.library
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
@@ -93,10 +92,9 @@ import com.pronotes.app.ui.AppMenuButton
 import com.pronotes.app.ui.AppMenuItem
 import com.pronotes.app.ui.EasterEggCatalog
 import com.pronotes.app.ui.EasterEggStore
-import com.pronotes.app.ui.GradientTitle
 import com.pronotes.app.ui.ProFontVoice
 import com.pronotes.app.ui.StudioPrism
-import com.pronotes.app.ui.StudioPrismDotMatrix
+import androidx.compose.ui.draw.drawWithCache
 import com.pronotes.app.ui.SurfaceRole
 import com.pronotes.app.ui.tactilePressScale
 import java.text.SimpleDateFormat
@@ -288,43 +286,10 @@ internal fun StudioPrismHeroDesk(
             label = "greetingIconRock",
         )
     }
-    val shimmerShift by if (reduceMotion) {
-        remember { mutableStateOf(0f) }
-    } else {
-        infiniteGreeting.animateFloat(
-            initialValue = 0f,
-            targetValue = 560f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(3800, easing = LinearEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "greetingShimmer",
-        )
-    }
-    val greetingGradient = remember(dark, shimmerShift, reduceMotion) {
-        val colors = if (dark) {
-            listOf(
-                Color(0xFFFF9B6A),
-                Color(0xFFF6C945),
-                Color(0xFFFF6CA8),
-                Color(0xFF9E8CFF),
-                Color(0xFF56D4F5),
-                Color(0xFFFF9B6A),
-            )
-        } else {
-            listOf(
-                Color(0xFFE95626),
-                Color(0xFFD97706),
-                Color(0xFFD62976),
-                Color(0xFF6B4EFF),
-                Color(0xFF0284C7),
-                Color(0xFFE95626),
-            )
-        }
-        Brush.linearGradient(
-            colors = colors,
-            start = Offset(shimmerShift - 180f, 0f),
-            end = Offset(shimmerShift + 380f, 90f),
+    val greetingGradient = remember(dark) {
+        Brush.horizontalGradient(
+            if (dark) listOf(Color(0xFFF5F2FF), Color(0xFFBDB3FF), Color(0xFF97DCFF))
+            else listOf(Color(0xFF171932), Color(0xFF403595), Color(0xFF5844C1)),
         )
     }
 
@@ -398,20 +363,12 @@ internal fun StudioPrismHeroDesk(
                                 },
                         )
                     }
-                    if (reduceMotion) {
-                        GradientTitle(
-                            text = greeting,
-                            style = ProFontVoice.heroDisplay(),
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                    } else {
-                        KineticGreetingHeadline(
-                            text = greeting,
-                            brush = greetingGradient,
-                            waveNonce = waveNonce,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                    }
+                    KineticGreetingHeadline(
+                        text = greeting,
+                        brush = greetingGradient,
+                        waveNonce = if (reduceMotion) 0 else waveNonce,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
                     Text(
                         text = "· $dayOfWeek",
                         style = ProFontVoice.microMeta(),
@@ -536,7 +493,7 @@ private fun StudioPrismSpotlightCard(
     Surface(
         shape = RoundedCornerShape(26.dp),
         color = scheme.surface.copy(alpha = if (dark) 0.94f else 0.99f),
-        border = BorderStroke(1.2.dp, StudioPrism.aiEnergyAuraBrush(dark, alpha = if (dark) 0.54f else 0.40f)),
+        border = BorderStroke(1.dp, if (dark) Color(0xFF433F60) else Color(0xFFE0DEFA)),
         shadowElevation = if (dark) 3.dp else 5.dp,
         modifier = Modifier
             .fillMaxWidth()
@@ -550,19 +507,34 @@ private fun StudioPrismSpotlightCard(
                 .background(
                     Brush.horizontalGradient(
                         colors = listOf(
-                            StudioPrism.coral(dark).copy(alpha = if (dark) 0.14f else 0.07f),
+                            Color(0xFF82BCFF).copy(alpha = if (dark) 0.14f else 0.10f),
                             StudioPrism.berry(dark).copy(alpha = if (dark) 0.09f else 0.045f),
-                            StudioPrism.amber(dark).copy(alpha = if (dark) 0.07f else 0.035f),
+                            Color(0xFFAE91FF).copy(alpha = .09f),
                         ),
                     ),
                 ),
         ) {
-            StudioPrismDotMatrix(
-                color = (if (dark) Color.White else StudioPrism.BerryLight).copy(alpha = if (dark) 0.05f else 0.045f),
-                modifier = Modifier.matchParentSize(),
-                spacingDp = 11f,
-                radiusDp = 1.1f,
-            )
+            Box(Modifier.matchParentSize().drawWithCache {
+                val w = size.width
+                val h = size.height
+                val contours = androidx.compose.ui.graphics.Path().apply {
+                    repeat(14) { i ->
+                        val y = h * (.36f + i * .059f)
+                        moveTo(w * .24f, h * 1.15f)
+                        cubicTo(w * .62f, y + h * .6f, w * .66f, y - h * .52f, w * 1.06f, y)
+                    }
+                }
+                val tint = if (dark) Color(0xFFB9AAFF) else Color(0xFF6246BD)
+                val wash = Brush.radialGradient(
+                    listOf(tint.copy(alpha = if (dark) .22f else .13f), Color.Transparent),
+                    center = Offset(w * .89f, h), radius = maxOf(1f, w * .48f),
+                )
+                val stroke = androidx.compose.ui.graphics.drawscope.Stroke(.85.dp.toPx())
+                onDrawBehind {
+                    drawRect(wash)
+                    drawPath(contours, tint.copy(alpha = if (dark) .16f else .105f), style = stroke)
+                }
+            })
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -590,9 +562,9 @@ private fun StudioPrismSpotlightCard(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
-                        text = "CONTINUE WRITING",
+                        text = if (note.fromPdf) "RESUME PDF" else "CONTINUE WRITING",
                         style = ProFontVoice.microMeta(),
-                        color = StudioPrism.coral(dark),
+                        color = if (dark) Color(0xFFC7BAFF) else Color(0xFF503DA9),
                         maxLines = 1,
                     )
                     Text(
@@ -615,14 +587,14 @@ private fun StudioPrismSpotlightCard(
                     modifier = Modifier
                         .size(42.dp)
                         .clip(CircleShape)
-                        .background(StudioPrism.sculpturalFabContainer(dark))
+                        .background(if (dark) Color(0xFFE8E4FF) else Color(0xFF252044))
                         .border(1.dp, StudioPrism.sculpturalFabBorder(dark), CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                         contentDescription = "Open ${note.title}",
-                        tint = StudioPrism.sculpturalFabContent(dark),
+                        tint = if (dark) Color(0xFF252044) else Color.White,
                         modifier = Modifier.size(18.dp),
                     )
                 }
@@ -632,8 +604,7 @@ private fun StudioPrismSpotlightCard(
 }
 
 /**
- * Kinetic per-character spring entrance & interactive tap wave for the Library greeting headline.
- * Each letter pops in smoothly with a gentle stagger and replays a playful ripple on tap.
+ * One text layout preserves shaping and kerning. Only replay the lift on tap.
  */
 @Composable
 private fun KineticGreetingHeadline(
@@ -642,47 +613,31 @@ private fun KineticGreetingHeadline(
     waveNonce: Int,
     modifier: Modifier = Modifier,
 ) {
-    val style = ProFontVoice.heroDisplay().copy(brush = brush)
-    Row(
-        modifier = modifier.clearAndSetSemantics {
+    val lift = remember { Animatable(0f) }
+    LaunchedEffect(waveNonce) {
+        if (waveNonce == 0) {
+            lift.snapTo(0f)
+        } else {
+            lift.animateTo(1f, tween(100))
+            lift.animateTo(0f, tween(200))
+        }
+    }
+    Text(
+        text = text,
+        style = ProFontVoice.heroDisplay().copy(brush = brush),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier.graphicsLayer {
+            translationY = -4.dp.toPx() * lift.value
+        }.clearAndSetSemantics {
             this.text = androidx.compose.ui.text.AnnotatedString(text)
             heading()
         },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        text.forEachIndexed { idx, ch ->
-            val progress = remember(text, idx, waveNonce) { Animatable(0f) }
-            LaunchedEffect(text, idx, waveNonce) {
-                kotlinx.coroutines.delay(idx * 24L)
-                progress.animateTo(
-                    targetValue = 1f,
-                    animationSpec = spring(
-                        dampingRatio = 0.56f,
-                        stiffness = Spring.StiffnessMedium,
-                    ),
-                )
-            }
-            Text(
-                text = ch.toString(),
-                style = style,
-                maxLines = 1,
-                softWrap = false,
-                modifier = Modifier.graphicsLayer {
-                    val p = progress.value
-                    alpha = (0.15f + 0.85f * p).coerceIn(0f, 1f)
-                    val s = 0.72f + 0.28f * p
-                    scaleX = s
-                    scaleY = s
-                    translationY = (1f - p) * 14f
-                },
-            )
-        }
-    }
+    )
 }
 
-
 /**
- * Editorial bar directly above the Library grid / list / bookshelf view, including
+ * Gallery controls include sorting, selection and
  * the Library Theme switcher (Gallery Grid, List, Oak / Mahogany / Nordic / Midnight Bookshelves).
  */
 @Composable
@@ -703,7 +658,7 @@ internal fun StudioPrismGalleryHeader(
 ) {
     val scheme = MaterialTheme.colorScheme
     val dark = scheme.surface.luminance() < 0.45f
-    val shelfItems = remember(shelfTheme) {
+    val shelfItems = remember(shelfTheme, listView) {
         LibraryShelfTheme.entries.map { theme ->
             AppMenuItem(
                 label = theme.label,
@@ -736,7 +691,10 @@ internal fun StudioPrismGalleryHeader(
             )
             Text(
                 text = count.toString().padStart(2, '0'),
-                style = ProFontVoice.metricMono(),
+                style = ProFontVoice.metricMono().copy(fontSize = 12.sp),
+                modifier = Modifier.background(
+                    if (dark) Color(0xFF35304D) else Color(0xFFEFEDFF), CircleShape,
+                ).padding(horizontal = 9.dp, vertical = 4.dp),
                 color = StudioPrism.berry(dark),
             )
         }

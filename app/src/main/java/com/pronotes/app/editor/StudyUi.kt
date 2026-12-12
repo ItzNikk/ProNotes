@@ -1,5 +1,10 @@
 package com.pronotes.app.editor
 
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.luminance
 import android.content.Intent
 import android.graphics.Bitmap
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -125,7 +130,7 @@ fun CardEditorDialog(vm: EditorViewModel, draft: EditorViewModel.CardDraft) {
     var back by remember(draft) { mutableStateOf(draft.card.back) }
     var hint by remember(draft) { mutableStateOf(draft.card.hint) }
     var starred by remember(draft) { mutableStateOf(draft.card.starred) }
-    val picture = remember(draft) { vm.cardImage(draft.card.frontImage) }
+    val hasPicture = !draft.card.frontImage.isNullOrBlank()
     AppDialog(
         onDismissRequest = { vm.cardDraft = null },
         title = {
@@ -144,38 +149,18 @@ fun CardEditorDialog(vm: EditorViewModel, draft: EditorViewModel.CardDraft) {
         },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("FRONT (QUESTION / TERM)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                picture?.let {
-                    Image(
-                        it.asImageBitmap(),
-                        null,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 220.dp)
-                            .clip(RoundedCornerShape(14.dp)),
-                    )
-                }
+                Text("QUESTION", style = MaterialTheme.typography.labelMedium, color = studyAccent(), letterSpacing = 1.sp)
+                CardPicture(vm, draft.card.frontImage, Modifier.fillMaxWidth().heightIn(max = 220.dp))
                 OutlinedTextField(
                     front,
                     { front = it },
-                    minLines = if (picture == null) 2 else 1,
+                    minLines = if (!hasPicture) 2 else 1,
                     shape = RoundedCornerShape(16.dp),
-                    placeholder = { Text(if (picture == null) "Question or key concept" else "Question (optional)") },
+                    placeholder = { Text(if (!hasPicture) "Question or key concept" else "Question (optional)") },
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Text("BACK (ANSWER / DEFINITION)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                remember(draft) { vm.cardImage(draft.card.backImage) }?.let {
-                    Image(
-                        it.asImageBitmap(),
-                        null,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 200.dp)
-                            .clip(RoundedCornerShape(14.dp)),
-                    )
-                }
+                Text("ANSWER", style = MaterialTheme.typography.labelMedium, color = studyAccent(), letterSpacing = 1.sp)
+                CardPicture(vm, draft.card.backImage, Modifier.fillMaxWidth().heightIn(max = 200.dp))
                 OutlinedTextField(
                     back,
                     { back = it },
@@ -190,282 +175,251 @@ fun CardEditorDialog(vm: EditorViewModel, draft: EditorViewModel.CardDraft) {
                     singleLine = true,
                     shape = RoundedCornerShape(16.dp),
                     label = { Text("Memory hint (optional)") },
-                    placeholder = { Text("Mnemonic or cue shown before flipping") },
+                    placeholder = { Text("A clue you can reveal during review") },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 TextButton(
                     onClick = { vm.captureBack(draft.copy(card = draft.card.copy(front = front, back = back, hint = hint, starred = starred))) },
-                ) { Text("Cut the answer from the page") }
+                ) { Text("Capture answer from page") }
             }
         },
         confirmButton = {
             Button(
                 onClick = { vm.saveCard(draft.card.copy(front = front.trim(), back = back.trim(), hint = hint.trim(), starred = starred)) },
-                enabled = front.isNotBlank() || picture != null,
+                enabled = (front.isNotBlank() || hasPicture) && (back.isNotBlank() || !draft.card.backImage.isNullOrBlank()),
                 shape = Pill,
                 colors = ButtonDefaults.buttonColors(containerColor = ProButtonPalette.ElectricBlue, contentColor = Color.White),
-            ) { Text("Save") }
+            ) { Text(if (draft.isNew) "Add card" else "Save changes") }
         },
         dismissButton = { TextButton(onClick = { vm.cardDraft = null }) { Text("Cancel") } },
     )
 }
 
-/** Flashcards Studio: 4-metric chips, Study/Manage tabs, search & filter, and 4-grade SM-2 StudyView. */
+private enum class CardFilter(val label: String) {
+    ALL("All"), DUE("Due"), STAR("Starred"), MISSED("Missed"), NEW("New"), MASTERED("Mastered"), DRAFT("Incomplete")
+}
+
+private val Flashcard.readyForReview: Boolean get() =
+    (front.isNotBlank() || !frontImage.isNullOrBlank()) && (back.isNotBlank() || !backImage.isNullOrBlank())
+
+private fun intervalLabel(ms: Long): String = when {
+    ms <= 0 -> "Due now"
+    ms < 3600000 -> "${(ms + 59999) / 60000} min"
+    ms < 86400000 -> "${(ms + 3599999) / 3600000} hr"
+    else -> "${(ms + 86399999) / 86400000} d"
+}
+
+@Composable
+private fun studyAccent(): Color =
+    if (MaterialTheme.colorScheme.surface.luminance() < .5f) Color(0xFFC8BCFF) else Color(0xFF5039B4)
+
+@Composable
+private fun CardPicture(vm: EditorViewModel, file: String?, modifier: Modifier) {
+    if (file.isNullOrBlank()) return
+    androidx.compose.runtime.key(file) {
+        val result by produceState<Pair<Boolean, Bitmap?>>(false to null, vm, file) {
+            value = true to kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { vm.cardImage(file) }
+        }
+        val bitmap = result.second
+        if (bitmap != null) Image(bitmap.asImageBitmap(), "Notebook clipping", modifier, contentScale = ContentScale.Fit)
+        else Text(if (result.first) "Image unavailable" else "Loading image…", style = MaterialTheme.typography.labelMedium)
+    }
+}
+
+@Composable
+private fun CardStar(selected: Boolean, toggle: () -> Unit) {
+    val scale by animateFloatAsState(if (selected) 1.12f else 1f,
+        tween(if (com.pronotes.app.ui.LocalReduceMotion.current) 0 else 180), label = "Star")
+    Icon(if (selected) Icons.Filled.Star else Icons.Outlined.StarBorder,
+        if (selected) "Unstar card" else "Star card",
+        Modifier.size(44.dp).clip(Pill).clickable(onClick = toggle).padding(11.dp)
+            .graphicsLayer { scaleX = scale; scaleY = scale },
+        tint = if (selected) Color(0xFFE5A121) else MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+private fun StudyPanel(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(24.dp)
+    Column(modifier.fillMaxWidth().clip(shape).background(scheme.surface)
+        .background(Brush.linearGradient(listOf(studyAccent().copy(alpha = .10f), Color.Transparent,
+            Color(0x1872C6EF))))
+        .border(1.dp, studyAccent().copy(alpha = .16f), shape).padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+}
+
 @Composable
 fun FlashcardsDialog(vm: EditorViewModel, onClose: () -> Unit) {
-    var studying by remember { mutableStateOf(false) }
-    var studyAll by remember { mutableStateOf(false) }
-    var tab by remember { mutableIntStateOf(0) }
+    var session by remember { mutableStateOf<List<String>?>(null) }
     var query by remember { mutableStateOf("") }
-    var filter by remember { mutableIntStateOf(0) }
+    var filter by remember { mutableStateOf(CardFilter.ALL) }
+    var pendingDelete by remember { mutableStateOf<Flashcard?>(null) }
+    var quiz by remember { mutableStateOf(false) }
     val context = LocalContext.current
-
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    val scheme = MaterialTheme.colorScheme
+    val dark = scheme.surface.luminance() < .5f
+    val cards = vm.cards
+    val now by produceState(System.currentTimeMillis(), cards, session) {
+        while (true) {
+            value = System.currentTimeMillis()
+            kotlinx.coroutines.delay(15000)
+        }
+    }
+    val shown = remember(cards, query, filter, now) {
+        val term = query.trim()
+        cards.filter { c ->
+            (term.isEmpty() || c.front.contains(term, true) || c.back.contains(term, true) || c.hint.contains(term, true)) &&
+                when (filter) {
+                    CardFilter.ALL -> true
+                    CardFilter.DUE -> c.readyForReview && c.due <= now
+                    CardFilter.STAR -> c.starred
+                    CardFilter.MISSED -> c.lapses > 0 && c.box == 0
+                    CardFilter.NEW -> c.reviews == 0
+                    CardFilter.MASTERED -> c.box >= 4
+                    CardFilter.DRAFT -> !c.readyForReview
+                }
+        }.sortedWith(compareBy<Flashcard> { it.reviews == 0 }.thenBy { it.due })
+    }
+    val ready = remember(shown) { shown.filter { it.readyForReview } }
+    val due = remember(ready, now) { ready.filter { it.due <= now } }
+    fun back() { if (session != null) session = null else onClose() }
+    Dialog(onDismissRequest = { back() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         com.pronotes.app.ui.ForceHighRefreshDialogWindow()
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.50f))
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClose)
-                .padding(18.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            AppDialogSurface(
-                shape = appCardShape(4f),
-                modifier = Modifier
-                    .widthIn(max = if (studying) 1000.dp else 760.dp)
-                    .fillMaxWidth()
-                    .heightIn(max = 800.dp)
-                    .statusBarsPadding()
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = {}),
-            ) {
-                Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
-                    if (studying) {
-                        val deck = if (studyAll) vm.cards else vm.dueCards()
-                        StudyView(vm, deck, onDone = { studying = false })
+        Box(Modifier.fillMaxSize().systemBarsPadding().imePadding().padding(8.dp), contentAlignment = Alignment.Center) {
+            AppDialogSurface(modifier = Modifier.widthIn(max = 760.dp).heightIn(max = 860.dp).fillMaxSize()) {
+                Column(Modifier.fillMaxSize().background(if (dark) scheme.surface else Color.White)
+                    .background(Brush.verticalGradient(listOf(studyAccent().copy(alpha = .09f), Color.Transparent), endY = 480f))
+                    .padding(horizontal = 16.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(if (session == null) "Flashcards" else if (quiz) "Quick quiz" else "Recall",
+                                style = com.pronotes.app.ui.ProFontVoice.sectionEditorial().copy(fontSize = 24.sp))
+                            Text(vm.title, style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        if (session == null) {
+                            Button(onClick = { vm.newTextCard() }, colors = ButtonDefaults.buttonColors(
+                                containerColor = studyAccent(), contentColor = if (dark) Color.Black else Color.White)) {
+                                Text("+ Card")
+                            }
+                            Icon(Icons.Rounded.Close, "Close", Modifier.size(44.dp).clip(Pill).clickable(onClick = onClose).padding(10.dp))
+                        } else TextButton(onClick = { back() }) { Text("End review") }
+                    }
+                    val ids = session
+                    if (ids != null) {
+                        StudyView(vm, ids, quiz, onDone = { session = null })
                     } else {
-                        val due = vm.dueCards().size
-                        val mastered = vm.cards.count { it.box >= 4 }
-                        val learning = vm.cards.size - mastered
-                        val visualCount = vm.cards.count { it.frontImage != null || it.backImage != null }
-                        val flashcardDeckSpecs = remember(vm.cards.size, due, mastered, visualCount) {
-                            listOf(
-                                FanCardSpec(
-                                    0,
-                                    "Due Today",
-                                    if (due > 0) "$due cards queued for recall" else "All caught up for today",
-                                    Color(0xFF0044EA),
-                                    Color(0xFF0032B5),
-                                    Color(0xFF4BA6FF),
-                                ),
-                                FanCardSpec(
-                                    1,
-                                    "Visual Cutouts",
-                                    "$visualCount diagram & capture cards",
-                                    Color(0xFF00A3F5),
-                                    Color(0xFF0077CC),
-                                    Color(0xFF8BE2FF),
-                                ),
-                                FanCardSpec(
-                                    2,
-                                    "Practice All",
-                                    "${vm.cards.size} cards in this notebook",
-                                    Color(0xFFFF8C00),
-                                    Color(0xFFD96400),
-                                    Color(0xFFFFCF6E),
-                                ),
-                                FanCardSpec(
-                                    3,
-                                    "Mastered",
-                                    "$mastered cards locked in memory",
-                                    Color(0xFFF01E6B),
-                                    Color(0xFFC20E4F),
-                                    Color(0xFFFF86B4),
-                                ),
-                            )
-                        }
-                        Column(Modifier.padding(20.dp)) {
-                            StudyHero(
-                                title = "Flashcards Studio",
-                                subtitle = "${vm.cards.size} cards · spaced recall deck",
-                                colors = StudyColors.cards,
-                                glyph = "FC",
-                            ) {
-                                TextButton(onClick = onClose) { Text("Close", color = Color.White) }
-                            }
-                            Spacer(Modifier.height(12.dp))
-
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                StatChip("Total", "${vm.cards.size}", ProButtonPalette.SkyCyan, Modifier.weight(1f))
-                                StatChip("Due", "$due", ProButtonPalette.VibrantOrange, Modifier.weight(1f))
-                                StatChip("Mastered", "$mastered", ProButtonPalette.Emerald, Modifier.weight(1f))
-                                StatChip("Learning", "$learning", ProButtonPalette.Violet, Modifier.weight(1f))
-                            }
-                            Spacer(Modifier.height(10.dp))
-
-                            AppSegmentedControl(
-                                options = listOf("Study Deck", "Manage Cards (${vm.cards.size})"),
-                                selectedIndex = tab,
-                                onSelect = { tab = it },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            Spacer(Modifier.height(12.dp))
-
-                            if (tab == 0) {
-                                AppCard(
-                                    hero = false,
-                                    shape = appCardShape(),
-                                    contentPadding = PaddingValues(14.dp),
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    ) {
-                                        FannedColorfulCardsDeck(
-                                            cards = flashcardDeckSpecs,
-                                            autoCycle = false,
-                                            showLabels = true,
-                                            compact = true,
-                                            onFrontCardClick = { specId ->
-                                                when (specId) {
-                                                    0 -> if (due > 0) { studyAll = false; studying = true } else tab = 1
-                                                    1 -> { onClose(); vm.capturingCard = true }
-                                                    2 -> if (vm.cards.isNotEmpty()) { studyAll = true; studying = true } else vm.newTextCard()
-                                                    else -> tab = 1
-                                                }
-                                            },
-                                        )
-                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            Text("DECK OVERVIEW", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            Button(
-                                                onClick = { studyAll = false; studying = true },
-                                                enabled = due > 0,
-                                                shape = Pill,
-                                                colors = ButtonDefaults.buttonColors(
-                                                    containerColor = ProButtonPalette.ElectricBlue,
-                                                    contentColor = Color.White,
-                                                ),
-                                                modifier = Modifier.fillMaxWidth().height(46.dp),
-                                            ) {
-                                                Text(
-                                                    if (due > 0) "Study $due due" else "Due caught up",
-                                                    fontSize = 14.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    maxLines = 1,
-                                                )
-                                            }
-                                            if (vm.cards.isNotEmpty()) {
-                                                AppPill(
-                                                    selected = true,
-                                                    tint = ProButtonPalette.VibrantOrange,
-                                                    onClick = { studyAll = true; studying = true },
-                                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                ) {
-                                                    Text("Practice all (${vm.cards.size})", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        val list = androidx.compose.foundation.lazy.rememberLazyListState()
+                        androidx.compose.runtime.LaunchedEffect(filter, query) { list.scrollToItem(0) }
+                        LazyColumn(state = list, verticalArrangement = Arrangement.spacedBy(10.dp),
+                            contentPadding = PaddingValues(bottom = 22.dp)) {
+                            item("overview") {
+                                StudyPanel {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(if (cards.isEmpty()) "Create your first card" else if (shown.isEmpty()) "No matches"
+                                                else if (ready.isEmpty()) "Finish your cards" else if (due.isEmpty()) "Caught up"
+                                                else "${due.size} due now", style = MaterialTheme.typography.headlineSmall,
+                                                fontWeight = FontWeight.Bold)
+                                            Text(when {
+                                                cards.isEmpty() -> "Write a question, capture a diagram or extract pairs from notes."
+                                                shown.isEmpty() -> "Try another filter or search."
+                                                ready.isEmpty() -> "Add the missing side before reviewing."
+                                                due.isEmpty() -> "Next review in ${intervalLabel(ready.minOf { it.due } - now)}"
+                                                else -> "${due.count { it.reviews > 0 }} reviews  ·  ${due.count { it.reviews == 0 }} new"
+                                            }, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+                                        }
+                                        Canvas(Modifier.size(68.dp)) {
+                                            val w = size.width
+                                            listOf(-14f, 0f, 13f).forEachIndexed { i, angle ->
+                                                rotate(angle, androidx.compose.ui.geometry.Offset(w * .5f, w * .85f)) {
+                                                    drawRoundRect(listOf(Color(0xFF91C5FF), Color(0xFFA997FF), Color(0xFF5945BE))[i],
+                                                        androidx.compose.ui.geometry.Offset(w * .23f, w * .13f),
+                                                        androidx.compose.ui.geometry.Size(w * .54f, w * .72f),
+                                                        androidx.compose.ui.geometry.CornerRadius(w * .085f))
+                                                    if (i == 2) repeat(3) { j ->
+                                                        val y = w * (.32f + j * .105f)
+                                                        drawLine(Color.White, androidx.compose.ui.geometry.Offset(w * .34f, y),
+                                                            androidx.compose.ui.geometry.Offset(w * (if (j == 2) .54f else .66f), y), w * .035f)
+                                                    }
                                                 }
                                             }
                                         }
                                     }
-                                }
-                                Spacer(Modifier.height(10.dp))
-                                Text("CREATE & GENERATE CARDS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Spacer(Modifier.height(6.dp))
-                                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    AppPill(
-                                        selected = true,
-                                        tint = ProButtonPalette.Emerald,
-                                        onClick = { vm.autoGenerateFlashcards() },
-                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                                    ) {
-                                        Icon(Icons.Outlined.AutoAwesome, null, Modifier.size(16.dp), tint = Color.White)
-                                        Spacer(Modifier.width(5.dp))
-                                        Text("Auto-Generate from Notes", fontWeight = FontWeight.SemiBold, color = Color.White)
-                                    }
-                                    AppPill(
-                                        selected = true,
-                                        tint = ProButtonPalette.SkyCyan,
-                                        onClick = { onClose(); vm.capturingCard = true },
-                                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                                    ) {
-                                        Text("Cut from page", fontWeight = FontWeight.SemiBold)
-                                    }
-                                    AppPill(
-                                        tint = ProButtonPalette.Violet,
-                                        onClick = { vm.newTextCard() },
-                                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                                    ) {
-                                        Text("New text card", fontWeight = FontWeight.SemiBold)
-                                    }
-                                }
-                                Spacer(Modifier.height(14.dp))
-                                if (vm.cards.isEmpty()) {
-                                    AppCard(hero = false, shape = appCardShape(), contentPadding = PaddingValues(18.dp), modifier = Modifier.fillMaxWidth()) {
-                                        Text(
-                                            "Your deck is empty. Tap 'Auto-Generate from Notes' to build cards from your text, sticky notes, and concept map, or cut any diagram directly from a page.",
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                } else {
-                                    LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        items(vm.cards.take(6), key = { it.id }) { c ->
-                                            CardRow(vm, c, onShow = { onClose(); vm.showCardSource(c) })
+                                    if (ready.isNotEmpty()) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Button(onClick = { quiz = false; session = due.ifEmpty { ready }.map { it.id } },
+                                                modifier = Modifier.weight(1f), contentPadding = PaddingValues(10.dp),
+                                                colors = ButtonDefaults.buttonColors(containerColor = studyAccent(),
+                                                    contentColor = if (dark) Color.Black else Color.White)) {
+                                                Text(if (due.isEmpty()) "Review all" else "Review due")
+                                            }
+                                            OutlinedButton(onClick = { quiz = true; session = ready.map { it.id }.shuffled() },
+                                                modifier = Modifier.weight(1f), contentPadding = PaddingValues(10.dp)) { Text("Quiz me") }
+                                        }
+                                        if (due.isNotEmpty() && due.size < ready.size) {
+                                            TextButton(onClick = { quiz = false; session = ready.map { it.id } }) {
+                                                Text("Review all ${ready.size} matching cards")
+                                            }
                                         }
                                     }
                                 }
+                            }
+                            item("tools") {
+                                Row(Modifier.horizontalScroll(rememberScrollState())) {
+                                    TextButton(onClick = { onClose(); vm.capturingFront = true; vm.capturingCard = true }) { Text("Capture question") }
+                                    TextButton(onClick = { vm.autoGenerateFlashcards(); filter = CardFilter.ALL; query = "" }) { Text("From notes") }
+                                    if (cards.isNotEmpty()) TextButton(onClick = {
+                                        val send = Intent(Intent.ACTION_SEND).setType("text/csv")
+                                            .putExtra(Intent.EXTRA_SUBJECT, vm.title + " flashcards")
+                                            .putExtra(Intent.EXTRA_TEXT, vm.cardsCsv())
+                                        context.startActivity(Intent.createChooser(send, "Export flashcards"))
+                                    }) { Text("Export CSV") }
+                                }
+                            }
+                            if (cards.isEmpty()) item("guide") {
+                                Text("For automatic cards, write one term and definition per line, separated by a colon. Titled sticky notes work too.",
+                                    color = scheme.onSurfaceVariant)
                             } else {
-                                OutlinedTextField(
-                                    query,
-                                    { query = it },
-                                    placeholder = { com.pronotes.app.ui.AnimatedGradientSearchPlaceholder("Search cards front, back & hints…") },
-                                    singleLine = true,
-                                    shape = Pill,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                                Row(
-                                    Modifier.padding(vertical = 8.dp).horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    listOf("All", "Due", "Starred ★", "Mastered").forEachIndexed { idx, label ->
-                                        AppChip(
-                                            selected = filter == idx,
-                                            onClick = { filter = idx },
-                                            label = label,
-                                            tint = when (idx) {
-                                                1 -> ProButtonPalette.VibrantOrange
-                                                2 -> ProButtonPalette.CoralRose
-                                                3 -> ProButtonPalette.Emerald
-                                                else -> ProButtonPalette.ElectricBlue
-                                            },
-                                        )
-                                    }
-                                    Spacer(Modifier.width(8.dp))
-                                    if (vm.cards.isNotEmpty()) {
-                                        TextButton(onClick = {
-                                            val send = Intent(Intent.ACTION_SEND).setType("text/csv")
-                                                .putExtra(Intent.EXTRA_SUBJECT, vm.title + " flashcards")
-                                                .putExtra(Intent.EXTRA_TEXT, vm.cardsCsv())
-                                            context.startActivity(Intent.createChooser(send, "Export flashcards"))
-                                        }) { Text("Export CSV") }
+                                item("search") {
+                                    OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
+                                        placeholder = { Text("Search questions, answers or hints") },
+                                        shape = RoundedCornerShape(18.dp), trailingIcon = {
+                                            if (query.isNotEmpty()) TextButton(onClick = { query = "" }) { Text("Clear") }
+                                        })
+                                }
+                                item("filters") {
+                                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        CardFilter.entries.forEach { option ->
+                                            AppChip(selected = filter == option, onClick = { filter = option },
+                                                label = option.label, tint = studyAccent())
+                                        }
                                     }
                                 }
-                                val now = System.currentTimeMillis()
-                                val shown = vm.cards.filter { c ->
-                                    val matchesQ = query.isBlank() || c.front.contains(query, true) || c.back.contains(query, true) || c.hint.contains(query, true)
-                                    val matchesF = when (filter) {
-                                        1 -> c.due <= now
-                                        2 -> c.starred
-                                        3 -> c.box >= 4
-                                        else -> true
-                                    }
-                                    matchesQ && matchesF
-                                }
-                                LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    items(shown, key = { it.id }) { c ->
-                                        Box(Modifier.animateItem()) { CardRow(vm, c, onShow = { onClose(); vm.showCardSource(c) }) }
+                                item("count") { Text("${shown.size} of ${cards.size} cards", style = MaterialTheme.typography.labelMedium) }
+                                items(shown, key = { it.id }) { c ->
+                                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                                        .background(scheme.onSurface.copy(alpha = .045f))
+                                        .clickable { vm.cardDraft = EditorViewModel.CardDraft(c, false) }.padding(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically) {
+                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Text(c.front.ifBlank { "Image question" }, fontWeight = FontWeight.SemiBold,
+                                                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                            if (c.front.isBlank()) CardPicture(vm, c.frontImage, Modifier.height(68.dp))
+                                            Text(when {
+                                                !c.readyForReview -> "Incomplete · tap to edit"
+                                                c.reviews == 0 -> "New"
+                                                c.due <= now -> "Due now"
+                                                else -> "In ${intervalLabel(c.due - now)}"
+                                            } + "  ·  ${c.reviews} reviews", color = studyAccent(), style = MaterialTheme.typography.labelMedium)
+                                        }
+                                        CardStar(c.starred) { vm.toggleStarCard(c.id) }
+                                        AppMenuButton(contentPadding = PaddingValues(0.dp), contentDescription = "Card options",
+                                            items = buildList {
+                                                add(AppMenuItem(label = "Edit") { vm.cardDraft = EditorViewModel.CardDraft(c, false) })
+                                                if (c.pageId != null) add(AppMenuItem(label = "Show in notebook") { onClose(); vm.showCardSource(c) })
+                                                add(AppMenuItem(label = "Delete", destructive = true) { pendingDelete = c })
+                                            }) { Icon(Icons.Outlined.MoreHoriz, "Options", Modifier.padding(8.dp)) }
                                     }
                                 }
                             }
@@ -474,694 +428,180 @@ fun FlashcardsDialog(vm: EditorViewModel, onClose: () -> Unit) {
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun StatChip(label: String, value: String, tint: Color, modifier: Modifier = Modifier) {
-    AppSurface(
-        role = SurfaceRole.Frost,
-        containerColor = tint.copy(alpha = 0.14f),
-        shape = appCardShape(),
-        contentPadding = PaddingValues(vertical = 8.dp, horizontal = 10.dp),
-        modifier = modifier,
-    ) {
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(value, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = tint)
-            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        pendingDelete?.let { c ->
+            AppDialog(onDismissRequest = { pendingDelete = null }, title = { Text("Delete card?") },
+                text = { Text("This also removes its review history.") },
+                confirmButton = { TextButton(onClick = { vm.deleteCard(c.id); pendingDelete = null }) { Text("Delete", color = scheme.error) } },
+                dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Cancel") } })
         }
     }
 }
 
 @Composable
-private fun CardRow(vm: EditorViewModel, c: Flashcard, onShow: () -> Unit) {
-    val pic = remember(c.frontImage) { vm.cardImage(c.frontImage) }
-    AppCard(
-        hero = false,
-        shape = appCardShape(),
-        contentPadding = PaddingValues(10.dp),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier
-                    .size(58.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (pic != null) Image(pic.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                else Text("Aa", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+private fun StudyView(vm: EditorViewModel, ids: List<String>, quiz: Boolean, onDone: () -> Unit) {
+    var queue by remember { mutableStateOf(ids) }
+    var index by remember { mutableIntStateOf(0) }
+    var round by remember { mutableIntStateOf(0) }
+    val missed = remember { mutableStateListOf<String>() }
+    val scheme = MaterialTheme.colorScheme
+    val reduce = com.pronotes.app.ui.LocalReduceMotion.current
+    val progress by animateFloatAsState(index.toFloat() / queue.size.coerceAtLeast(1),
+        tween(if (reduce) 0 else 280), label = "Review progress")
+    LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().height(5.dp).clip(Pill),
+        color = studyAccent())
+    val id = queue.getOrNull(index)
+    val card = vm.cards.firstOrNull { it.id == id }
+    if (card == null) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 20.dp)) {
+            StudyPanel {
+                Text("Round complete", style = com.pronotes.app.ui.ProFontVoice.sectionEditorial())
+                Text("${index - missed.size} of $index recalled", style = MaterialTheme.typography.headlineMedium)
+                Text(if (missed.isEmpty()) "All caught up for this round." else "${missed.size} to revisit. Try them again now or return in 10 minutes.")
+                if (missed.isNotEmpty()) Button(onClick = {
+                    queue = missed.toList()
+                    missed.clear()
+                    index = 0
+                    round++
+                }, modifier = Modifier.fillMaxWidth()) { Text("Retry missed cards") }
+                OutlinedButton(onClick = onDone, modifier = Modifier.fillMaxWidth()) { Text("Back to deck") }
             }
-            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                Text(c.front.ifBlank { "Picture card" }, maxLines = 2, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                Text(c.back.ifBlank { "No answer yet" }, maxLines = 1, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 2.dp)) {
-                    Text("Box ${c.box + 1}/6", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                    if (c.hint.isNotBlank()) Text("· Hint", style = MaterialTheme.typography.labelSmall, color = ProButtonPalette.Emerald)
-                    if (c.lapses > 0) Text("· ${c.lapses} lapses", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
-                }
-            }
-            Icon(
-                imageVector = if (c.starred) Icons.Filled.Star else Icons.Outlined.StarBorder,
-                contentDescription = "Star card",
-                tint = if (c.starred) ProButtonPalette.VibrantOrange else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                modifier = Modifier
-                    .clip(Pill)
-                    .clickable { vm.toggleStarCard(c.id) }
-                    .padding(6.dp)
-                    .size(20.dp),
-            )
-            AppMenuButton(
-                contentPadding = PaddingValues(0.dp),
-                contentDescription = "Card options",
-                items = buildList {
-                    add(
-                        AppMenuItem(
-                            label = "Edit",
-                            icon = { Icon(Icons.Outlined.Edit, null, modifier = Modifier.size(18.dp)) },
-                            onClick = { vm.cardDraft = EditorViewModel.CardDraft(c, false) },
-                        ),
-                    )
-                    if (c.pageId != null) {
-                        add(
-                            AppMenuItem(
-                                label = "Show in notebook",
-                                icon = { Icon(Icons.Outlined.Visibility, null, modifier = Modifier.size(18.dp)) },
-                                onClick = onShow,
-                            ),
-                        )
+        }
+        return
+    }
+    val alternatives = remember(ids) {
+        vm.cards.filter { it.readyForReview && it.backImage == null && it.back.isNotBlank() }
+            .map { it.back.trim() }.distinctBy { it.lowercase() }
+    }
+    androidx.compose.runtime.key(round, card.id) {
+        var revealed by remember { mutableStateOf(false) }
+        var hint by remember { mutableStateOf(false) }
+        var sourceOpen by remember { mutableStateOf(false) }
+        var answer by remember { mutableStateOf<String?>(null) }
+        val correct = card.back.trim()
+        val choices = remember {
+            if (!quiz || correct.isEmpty() || card.backImage != null) emptyList()
+            else (alternatives.filterNot { it.equals(correct, true) }.shuffled().take(3) + correct).shuffled()
+        }
+        val multiple = choices.size >= 2
+        val position = index
+        fun grade(value: Int) {
+            if (!revealed || index != position || queue.getOrNull(index) != card.id) return
+            vm.gradeCard(card.id, value)
+            if (value == 0) missed.add(card.id)
+            index++
+        }
+        val focus = remember { FocusRequester() }
+        val scroll = rememberScrollState()
+        androidx.compose.runtime.LaunchedEffect(Unit) { focus.requestFocus() }
+        androidx.compose.runtime.LaunchedEffect(revealed) { scroll.scrollTo(0) }
+        val enter = remember { androidx.compose.animation.core.Animatable(if (reduce) 1f else 0f) }
+        androidx.compose.runtime.LaunchedEffect(reduce) { enter.animateTo(1f, tween(if (reduce) 0 else 240)) }
+        Column(Modifier.fillMaxSize().onPreviewKeyEvent { event ->
+            if (event.type != KeyEventType.KeyDown || event.nativeKeyEvent.repeatCount > 0) false
+            else when (event.key) {
+                Key.Escape -> { onDone(); true }
+                Key.Spacebar -> if (!multiple && !revealed) { revealed = true; true } else false
+                else -> {
+                    val n = when (event.key) {
+                        Key.One, Key.NumPad1 -> 0
+                        Key.Two, Key.NumPad2 -> 1
+                        Key.Three, Key.NumPad3 -> 2
+                        Key.Four, Key.NumPad4 -> 3
+                        else -> -1
                     }
-                    add(
-                        AppMenuItem(
-                            label = "Delete",
-                            destructive = true,
-                            icon = { Icon(Icons.Outlined.Delete, null, modifier = Modifier.size(18.dp)) },
-                            onClick = { vm.deleteCard(c.id) },
-                        ),
-                    )
-                },
-            ) {
-                Icon(Icons.Outlined.MoreHoriz, "Card options", modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
-            }
-        }
-    }
-}
-
-/** Expressive 3D Flip & Multiple-Choice Quiz StudyView with 4-grade SM-2, ergonomic action bar, hints, stars & tablet layout. */
-@Composable
-private fun StudyView(vm: EditorViewModel, deck: List<Flashcard>, onDone: () -> Unit) {
-    var shuffleSeed by remember { mutableIntStateOf(0) }
-    val sessionIds = remember { deck.map { it.id } }
-    var retryIds by remember { mutableStateOf<List<String>?>(null) }
-    val queue = remember(shuffleSeed, retryIds) { (retryIds ?: sessionIds).shuffled() }
-    var index by remember(queue) { mutableIntStateOf(0) }
-    var flipped by remember { mutableStateOf(false) }
-    var showHint by remember { mutableStateOf(false) }
-    var studyMode by remember { mutableIntStateOf(0) } // 0 = 3D Flip Card, 1 = Multiple-Choice Quiz
-    var selectedQuizChoice by remember { mutableStateOf<String?>(null) }
-    var known by remember { mutableIntStateOf(0) }
-    val againIds = remember { mutableStateListOf<String>() }
-    val total = queue.size
-    var elapsed by remember { mutableStateOf(0L) }
-
-    val focusRequester = remember { FocusRequester() }
-    androidx.compose.runtime.LaunchedEffect(Unit) {
-        runCatching { focusRequester.requestFocus() }
-    }
-
-    val scroll = rememberScrollState()
-    androidx.compose.runtime.LaunchedEffect(index, studyMode, shuffleSeed) { scroll.scrollTo(0) }
-    val colors = MaterialTheme.colorScheme
-    val card = queue.getOrNull(index)?.let { id -> vm.cards.firstOrNull { it.id == id } }
-
-    fun gradeCard(g: Int) {
-        val currentCard = card ?: return
-        vm.gradeCard(currentCard.id, g)
-        if (g == 0) againIds += currentCard.id else known++
-        flipped = false
-        showHint = false
-        index++
-    }
-
-    Column(
-        Modifier
-            .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        colors.surface,
-                        colors.surfaceVariant.copy(alpha = 0.35f),
-                        colors.surface,
-                    )
-                )
-            )
-            .focusRequester(focusRequester)
-            .focusable()
-            .onPreviewKeyEvent { event ->
-                if (event.type == KeyEventType.KeyDown) {
-                    when (event.key) {
-                        Key.Spacebar -> {
-                            if (studyMode == 0) {
-                                flipped = !flipped
-                                true
-                            } else false
-                        }
-                        Key.One, Key.NumPad1 -> {
-                            if (flipped && studyMode == 0) { gradeCard(0); true } else false
-                        }
-                        Key.Two, Key.NumPad2 -> {
-                            if (flipped && studyMode == 0) { gradeCard(1); true } else false
-                        }
-                        Key.Three, Key.NumPad3 -> {
-                            if (flipped && studyMode == 0) { gradeCard(2); true } else false
-                        }
-                        Key.Four, Key.NumPad4 -> {
-                            if (flipped && studyMode == 0) { gradeCard(3); true } else false
-                        }
-                        Key.Escape -> { onDone(); true }
+                    when {
+                        multiple && !revealed && n in choices.indices -> { answer = choices[n]; revealed = true; true }
+                        !multiple && revealed && n >= 0 -> { grade(n); true }
                         else -> false
                     }
-                } else false
+                }
             }
-            .verticalScroll(scroll)
-            .padding(horizontal = 20.dp, vertical = 16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        // Top Navigation & Stats Bar
-        Row(
-            Modifier
-                .widthIn(max = 720.dp)
-                .fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                if (index < total) "Card ${index + 1} of $total" else "Session Complete",
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                modifier = Modifier.weight(1f),
-            )
-            if (index < total) {
-                Icon(
-                    imageVector = Icons.Outlined.Shuffle,
-                    contentDescription = "Reshuffle deck",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .clip(Pill)
-                        .clickable {
-                            known = 0
-                            againIds.clear()
-                            shuffleSeed++
-                            index = 0
-                            flipped = false
-                            showHint = false
-                            selectedQuizChoice = null
-                        }
-                        .padding(6.dp)
-                        .size(20.dp),
-                )
+        }.focusRequester(focus).focusable().verticalScroll(scroll).padding(vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Card ${index + 1} of ${queue.size}", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                if (queue.size - index > 2) Icon(Icons.Outlined.Shuffle, "Shuffle remaining cards",
+                    Modifier.size(44.dp).clip(Pill).clickable {
+                        queue = queue.take(index + 1) + queue.drop(index + 1).shuffled()
+                    }.padding(11.dp))
+                CardStar(card.starred) { vm.toggleStarCard(card.id) }
             }
-            SessionClock(running = index < total) { elapsed = it }
-            TextButton(onClick = onDone) { Text("Exit") }
-        }
-
-        // Mode Segmented Control (Flashcards / Quiz)
-        if (index < total) {
-            AppSegmentedControl(
-                options = listOf("Flashcards", "Quiz"),
-                selectedIndex = studyMode,
-                onSelect = {
-                    studyMode = it
-                    flipped = false
-                    selectedQuizChoice = null
-                },
-                modifier = Modifier
-                    .widthIn(max = 720.dp)
-                    .fillMaxWidth()
-                    .padding(top = 8.dp),
-            )
-        }
-
-        // Smooth Progress Bar
-        LinearProgressIndicator(
-            progress = { if (total == 0) 1f else index / total.toFloat() },
-            modifier = Modifier
-                .widthIn(max = 720.dp)
-                .fillMaxWidth()
-                .padding(vertical = 12.dp)
-                .height(6.dp)
-                .clip(Pill),
-            color = StudyColors.cards.last(),
-            trackColor = colors.surfaceVariant.copy(alpha = 0.50f),
-        )
-
-        // Session Complete Screen
-        if (card == null) {
-            val pct = if (total == 0) 100 else known * 100 / total
-            val (grade, line) = feedbackFor(pct)
-
-            AppSurface(
-                role = SurfaceRole.Frost,
-                containerColor = colors.surfaceVariant.copy(alpha = 0.60f),
-                shape = RoundedCornerShape(24.dp),
-                contentPadding = PaddingValues(28.dp),
-                modifier = Modifier
-                    .widthIn(max = 520.dp)
-                    .fillMaxWidth()
-                    .padding(top = 16.dp),
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    ScoreRing(pct, StudyColors.cards)
-                    Text(
-                        "$grade · Review Done",
-                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                    )
-                    Text(
-                        line,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                    ) {
-                        StatChip("Accuracy", "$pct%", ProButtonPalette.Emerald)
-                        StatChip("Recalled", "$known / $total", ProButtonPalette.ElectricBlue)
-                        StatChip("Time", clock(elapsed), ProButtonPalette.VibrantOrange)
-                    }
-
-                    if (againIds.isNotEmpty()) {
-                        Button(
-                            onClick = {
-                                retryIds = againIds.distinct()
-                                againIds.clear()
-                                known = 0
-                                shuffleSeed++
-                                flipped = false
-                                selectedQuizChoice = null
-                                showHint = false
-                            },
-                            shape = Pill,
-                            colors = ButtonDefaults.buttonColors(containerColor = ProButtonPalette.CoralRose),
-                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-                        ) {
-                            Text("Practice Missed Cards (${againIds.distinct().size})", fontWeight = FontWeight.Bold)
-                        }
-                    }
-
-                    Button(
-                        onClick = onDone,
-                        shape = Pill,
-                        colors = ButtonDefaults.buttonColors(containerColor = ProButtonPalette.ElectricBlue),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text("Finish Session", fontWeight = FontWeight.Bold)
+            StudyPanel(Modifier.graphicsLayer {
+                alpha = enter.value
+                translationY = (1f - enter.value) * 14.dp.toPx()
+            }.then(if (!multiple && !revealed) Modifier.clickable { revealed = true } else Modifier)) {
+                Text(if (quiz && !multiple) "SELF REVIEW" else "QUESTION",
+                    style = MaterialTheme.typography.labelMedium, color = studyAccent(), letterSpacing = 1.2.sp)
+                if (card.front.isNotBlank()) Text(card.front, style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.SemiBold)
+                CardPicture(vm, card.frontImage, Modifier.fillMaxWidth().heightIn(max = 280.dp))
+                if (card.hint.isNotBlank() && !revealed) {
+                    if (hint) Text(card.hint, color = studyAccent())
+                    else TextButton(onClick = { hint = true }) { Text("Show hint") }
+                }
+                if (revealed) {
+                    val reveal = remember { androidx.compose.animation.core.Animatable(if (reduce) 1f else 0f) }
+                    androidx.compose.runtime.LaunchedEffect(Unit) { reveal.animateTo(1f, tween(if (reduce) 0 else 260)) }
+                    Column(Modifier.fillMaxWidth().graphicsLayer {
+                        alpha = reveal.value
+                        rotationX = -18f * (1f - reveal.value)
+                        cameraDistance = 14f * density
+                    }.clip(RoundedCornerShape(16.dp)).background(studyAccent().copy(alpha = .08f)).padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(if (!multiple) "ANSWER" else if (answer == correct) "CORRECT" else "CORRECT ANSWER",
+                            style = MaterialTheme.typography.labelMedium, color = studyAccent())
+                        if (correct.isNotEmpty()) Text(correct, style = MaterialTheme.typography.titleLarge)
+                        CardPicture(vm, card.backImage, Modifier.fillMaxWidth().heightIn(max = 320.dp))
+                        if (multiple && answer != correct) Text("Your answer: $answer", color = scheme.error)
                     }
                 }
             }
-            return@Column
-        }
-
-        // Source page preview toggle
-        val source = vm.pages.indexOfFirst { it.id == card.pageId }
-        var showingSource by remember(card.id) { mutableStateOf(false) }
-        if (source >= 0) {
-            Row(
-                modifier = Modifier
-                    .widthIn(max = 720.dp)
-                    .fillMaxWidth()
-                    .padding(bottom = 6.dp),
-                horizontalArrangement = Arrangement.End,
-            ) {
-                TextButton(onClick = { showingSource = !showingSource }) {
-                    Text(if (showingSource) "Hide Source Page" else "View Source Page (Page ${source + 1})")
+            when {
+                multiple && !revealed -> choices.forEachIndexed { i, option ->
+                    OutlinedButton(onClick = { if (!revealed) { answer = option; revealed = true } },
+                        shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                        Text("${i + 1}.  $option", Modifier.fillMaxWidth())
+                    }
                 }
-            }
-            if (showingSource) {
-                val result by androidx.compose.runtime.produceState<Pair<Boolean, android.graphics.Bitmap?>>(false to null, card.pageId) {
-                    value = true to vm.thumbnail(source, 880)
+                !revealed -> Button(onClick = { revealed = true }, modifier = Modifier.fillMaxWidth()) { Text("Reveal answer") }
+                multiple -> Button(onClick = { grade(if (answer == correct) 2 else 0) }, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (answer == correct) "Next · Good" else "Next · Again")
                 }
-                val preview = result.second
-                if (preview != null) {
-                    Image(
-                        preview.asImageBitmap(),
-                        "Source page " + (source + 1),
-                        Modifier
-                            .widthIn(max = 680.dp)
-                            .fillMaxWidth()
-                            .height(340.dp)
-                            .clip(RoundedCornerShape(16.dp)),
-                        contentScale = ContentScale.Fit,
-                    )
-                } else if (result.first) {
-                    Text("Source preview unavailable", style = MaterialTheme.typography.bodySmall)
-                } else {
-                    androidx.compose.material3.CircularProgressIndicator(modifier = Modifier.size(28.dp))
-                }
-                Spacer(Modifier.height(12.dp))
-            }
-        }
-
-        val correctAnswer = card.back.trim()
-        val choices = remember(card.id, vm.cards.size) {
-            val alternatives = vm.cards.map { it.back.trim() }
-                .filter { it.isNotEmpty() && !it.equals(correctAnswer, ignoreCase = true) }
-                .distinctBy { it.lowercase() }.shuffled().take(3)
-            (alternatives + correctAnswer).shuffled()
-        }
-
-        // Multiple-Choice Quiz Mode
-        if (studyMode == 1 && correctAnswer.isNotEmpty() && choices.size > 1) {
-            var submitted by remember(card.id, shuffleSeed) { mutableStateOf(false) }
-
-            Column(
-                modifier = Modifier
-                    .widthIn(max = 700.dp)
-                    .fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                // Quiz Question Card
-                AppSurface(
-                    role = SurfaceRole.Frost,
-                    containerColor = colors.primaryContainer.copy(alpha = 0.85f),
-                    shape = RoundedCornerShape(22.dp),
-                    contentPadding = PaddingValues(20.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                "QUESTION",
-                                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.2.sp),
-                                color = colors.primary,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Icon(
-                                imageVector = if (card.starred) Icons.Filled.Star else Icons.Outlined.StarBorder,
-                                contentDescription = "Star",
-                                tint = if (card.starred) ProButtonPalette.VibrantOrange else colors.onSurfaceVariant,
-                                modifier = Modifier.size(22.dp).clickable { vm.toggleStarCard(card.id) },
-                            )
-                        }
-                        remember(card.id) { vm.cardImage(card.frontImage) }?.let {
-                            Image(
-                                it.asImageBitmap(),
-                                "Question image",
-                                Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(max = 220.dp)
-                                    .clip(RoundedCornerShape(14.dp)),
-                                contentScale = ContentScale.Fit,
-                            )
-                        }
-                        Text(
-                            card.front.ifBlank { "Select the matching answer for this flashcard:" },
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(horizontal = 8.dp),
-                        )
-                        if (card.hint.isNotBlank()) {
-                            if (showHint) {
-                                Text(
-                                    "Hint: ${card.hint}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = ProButtonPalette.Emerald,
-                                )
-                            } else {
-                                TextButton(onClick = { showHint = true }) {
-                                    Text("Show Hint", style = MaterialTheme.typography.labelMedium)
+                else -> {
+                    Text("When should this card return?", style = MaterialTheme.typography.titleSmall)
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        val columns = if (maxWidth < 420.dp) 2 else 4
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            (0..3).chunked(columns).forEach { grades ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    grades.forEach { g ->
+                                        val tint = listOf(Color(0xFFE45369), Color(0xFFE6A13C), Color(0xFF7262EA), Color(0xFF26B598))[g]
+                                        val next = com.pronotes.app.data.StudyStore.review(card, g, 0L).due
+                                        Column(Modifier.weight(1f).clip(RoundedCornerShape(16.dp))
+                                            .background(tint.copy(alpha = .15f)).clickable { grade(g) }.padding(12.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Text(listOf("Again", "Hard", "Good", "Easy")[g], fontWeight = FontWeight.Bold)
+                                            Text(intervalLabel(next), style = MaterialTheme.typography.labelMedium)
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
                 }
-
-                // Answer Options List
-                val letters = listOf("A", "B", "C", "D")
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    choices.forEachIndexed { optIdx, option ->
-                        val chosen = selectedQuizChoice == option
-                        val isRight = option == correctAnswer
-                        val optBg = when {
-                            !submitted && chosen -> colors.primaryContainer
-                            !submitted -> colors.surface
-                            isRight -> Color(0xFF10B981).copy(alpha = 0.20f)
-                            chosen -> Color(0xFFEF4444).copy(alpha = 0.20f)
-                            else -> colors.surfaceVariant.copy(alpha = 0.35f)
-                        }
-                        val optBorder = when {
-                            !submitted && chosen -> colors.primary
-                            !submitted -> colors.outlineVariant.copy(alpha = 0.60f)
-                            isRight -> Color(0xFF10B981)
-                            chosen -> Color(0xFFEF4444)
-                            else -> Color.Transparent
-                        }
-
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(optBg)
-                                .border(1.8.dp, optBorder, RoundedCornerShape(16.dp))
-                                .clickable(enabled = !submitted) {
-                                    selectedQuizChoice = option
-                                }
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(28.dp)
-                                    .clip(CircleShape)
-                                    .background(if (chosen || (submitted && isRight)) colors.primary else colors.surfaceVariant),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    letters.getOrElse(optIdx) { "${optIdx + 1}" },
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = if (chosen || (submitted && isRight)) Color.White else colors.onSurface,
-                                )
-                            }
-                            Spacer(Modifier.width(12.dp))
-                            Text(
-                                option,
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = if (chosen || (submitted && isRight)) FontWeight.Bold else FontWeight.Normal,
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                    }
-                }
-
-                // Bottom Action for Quiz
-                if (!submitted) {
-                    Button(
-                        onClick = { submitted = true },
-                        enabled = selectedQuizChoice != null,
-                        shape = Pill,
-                        colors = ButtonDefaults.buttonColors(containerColor = ProButtonPalette.ElectricBlue),
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
-                    ) {
-                        Text("Check Answer", fontWeight = FontWeight.Bold)
-                    }
-                } else {
-                    val wasCorrect = selectedQuizChoice == correctAnswer
-                    Button(
-                        onClick = {
-                            vm.gradeCard(card.id, if (wasCorrect) 2 else 0)
-                            if (wasCorrect) known++ else againIds += card.id
-                            selectedQuizChoice = null
-                            showHint = false
-                            index++
-                        },
-                        shape = Pill,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (wasCorrect) ProButtonPalette.Emerald else ProButtonPalette.ElectricBlue,
-                        ),
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
-                    ) {
-                        Text(
-                            if (wasCorrect) "Correct! Next Card" else "Next Card (Answer: $correctAnswer)",
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-                }
             }
-            return@Column
-        }
-
-        // 3D Flip Flashcards Mode
-        val turn by animateFloatAsState(
-            targetValue = if (flipped) 180f else 0f,
-            animationSpec = tween(
-                durationMillis = if (com.pronotes.app.ui.LocalReduceMotion.current) 0 else 380,
-                easing = FastOutSlowInEasing,
-            ),
-            label = "3DCardFlip",
-        )
-        val pic = remember(card.id) { vm.cardImage(card.frontImage) }
-
-        AppSurface(
-            role = SurfaceRole.Frost,
-            containerColor = colors.primaryContainer.copy(alpha = if (turn > 90f) 0.82f else 0.95f),
-            shape = RoundedCornerShape(24.dp),
-            contentPadding = PaddingValues(24.dp),
-            onClick = { flipped = !flipped },
-            modifier = Modifier
-                .widthIn(max = 660.dp)
-                .fillMaxWidth()
-                .heightIn(min = 280.dp)
-                .graphicsLayer {
-                    rotationY = turn
-                    cameraDistance = 18f * density
-                },
-        ) {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .graphicsLayer { if (turn > 90f) rotationY = 180f },
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    // Card Top Metadata
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .clip(Pill)
-                                .background(colors.primary.copy(alpha = 0.14f))
-                                .padding(horizontal = 10.dp, vertical = 4.dp),
-                        ) {
-                            Text(
-                                if (turn <= 90f) "QUESTION · BOX ${card.box + 1}/6" else "ANSWER",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.sp),
-                                color = colors.primary,
-                            )
-                        }
-                        Spacer(Modifier.weight(1f))
-                        Icon(
-                            imageVector = if (card.starred) Icons.Filled.Star else Icons.Outlined.StarBorder,
-                            contentDescription = "Star card",
-                            tint = if (card.starred) ProButtonPalette.VibrantOrange else colors.onSurfaceVariant,
-                            modifier = Modifier.size(22.dp).clickable { vm.toggleStarCard(card.id) },
-                        )
-                    }
-
-                    // Card Body (Front or Back)
-                    if (turn <= 90f) {
-                        pic?.let {
-                            Image(
-                                it.asImageBitmap(),
-                                null,
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(max = 240.dp)
-                                    .clip(RoundedCornerShape(14.dp)),
-                            )
-                        }
-                        if (card.front.isNotBlank()) {
-                            Text(
-                                card.front,
-                                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.padding(vertical = 12.dp),
-                            )
-                        }
-                        if (card.hint.isNotBlank()) {
-                            if (showHint) {
-                                Text(
-                                    "Hint: ${card.hint}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = ProButtonPalette.Emerald,
-                                    textAlign = TextAlign.Center,
-                                )
-                            } else {
-                                TextButton(onClick = { showHint = true }) {
-                                    Text("Show Hint", style = MaterialTheme.typography.labelMedium)
-                                }
-                            }
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            "Tap card or press Space to reveal answer",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.onSurfaceVariant,
-                        )
-                    } else {
-                        remember(card.id) { vm.cardImage(card.backImage) }?.let {
-                            Image(
-                                it.asImageBitmap(),
-                                null,
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(max = 240.dp)
-                                    .clip(RoundedCornerShape(14.dp)),
-                            )
-                        }
-                        Text(
-                            card.back.ifBlank { "No answer recorded" },
-                            style = MaterialTheme.typography.headlineSmall,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(vertical = 14.dp),
-                        )
-                    }
+            val page = vm.pages.indexOfFirst { it.id == card.pageId }
+            if (page >= 0) {
+                TextButton(onClick = { sourceOpen = !sourceOpen }) {
+                    Text(if (sourceOpen) "Hide source" else "View source · page ${page + 1}")
                 }
-            }
-        }
-
-        Spacer(Modifier.height(18.dp))
-
-        // Ergonomic Rating Action Bar (Again, Hard, Good, Easy)
-        if (flipped) {
-            val grades = listOf(
-                Triple("Again", "< 1m", Color(0xFFE11D48)),
-                Triple("Hard", "1d", Color(0xFFD97706)),
-                Triple("Good", "3d", Color(0xFF059669)),
-                Triple("Easy", "7d", Color(0xFF2563EB)),
-            )
-
-            Row(
-                modifier = Modifier
-                    .widthIn(max = 660.dp)
-                    .fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                grades.forEachIndexed { gIdx, (label, interval, tint) ->
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(tint.copy(alpha = 0.14f))
-                            .border(1.5.dp, tint.copy(alpha = 0.50f), RoundedCornerShape(16.dp))
-                            .clickable { gradeCard(gIdx) }
-                            .padding(vertical = 12.dp, horizontal = 4.dp),
-                    ) {
-                        Text(
-                            label,
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = tint,
-                        )
-                        Text(
-                            interval,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.onSurfaceVariant,
-                        )
+                if (sourceOpen) {
+                    val image by produceState<Pair<Boolean, Bitmap?>>(false to null, page) {
+                        value = true to vm.thumbnail(page, 880)
                     }
+                    val bmp = image.second
+                    if (bmp != null) Image(bmp.asImageBitmap(), "Source page", Modifier.fillMaxWidth())
+                    else Text(if (image.first) "Source unavailable" else "Loading page…")
                 }
             }
         }

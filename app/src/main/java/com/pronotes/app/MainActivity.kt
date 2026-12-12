@@ -265,6 +265,7 @@ class MainActivity : ComponentActivity() {
                         val proCraftEnabled = rootSettingsSlice.proCraftEnabled
                         val onboardingDone = rootSettingsSlice.onboardingDone
                         val featureGuideSeen = rootSettingsSlice.featureGuideSeen
+                        var tourRequested by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
                         val lastSeenVersionCode = rootSettingsSlice.lastSeenVersionCode
                         val composeRootView = androidx.compose.ui.platform.LocalView.current
                         androidx.compose.runtime.LaunchedEffect(refreshRatePref, composeRootView) {
@@ -272,7 +273,7 @@ class MainActivity : ComponentActivity() {
                             com.pronotes.app.ui.DisplayRefreshController.boostViewTree(composeRootView, refreshRatePref)
                         }
                         var dismissingWelcome by androidx.compose.runtime.remember { mutableStateOf(false) }
-                        val showPostUpdateWelcome = lastSeenVersionCode < BuildConfig.VERSION_CODE || dismissingWelcome
+                        val showPostUpdateWelcome = onboardingDone && (lastSeenVersionCode < BuildConfig.VERSION_CODE || dismissingWelcome)
                         val welcomeBlur by androidx.compose.animation.core.animateDpAsState(
                             targetValue = if (showPostUpdateWelcome && !dismissingWelcome) 28.dp else 0.dp,
                             animationSpec = androidx.compose.animation.core.tween(420),
@@ -509,8 +510,9 @@ class MainActivity : ComponentActivity() {
                                     settingsStore.update { it.copy(stylusOnly = v) }
                                 },
                                 onStartGuide = {
+                                    tourRequested = true
                                     settingsStore.update {
-                                        it.copy(onboardingDone = true, lastSeenVersionCode = BuildConfig.VERSION_CODE)
+                                        it.copy(onboardingDone = true, featureGuideSeen = false, lastSeenVersionCode = BuildConfig.VERSION_CODE)
                                     }
                                 },
                                 onSkipToApp = {
@@ -523,10 +525,11 @@ class MainActivity : ComponentActivity() {
                                     }
                                 },
                             )
-                        } else if (onboardingDone && !featureGuideSeen && !showPostUpdateWelcome) {
+                        } else if (tourRequested && onboardingDone && !featureGuideSeen && !showPostUpdateWelcome) {
                             com.pronotes.app.ui.FeatureGuideScreen(
                                 isBeginnerFlow = true,
                                 onFinish = {
+                                    tourRequested = false
                                     settingsStore.update { it.copy(featureGuideSeen = true) }
                                 },
                             )
