@@ -196,12 +196,13 @@ internal fun SplitNotesPickerDialog(
             .toList()
     }
 
-    val cardBg = if (studioPrism) {
+    val naturalPicker = com.pronotes.app.ui.LocalNatural.current && !darkUi
+    val cardBg = if (naturalPicker) MaterialTheme.colorScheme.background else if (studioPrism) {
         if (darkUi) StudioPrism.DarkSurface else StudioPrism.LightSurface
     } else {
         MaterialTheme.colorScheme.surface
     }
-    val cardSubBg = if (studioPrism) {
+    val cardSubBg = if (naturalPicker) MaterialTheme.colorScheme.surface else if (studioPrism) {
         if (darkUi) StudioPrism.DarkContainer else StudioPrism.LightContainer
     } else {
         MaterialTheme.colorScheme.surfaceContainerHigh
@@ -216,9 +217,9 @@ internal fun SplitNotesPickerDialog(
     } else {
         MaterialTheme.colorScheme.onSurfaceVariant
     }
-    val periwinkle = StudioPrism.periwinkle(darkUi)
+    val periwinkle = if (naturalPicker) MaterialTheme.colorScheme.primary else StudioPrism.periwinkle(darkUi)
     val mint = StudioPrism.mint(darkUi)
-    val coral = StudioPrism.coral(darkUi)
+    val coral = if (naturalPicker) Color(0xFF983A42) else StudioPrism.coral(darkUi)
     val tangerine = StudioPrism.tangerine(darkUi)
 
     Dialog(
@@ -580,13 +581,13 @@ internal fun SplitNotesPickerDialog(
                         columns = GridCells.Adaptive(minSize = 128.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .weight(1f, fill = false)
+                            .weight(1f)
                             .heightIn(max = 360.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         contentPadding = PaddingValues(vertical = 2.dp),
                     ) {
-                        items(candidates, key = { it.id }) { nb ->
+                        items(candidates, key = { it.id }, contentType = { it.fromPdf }) { nb ->
                             SplitPickerThumbnailCard(
                                 nb = nb,
                                 repo = repo,
@@ -610,12 +611,12 @@ internal fun SplitNotesPickerDialog(
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .weight(1f, fill = false)
+                            .weight(1f)
                             .heightIn(max = 360.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         contentPadding = PaddingValues(vertical = 2.dp),
                     ) {
-                        items(candidates, key = { it.id }) { nb ->
+                        items(candidates, key = { it.id }, contentType = { it.fromPdf }) { nb ->
                             SplitPickerNotebookRow(
                                 nb = nb,
                                 repo = repo,
@@ -683,7 +684,6 @@ private fun SplitPickerThumbnailCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(0.78f)
-                .shadow(if (darkUi) 2.dp else 4.dp, NotebookShape)
                 .clip(NotebookShape)
                 .border(
                     width = 0.85.dp,
@@ -699,6 +699,9 @@ private fun SplitPickerThumbnailCard(
                 modifier = Modifier.fillMaxSize(),
                 showTitle = false,
                 drawShadow = false,
+                explicitWidth = 128.dp,
+                explicitHeight = 164.dp,
+                thumbnailLimitPx = 216,
             )
             // Soft bottom scrim for legible badges
             Box(
@@ -875,7 +878,7 @@ private fun SplitPickerNotebookRow(
         Box(
             modifier = Modifier
                 .size(width = 44.dp, height = 56.dp)
-                .shadow(if (darkUi) 1.dp else 3.dp, NotebookShape)
+
                 .clip(NotebookShape)
                 .border(0.8.dp, fg.copy(alpha = 0.14f), NotebookShape),
         ) {
@@ -887,6 +890,9 @@ private fun SplitPickerNotebookRow(
                 modifier = Modifier.fillMaxSize(),
                 showTitle = false,
                 drawShadow = false,
+                explicitWidth = 44.dp,
+                explicitHeight = 56.dp,
+                thumbnailLimitPx = 100,
             )
             if (nb.fromPdf) {
                 Box(

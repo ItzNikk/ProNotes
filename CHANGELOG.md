@@ -4,6 +4,11 @@ All notable changes to Pro Notes are documented here.
 
 ## Unreleased
 
+- Reading Room now offers an optional Device PDFs shelf. Browse accessible PDFs after granting file access. Opening a book imports a copy for annotation.
+- Pets now have transparent backgrounds and appear beside the library controls, on the reading shelf and during updates.
+- Natural mode adds higher-contrast tool icons, menus, sliders and buttons. Lasso handles use a yellow fill and teal outline.
+- Split view uses smaller previews. Vertical cards only stack at the bottom when scrolling forward.
+
 - Pick Natural in Appearance for a cream workspace, soft corner colors, yellow actions and Lora headings with Nunito body text.
 - Choose a dog, cat or dragon after updating, or turn pets off in Appearance. Tap your pet in the library to see its reaction.
 - Pick a toolbar color under Settings → Toolbar. Fixed and floating toolbars adapt icon contrast to the chosen background.

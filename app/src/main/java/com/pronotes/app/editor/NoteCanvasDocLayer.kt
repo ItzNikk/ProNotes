@@ -115,22 +115,22 @@ internal class NoteCanvasDocLayer(
 
     private val lassoHaloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 3.4f * owner.density
+        strokeWidth = 4.2f * owner.density
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
         color = 0xCCFFFFFF.toInt()
     }
     private val lassoPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 1.85f * owner.density
+        strokeWidth = 2.1f * owner.density
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
-        color = Color.BLACK
+        color = 0xFF155E64.toInt()
     }
     private val lassoFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x0E000000 }
     private val selHaloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 3.4f * owner.density
+        strokeWidth = 4.2f * owner.density
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
         color = 0xCCFFFFFF.toInt()
@@ -138,19 +138,19 @@ internal class NoteCanvasDocLayer(
     }
     private val selPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 1.85f * owner.density
+        strokeWidth = 2.1f * owner.density
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
-        color = Color.BLACK
+        color = 0xFF155E64.toInt()
         pathEffect = DashPathEffect(floatArrayOf(9f * owner.density, 6f * owner.density), 0f)
     }
-    private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK }
+    private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF155E64.toInt() }
     private val handleFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE
+        color = 0xFFFFDB58.toInt()
         setShadowLayer(2.5f * owner.density, 0f, 1f * owner.density, 0x30000000)
     }
     private val handleActiveFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.BLACK
+        color = 0xFF155E64.toInt()
         setShadowLayer(3.5f * owner.density, 0f, 1.5f * owner.density, 0x42000000)
     }
     private val selRing = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -158,14 +158,14 @@ internal class NoteCanvasDocLayer(
         strokeWidth = 1.35f * owner.density
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
-        color = Color.BLACK
+        color = 0xFF155E64.toInt()
     }
     private val handleGlyph = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 1.25f * owner.density
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
-        color = Color.BLACK
+        color = 0xFF155E64.toInt()
     }
     private val handleGlyphActive = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -1573,7 +1573,7 @@ internal class NoteCanvasDocLayer(
                 }
                 buildSmoothContourPath(mapped, outlinePath, closeLoop = true)
                 outlinePath.computeBounds(lassoBounds, true)
-                lassoFill.color = 0x103D6CF4
+                lassoFill.color = 0x1924BFA0
                 canvas.drawPath(outlinePath, lassoFill)
                 drawDashedLasso(canvas, outlinePath)
             } else {
@@ -1581,7 +1581,7 @@ internal class NoteCanvasDocLayer(
                 owner.pageMatrix(owner.selectionPage, m).mapRect(bounds)
                 outlinePath.reset()
                 outlinePath.addRoundRect(bounds, 12f * density, 12f * density, Path.Direction.CW)
-                lassoFill.color = 0x103D6CF4
+                lassoFill.color = 0x1924BFA0
                 canvas.drawPath(outlinePath, lassoFill)
                 drawDashedLasso(canvas, outlinePath)
             }
@@ -1619,10 +1619,10 @@ internal class NoteCanvasDocLayer(
         canvas.save()
         canvas.scale(selScale, selScale, sb.centerX(), sb.centerY())
         if (rotating) canvas.rotate(owner.liveDeg, sb.centerX(), sb.centerY())
-        val rad = 7f * density
+        val rad = 12f * density
         if (antsPhase != cachedLassoPhase || cachedLassoDash == null) {
             cachedLassoPhase = antsPhase
-            cachedLassoDash = DashPathEffect(floatArrayOf(10f * density, 6f * density), antsPhase)
+            cachedLassoDash = DashPathEffect(floatArrayOf(7f * density, 5f * density), antsPhase)
         }
         selHaloPaint.pathEffect = cachedLassoDash
         selPaint.pathEffect = cachedLassoDash
@@ -1630,7 +1630,7 @@ internal class NoteCanvasDocLayer(
         canvas.drawRoundRect(sb, rad, rad, selPaint)
 
         // Compact rotate handle button with curved arrow
-        val rotR = 8.2f * density
+        val rotR = 10f * density
         val rx = sb.centerX()
         val ry = sb.top - owner.rotateHandleOffset()
         canvas.drawLine(rx, sb.top, rx, ry + rotR, handlePaint.apply { strokeWidth = 1.3f * density })
@@ -1727,7 +1727,7 @@ internal class NoteCanvasDocLayer(
     private fun drawDashedLasso(canvas: Canvas, path: Path) {
         if (antsPhase != cachedLassoPhase || cachedLassoDash == null) {
             cachedLassoPhase = antsPhase
-            cachedLassoDash = DashPathEffect(floatArrayOf(10f * density, 6f * density), antsPhase)
+            cachedLassoDash = DashPathEffect(floatArrayOf(7f * density, 5f * density), antsPhase)
         }
         lassoHaloPaint.pathEffect = cachedLassoDash
         lassoPaint.pathEffect = cachedLassoDash
@@ -1739,13 +1739,13 @@ internal class NoteCanvasDocLayer(
         strokeWidth = 6.0f * owner.density
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
-        color = 0x263D6CF4
+        color = 0x2924BFA0
     }
     private val lassoBounds = RectF()
     private fun drawLasso(canvas: Canvas, pts: List<Pt>) {
         if (pts.size < 2) return
         buildSmoothContourPath(pts, tmpPath, closeLoop = false)
-        lassoFill.color = 0x103D6CF4
+        lassoFill.color = 0x1924BFA0
         canvas.drawPath(tmpPath, lassoFill)
         canvas.drawPath(tmpPath, lassoAuraPaint)
         drawDashedLasso(canvas, tmpPath)

@@ -179,6 +179,7 @@ fun appCardShape(offsetDp: Float = 0f): RoundedCornerShape {
 
 @Composable
 fun appPillShape(): Shape {
+    if (LocalNatural.current) return RoundedCornerShape(16.dp)
     val expressive = LocalMaterial3Expressive.current
     if (expressive) return CircleShape
     val base = LocalCornerRoundness.current.value
@@ -634,9 +635,11 @@ fun AppPill(
     val reduceMotion = LocalReduceMotion.current
     val perfMode = LocalPerformanceMode.current
     val motionStyle = LocalMotionStyle.current
-    val activeTint = tint ?: scheme.primary
+    val naturalPill = LocalNatural.current && !dark
+    val activeTint = if (naturalPill && tint == null) NaturalPalette.sunshine else tint ?: scheme.primary
     val fg = when {
         selected -> if (contrastRatio(activeTint, Color(0xFF0F172A)) > contrastRatio(activeTint, Color.White)) Color(0xFF0F172A) else Color.White
+        naturalPill -> scheme.onSurface
         tint != null && !dark -> lerp(tint, scheme.onSurface, 0.35f)
         tint != null && dark -> lerp(tint, Color.White, 0.52f)
         else -> scheme.onSurface
@@ -644,6 +647,7 @@ fun AppPill(
     val bg by animateColorAsState(
         targetValue = when {
             selected -> activeTint
+            naturalPill -> scheme.surfaceContainer
             tint != null -> tint.copy(alpha = if (dark) 0.22f else 0.14f)
             else -> scheme.surfaceContainerHigh
         },
@@ -722,7 +726,9 @@ fun AppActionButton(
     val pressMod = modifier
         .craftTouchWave(waveKey)
         .tactilePressScale(interactionSource, enabled = enabled, pressedScale = 0.94f)
+    val naturalButton = LocalNatural.current && !dark
     val btnShape = when {
+        naturalButton -> RoundedCornerShape(16.dp)
         studioPrism -> CircleShape
         expressive -> RoundedCornerShape(18.dp)
         else -> CircleShape
@@ -736,6 +742,8 @@ fun AppActionButton(
             interactionSource = interactionSource,
             colors = if (destructive) {
                 ButtonDefaults.outlinedButtonColors(contentColor = scheme.error)
+            } else if (naturalButton) {
+                ButtonDefaults.outlinedButtonColors(containerColor = scheme.surface, contentColor = scheme.primary)
             } else if (studioPrism) {
                 ButtonDefaults.outlinedButtonColors(contentColor = StudioPrism.berry(dark))
             } else {
@@ -743,6 +751,7 @@ fun AppActionButton(
             },
             border = when {
                 destructive -> BorderStroke(1.dp, scheme.error.copy(alpha = if (enabled) 0.7f else 0.3f))
+                naturalButton -> BorderStroke(1.dp, scheme.primary.copy(alpha = .5f))
                 studioPrism -> BorderStroke(1.15.dp, StudioPrism.berry(dark).copy(alpha = if (enabled) 0.45f else 0.2f))
                 else -> ButtonDefaults.outlinedButtonBorder(enabled)
             },
@@ -760,6 +769,7 @@ fun AppActionButton(
                     containerColor = if (studioPrism) StudioPrism.coral(dark) else scheme.error,
                     contentColor = Color.White,
                 )
+                naturalButton -> ButtonDefaults.buttonColors(containerColor = NaturalPalette.sunshine, contentColor = NaturalPalette.ink)
                 studioPrism -> ButtonDefaults.buttonColors(
                     containerColor = StudioPrism.berry(dark),
                     contentColor = Color.White,
@@ -1215,7 +1225,8 @@ fun AppSlider(
     val scheme = MaterialTheme.colorScheme
     val dark = scheme.surface.luminance() < 0.45f
     val reduceMotion = LocalReduceMotion.current
-    val resolvedAccent = if (accentColor != Color.Unspecified) accentColor else scheme.primary
+    val naturalSlider = LocalNatural.current && !dark
+    val resolvedAccent = if (accentColor != Color.Unspecified && (!naturalSlider || contrastRatio(accentColor, scheme.surface) >= 3f)) accentColor else scheme.primary
     val interaction = remember { MutableInteractionSource() }
     val dragged by interaction.collectIsDraggedAsState()
     val pressed by interaction.collectIsPressedAsState()
@@ -1255,7 +1266,7 @@ fun AppSlider(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(width = 16.dp * thumbScale, height = 22.dp * thumbScale)
+                        .size(width = (if (naturalSlider) 22.dp else 16.dp) * thumbScale, height = 22.dp * thumbScale)
                         .clip(RoundedCornerShape(9.dp))
                         .background(thumbGlow)
                         .padding(2.dp),
@@ -1265,7 +1276,7 @@ fun AppSlider(
                         modifier = Modifier
                             .fillMaxSize()
                             .clip(RoundedCornerShape(7.dp))
-                            .background(if (enabled) Color.White else scheme.surfaceContainerLow)
+                            .background(if (naturalSlider && enabled) NaturalPalette.sunshine else if (enabled) Color.White else scheme.surfaceContainerLow)
                             .border(
                                 width = 2.2.dp,
                                 color = if (enabled) resolvedAccent else scheme.onSurface.copy(alpha = 0.34f),
@@ -1293,7 +1304,7 @@ fun AppSlider(
                 scheme.onSurface.copy(alpha = 0.08f)
             }
             val trackOutline = if (dark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f)
-            val fillStart = if (enabled) resolvedAccent.copy(alpha = 0.86f) else scheme.onSurface.copy(alpha = 0.30f)
+            val fillStart = if (naturalSlider && enabled) Color(0xFF167665) else if (enabled) resolvedAccent.copy(alpha = 0.86f) else scheme.onSurface.copy(alpha = 0.30f)
             val fillEnd = if (enabled) resolvedAccent else scheme.onSurface.copy(alpha = 0.36f)
 
             androidx.compose.foundation.Canvas(
@@ -1301,7 +1312,7 @@ fun AppSlider(
                     .fillMaxWidth()
                     .height(22.dp),
             ) {
-                val trackH = 7.5.dp.toPx() * trackHeightBoost
+                val trackH = (if (naturalSlider) 9.dp else 7.5.dp).toPx() * trackHeightBoost
                 val top = (size.height - trackH) * 0.5f
                 val corner = androidx.compose.ui.geometry.CornerRadius(trackH * 0.5f, trackH * 0.5f)
                 val fillW = (size.width * fraction).coerceIn(0f, size.width)
@@ -1692,9 +1703,11 @@ fun AppContextMenu(
     }
 
     // High-opacity frosted live-blur surface (never transparent/washed out; rich frosted scrim over live blur)
-    val glassBg = remember(isDark, liveBlurActive, reduceEffects, minimalMonoDark, studioPrismMenu, scheme.surfaceContainerHigh) {
+    val naturalMenu = LocalNatural.current && !isDark
+        val glassBg = remember(naturalMenu, isDark, liveBlurActive, reduceEffects, minimalMonoDark, studioPrismMenu, scheme.surfaceContainerHigh) {
         val alpha = if (liveBlurActive) 0.95f else 1.0f
         when {
+            naturalMenu -> Color(0xFFFFF4CD)
             reduceEffects -> scheme.surfaceContainerHigh.copy(alpha = 1.0f)
             studioPrismMenu && isDark -> Color(0xFF141620).copy(alpha = alpha)
             studioPrismMenu -> Color(0xFFFCFCFE).copy(alpha = alpha)
@@ -1703,7 +1716,8 @@ fun AppContextMenu(
             else -> Color(0xFFF6F8FC).copy(alpha = alpha)
         }
     }
-    val rowBg = remember(isDark, minimalMonoDark, studioPrismMenu) {
+    val rowBg = remember(naturalMenu, isDark, minimalMonoDark, studioPrismMenu) {
+            if (naturalMenu) return@remember Color(0xFFFFFCF0)
         when {
             studioPrismMenu -> Color.Transparent
             minimalMonoDark -> Color(0xFF16161C).copy(alpha = 0.96f)
@@ -1731,11 +1745,13 @@ fun AppContextMenu(
         }
     }
     val selectedColor = when {
-        studioPrismMenu -> if (isDark) Color(0xFFC6BBFF) else Color(0xFF5139B4)
+        naturalMenu -> scheme.primary
+            studioPrismMenu -> if (isDark) Color(0xFFC6BBFF) else Color(0xFF5139B4)
         minimalMonoDark -> scheme.primary
         else -> ProButtonPalette.ElectricBlue
     }
-    val selectedRowBg = remember(selectedColor, studioPrismMenu, isDark) {
+    val selectedRowBg = remember(naturalMenu, selectedColor, studioPrismMenu, isDark) {
+            if (naturalMenu) return@remember Color(0xFFFFE178)
         if (studioPrismMenu) {
             selectedColor.copy(alpha = if (isDark) 0.11f else 0.065f)
         } else {
@@ -1962,7 +1978,7 @@ fun AppContextMenu(
                                     .background(
                                         when {
                                             item.selected -> selectedRowBg
-                                            stackEnabled -> rowBg
+                                            naturalMenu || stackEnabled -> rowBg
                                             else -> Color.Transparent
                                         },
                                     )

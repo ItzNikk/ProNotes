@@ -568,15 +568,14 @@ class MainActivity : ComponentActivity() {
                                         alpha = overlayAlphaState.value
                                     }
                                     .background(
-                                        androidx.compose.material3.MaterialTheme.colorScheme.background.copy(alpha = 0.36f),
+                                        androidx.compose.material3.MaterialTheme.colorScheme.background.copy(alpha = 0.94f),
                                     )
                                     .pointerInput(Unit) {},
                                 contentAlignment = androidx.compose.ui.Alignment.Center,
                             ) {
-                                com.pronotes.app.ui.AiParticlesOverlay(
-                                    modifier = Modifier.fillMaxSize(),
-                                    intensity = 0.65f,
-                                )
+                                if (!reduceWelcomeMotion && !com.pronotes.app.ui.LocalNatural.current) {
+                                com.pronotes.app.ui.AiParticlesOverlay(Modifier.fillMaxSize(), intensity = 0.38f)
+                            }
                                 androidx.compose.foundation.layout.Column(
                                     horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
                                     verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(20.dp),
@@ -589,7 +588,8 @@ class MainActivity : ComponentActivity() {
                                             scaleY = sc
                                         },
                                 ) {
-                                    val welcomeWord = "Welcome"
+                                    com.pronotes.app.ui.Sprout(84.dp)
+                                val welcomeWord = "Updated"
                                     androidx.compose.foundation.layout.Row(
                                         horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
                                         modifier = Modifier.fillMaxWidth(),

@@ -484,7 +484,9 @@ fun ProNotesTheme(content: @Composable () -> Unit) {
             colorScheme = activeScheme,
             typography = typography,
             shapes = shapes,
-            content = content,
+            content = {
+                CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides activeScheme.onSurface) { content() }
+            },
         )
     }
 }

@@ -1046,15 +1046,16 @@ internal fun BookshelfCabinetSection(
 ) {
     val palette = remember(theme) { paletteForShelfTheme(theme) }
     var charmTaps by remember { mutableIntStateOf(0) }
-    val cabinetShape = RoundedCornerShape(24.dp)
+    val naturalShelf = com.pronotes.app.ui.LocalNatural.current
+    val cabinetShape = RoundedCornerShape(if (naturalShelf) 18.dp else 24.dp)
 
     val woodTint = remember(theme) { shelfWoodColorFilter(theme) }
 
     Surface(
         shape = cabinetShape,
         color = palette.cabinetBackTop,
-        border = BorderStroke(2.2.dp, palette.pilasterOuter),
-        shadowElevation = 9.dp,
+        border = BorderStroke(if (naturalShelf) 1.dp else 2.dp, palette.pilasterOuter),
+        shadowElevation = if (com.pronotes.app.ui.LocalReduceEffects.current) 0.dp else 5.dp,
         modifier = modifier.fillMaxWidth(),
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
@@ -1066,6 +1067,11 @@ internal fun BookshelfCabinetSection(
                 colorFilter = woodTint,
                 modifier = Modifier.matchParentSize(),
             )
+            if (naturalShelf) {
+                Box(Modifier.matchParentSize().background(Brush.verticalGradient(
+                    listOf(Color(0x88FFDD80), Color(0x50FFEBAA), Color(0x447A3914))
+                )))
+            }
             // Architectural recessed lighting + side depth shadows over the wood
             Canvas(modifier = Modifier.matchParentSize()) {
                 val w = size.width
@@ -1159,7 +1165,7 @@ internal fun BookshelfCabinetSection(
                             modifier = Modifier
                                 .weight(1f, fill = false)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(palette.plaqueBg)
+                                .background(if (naturalShelf) Color(0xFFFFEBA5) else palette.plaqueBg)
                                 .border(1.1.dp, palette.plaqueBorder.copy(alpha = 0.78f), RoundedCornerShape(10.dp))
                                 .padding(horizontal = 11.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -1174,7 +1180,7 @@ internal fun BookshelfCabinetSection(
                             Text(
                                 text = section.categoryName,
                                 style = ProFontVoice.shelfPlaque(),
-                                color = palette.plaqueText,
+                                color = if (naturalShelf) Color(0xFF224638) else palette.plaqueText,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -1391,7 +1397,7 @@ internal fun BookshelfCabinetSection(
                 } else {
                     LazyRow(
                         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(18.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.Bottom,
                         modifier = Modifier.fillMaxWidth(),
                     ) {

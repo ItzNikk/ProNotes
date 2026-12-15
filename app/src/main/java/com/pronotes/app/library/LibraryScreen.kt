@@ -2419,7 +2419,7 @@ fun LibraryScreen(
                               ProIconView(
                                   ProIcon.SEARCH,
                                   when {
-                                      searching -> Color.White
+                                      searching -> androidx.compose.material3.LocalContentColor.current
                                       studioPrism -> com.pronotes.app.ui.StudioPrism.berry(topDark)
                                       minimalMonoTop -> barScheme.primary
                                       else -> ProButtonPalette.VibrantOrange

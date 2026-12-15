@@ -741,8 +741,9 @@ private fun ToolbarUndoRedoCluster(
         val undoHaptics = com.pronotes.app.ui.rememberProHaptics()
         val undoInteraction = remember { MutableInteractionSource() }
         val redoInteraction = remember { MutableInteractionSource() }
-        val undoPurple = Color(0xFFA855F7)
-        val redoPink = Color(0xFFEC4899)
+        val lightSurface = fgColor.luminance() < .45f
+        val undoPurple = if (lightSurface) Color(0xFF55318C) else Color(0xFFCCB5FF)
+        val redoPink = if (lightSurface) Color(0xFF952348) else Color(0xFFFFABCA)
         Box(
             modifier = Modifier
                 .craftTouchWave("toolbar_undo")
@@ -813,7 +814,11 @@ private fun OverflowToolsButton(
         AppMenuItem(
             label = name,
             selected = vm.tool == tool,
-            icon = { ToolGlyph(tool, fgColor, ink, Modifier.size(18.dp), active = vm.tool == tool) },
+            icon = {
+                    val colors = MaterialTheme.colorScheme
+                    val visibleInk = if (com.pronotes.app.ui.contrastRatio(ink, colors.surface) >= 3f) ink else colors.onSurface
+                    ToolGlyph(tool, colors.onSurface, visibleInk, Modifier.size(18.dp), active = vm.tool == tool)
+                },
             onClick = { onPickTool(tool) },
         )
     }
@@ -1354,7 +1359,7 @@ fun ToolButton(
             ToolGlyph(
                 tool = t,
                 tint = glyphTint,
-                inkColor = ink,
+                inkColor = if (com.pronotes.app.ui.contrastRatio(ink, if (darkUi) Color(0xFF192339) else Color(0xFFFFEDB8)) < 3f) glyphTint else ink,
                 modifier = Modifier.size((21 * settings.toolbarSize.scale).dp),
                 active = selected || dragging,
             )
@@ -1744,8 +1749,10 @@ private fun PenTypeDropdownChip(
         !darkDock && inkColor.luminance() > 0.85f -> if (studioPrism) StudioPrism.berry(false) else ProButtonPalette.ElectricBlue
         else -> inkColor
     }
-    val chipShape = if (studioPrism) CircleShape else RoundedCornerShape(10.dp)
+    val honey = com.pronotes.app.ui.LocalNatural.current && !darkDock
+    val chipShape = if (honey) RoundedCornerShape(13.dp) else if (studioPrism) CircleShape else RoundedCornerShape(10.dp)
     val bg = when {
+        honey -> Color(0xFFFFF8DD)
         studioPrism -> StudioPrism.sculpturalFabContainer(darkDock)
         darkDock -> safeAccent.copy(alpha = 0.20f)
         else -> safeAccent.copy(alpha = 0.12f)
@@ -1755,6 +1762,7 @@ private fun PenTypeDropdownChip(
         else -> safeAccent.copy(alpha = if (darkDock) 0.55f else 0.42f)
     }
     val textColor = when {
+        honey -> Color(0xFF124736)
         studioPrism -> StudioPrism.sculpturalFabContent(darkDock)
         darkDock -> Color.White
         else -> safeAccent
@@ -1868,8 +1876,10 @@ private fun StudioQuickChip(
         !darkDock && accent.luminance() > 0.85f -> if (studioPrism) StudioPrism.berry(false) else ProButtonPalette.ElectricBlue
         else -> accent
     }
-    val chipShape = if (studioPrism) CircleShape else RoundedCornerShape(10.dp)
+    val honey = com.pronotes.app.ui.LocalNatural.current && !darkDock
+    val chipShape = if (honey) RoundedCornerShape(13.dp) else if (studioPrism) CircleShape else RoundedCornerShape(10.dp)
     val bg = when {
+        honey -> Color(0xFFFFF8DD)
         studioPrism && active -> StudioPrism.sculpturalFabContainer(darkDock)
         studioPrism -> fg.copy(alpha = if (darkDock) 0.07f else 0.055f)
         active && darkDock -> safeAccent.copy(alpha = 0.20f)
@@ -1885,6 +1895,7 @@ private fun StudioQuickChip(
         else -> Color(0xFF0F172A).copy(alpha = 0.09f)
     }
     val textColor = when {
+        honey -> Color(0xFF124736)
         studioPrism && active -> StudioPrism.sculpturalFabContent(darkDock)
         studioPrism -> fg.copy(alpha = 0.88f)
         active -> if (darkDock) Color.White else safeAccent
@@ -2257,8 +2268,9 @@ fun SizeDots(
     onPick: (Float) -> Unit,
 ) {
     val studioPrism = LocalStudioPrismUi.current
-    val activeBg = if (studioPrism) StudioPrism.sculpturalFabContainer(darkDock) else WorkbenchDarkElevated
-    val activeAccent = if (studioPrism) StudioPrism.sculpturalFabContent(darkDock) else Color(0xFF93C5FD)
+    val honey = com.pronotes.app.ui.LocalNatural.current && !darkDock
+    val activeBg = if (honey) Color(0xFF155942) else if (studioPrism) StudioPrism.sculpturalFabContainer(darkDock) else WorkbenchDarkElevated
+    val activeAccent = if (honey) Color(0xFFFFF3BB) else if (studioPrism) StudioPrism.sculpturalFabContent(darkDock) else Color(0xFF93C5FD)
     val activeBorder = if (studioPrism) StudioPrism.sculpturalFabBorder(darkDock) else activeAccent.copy(alpha = 0.65f)
     val dotShape = if (studioPrism) CircleShape else RoundedCornerShape(11.dp)
     sizes.forEachIndexed { i, s ->

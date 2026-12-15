@@ -334,6 +334,7 @@ fun BookReaderHubScreen(
     val repo = remember { Repository.get(context) }
     val store = remember { SettingsStore.get(context) }
     val eggStore = remember(context) { com.pronotes.app.ui.EasterEggStore.get(context) }
+    val deviceShelf = rememberDeviceShelf()
     val library by repo.library.collectAsStateWithLifecycle()
     val readerShelfTheme by remember(store) {
         store.select { it.readerShelfTheme }
@@ -519,7 +520,7 @@ fun BookReaderHubScreen(
         }
 
         val hubHeader: @Composable () -> Unit = {
-            val pillSurface = if (dark) Color(0xFF1A2032) else Color.White
+            val pillSurface = if (com.pronotes.app.ui.LocalNatural.current) Color(0xFFFFE37C) else if (dark) Color(0xFF1A2032) else Color.White
             val pillBorder = if (dark) Color.White.copy(alpha = 0.10f) else Color(0xFF14182B).copy(alpha = 0.08f)
             val inkPrimary = if (dark) Color.White else Color(0xFF121626)
             Column(
@@ -545,7 +546,7 @@ fun BookReaderHubScreen(
                                 color = ProButtonPalette.ElectricBlue,
                             )
                             Text(
-                                text = "Your Library",
+                                text = "Bookshelves",
                                 style = MaterialTheme.typography.headlineMedium.copy(
                                     fontFamily = com.pronotes.app.ui.ProFonts.DisplaySerif,
                                     fontWeight = FontWeight.Bold,
@@ -553,23 +554,24 @@ fun BookReaderHubScreen(
                                 ),
                                 color = inkPrimary,
                             )
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(pillSurface)
+                                    .border(1.dp, pillBorder, CircleShape)
+                                    .padding(horizontal = 11.dp, vertical = 5.dp),
+                            ) {
+                                Text(
+                                    text = "${pdfBooks.size} ${if (pdfBooks.size == 1) "book" else "books"} · ${allShelfSections.size} ${if (allShelfSections.size == 1) "shelf" else "shelves"}",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = com.pronotes.app.ui.ProFonts.StudioMono,
+                                        fontWeight = FontWeight.SemiBold,
+                                    ),
+                                    color = readerScheme.onSurfaceVariant,
+                                )
+                            }
                         }
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(pillSurface)
-                                .border(1.dp, pillBorder, CircleShape)
-                                .padding(horizontal = 11.dp, vertical = 5.dp),
-                        ) {
-                            Text(
-                                text = "${pdfBooks.size} ${if (pdfBooks.size == 1) "book" else "books"} · ${allShelfSections.size} ${if (allShelfSections.size == 1) "shelf" else "shelves"}",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFamily = com.pronotes.app.ui.ProFonts.StudioMono,
-                                    fontWeight = FontWeight.SemiBold,
-                                ),
-                                color = readerScheme.onSurfaceVariant,
-                            )
-                        }
+                        com.pronotes.app.ui.Sprout(54.dp)
                     }
 
                     // Clean 2-pill Quick Action Strip (Import PDF + Online Catalog)
@@ -661,6 +663,7 @@ fun BookReaderHubScreen(
                 )
 
                 // Shelf Category Rail
+                DevicePdfShelf(deviceShelf, query, repo, scope, onOpenBook)
                 com.pronotes.app.library.BookshelfCategoryRail(
                     sections = allShelfSections,
                     totalCount = pdfBooks.size,
@@ -683,12 +686,13 @@ fun BookReaderHubScreen(
                 Column(
                     Modifier
                         .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
                         .padding(start = 16.dp, end = 16.dp, top = topReaderInset, bottom = bottomPad),
                 ) {
                     hubHeader()
                     Box(
                         Modifier
-                            .weight(1f)
+                            .padding(vertical = 16.dp)
                             .fillMaxWidth()
                             .padding(horizontal = 8.dp),
                         contentAlignment = Alignment.Center,
@@ -711,13 +715,13 @@ fun BookReaderHubScreen(
                                     modifier = Modifier.size(44.dp),
                                 )
                                 Text(
-                                    text = if (pdfBooks.isEmpty()) "Your PDF Reading Shelf is empty" else "No matching PDF books",
+                                    text = if (deviceShelf.books.isNotEmpty()) "Open a device PDF to keep it here" else if (pdfBooks.isEmpty()) "Your PDF Reading Shelf is empty" else "No matching PDF books",
                                     style = com.pronotes.app.ui.ProFontVoice.sectionEditorial(),
                                     textAlign = TextAlign.Center,
                                 )
                                 Text(
                                     text = if (pdfBooks.isEmpty()) {
-                                        "Reading Mode focuses exclusively on imported PDFs — regular notebooks stay neatly in Documents. Import a PDF book to organize it on your themed bookshelves."
+                                        "Use Find PDFs to browse this device, or import a book to start your collection."
                                     } else {
                                         "Try clearing your search or switching shelf categories."
                                     },
@@ -729,13 +733,13 @@ fun BookReaderHubScreen(
                                     onClick = { importBookLauncher.launch(arrayOf("application/pdf", "*/*")) },
                                     shape = CircleShape,
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = com.pronotes.app.ui.StudioPrism.orangeFabContainer(dark),
-                                        contentColor = Color.White,
+                                        containerColor = readerScheme.primary,
+                                        contentColor = readerScheme.onPrimary,
                                     ),
                                 ) {
                                     Icon(Icons.Rounded.UploadFile, null, Modifier.size(18.dp))
                                     Spacer(Modifier.width(8.dp))
-                                    Text("Import PDF Book", style = com.pronotes.app.ui.ProFontVoice.actionLabel(), color = Color.White)
+                                    Text("Import PDF Book", style = com.pronotes.app.ui.ProFontVoice.actionLabel(), color = androidx.compose.material3.LocalContentColor.current)
                                 }
                             }
                         }

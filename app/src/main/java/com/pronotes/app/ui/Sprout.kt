@@ -3,12 +3,10 @@ package com.pronotes.app.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
@@ -58,7 +56,7 @@ internal fun PetChoices(selected: LibraryPet, onPick: (LibraryPet) -> Unit) {
                     color = if (selected == pet) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
                 ) {
                     Column(Modifier.padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        RenderedPet(Modifier.size(48.dp).clip(CircleShape), pet, 0, true)
+                        RenderedPet(Modifier.size(48.dp), pet, 0, true)
                         Text(pet.label, style = MaterialTheme.typography.labelMedium)
                     }
                 }
@@ -81,7 +79,7 @@ internal fun Sprout(size: Dp, greeting: Int = 0) {
         LocalPerformanceMode.current == PerformanceMode.MAXIMUM
     var taps by remember(pet) { mutableIntStateOf(0) }
     val haptics = rememberProHaptics()
-    val modifier = Modifier.size(size.coerceAtLeast(48.dp)).clip(CircleShape)
+    val modifier = Modifier.size(size.coerceAtLeast(48.dp))
         .semantics { contentDescription = pet.label }
         .clickable(onClickLabel = "Pet the " + pet.label.lowercase()) {
             haptics.tap()
@@ -102,7 +100,7 @@ internal fun RenderedPet(modifier: Modifier, pet: LibraryPet, reaction: Int, sti
         value = listOf(rest)
         if (!still) value = withContext(Dispatchers.IO) { List(19) { load(it) } + rest }
     }
-    val frame = remember { androidx.compose.animation.core.Animatable(19f) }
+    val frame = remember(pet) { androidx.compose.animation.core.Animatable(19f) }
     LaunchedEffect(reaction, frames.size, still) {
         if (still || frames.size < 20) return@LaunchedEffect
         frame.snapTo(0f)

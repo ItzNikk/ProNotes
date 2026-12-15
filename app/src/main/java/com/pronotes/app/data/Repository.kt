@@ -1183,7 +1183,7 @@ class Repository private constructor(private val context: Context) {
         return out
     }
 
-    private fun displayName(uri: Uri): String? = runCatching {
+    private fun displayName(uri: Uri): String? = if (uri.scheme == "file") uri.lastPathSegment else runCatching {
         context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
             if (c.moveToFirst()) c.getString(0) else null
         }

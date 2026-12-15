@@ -61,12 +61,11 @@ fun Modifier.verticalLazyStackCard(
                 if (itemInfo != null) {
                     val itemY = itemInfo.offset.toFloat()
                     val itemH = itemInfo.size.toFloat().coerceAtLeast(1f)
-                    val topOverflow = (topAnchorPx - itemY).coerceAtLeast(0f)
                     val bottomAnchorOffset = (info.viewportEndOffset.toFloat() - bottomInsetPx - itemH)
                         .coerceAtLeast(topAnchorPx + itemH + itemGapPx)
                     val bottomOverflow = (itemY - bottomAnchorOffset).coerceAtLeast(0f)
                     dynamicZ = when {
-                        topOverflow > 0f -> 100f - topOverflow * 0.01f
+                        listState.lastScrolledBackward -> 100f
                         bottomOverflow > 0f -> 100f - bottomOverflow * 0.01f
                         else -> 100f
                     }
@@ -81,24 +80,9 @@ fun Modifier.verticalLazyStackCard(
             val itemH = itemInfo.size.toFloat().coerceAtLeast(1f)
             val bottomAnchorOffset = (info.viewportEndOffset.toFloat() - bottomInsetPx - itemH)
                 .coerceAtLeast(topAnchorPx + itemH + itemGapPx)
-            if (itemY >= topAnchorPx && itemY <= bottomAnchorOffset) return@graphicsLayer
-
+            if (listState.lastScrolledBackward || itemY <= bottomAnchorOffset) return@graphicsLayer
             val step = (itemH + itemGapPx).coerceAtLeast(1f)
-            val beforePadPx = info.beforeContentPadding.toFloat().coerceAtLeast(0f)
-
-            if (itemY < topAnchorPx) {
-                val passed = topAnchorPx - itemY
-                val depth = passed / step
-                val clampedDepth = depth.coerceIn(0f, 2.5f)
-                val peekLift = (clampedDepth - 0.10f * clampedDepth * clampedDepth) * peekStepPx
-                translationY = passed - peekLift
-                val s = (1f - clampedDepth * 0.048f).coerceAtLeast(minScale)
-                scaleX = s
-                scaleY = s
-                transformOrigin = TransformOrigin(0.5f, 0f)
-                val maxPassed = (topAnchorPx + beforePadPx + itemH).coerceAtLeast(step * 0.9f)
-                alpha = stackEdgeAlpha(passed, maxPassed)
-            } else {
+            if (itemY > bottomAnchorOffset) {
                 val passed = itemY - bottomAnchorOffset
                 val depth = passed / step
                 val clampedDepth = depth.coerceIn(0f, 2.5f)
@@ -198,7 +182,7 @@ fun Modifier.horizontalLazyStackCard(
 
 /**
  * Subtle GPU depth tuck for [androidx.compose.foundation.lazy.grid.LazyVerticalGrid] tiles
- * as they glide under top and bottom soft-blur edges.
+ * at the bottom edge while advancing.
  */
 fun Modifier.gridEdgeDepthCard(
     gridState: LazyGridState,
@@ -215,14 +199,7 @@ fun Modifier.gridEdgeDepthCard(
         val itemY = itemInfo.offset.y.toFloat()
         val itemH = itemInfo.size.height.toFloat().coerceAtLeast(1f)
         val bottomEdge = info.viewportEndOffset.toFloat() - bottomInsetPx
-        if (itemY < topEdgePx) {
-            val p = ((topEdgePx - itemY) / itemH).coerceIn(0f, 1f)
-            val s = 1f - p * 0.058f
-            scaleX = s
-            scaleY = s
-            alpha = 1f - p * 0.38f
-            transformOrigin = TransformOrigin(0.5f, 0f)
-        } else if (itemY + itemH > bottomEdge) {
+        if (!gridState.lastScrolledBackward && itemY >= topEdgePx && itemY + itemH > bottomEdge) {
             val p = (((itemY + itemH) - bottomEdge) / itemH).coerceIn(0f, 1f)
             val s = 1f - p * 0.058f
             scaleX = s
@@ -264,7 +241,7 @@ fun Modifier.bottomOnlyDropdownStack(
                     val bottomAnchorOffset = (info.viewportEndOffset.toFloat() - bottomInsetPx - itemH * 1.18f)
                         .coerceAtLeast(itemH * 0.85f)
                     val bottomOverflow = (itemY - bottomAnchorOffset).coerceAtLeast(0f)
-                    if (bottomOverflow > 0f) {
+                    if (!listState.lastScrolledBackward && bottomOverflow > 0f) {
                         dynamicZ = 100f - bottomOverflow * 0.025f
                     }
                 }
@@ -280,7 +257,7 @@ fun Modifier.bottomOnlyDropdownStack(
             val viewportEnd = info.viewportEndOffset.toFloat()
             val bottomAnchorOffset = (viewportEnd - bottomInsetPx - itemH * 1.18f)
                 .coerceAtLeast(itemH * 0.85f)
-            // Strictly bottom-only stacking: top edge never stacks!
+            if (listState.lastScrolledBackward) return@graphicsLayer
             if (itemY > bottomAnchorOffset) {
                 val passed = itemY - bottomAnchorOffset
                 val depth = passed / step

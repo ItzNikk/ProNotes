@@ -189,7 +189,9 @@ fun ToolPopoverCard(
     val minimalMono = com.pronotes.app.ui.LocalUiColorScheme.current == com.pronotes.app.data.UiColorScheme.MINIMAL_DARK
     val studioPrism = LocalStudioPrismUi.current
     val scheme = MaterialTheme.colorScheme
+    val naturalPanel = com.pronotes.app.ui.LocalNatural.current && !darkUi
     val cardBg = when {
+        naturalPanel -> Color(0xFFFFF7DC)
         studioPrism && darkUi -> Color(0xFF141826)
         studioPrism -> Color(0xFFFFFFFF)
         minimalMono && darkUi -> scheme.surfaceContainerLow
@@ -197,12 +199,14 @@ fun ToolPopoverCard(
         else -> Color(0xFFFFFFFF)
     }
     val cardFg = when {
+        naturalPanel -> scheme.onSurface
         studioPrism && darkUi -> StudioPrism.DarkInk
         studioPrism -> StudioPrism.LightInk
         darkUi -> Color.White
         else -> Color(0xFF14171F)
     }
     val borderTint = when {
+        naturalPanel -> Color(0xFFDCBD63)
         studioPrism && darkUi -> Color.White.copy(alpha = 0.12f)
         studioPrism -> Color(0xFF151624).copy(alpha = 0.11f)
         minimalMono -> scheme.outlineVariant
@@ -210,6 +214,7 @@ fun ToolPopoverCard(
         else -> Color.Black.copy(alpha = 0.10f)
     }
     val accentTint = when {
+        naturalPanel -> scheme.primary
         studioPrism -> when (tool) {
             Tool.PEN, Tool.CRAYON, Tool.AUTO_TEXT -> StudioPrism.berry(darkUi)
             Tool.HIGHLIGHTER -> StudioPrism.amber(darkUi)
@@ -583,6 +588,7 @@ private fun StrokePreview(
         label = "previewStrokeWidth",
     )
     val boxBg = when {
+        com.pronotes.app.ui.LocalNatural.current && !darkUi -> Color(0xFFFFFDF2)
         studioPrism && darkUi -> Color(0xFF1A1D2E)
         studioPrism -> Color(0xFFF6F5FC)
         minimalMono && darkUi -> Color(0xFF141418)
@@ -840,12 +846,14 @@ private fun PenCardContent(vm: EditorViewModel, darkUi: Boolean, fgColor: Color)
     var section by remember { mutableStateOf(0) }
     SheetSegments(listOf(strings.brush, strings.writing, strings.presets, strings.stylus), section) { section = it }
     val tileBg = when {
+        com.pronotes.app.ui.LocalNatural.current && !darkUi -> Color(0xFFFFDF72)
         studioPrism && darkUi -> Color(0xFF23273D)
         studioPrism -> Color(0xFFF0EEF8)
         darkUi -> Color(0xFF2C2C2C)
         else -> MaterialTheme.colorScheme.primaryContainer
     }
     val tileIdleBg = when {
+        com.pronotes.app.ui.LocalNatural.current && !darkUi -> Color(0xFFFFF0C5)
         studioPrism && darkUi -> Color(0xFF1A1D2E)
         studioPrism -> Color(0xFFF6F5FB)
         darkUi -> Color(0xFF232326)
@@ -1082,7 +1090,7 @@ private fun PenCardContent(vm: EditorViewModel, darkUi: Boolean, fgColor: Color)
         } else {
             Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFF3F6FD)))
         }
-        val sectionCardBg = if (darkUi) Color(0xFF1A1E2E) else Color(0xFFF7F9FE)
+        val sectionCardBg = if (com.pronotes.app.ui.LocalNatural.current && !darkUi) Color(0xFFFFEAA2) else if (darkUi) Color(0xFF1A1E2E) else Color(0xFFF7F9FE)
         val sectionBorder = if (darkUi) Color.White.copy(alpha = 0.09f) else Color(0xFF15192B).copy(alpha = 0.07f)
         val penSubtitle = when (vm.penType) {
             PenType.FOUNTAIN -> "Calligraphic tapered flow"
@@ -1967,14 +1975,14 @@ private fun LassoCardContent(
         TextButton(onClick = { vm.convertSelectionToText(onSelectionConverted, script) }) { Text("Recognize and restyle ink") }
         AppPill(
             selected = true,
-            tint = ProButtonPalette.ElectricBlue,
+            tint = if (com.pronotes.app.ui.LocalNatural.current) com.pronotes.app.ui.NaturalPalette.sunshine else ProButtonPalette.ElectricBlue,
             onClick = { vm.convertSelectionToText(onSelectionConverted) },
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
             modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
         ) {
-            Icon(Icons.Outlined.TextFields, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.White)
+            Icon(Icons.Outlined.TextFields, contentDescription = null, modifier = Modifier.size(16.dp), tint = androidx.compose.material3.LocalContentColor.current)
             Spacer(Modifier.width(6.dp))
-            Text(stringResource(R.string.sheet_lasso_convert), style = MaterialTheme.typography.labelMedium, color = Color.White, fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.sheet_lasso_convert), style = MaterialTheme.typography.labelMedium, color = androidx.compose.material3.LocalContentColor.current, fontWeight = FontWeight.SemiBold)
         }
     }
 }
@@ -2243,14 +2251,14 @@ private fun StickerCardContent(vm: EditorViewModel, onBrowseStickers: () -> Unit
 
     AppPill(
         selected = true,
-        tint = ProButtonPalette.ElectricBlue,
+        tint = if (com.pronotes.app.ui.LocalNatural.current) com.pronotes.app.ui.NaturalPalette.sunshine else ProButtonPalette.ElectricBlue,
         onClick = onBrowseStickers,
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
         modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
     ) {
-        ProIconView(ProIcon.STICKER, Color.White, Modifier.size(18.dp), ink = Color.White)
+        ProIconView(ProIcon.STICKER, androidx.compose.material3.LocalContentColor.current, Modifier.size(18.dp), ink = androidx.compose.material3.LocalContentColor.current)
         Spacer(Modifier.width(8.dp))
-        Text(stringResource(R.string.sheet_browse_stickers), style = MaterialTheme.typography.labelLarge, color = Color.White, fontWeight = FontWeight.SemiBold)
+        Text(stringResource(R.string.sheet_browse_stickers), style = MaterialTheme.typography.labelLarge, color = androidx.compose.material3.LocalContentColor.current, fontWeight = FontWeight.SemiBold)
     }
     SheetSliderRow(stringResource(R.string.sheet_default_size), "%.0f%%".format(td.stickerScale * 100), td.stickerScale, 0.4f..2f) { v ->
         store.update { it.copy(toolDefaults = it.toolDefaults.copy(stickerScale = v)) }
@@ -2288,19 +2296,19 @@ private fun ImageCardContent(
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
         modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
     ) {
-        Icon(Icons.Outlined.Image, contentDescription = null, modifier = Modifier.size(18.dp), tint = Color.White)
+        Icon(Icons.Outlined.Image, contentDescription = null, modifier = Modifier.size(18.dp), tint = androidx.compose.material3.LocalContentColor.current)
         Spacer(Modifier.width(8.dp))
         Column {
             Text(
                 "Insert image(s) on page",
                 style = MaterialTheme.typography.labelLarge,
-                color = Color.White,
+                color = androidx.compose.material3.LocalContentColor.current,
                 fontWeight = FontWeight.SemiBold,
             )
             Text(
                 "Multi-select supported",
                 style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.80f),
+                color = androidx.compose.material3.LocalContentColor.current.copy(alpha = 0.80f),
             )
         }
     }
@@ -2384,13 +2392,13 @@ private fun MindMapCardContent(vm: EditorViewModel) {
     }
     AppPill(
         selected = true,
-        tint = ProButtonPalette.ElectricBlue,
+        tint = if (com.pronotes.app.ui.LocalNatural.current) com.pronotes.app.ui.NaturalPalette.sunshine else ProButtonPalette.ElectricBlue,
         onClick = { vm.buildMindMapFromNotes() },
         modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
     ) {
-        Icon(Icons.Outlined.Hub, contentDescription = null, Modifier.size(16.dp), tint = Color.White)
+        Icon(Icons.Outlined.Hub, contentDescription = null, Modifier.size(16.dp), tint = androidx.compose.material3.LocalContentColor.current)
         Spacer(Modifier.width(6.dp))
-        Text("Build concept map from notes", style = MaterialTheme.typography.labelLarge, color = Color.White)
+        Text("Build concept map from notes", style = MaterialTheme.typography.labelLarge, color = androidx.compose.material3.LocalContentColor.current)
     }
     Text(
         "Tap the canvas to add nodes, drag nodes to arrange, and double-tap a node to edit.",

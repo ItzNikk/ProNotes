@@ -1091,9 +1091,9 @@ internal fun SearchBar(vm: EditorViewModel, onClose: () -> Unit) {
     }
     val hasNavHits = if (showingHighlighted) highlightedHits.isNotEmpty() else vm.searchHits.isNotEmpty()
 
-    val studioPrismSearch = com.pronotes.app.ui.LocalStudioPrismUi.current
+    val studioPrismSearch = com.pronotes.app.ui.LocalStudioPrismUi.current || com.pronotes.app.ui.LocalNatural.current
     val searchDark = MaterialTheme.colorScheme.surface.luminance() < 0.45f
-    val searchBerry = com.pronotes.app.ui.StudioPrism.berry(searchDark)
+    val searchBerry = if (com.pronotes.app.ui.LocalNatural.current) MaterialTheme.colorScheme.primary else com.pronotes.app.ui.StudioPrism.berry(searchDark)
     val resolvedFg = if (studioPrismSearch) MaterialTheme.colorScheme.onSurface else barFg
     val resolvedMuted = if (studioPrismSearch) MaterialTheme.colorScheme.onSurfaceVariant else barMuted
     AppSurface(

@@ -296,7 +296,6 @@ internal fun StudioPrismHeroDesk(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(9.dp),
                 ) {
-                    com.pronotes.app.ui.Sprout(48.dp, waveNonce)
                     KineticGreetingHeadline(
                         text = greeting,
                         brush = greetingGradient,
@@ -347,33 +346,36 @@ internal fun StudioPrismHeroDesk(
 
             Spacer(Modifier.width(8.dp))
 
-            val folderSrc = remember { MutableInteractionSource() }
-            Row(
-                modifier = Modifier
-                    .tactilePressScale(folderSrc, pressedScale = 0.94f)
-                    .clip(CircleShape)
-                    .background(scheme.primary.copy(alpha = if (dark) 0.18f else 0.11f))
-                    .border(
-                        width = 1.2.dp,
-                        color = scheme.primary.copy(alpha = if (dark) 0.48f else 0.34f),
-                        shape = CircleShape,
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                com.pronotes.app.ui.Sprout(58.dp, waveNonce)
+                val folderSrc = remember { MutableInteractionSource() }
+                Row(
+                    modifier = Modifier
+                        .tactilePressScale(folderSrc, pressedScale = 0.94f)
+                        .clip(CircleShape)
+                        .background(scheme.primary.copy(alpha = if (dark) 0.18f else 0.11f))
+                        .border(
+                            width = 1.2.dp,
+                            color = scheme.primary.copy(alpha = if (dark) 0.48f else 0.34f),
+                            shape = CircleShape,
+                        )
+                        .clickable(interactionSource = folderSrc, indication = null, onClick = onNewFolder)
+                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        Icons.Rounded.CreateNewFolder,
+                        contentDescription = "New folder",
+                        modifier = Modifier.size(16.dp),
+                        tint = scheme.primary,
                     )
-                    .clickable(interactionSource = folderSrc, indication = null, onClick = onNewFolder)
-                    .padding(horizontal = 14.dp, vertical = 9.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Icon(
-                    Icons.Rounded.CreateNewFolder,
-                    contentDescription = "New folder",
-                    modifier = Modifier.size(16.dp),
-                    tint = scheme.primary,
-                )
-                Text(
-                    text = "Folder",
-                    style = ProFontVoice.actionLabel(),
-                    color = scheme.onSurface,
-                )
+                    Text(
+                        text = "Folder",
+                        style = ProFontVoice.actionLabel(),
+                        color = scheme.onSurface,
+                    )
+                }
             }
         }
 

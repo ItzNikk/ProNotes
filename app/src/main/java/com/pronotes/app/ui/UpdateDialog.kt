@@ -67,14 +67,26 @@ private fun formatEtaLabel(sec: Long?): String = when {
     else -> "${sec}s left"
 }
 
-private val UpdateBgBlack = Color(0xFF000000)
-private val UpdateCrimson = Color(0xFFE53945)
-private val UpdateCrimsonBright = Color(0xFFEF444C)
-private val UpdateCrimsonBorder = Color(0xFFD9383E)
-private val UpdateCrimsonPillBg = Color(0xFF280B0F)
-private val UpdateCrimsonButtonBg = Color(0xFF0A0304)
-private val UpdateSubtitleGray = Color(0xFF8E8E93)
-private val UpdateBodyWhite = Color(0xFFECECF0)
+private val updateAccent: Color
+    @Composable get() = MaterialTheme.colorScheme.primary
+private val updateLabel: Color
+    @Composable get() = MaterialTheme.colorScheme.onPrimaryContainer
+private val updateBorder: Color
+    @Composable get() = MaterialTheme.colorScheme.primary
+private val updateBadge: Color
+    @Composable get() = MaterialTheme.colorScheme.primaryContainer
+private val updateButton: Color
+    @Composable get() = if (LocalNatural.current) NaturalPalette.sunshine else MaterialTheme.colorScheme.primaryContainer
+private val updateSubtitle: Color
+    @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
+private val updateBody: Color
+    @Composable get() = MaterialTheme.colorScheme.onSurface
+
+@Composable
+private fun updateBackground(): Brush {
+    val scheme = MaterialTheme.colorScheme
+    return Brush.linearGradient(listOf(scheme.primaryContainer, scheme.background, scheme.surfaceContainerLow))
+}
 
 /** Extracts clean, concise editorial highlight lines from GitHub Release markdown. */
 internal fun extractEditorialUpdateLines(raw: String): List<String> {
@@ -136,7 +148,7 @@ fun UpdateDialogHost() {
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(UpdateBgBlack)
+                    .background(updateBackground())
                     .statusBarsPadding()
                     .navigationBarsPadding(),
             ) {
@@ -155,8 +167,8 @@ fun UpdateDialogHost() {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "APP UPDATE",
-                            color = UpdateCrimson,
+                            text = "PRONOTES",
+                            color = updateAccent,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 2.4.sp,
@@ -170,7 +182,7 @@ fun UpdateDialogHost() {
                     ) {
                         Text(
                             text = if (checking) "Checking for updates." else "Couldn't check updates.",
-                            color = Color.White,
+                            color = updateBody,
                             fontSize = if (wide) 52.sp else 38.sp,
                             lineHeight = if (wide) 58.sp else 44.sp,
                             fontWeight = FontWeight.Bold,
@@ -182,7 +194,7 @@ fun UpdateDialogHost() {
                             } else {
                                 Updater.error ?: "Could not reach GitHub Releases. Check your connection and try again."
                             },
-                            color = UpdateSubtitleGray,
+                            color = updateSubtitle,
                             fontSize = if (wide) 18.sp else 16.sp,
                             lineHeight = 25.sp,
                         )
@@ -192,7 +204,7 @@ fun UpdateDialogHost() {
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(24.dp),
                     ) {
-                        GlowingCrimsonActionButton(
+                        UpdateActionButton(
                             text = "Close",
                             onClick = { Updater.showDialog = false },
                         )
@@ -244,7 +256,7 @@ fun UpdateDialogHost() {
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .background(UpdateBgBlack)
+                .background(updateBackground())
                 .statusBarsPadding()
                 .navigationBarsPadding(),
         ) {
@@ -257,7 +269,7 @@ fun UpdateDialogHost() {
                     .fillMaxSize()
                     .padding(horizontal = hPad, vertical = vPad),
             ) {
-                // Minimalist top bar: APP UPDATE eyebrow left, crimson version/size pill right
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -270,7 +282,7 @@ fun UpdateDialogHost() {
                             isPaused -> "DOWNLOAD PAUSED"
                             else -> "APP UPDATE"
                         },
-                        color = UpdateCrimson,
+                        color = updateAccent,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 2.4.sp,
@@ -278,7 +290,7 @@ fun UpdateDialogHost() {
                     UpdateVersionBadge(badgeText)
                 }
 
-                Spacer(Modifier.height(if (wide) 52.dp else 36.dp))
+                Spacer(Modifier.height(if (wide) 24.dp else 14.dp))
 
                 // Scrollable editorial headline + What's New list
                 Column(
@@ -287,6 +299,7 @@ fun UpdateDialogHost() {
                         .fillMaxWidth()
                         .verticalScroll(rememberScrollState()),
                 ) {
+                    Sprout(80.dp)
                     Text(
                         text = when {
                             isInstalling -> "Installing update."
@@ -295,7 +308,7 @@ fun UpdateDialogHost() {
                             isPaused -> "Download paused."
                             else -> "An update is ready."
                         },
-                        color = Color.White,
+                        color = updateBody,
                         fontSize = if (wide) 56.sp else 40.sp,
                         lineHeight = if (wide) 62.sp else 46.sp,
                         fontWeight = FontWeight.Bold,
@@ -318,7 +331,7 @@ fun UpdateDialogHost() {
                     }
                     Text(
                         text = subtitle,
-                        color = UpdateSubtitleGray,
+                        color = updateSubtitle,
                         fontSize = if (wide) 18.sp else 16.sp,
                         fontWeight = FontWeight.Normal,
                         lineHeight = 24.sp,
@@ -331,9 +344,9 @@ fun UpdateDialogHost() {
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .widthIn(max = 520.dp)
-                                .height(4.dp)
+                                .height(8.dp)
                                 .clip(CircleShape)
-                                .background(UpdateCrimsonPillBg),
+                                .background(updateBadge),
                         ) {
                             Box(
                                 modifier = Modifier
@@ -342,7 +355,7 @@ fun UpdateDialogHost() {
                                     .clip(CircleShape)
                                     .background(
                                         Brush.horizontalGradient(
-                                            listOf(UpdateCrimsonBorder, UpdateCrimsonBright),
+                                            listOf(updateBorder, MaterialTheme.colorScheme.tertiary),
                                         ),
                                     ),
                             )
@@ -353,7 +366,7 @@ fun UpdateDialogHost() {
                         Spacer(Modifier.height(20.dp))
                         Text(
                             text = errMsg,
-                            color = UpdateCrimsonBright,
+                            color = updateLabel,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Medium,
                             lineHeight = 22.sp,
@@ -364,7 +377,7 @@ fun UpdateDialogHost() {
 
                     Text(
                         text = "WHAT'S NEW",
-                        color = UpdateCrimson,
+                        color = updateAccent,
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 2.2.sp,
@@ -376,10 +389,14 @@ fun UpdateDialogHost() {
                         modifier = Modifier.widthIn(max = 680.dp),
                         verticalArrangement = Arrangement.spacedBy(15.dp),
                     ) {
-                        highlightLines.forEach { line ->
+                        highlightLines.forEachIndexed { index, line ->
                             Text(
                                 text = line,
-                                color = UpdateBodyWhite,
+                                modifier = Modifier.fillMaxWidth().background(
+                                    if (LocalNatural.current) NaturalPalette.card(index) else MaterialTheme.colorScheme.surface,
+                                    androidx.compose.foundation.shape.RoundedCornerShape(18.dp),
+                                ).padding(16.dp),
+                                color = updateBody,
                                 fontSize = if (wide) 18.5.sp else 16.5.sp,
                                 lineHeight = if (wide) 26.sp else 24.sp,
                                 fontWeight = FontWeight.Normal,
@@ -390,7 +407,7 @@ fun UpdateDialogHost() {
                     Spacer(Modifier.height(28.dp))
                 }
 
-                // Bottom left-aligned glowing crimson pill + clean secondary crimson text action
+
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -398,7 +415,7 @@ fun UpdateDialogHost() {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(24.dp),
                 ) {
-                    GlowingCrimsonActionButton(
+                    UpdateActionButton(
                         text = when {
                             isInstalling -> "Installing…"
                             isReady -> "Install Now"
@@ -419,21 +436,21 @@ fun UpdateDialogHost() {
                     )
 
                     if (isDownloading) {
-                        MinimalCrimsonTextAction(
+                        UpdateTextAction(
                             text = "Pause",
                             onClick = { Updater.pauseDownload(context) },
                         )
-                        MinimalCrimsonTextAction(
+                        UpdateTextAction(
                             text = "Cancel",
                             onClick = { Updater.cancelDownload(context) },
                         )
                     } else if (isPaused) {
-                        MinimalCrimsonTextAction(
+                        UpdateTextAction(
                             text = "Cancel",
                             onClick = { Updater.cancelDownload(context) },
                         )
                     } else if (!isInstalling) {
-                        MinimalCrimsonTextAction(
+                        UpdateTextAction(
                             text = "Later",
                             onClick = { Updater.showDialog = false },
                         )
@@ -449,14 +466,14 @@ private fun UpdateVersionBadge(text: String) {
     Box(
         modifier = Modifier
             .clip(CircleShape)
-            .background(UpdateCrimsonPillBg)
-            .border(1.dp, UpdateCrimson.copy(alpha = 0.28f), CircleShape)
+            .background(updateBadge)
+            .border(1.dp, updateAccent.copy(alpha = 0.28f), CircleShape)
             .padding(horizontal = 14.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = text,
-            color = UpdateCrimsonBright,
+            color = updateLabel,
             fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
             letterSpacing = 0.2.sp,
@@ -465,22 +482,23 @@ private fun UpdateVersionBadge(text: String) {
 }
 
 @Composable
-private fun GlowingCrimsonActionButton(
+private fun UpdateActionButton(
     text: String,
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
+    val glow = if (LocalReduceEffects.current) Color.Transparent else updateAccent
     Box(
         modifier = Modifier
             .drawBehind {
-                // Soft OLED crimson aura radiating smoothly around the rounded pill
+
                 val padX = 24.dp.toPx()
                 val padY = 18.dp.toPx()
                 drawRoundRect(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            UpdateCrimson.copy(alpha = if (enabled) 0.44f else 0.16f),
-                            UpdateCrimson.copy(alpha = if (enabled) 0.18f else 0.05f),
+                            glow.copy(alpha = glow.alpha * .20f),
+                            glow.copy(alpha = glow.alpha * .07f),
                             Color.Transparent,
                         ),
                         center = Offset(size.width / 2f, size.height / 2f),
@@ -493,15 +511,15 @@ private fun GlowingCrimsonActionButton(
             }
             .height(54.dp)
             .clip(CircleShape)
-            .background(UpdateCrimsonButtonBg)
-            .border(1.5.dp, UpdateCrimsonBorder.copy(alpha = if (enabled) 1f else 0.45f), CircleShape)
+            .background(updateButton)
+            .border(1.5.dp, updateBorder.copy(alpha = if (enabled) 1f else 0.45f), CircleShape)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 32.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = text,
-            color = UpdateCrimsonBright.copy(alpha = if (enabled) 1f else 0.55f),
+            color = updateLabel.copy(alpha = if (enabled) 1f else 0.55f),
             fontSize = 17.sp,
             fontWeight = FontWeight.SemiBold,
             letterSpacing = 0.1.sp,
@@ -510,7 +528,7 @@ private fun GlowingCrimsonActionButton(
 }
 
 @Composable
-private fun MinimalCrimsonTextAction(
+private fun UpdateTextAction(
     text: String,
     onClick: () -> Unit,
 ) {
@@ -524,7 +542,7 @@ private fun MinimalCrimsonTextAction(
     ) {
         Text(
             text = text,
-            color = UpdateCrimsonBorder,
+            color = updateBorder,
             fontSize = 17.sp,
             fontWeight = FontWeight.Medium,
         )

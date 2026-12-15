@@ -87,6 +87,7 @@ fun CoverArt(
     drawShadow: Boolean = true,
     explicitWidth: Dp? = null,
     explicitHeight: Dp? = null,
+    thumbnailLimitPx: Int = 420,
 ) {
     val context = LocalContext.current
     val perfMode = LocalPerformanceMode.current
@@ -104,13 +105,13 @@ fun CoverArt(
                     if (spec == "thumb") noteDir?.let { File(it, "thumb.png") } else noteDir?.let { File(it, spec.removePrefix("image:")) }
                 }
                 if (file != null) {
-                    val decodeW = perfMode.thumbWidthPx.coerceIn(220, 420)
+                    val decodeW = perfMode.thumbWidthPx.coerceIn(220, 420).coerceAtMost(thumbnailLimitPx)
                     val decodeH = (decodeW * 4) / 3
                     val request = remember(context, file.path, cacheKey, decodeW) {
                         ImageRequest.Builder(context)
                             .data(file)
                             .size(decodeW, decodeH)
-                            .memoryCacheKey(file.path + cacheKey)
+                            .memoryCacheKey(file.path + cacheKey + "/" + decodeW)
                             .diskCacheKey(file.path + cacheKey)
                             .crossfade(false)
                             .build()
