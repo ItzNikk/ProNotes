@@ -302,9 +302,10 @@ fun GlowingWorkspace(
                     bloom(1f, 0f, .44f, Color(0x45FF91B2)),
                     bloom(0f, 1f, .39f, Color(0x539FE1BF)),
                     bloom(1f, 1f, .36f, Color(0x50ACABFF)),
-                    bloom(1f, .52f, .38f, Color(0x3875B9FF)),
+                    bloom(1f, .52f, if (documentPaper) .66f else .38f, if (documentPaper) Color(0x994597FF) else Color(0x3875B9FF)),
                 ) else listOf(
-                    bloom(0f, 0f, .28f, Color(0x2372ADFF)),
+                    bloom(0f, 0f, .44f, Color(0x5567ACFF)),
+                    bloom(1f, .52f, .62f, Color(0x774597FF)),
                     bloom(1f, 0f, .28f, Color(0x258C70FD)),
                     bloom(0f, 1f, .25f, Color(0x2060CDBE)),
                     bloom(1f, 1f, .25f, Color(0x22FF91B6)),

@@ -435,10 +435,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
                 Triple(exists, openedPdf, pagesResult)
             }
             isPdf = pdfExists || preopenedPdf != null
-            val hadExistingFiles = loadOutcome.isFailure && withContext(Dispatchers.IO) {
-                runCatching { repo.hasStoredPages(noteId) }.getOrDefault(true)
-            }
-            if (hadExistingFiles) {
+            if (loadOutcome.isFailure) {
                 // Never overwrite an existing notebook on disk with a blank page if loading failed (e.g. OOM).
                 loadFailed = true
                 loaded = false
@@ -460,6 +457,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
             pageIndex = startPage
             pages.clear(); pages.addAll(loadedPages)
             pdf = preopenedPdf
+            loadStudy()
             loaded = true
             onPagesChanged?.invoke()
 
@@ -479,7 +477,6 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
                     val memos = runCatching { voiceStore.loadAll() }.getOrElse { emptyList() }
                     withContext(Dispatchers.Main) { voiceMemos = memos }
                 }
-                launch { loadStudy() }
                 launch(Dispatchers.IO) { runCatching { repo.markOpened(noteId) } }
                 launch(Dispatchers.IO) {
                     runCatching {
@@ -3712,9 +3709,11 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
     internal fun saveStudy() {
         val d = com.pronotes.app.data.StudyData(cards, links, slides)
         val revision = studyRevision.incrementAndGet()
-        viewModelScope.launch(Dispatchers.IO) {
+        repo.appScope.launch(Dispatchers.IO) {
             synchronized(studyWriteLock) {
-                if (revision == studyRevision.get()) runCatching { study.save(d) }
+                if (revision == studyRevision.get()) runCatching { study.save(d) }.onFailure {
+                    viewModelScope.launch { say("Could not save flashcards. Check available storage.") }
+                }
             }
         }
     }
@@ -4452,7 +4451,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
 
         // 1) Native PDF line rectangles when reading a PDF page
         if (p.pdfPage >= 0) {
-            val idx = pageTextIdx[p.pdfPage]
+            val idx = pageTextIdx[p.pdfPage] ?: pdfIndex
             if (idx != null) {
                 val raw = idx.sentenceLineRects(p.pdfPage, sentence)
                 if (raw.isNotEmpty()) {
@@ -4538,7 +4537,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
 
         // 1) Native PDF glyph boxes
         if (p.pdfPage >= 0) {
-            val idx = pageTextIdx[p.pdfPage]
+            val idx = pageTextIdx[p.pdfPage] ?: pdfIndex
             if (idx != null) {
                 val track = idx.sentenceLetterTrack(p.pdfPage, sentence)
                 if (track != null) {
@@ -4764,7 +4763,15 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         val p = pages.getOrNull(pageIdx) ?: return ""
         val parts = ArrayList<String>()
         if (isPdf && p.pdfPage >= 0) {
-            val idx = pageTextIdx[p.pdfPage] ?: textIndex()
+            val idx = pageTextIdx[p.pdfPage] ?: pdfIndex ?: withContext(Dispatchers.IO) {
+                runCatching {
+                    PdfTextIndex.build(getApplication(), repo.pdfFile(noteId), setOf(p.pdfPage)) { p.baseWidth }
+                }.getOrNull()
+            }
+            if (idx != null && idx !== pdfIndex) {
+                if (pageTextIdx.size >= 8) pageTextIdx.keys.firstOrNull()?.let { pageTextIdx.remove(it) }
+                pageTextIdx[p.pdfPage] = idx
+            }
             val pdfBody = idx?.pageText(p.pdfPage)?.trim().orEmpty()
             if (pdfBody.isNotBlank()) parts += pdfBody
         }
@@ -4777,8 +4784,6 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
                 is StickyItem -> listOf(item.title, item.allText()).filter { it.isNotBlank() }.joinToString(". ").trim()
                 is WriteBoxItem -> item.convertedText.trim()
                 is TableItem -> item.cells.filter { it.isNotBlank() }.joinToString(", ").trim()
-                is DiagramItem -> (listOf(item.title) + item.labels).filter { it.isNotBlank() }.joinToString(", ").trim()
-                is MindNodeItem -> listOf(item.label, item.notes).filter { it.isNotBlank() }.joinToString(": ").trim()
                 else -> ""
             }
             if (blockText.isNotBlank()) {

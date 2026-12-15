@@ -782,6 +782,7 @@ object ExternalNoteImporter {
         pdfFile: File,
         title: String,
         onProgress: ((title: String, page: Int, total: Int) -> Unit)?,
+        fastLargeImport: Boolean = false,
     ): Pair<List<PageDoc>, PdfEnrichmentStats> {
         if (!pdfFile.exists() || pdfFile.length() < 32L) error("Extracted PDF is empty")
 
@@ -805,7 +806,7 @@ object ExternalNoteImporter {
             PdfRenderer(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)).use { r ->
                 val total = r.pageCount.coerceAtLeast(1)
                 onProgress?.invoke(title, 0, total)
-                val step = if (total > 24) 8 else 4
+                val step = maxOf(total / 100, if (total > 24) 8 else 4)
                 for (i in 0 until r.pageCount) {
                     r.openPage(i).use { p ->
                         val k = (PageSize.WIDTH / minOf(p.width, p.height).toFloat()).coerceIn(1f, 4f)
@@ -837,8 +838,7 @@ object ExternalNoteImporter {
                     if (count > 0) {
                         onProgress?.invoke(title, 0, count)
                         val extracted = ArrayList<PageDoc>(count)
-                        for (i in 0 until count) {
-                            val pdPage = doc.getPage(i)
+                        for ((i, pdPage) in doc.pages.withIndex()) {
                             val box = pdPage.cropBox ?: pdPage.mediaBox
                             val rot = ((pdPage.rotation % 360) + 360) % 360
                             val rawW = (if (rot == 90 || rot == 270) box.height else box.width).coerceAtLeast(72f)
@@ -873,6 +873,8 @@ object ExternalNoteImporter {
         }
 
         if (pages.isEmpty()) error("PDF has no readable pages")
+        // Preserve the source PDF byte-for-byte instead of parsing and rewriting it again.
+        if (fastLargeImport && pages.size >= Repository.LARGE_PDF_PAGES) return pages to PdfEnrichmentStats()
         return enrichPdfPagesWithAnnotationsAndBookmarks(context, pdfFile, pages)
     }
 

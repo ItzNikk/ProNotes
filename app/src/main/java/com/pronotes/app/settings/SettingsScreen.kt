@@ -1,5 +1,7 @@
 package com.pronotes.app.settings
 
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInWindow
 import com.pronotes.app.ui.craftElement
 
 import android.widget.Toast
@@ -748,7 +750,7 @@ private fun CategoryList(
     val reduceMotion = com.pronotes.app.ui.LocalReduceMotion.current
     val scrollStacking = com.pronotes.app.ui.LocalScrollStacking.current
     val studioPrism = com.pronotes.app.ui.LocalStudioPrismUi.current
-    val stackingActive = scrollStacking && !studioPrism
+    val stackingActive = scrollStacking && !studioPrism && !reduceMotion && !com.pronotes.app.ui.LocalReduceEffects.current
     val density = LocalDensity.current
     val scrollState = rememberScrollState()
     val scope = rememberCoroutineScope()
@@ -816,7 +818,7 @@ private fun CategoryList(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .craftElement("${cat.label} category")
+                        .craftElement("${cat.label} category").settingsEntrance()
                         .layout { measurable, constraints ->
                             val placeable = measurable.measure(constraints)
                             val cardH = placeable.height.toFloat().coerceAtLeast(1f)
@@ -831,7 +833,6 @@ private fun CategoryList(
                                 // and bottom-stacked cards layer cleanly back-to-front by depth.
                                 val baseOffset = baseOffsetOf(index)
                                 val naturalY = baseOffset - scrollState.value.toFloat()
-                                val topOverflow = (-naturalY).coerceAtLeast(0f)
                                 val bottomAnchorY = (viewportHeightPx - bottomStackInsetPx - cardH)
                                     .coerceAtLeast(anchorTopPx + cardH + cardGapPx)
                                 val bottomOverflow = if (viewportHeightPx > 0) {
@@ -840,7 +841,6 @@ private fun CategoryList(
                                     0f
                                 }
                                 val dynamicZ = when {
-                                    topOverflow > 0f -> 100f - topOverflow * 0.01f
                                     bottomOverflow > 0f -> 100f - bottomOverflow * 0.01f
                                     else -> 100f
                                 }
@@ -859,23 +859,7 @@ private fun CategoryList(
                                 .coerceAtLeast(anchorTopPx + cardH + cardGapPx)
                             val screenTopY = anchorTopPx + naturalY
 
-                            if (naturalY < 0f) {
-                                // Top stack (scrolling down): pin card behind incoming cards with upward peeking edges
-                                val passed = -naturalY
-                                val depth = passed / step
-                                val clampedDepth = depth.coerceIn(0f, 3.5f)
-                                val peekLift = (clampedDepth - 0.085f * clampedDepth * clampedDepth) * peekStepPx
-                                translationY = passed - peekLift
-                                val scale = (1f - clampedDepth * 0.048f).coerceAtLeast(0.82f)
-                                scaleX = scale
-                                scaleY = scale
-                                transformOrigin = TransformOrigin(0.5f, 0f)
-                                alpha = when {
-                                    depth <= 2.25f -> 1f - depth * 0.145f
-                                    depth < 3.35f -> (1f - 2.25f * 0.145f) * (1f - (depth - 2.25f) / 1.1f)
-                                    else -> 0f
-                                }
-                            } else if (viewportHeightPx > 0 && screenTopY > bottomAnchorY) {
+                            if (!scrollState.lastScrolledBackward && scrollState.canScrollForward && viewportHeightPx > 0 && screenTopY > bottomAnchorY) {
                                 // Bottom stack (scrolling up / iOS Lock Screen deck): pin card behind upper cards with downward peeking edges
                                 val passed = screenTopY - bottomAnchorY
                                 val depth = passed / step
@@ -910,7 +894,6 @@ private fun CategoryList(
                             val step = (cardH + cardGapPx).coerceAtLeast(1f)
                             val baseOffset = baseOffsetOf(index)
                             val naturalY = baseOffset - scrollState.value.toFloat()
-                            val topDepth = (-naturalY).coerceAtLeast(0f) / step
                             val bottomAnchorY = (viewportHeightPx - bottomStackInsetPx - cardH)
                                 .coerceAtLeast(anchorTopPx + cardH + cardGapPx)
                             val bottomDepth = if (viewportHeightPx > 0) {
@@ -919,11 +902,7 @@ private fun CategoryList(
                                 0f
                             }
                             when {
-                                topDepth > 1.25f -> {
-                                    // Tapping a deeply top-stacked card smoothly unstacks it to the front
-                                    scope.launch { scrollState.animateScrollTo(baseOffset.toInt()) }
-                                }
-                                bottomDepth > 1.25f -> {
+                                !scrollState.lastScrolledBackward && scrollState.canScrollForward && bottomDepth > 1.25f -> {
                                     // Tapping a deeply bottom-stacked card smoothly pulls it up into clear view
                                     val target = (baseOffset - (bottomAnchorY - anchorTopPx)).coerceAtLeast(0f)
                                     scope.launch { scrollState.animateScrollTo(target.toInt()) }
@@ -1065,7 +1044,7 @@ private fun StudioPrismSettingsBentoHub(
                         onClick = { onPick(cat) },
                         modifier = Modifier
                             .weight(1f)
-                            .craftElement("${cat.label} category"),
+                            .craftElement("${cat.label} category").settingsEntrance(),
                     )
                 }
                 if (pair.size == 1) {
@@ -2158,7 +2137,7 @@ private fun Detail(
                     )
                     Section("Studio & UI Style") {
                         Toggle("Scroll stacking", "Layer cards near the bottom while scrolling down.", s.scrollStacking) { value -> up { it.copy(scrollStacking = value) } }
-                        Toggle("Quick pen boxes", "Tap an empty slot to save a pen. Hold a slot to replace it. Drag the grip to move.", s.quickPens) { value -> up { it.copy(quickPens = value) } }
+                        Toggle("Quick pen boxes", "Tap + to save your pen or highlighter. Hold to replace or clear. Drag the grip to move.", s.quickPens) { value -> up { it.copy(quickPens = value) } }
                         Toggle("Both sides", "Show a pair of pen slots on each side.", s.twoPenBoxes) { value -> up { it.copy(twoPenBoxes = value) } }
                         Toggle("Separate pens per document", "Keep different shortcuts for each notebook and PDF.", s.localPens) { value -> up { it.copy(localPens = value) } }
                         Toggle("Tint photo backgrounds", "Blend a soft yellow, blue and pink wash over workspace photos.", s.tintPhotos) { value -> up { it.copy(tintPhotos = value) } }
@@ -3946,4 +3925,18 @@ private fun PensSection(store: SettingsStore) {
             dismissButton = { TextButton(onClick = { renameTarget = null }) { Text("Cancel") } },
         )
     }
+}
+
+@Composable
+private fun Modifier.settingsEntrance(): Modifier {
+    if (com.pronotes.app.ui.LocalReduceMotion.current || com.pronotes.app.ui.LocalReduceEffects.current) return this
+    val visible = remember { mutableStateOf(false) }
+    val progress = androidx.compose.animation.core.animateFloatAsState(
+        if (visible.value) 1f else 0f, androidx.compose.animation.core.tween(220), label = "Settings entrance"
+    )
+    return onGloballyPositioned { visible.value = it.boundsInWindow().height > 1f }
+        .graphicsLayer {
+            alpha = .55f + .45f * progress.value
+            translationY = (1f - progress.value) * 12.dp.toPx()
+        }
 }

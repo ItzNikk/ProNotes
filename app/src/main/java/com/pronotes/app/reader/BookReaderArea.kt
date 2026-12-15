@@ -336,13 +336,6 @@ fun BookReaderHubScreen(
     val eggStore = remember(context) { com.pronotes.app.ui.EasterEggStore.get(context) }
     val deviceShelf = rememberDeviceShelf()
     val library by repo.library.collectAsStateWithLifecycle()
-    val readerShelfTheme = com.pronotes.app.data.LibraryShelfTheme.GALLERY_GRID
-    val customShelfCategoriesJson by remember(store) {
-        store.select { it.customShelfCategoriesJson }
-    }.collectAsStateWithLifecycle(initialValue = remember(store) { store.settings.value.customShelfCategoriesJson })
-    val customShelfCategories = remember(customShelfCategoriesJson) {
-        com.pronotes.app.library.ShelfCategoryCodec.decode(customShelfCategoriesJson)
-    }
     val showProgressTracker by remember(store) {
         store.select { it.showProgressTracker }
     }.collectAsStateWithLifecycle(initialValue = remember(store) { store.settings.value.showProgressTracker })
@@ -352,17 +345,9 @@ fun BookReaderHubScreen(
 
     var catalog by remember { mutableStateOf(false) }
     if (catalog) com.pronotes.app.library.CatalogDialog(true, null, { catalog = false }, onOpenBook)
-    var selectedCategory by remember { mutableStateOf("All") }
-    var categoryFor by remember { mutableStateOf<NotebookMeta?>(null) }
-    var createShelfDialogOpen by remember { mutableStateOf(false) }
-    var manageShelvesOpen by remember { mutableStateOf(false) }
-    var editingCustomShelf by remember { mutableStateOf<com.pronotes.app.library.CustomShelfCategory?>(null) }
-    var quickAddShelfSection by remember { mutableStateOf<com.pronotes.app.library.ShelfSectionGroup?>(null) }
     var query by remember { mutableStateOf("") }
     var lastSearchSecret by remember { mutableStateOf("") }
     var pdfImportProgress by remember { mutableStateOf<Triple<String, Int, Int>?>(null) }
-    var pendingImportShelfCategory by remember { mutableStateOf<String?>(null) }
-    var pendingImportStayOnShelf by remember { mutableStateOf(false) }
 
     LaunchedEffect(query) {
         val cleanQ = query.trim().lowercase()
@@ -381,26 +366,11 @@ fun BookReaderHubScreen(
     val pdfBooks = remember(library.notebooks) {
         com.pronotes.app.library.ShelfCategorizer.filterReadingPdfsOnly(library.notebooks)
     }
-    val allShelfSections = remember(pdfBooks, customShelfCategories, showProgressTracker) {
-        com.pronotes.app.library.ShelfCategorizer.groupPdfsForReadingShelves(pdfBooks, customShelfCategories) { id ->
-            if (showProgressTracker) store.readerPage(id) else 0
-        }
-    }
-    val categoryTabs = remember(allShelfSections) {
-        listOf("All") + allShelfSections.map { it.categoryName }
-    }
-    val activeCategory = if (selectedCategory in categoryTabs) selectedCategory else "All"
-
     val askPdfTitle = com.pronotes.app.ui.rememberPdfTitlePrompt()
     val importBookLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments(),
     ) { uris ->
-        val explicitShelf = pendingImportShelfCategory
-        val stayOnShelf = pendingImportStayOnShelf
-        pendingImportShelfCategory = null
-        pendingImportStayOnShelf = false
         if (uris.isNotEmpty()) {
-            val targetShelf = explicitShelf ?: activeCategory.takeIf { it != "All" }
             scope.launch {
                 val batchResult = try {
                     runCatching {
@@ -408,7 +378,6 @@ fun BookReaderHubScreen(
                             askTitle = askPdfTitle,
                             uris = uris,
                             folderId = null,
-                            shelfCategory = targetShelf.orEmpty(),
                         ) { title, page, total ->
                             pdfImportProgress = Triple(title, page, total)
                         }
@@ -424,21 +393,17 @@ fun BookReaderHubScreen(
                     pdfImportProgress = null
                 }
                 if (batchResult != null && batchResult.createdNoteIds.isNotEmpty()) {
-                    if (!targetShelf.isNullOrBlank()) {
-                        selectedCategory = targetShelf
-                    }
                     val count = batchResult.createdNoteIds.size
-                    if (count == 1 && !stayOnShelf && batchResult.createdFoldersCount == 0 && batchResult.skippedCount == 0) {
+                    if (count == 1 && batchResult.createdFoldersCount == 0 && batchResult.skippedCount == 0) {
                         onOpenBook(batchResult.createdNoteIds.first())
                     } else {
                         val folderPart = if (batchResult.createdFoldersCount > 0) {
                             " across ${batchResult.createdFoldersCount} folder${if (batchResult.createdFoldersCount == 1) "" else "s"}"
                         } else ""
-                        val shelfPart = if (!targetShelf.isNullOrBlank()) " on \"$targetShelf\"" else ""
                         val skippedPart = if (batchResult.skippedCount > 0) " (${batchResult.skippedCount} skipped)" else ""
                         android.widget.Toast.makeText(
                             context,
-                            "Added $count PDF${if (count == 1) "" else "s"}$folderPart$shelfPart$skippedPart",
+                            "Added $count PDF${if (count == 1) "" else "s"}$folderPart$skippedPart",
                             android.widget.Toast.LENGTH_SHORT,
                         ).show()
                     }
@@ -447,26 +412,9 @@ fun BookReaderHubScreen(
         }
     }
 
-    val displayedSections = remember(allShelfSections, activeCategory, query) {
+    val displayedFlat = remember(pdfBooks, query) {
         val q = query.trim()
-        val byCat = if (activeCategory == "All") allShelfSections else allShelfSections.filter { it.categoryName == activeCategory }
-        if (q.isEmpty()) {
-            byCat
-        } else {
-            byCat.mapNotNull { sec ->
-                val matching = sec.books.filter { it.title.contains(q, ignoreCase = true) || sec.categoryName.contains(q, ignoreCase = true) }
-                if (matching.isEmpty()) null else sec.copy(
-                    books = matching,
-                    subtitle = if (matching.size == 1) "01 VOLUME" else "${matching.size.toString().padStart(2, '0')} VOLUMES",
-                )
-            }
-        }
-    }
-
-    val displayedFlat = remember(pdfBooks, displayedSections, activeCategory, query) {
-        val q = query.trim()
-        val base = if (activeCategory == "All") pdfBooks else displayedSections.flatMap { it.books }.distinctBy { it.id }
-        if (q.isEmpty()) base else base.filter { it.title.contains(q, ignoreCase = true) }
+        if (q.isEmpty()) pdfBooks else pdfBooks.filter { it.title.contains(q, ignoreCase = true) }
     }
 
     val lastBookId = remember(library) { store.lastReaderBookId() }
@@ -490,10 +438,9 @@ fun BookReaderHubScreen(
         )
     }
     val readerHazeState = if (com.pronotes.app.ui.useScrollEdgeBlur()) remember { HazeState() } else null
-    val shelfGridState = rememberLazyGridState()
-    val shelfListState = rememberLazyListState()
-    val shelfMoving = remember(shelfGridState, shelfListState) {
-        { shelfGridState.isScrollInProgress || shelfListState.isScrollInProgress }
+    val galleryGridState = rememberLazyGridState()
+    val galleryMoving = remember(galleryGridState) {
+        { galleryGridState.isScrollInProgress }
     }
     val readerScheme = MaterialTheme.colorScheme
     val topReaderInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 72.dp
@@ -506,8 +453,10 @@ fun BookReaderHubScreen(
             .background(readingBgBrush),
     ) {
         if (!com.pronotes.app.ui.LocalReduceEffects.current) {
-            com.pronotes.app.ui.ScrollAwareGlow(if (dark) 0.72f else 0.60f, false, shelfMoving)
+            com.pronotes.app.ui.ScrollAwareGlow(if (dark) 0.72f else 0.60f, false, galleryMoving)
         }
+
+        com.pronotes.app.ui.WorkspaceBackdropWallpaper(Modifier.fillMaxSize(), paused = galleryMoving())
 
         val hubHeader: @Composable () -> Unit = {
             val pillSurface = if (com.pronotes.app.ui.LocalNatural.current) Color(0xFFFFE37C) else if (dark) Color(0xFF1A2032) else Color.White
@@ -626,7 +575,7 @@ fun BookReaderHubScreen(
                     value = query,
                     onValueChange = { query = it },
                     singleLine = true,
-                    placeholder = { com.pronotes.app.ui.AnimatedGradientSearchPlaceholder("Search titles, authors, or shelves…") },
+                    placeholder = { com.pronotes.app.ui.AnimatedGradientSearchPlaceholder("Search PDF titles…") },
                     leadingIcon = {
                         Icon(
                             Icons.Rounded.Search,
@@ -652,17 +601,7 @@ fun BookReaderHubScreen(
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                // Shelf Category Rail
                 DevicePdfShelf(deviceShelf, query, repo, scope, askPdfTitle, onOpenBook)
-                com.pronotes.app.library.BookshelfCategoryRail(
-                    sections = allShelfSections,
-                    totalCount = pdfBooks.size,
-                    activeCategory = activeCategory,
-                    theme = readerShelfTheme,
-                    onSelectCategory = { selectedCategory = it },
-                    onCreateCategory = { createShelfDialogOpen = true },
-                    onManageCategories = { manageShelvesOpen = true },
-                )
             }
         }
 
@@ -709,7 +648,7 @@ fun BookReaderHubScreen(
                                     text = if (pdfBooks.isEmpty()) {
                                         "Use Find PDFs to browse this device, or import a book to start your collection."
                                     } else {
-                                        "Try clearing your search or switching shelf categories."
+                                        "Try a different title or clear your search."
                                     },
                                     style = com.pronotes.app.ui.ProFontVoice.bodyClean(),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -740,7 +679,7 @@ fun BookReaderHubScreen(
                 val bottomEdgePx = with(density) { bottomPad.toPx() }
 
                 LazyVerticalGrid(
-                    state = shelfGridState,
+                    state = galleryGridState,
                     columns = GridCells.Adaptive(minSize = 176.dp),
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topReaderInset, bottom = bottomPad),
@@ -763,15 +702,14 @@ fun BookReaderHubScreen(
                     }
                     items(displayedFlat, key = { it.id }) { book ->
                         val savedPage = if (showProgressTracker) store.readerPage(book.id).coerceIn(0, (book.pageCount - 1).coerceAtLeast(0)) else 0
-                        BookShelfTile(
+                        PdfGalleryTile(
                             book = book,
                             savedPage = savedPage,
                             showProgress = showProgressTracker,
                             repo = repo,
                             onClick = { onOpenBook(book.id) },
-                            onLongClick = { categoryFor = book },
                             modifier = Modifier.gridEdgeDepthCard(
-                                gridState = shelfGridState,
+                                gridState = galleryGridState,
                                 itemKey = book.id,
                                 enabled = stackingEnabled,
                                 topEdgePx = topEdgePx,
@@ -786,7 +724,7 @@ fun BookReaderHubScreen(
         com.pronotes.app.ui.SoftEdgeBackdrop(
             top = true,
             hazeState = readerHazeState,
-            scrolling = shelfMoving,
+            scrolling = galleryMoving,
             surfaceColor = readerScheme.surface,
             extraHeight = 72.dp,
             modifier = Modifier.align(Alignment.TopCenter),
@@ -845,7 +783,7 @@ fun BookReaderHubScreen(
         com.pronotes.app.ui.SoftEdgeBackdrop(
             top = false,
             hazeState = readerHazeState,
-            scrolling = shelfMoving,
+            scrolling = galleryMoving,
             surfaceColor = readerScheme.surface,
             extraHeight = 68.dp,
             modifier = Modifier.align(Alignment.BottomCenter),
@@ -865,174 +803,6 @@ fun BookReaderHubScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 10.dp)
                     .navigationBarsPadding(),
-            )
-        }
-
-        categoryFor?.let { targetBook ->
-            com.pronotes.app.library.AssignShelfCategoryDialog(
-                bookTitle = targetBook.title,
-                currentCategory = targetBook.shelfCategory,
-                customCategories = customShelfCategories,
-                onDismiss = { categoryFor = null },
-                onSave = { nextCat ->
-                    categoryFor = null
-                    val cleaned = nextCat.trim()
-                    if (cleaned.isNotEmpty() && com.pronotes.app.library.ShelfCategorizer.PRESET_CATEGORIES.none { it.equals(cleaned, ignoreCase = true) }) {
-                        store.update { s ->
-                            s.copy(
-                                customShelfCategoriesJson = com.pronotes.app.library.ShelfCategoryCodec.addCategory(
-                                    s.customShelfCategoriesJson,
-                                    cleaned,
-                                ),
-                            )
-                        }
-                    }
-                    scope.launch { repo.setNotebookCategory(targetBook.id, cleaned) }
-                },
-            )
-        }
-
-        if (createShelfDialogOpen) {
-            com.pronotes.app.library.CreateShelfCategoryDialog(
-                theme = readerShelfTheme,
-                availableBooks = pdfBooks,
-                onDismiss = { createShelfDialogOpen = false },
-                onCreate = { newName, accentArgb, chosenIds ->
-                    createShelfDialogOpen = false
-                    store.update { s ->
-                        s.copy(
-                            customShelfCategoriesJson = com.pronotes.app.library.ShelfCategoryCodec.addCategory(
-                                s.customShelfCategoriesJson,
-                                newName,
-                                accentArgb,
-                            ),
-                        )
-                    }
-                    selectedCategory = newName
-                    if (chosenIds.isNotEmpty()) {
-                        scope.launch {
-                            repo.setNotebooksCategory(chosenIds, newName)
-                        }
-                    }
-                },
-            )
-        }
-
-        editingCustomShelf?.let { targetCat ->
-            com.pronotes.app.library.CreateShelfCategoryDialog(
-                theme = readerShelfTheme,
-                availableBooks = pdfBooks,
-                initialName = targetCat.name,
-                initialAccentArgb = targetCat.accentArgb,
-                isEditing = true,
-                onDismiss = { editingCustomShelf = null },
-                onCreate = { updatedName, updatedAccent, _ ->
-                    editingCustomShelf = null
-                    store.update { s ->
-                        s.copy(
-                            customShelfCategoriesJson = com.pronotes.app.library.ShelfCategoryCodec.renameCategory(
-                                s.customShelfCategoriesJson,
-                                targetCat.name,
-                                updatedName,
-                                updatedAccent,
-                            ),
-                        )
-                    }
-                    if (selectedCategory.equals(targetCat.name, ignoreCase = true)) {
-                        selectedCategory = updatedName
-                    }
-                    if (!targetCat.name.equals(updatedName, ignoreCase = true)) {
-                        scope.launch {
-                            val matchingIds = pdfBooks
-                                .filter { it.shelfCategory.equals(targetCat.name, ignoreCase = true) }
-                                .map { it.id }
-                                .toSet()
-                            repo.setNotebooksCategory(matchingIds, updatedName)
-                        }
-                    }
-                },
-            )
-        }
-
-        quickAddShelfSection?.let { targetSec ->
-            com.pronotes.app.library.QuickAddBooksToShelfDialog(
-                shelfName = targetSec.categoryName,
-                accentColor = targetSec.accentColor,
-                availableBooks = pdfBooks,
-                currentShelfBookIds = targetSec.books.map { it.id }.toSet(),
-                onImportPdfToShelf = {
-                    quickAddShelfSection = null
-                    pendingImportShelfCategory = targetSec.categoryName
-                    pendingImportStayOnShelf = true
-                    importBookLauncher.launch(arrayOf("application/pdf", "*/*"))
-                },
-                onDismiss = { quickAddShelfSection = null },
-                onApply = { toAssign, toClear ->
-                    quickAddShelfSection = null
-                    scope.launch {
-                        repo.updateShelfAssignments(toAssign, toClear, targetSec.categoryName)
-                    }
-                },
-            )
-        }
-
-        if (manageShelvesOpen) {
-            com.pronotes.app.library.ManageShelvesDialog(
-                customCategories = customShelfCategories,
-                sections = allShelfSections,
-                onCreateShelf = {
-                    manageShelvesOpen = false
-                    createShelfDialogOpen = true
-                },
-                onEditShelf = { cat ->
-                    manageShelvesOpen = false
-                    editingCustomShelf = cat
-                },
-                onMoveCustomShelf = { name, delta ->
-                    store.update { s ->
-                        s.copy(
-                            customShelfCategoriesJson = com.pronotes.app.library.ShelfCategoryCodec.moveCategory(
-                                s.customShelfCategoriesJson,
-                                name,
-                                delta,
-                            ),
-                        )
-                    }
-                },
-                onDeleteCustomShelf = { name ->
-                    store.update { s ->
-                        s.copy(
-                            customShelfCategoriesJson = com.pronotes.app.library.ShelfCategoryCodec.removeCategory(
-                                s.customShelfCategoriesJson,
-                                name,
-                            ),
-                        )
-                    }
-                    if (selectedCategory.equals(name, ignoreCase = true)) {
-                        selectedCategory = "All"
-                    }
-                    scope.launch {
-                        val toClear = pdfBooks
-                            .filter { it.shelfCategory.equals(name, ignoreCase = true) }
-                            .map { it.id }
-                            .toSet()
-                        if (toClear.isNotEmpty()) repo.setNotebooksCategory(toClear, "")
-                    }
-                },
-                onAssignBooksToShelf = { sec ->
-                    manageShelvesOpen = false
-                    quickAddShelfSection = sec
-                },
-                onResetCategoryOverrides = { catName ->
-                    scope.launch {
-                        val toClear = pdfBooks
-                            .filter { it.shelfCategory.equals(catName, ignoreCase = true) }
-                            .map { it.id }
-                            .toSet()
-                        if (toClear.isNotEmpty()) repo.setNotebooksCategory(toClear, "")
-                    }
-                },
-                onDismiss = { manageShelvesOpen = false },
             )
         }
 
@@ -1145,7 +915,7 @@ private fun ContinueReadingCard(
                             .background(accent),
                     )
                     Text(
-                        text = if (book.shelfCategory.isNotBlank()) "READING · ${book.shelfCategory.uppercase()}" else "CURRENTLY READING",
+                        text = "CURRENTLY READING",
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontFamily = com.pronotes.app.ui.ProFonts.StudioMono,
                             letterSpacing = 1.0.sp,
@@ -1243,13 +1013,12 @@ private fun ContinueReadingCard(
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun BookShelfTile(
+private fun PdfGalleryTile(
     book: NotebookMeta,
     savedPage: Int,
     showProgress: Boolean = false,
     repo: Repository,
     onClick: () -> Unit,
-    onLongClick: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val total = book.pageCount.coerceAtLeast(1)
@@ -1274,11 +1043,10 @@ private fun BookShelfTile(
             .clip(cardShape)
             .background(cardBg)
             .border(1.dp, borderCol, cardShape)
-            .combinedClickable(
+            .clickable(
                 interactionSource = src,
                 indication = androidx.compose.foundation.LocalIndication.current,
                 onClick = onClick,
-                onLongClick = onLongClick,
             )
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -1336,24 +1104,6 @@ private fun BookShelfTile(
                         ),
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
-                    )
-                }
-            }
-            if (book.shelfCategory.isNotBlank()) {
-                Box(
-                    Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(7.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xD6FFFFFF))
-                        .padding(horizontal = 8.dp, vertical = 3.dp),
-                ) {
-                    Text(
-                        book.shelfCategory,
-                        style = com.pronotes.app.ui.ProFontVoice.microMeta().copy(fontSize = 9.sp),
-                        color = Color(0xFF14182B),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -1513,8 +1263,28 @@ fun BookReaderScreen(
         }
     }
 
-    LaunchedEffect(bookId) {
-        val loadedPages = repo.loadPages(bookId)
+    var openFailed by remember(bookId) { mutableStateOf(false) }
+    var openAttempt by remember(bookId) { mutableIntStateOf(0) }
+    if (openFailed) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = onBack,
+            title = { Text("Couldn't open this PDF") },
+            text = { Text("Your saved pages are unchanged.") },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { openAttempt++ }) { Text("Retry") } },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = onBack) { Text("Back") } },
+        )
+    }
+    LaunchedEffect(bookId, openAttempt) {
+        openFailed = false
+        val loadedPages = try {
+            repo.loadPages(bookId)
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
+        } catch (failure: Exception) {
+            android.util.Log.w("BookReader", "Cannot load PDF page index", failure)
+            openFailed = true
+            return@LaunchedEffect
+        }
         pages = loadedPages
         currentPage = store.readerPage(bookId).coerceIn(0, (loadedPages.size - 1).coerceAtLeast(0))
         loaded = true
@@ -1661,11 +1431,15 @@ fun BookReaderScreen(
         return built
     }
 
+    var spokenIndex by remember(bookId) { mutableStateOf<PdfTextIndex?>(null) }
     suspend fun extractBookSpeechText(idx: Int): String {
         val page = pages.getOrNull(idx) ?: return ""
         val parts = ArrayList<String>()
         if (pdfPages.exists && page.pdfPage >= 0) {
-            val tIdx = getOrBuildPdfTextIndex()
+            val tIdx = cachedTextIndex ?: withContext(Dispatchers.IO) {
+                PdfTextIndex.build(context, repo.pdfFile(bookId), setOf(page.pdfPage)) { page.baseWidth }
+            }
+            spokenIndex = tIdx
             val body = tIdx?.pageText(page.pdfPage)?.trim().orEmpty()
             if (body.isNotBlank()) parts += body
         }
@@ -1679,49 +1453,52 @@ fun BookReaderScreen(
         return parts.joinToString("\n\n").trim()
     }
 
-    fun startBookReadAloud(targetPage: Int) {
-        scope.launch {
-            val safe = targetPage.coerceIn(0, (pages.size - 1).coerceAtLeast(0))
-            val parts = ArrayList<String>()
-            extractBookSpeechText(safe).takeIf { it.isNotBlank() }?.let { parts += it }
-            if (effectiveSpread && safe + 1 in pages.indices) {
-                extractBookSpeechText(safe + 1).takeIf { it.isNotBlank() }?.let { parts += it }
-            }
-            val text = parts.joinToString("\n\n").trim()
-            if (text.isBlank()) {
-                val nextPage = ((safe + pageStep) until pages.size).firstOrNull { idx ->
-                    extractBookSpeechText(idx).isNotBlank()
+    var chooseReadingScope by remember { mutableStateOf(false) }
+    var speechJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    fun startBookReadAloud(targetPage: Int, whole: Boolean) {
+        speechJob?.cancel()
+        speechJob = scope.launch {
+            val engine = com.pronotes.app.audio.ReadAloudEngine
+
+            try {
+                val limit = if (whole) pages.size else minOf(pages.size, targetPage + 1)
+                for (idx in targetPage until limit) {
+                    val text = engine.cleanSpeech(extractBookSpeechText(idx))
+                    kotlinx.coroutines.yield()
+                    if (text.isBlank()) continue
+                    currentPage = idx; zoom = 1f; pan = Offset.Zero
+                    engine.startReading(
+                        context = context,
+                        title = bookTitle,
+                        pageLabel = "Page " + (idx + 1) + " of " + pages.size,
+                        rawText = text,
+                        wholeDocument = whole,
+                        onPageCompleted = {
+                            if (idx + 1 < pages.size) startBookReadAloud(idx + 1, true)
+                            else engine.stop()
+                        },
+                    )
+                    return@launch
                 }
-                if (nextPage != null) {
-                    currentPage = nextPage
-                    startBookReadAloud(nextPage)
-                } else {
-                    android.widget.Toast.makeText(context, "No readable text found on this page", android.widget.Toast.LENGTH_SHORT).show()
-                }
-                return@launch
+                engine.stop()
+                android.widget.Toast.makeText(context, "No readable text found", android.widget.Toast.LENGTH_SHORT).show()
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (failure: Exception) {
+                engine.stop()
+                android.widget.Toast.makeText(context, "Unable to read this page", android.widget.Toast.LENGTH_SHORT).show()
             }
-            val label = if (effectiveSpread && safe + 1 < pages.size) {
-                "Pages ${safe + 1}–${safe + 2} of ${pages.size}"
-            } else {
-                "Page ${safe + 1} of ${pages.size}"
-            }
-            com.pronotes.app.audio.ReadAloudEngine.startReading(
-                context = context,
-                title = bookTitle,
-                pageLabel = label,
-                rawText = text,
-                onPageCompleted = {
-                    val next = safe + pageStep
-                    if (next < pages.size) {
-                        currentPage = next
-                        startBookReadAloud(next)
-                    } else {
-                        com.pronotes.app.audio.ReadAloudEngine.stop()
-                    }
-                },
-            )
         }
     }
+    if (chooseReadingScope) com.pronotes.app.audio.ReadingScopeDialog(
+        document = "PDF",
+        dismiss = { chooseReadingScope = false },
+    ) { whole ->
+        chooseReadingScope = false
+        com.pronotes.app.audio.ReadAloudEngine.stop()
+        startBookReadAloud(if (whole) 0 else currentPage, whole)
+    }
+
     // Helper to render/fetch bitmap into cache
     suspend fun ensureRendered(pageIdx: Int, widthPx: Int): Bitmap? {
         val page = pages.getOrNull(pageIdx) ?: return null
@@ -1856,6 +1633,7 @@ fun BookReaderScreen(
             com.pronotes.app.ui.WorkspaceGlow(intensity = 0.88f, paused = true)
         }
         val density = LocalDensity.current
+        com.pronotes.app.ui.WorkspaceBackdropWallpaper(Modifier.fillMaxSize(), paused = true)
         val renderWidthPx = with(density) {
             val perPageDp = if (effectiveSpread) (maxWidth / 2f).coerceAtMost(720.dp) else maxWidth.coerceAtMost(1120.dp)
             com.pronotes.app.editor.PdfQualityPolicy.bookReaderRenderWidth(perPageDp.toPx(), zoom)
@@ -2115,8 +1893,9 @@ fun BookReaderScreen(
                 )
                 BookReadAloudStageHighlight(
                     page = pages.getOrNull(currentPage),
-                    textIndex = cachedTextIndex,
+                    textIndex = spokenIndex ?: cachedTextIndex,
                     spread = effectiveSpread,
+                    immersive = isImmersiveMargin,
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
@@ -2204,7 +1983,7 @@ fun BookReaderScreen(
                                 .clickable(onClick = onBack),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back to shelf", tint = theme.inkText, modifier = Modifier.size(19.dp))
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back to PDFs", tint = theme.inkText, modifier = Modifier.size(19.dp))
                         }
                         Column(
                             Modifier
@@ -2261,7 +2040,7 @@ fun BookReaderScreen(
                                 .size(38.dp)
                                 .clip(actionSquircle)
                                 .background(chipBg)
-                                .clickable { startBookReadAloud(currentPage) },
+                                .clickable { chooseReadingScope = true },
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(Icons.Rounded.RecordVoiceOver, contentDescription = "Read book aloud", tint = theme.inkText, modifier = Modifier.size(18.dp))
@@ -2329,7 +2108,7 @@ fun BookReaderScreen(
                             onClick = onBack,
                             modifier = Modifier.craftElement("Reader back").defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                         ) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to shelf", tint = theme.inkText)
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to PDFs", tint = theme.inkText)
                         }
                         Column(Modifier.weight(1f).craftElement("Book title")) {
                             Text(
@@ -2357,7 +2136,7 @@ fun BookReaderScreen(
                             }
                         }
                         IconButton(
-                            onClick = { startBookReadAloud(currentPage) },
+                            onClick = { chooseReadingScope = true },
                             modifier = Modifier.craftElement("Reader read aloud").defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                         ) {
                             Icon(Icons.Outlined.RecordVoiceOver, contentDescription = "Read book aloud", tint = theme.inkText)
@@ -3364,6 +3143,7 @@ private fun BookReadAloudStageHighlight(
     page: com.pronotes.app.editor.Page?,
     textIndex: com.pronotes.app.editor.PdfTextIndex?,
     spread: Boolean,
+    immersive: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val st by com.pronotes.app.audio.ReadAloudEngine.state.collectAsStateWithLifecycle()
@@ -3383,27 +3163,8 @@ private fun BookReadAloudStageHighlight(
         val pdfTrack = if (page.pdfPage >= 0 && textIndex != null) {
             textIndex.sentenceLetterTrack(page.pdfPage, st.currentSentence)
         } else null
-        if (pdfTrack != null && pdfTrack.lineRects.isNotEmpty()) {
-            pdfTrack
-        } else {
-            val total = st.totalSentences.coerceAtLeast(1)
-            val frac = (st.sentenceIndex.toFloat() / total.toFloat()).coerceIn(0f, 0.94f)
-            val marginX = page.width * 0.08f
-            val topMargin = page.height * 0.09f
-            val usableH = (page.height * 0.80f).coerceAtLeast(120f)
-            val bandH = (usableH / total.coerceIn(6, 22)).coerceIn(28f, 48f)
-            val y = topMargin + frac * (usableH - bandH).coerceAtLeast(0f)
-            val band = android.graphics.RectF(marginX, y, page.width - marginX, y + bandH)
-            val len = st.currentSentence.length.coerceAtLeast(1)
-            val cw = (band.width() / len.toFloat()).coerceAtLeast(2f)
-            val chars = List(st.currentSentence.length) { i ->
-                if (st.currentSentence[i].isWhitespace()) null
-                else android.graphics.RectF(band.left + cw * i, band.top, (band.left + cw * (i + 1)).coerceAtMost(band.right), band.bottom)
-            }
-            com.pronotes.app.editor.ReadAloudLetterTrack(charRects = chars, lineRects = listOf(band))
-        }
-    }
-
+        pdfTrack
+    } ?: return
 
     val pw = page.width.coerceAtLeast(1f)
     val ph = page.height.coerceAtLeast(1f)
@@ -3413,13 +3174,12 @@ private fun BookReadAloudStageHighlight(
     val e = st.wordEnd.coerceIn(s, sentenceLen)
 
     androidx.compose.foundation.Canvas(modifier = modifier) {
-        val sheetW = if (spread) size.width * 0.48f else size.width * 0.92f
-        val sheetH = size.height * 0.92f
-        val sheetLeft = if (spread) size.width * 0.02f else (size.width - sheetW) * 0.5f
-        val sheetTop = (size.height - sheetH) * 0.5f
-
-        fun mapX(px: Float): Float = sheetLeft + sheetW * (px / pw).coerceIn(0.03f, 0.97f)
-        fun mapY(py: Float): Float = sheetTop + sheetH * (py / ph).coerceIn(0.03f, 0.97f)
+        val sheetW = if (spread) (size.width - (if (immersive) 10.dp else 18.dp).toPx()) / 2f else size.width
+        val fit = minOf(sheetW / pw, size.height / ph)
+        val left = (sheetW - pw * fit) / 2f
+        val top = (size.height - ph * fit) / 2f
+        fun mapX(px: Float) = left + (px + page.extLeft) * fit
+        fun mapY(py: Float) = top + (py + page.extTop) * fit
 
         val lines = track.lineRects
         if (lines.isEmpty()) return@Canvas
@@ -3435,7 +3195,7 @@ private fun BookReadAloudStageHighlight(
             for (ci in s until e) {
                 val cr = track.charRects.getOrNull(ci) ?: continue
                 val mTop = mapY(cr.top)
-                val mBot = mapY(cr.bottom).coerceAtLeast(mTop + 10.dp.toPx())
+                val mBot = mapY(cr.bottom)
                 val midY = (mTop + mBot) * 0.5f
                 if (anchorY.isNaN()) anchorY = midY
                 if (kotlin.math.abs(midY - anchorY) > (mBot - mTop) * 0.9f) continue
@@ -3446,19 +3206,7 @@ private fun BookReadAloudStageHighlight(
                 foundWord = true
             }
         }
-        if (!foundWord) {
-            var fallback: android.graphics.RectF? = null
-            for (i in s until track.charRects.size) {
-                val cr = track.charRects.getOrNull(i)
-                if (cr != null) { fallback = cr; break }
-            }
-            val r = fallback ?: lines.first()
-            targetWL = mapX(r.left)
-            targetWT = mapY(r.top)
-            targetWR = if (fallback != null) mapX(r.right).coerceAtLeast(targetWL + 6.dp.toPx()) else (targetWL + 36.dp.toPx())
-            targetWB = mapY(r.bottom).coerceAtLeast(targetWT + 12.dp.toPx())
-        }
-
+        if (!foundWord) return@Canvas
         val right = targetWL + (targetWR - targetWL) * sweep.value
         drawRect(Color(0xFFEE720C), Offset(targetWL, targetWT),
             androidx.compose.ui.geometry.Size(right - targetWL, targetWB - targetWT),

@@ -389,6 +389,35 @@ data class ReadAloudUiState(
  * emitting live sentence AND word-range offsets via [UtteranceProgressListener.onRangeStart] (API 26+).
  */
 object ReadAloudEngine {
+    private val callbacks = android.os.Handler(android.os.Looper.getMainLooper())
+    private var serial = 0L
+    private var speakingId = ""
+    private var receivedRange = false
+
+    private fun failed() {
+        speakingId = ""
+        _state.value = _state.value.copy(isPlaying = false, voiceStatus = "Speech unavailable")
+        appContext?.let { android.widget.Toast.makeText(it, "Check Android text-to-speech and the installed voice.", android.widget.Toast.LENGTH_LONG).show() }
+    }
+
+    private fun highlight(start: Int, end: Int) {
+        _state.value = _state.value.copy(wordStart = start, wordEnd = end, wordStartedAtMs = SystemClock.uptimeMillis())
+    }
+
+    // Several Android voices only send start/done. Stop estimating as soon as a real range arrives.
+    private fun estimateWords(id: String) {
+        if (id != speakingId || receivedRange) return
+        val text = sentences.getOrNull(currentIdx) ?: return
+        val words = Regex("""[\p{L}\p{M}\p{N}]+""").findAll(text).iterator()
+        fun advance() {
+            if (id != speakingId || receivedRange || !_state.value.isPlaying || !words.hasNext()) return
+            val word = words.next()
+            highlight(word.range.first, word.range.last + 1)
+            callbacks.postDelayed({ advance() }, ((155 + word.value.length * 42) / _state.value.speed).toLong())
+        }
+        advance()
+    }
+
     private val _state = MutableStateFlow(ReadAloudUiState())
     val state: StateFlow<ReadAloudUiState> = _state
 
@@ -416,38 +445,34 @@ object ReadAloudEngine {
         if (tts == null) {
             tts = TextToSpeech(ctx) { status ->
                 ttsReady = status == TextToSpeech.SUCCESS
-                if (ttsReady) {
+                if (!ttsReady) {
+                    tts?.shutdown()
+                    tts = null
+                    if (_state.value.isActive) failed()
+                } else {
                     applyVoiceModelToTts()
                     tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                         override fun onStart(utteranceId: String?) {
-                            if (utteranceId == "utt_$currentIdx") {
-                                _state.value = _state.value.copy(
-                                    wordStart = 0,
-                                    wordEnd = 0,
-                                    wordStartedAtMs = SystemClock.uptimeMillis(),
-                                )
+                            if (utteranceId != null) callbacks.post { estimateWords(utteranceId) }
+                        }
+                        override fun onRangeStart(utteranceId: String?, start: Int, end: Int, frame: Int) {
+                            callbacks.post {
+                                if (utteranceId != speakingId || !_state.value.isPlaying) return@post
+                                val text = sentences.getOrNull(currentIdx) ?: return@post
+                                if (start !in text.indices || end <= start) return@post
+                                val first = (start until minOf(end, text.length)).firstOrNull { text[it].isLetterOrDigit() } ?: return@post
+                                var last = first + 1
+                                while (last < text.length && !text[last].isWhitespace() && text[last] !in ",!?;:") last++
+                                receivedRange = true
+                                highlight(first, last)
                             }
                         }
-
-                        override fun onRangeStart(utteranceId: String?, start: Int, end: Int, frame: Int) {
-                            if (utteranceId != "utt_$currentIdx") return
-                            val len = sentences.getOrNull(currentIdx)?.length ?: return
-                            val s = start.coerceIn(0, len)
-                            val e = end.coerceIn(s, len)
-                            _state.value = _state.value.copy(
-                                wordStart = s,
-                                wordEnd = e,
-                                wordStartedAtMs = SystemClock.uptimeMillis(),
-                            )
-                        }
-
                         override fun onDone(utteranceId: String?) {
-                            handleUtteranceFinished(utteranceId)
+                            callbacks.post { handleUtteranceFinished(utteranceId) }
                         }
-
                         @Deprecated("Deprecated in Java")
                         override fun onError(utteranceId: String?) {
-                            handleUtteranceFinished(utteranceId)
+                            callbacks.post { if (utteranceId == speakingId) failed() }
                         }
                     })
                     if (_state.value.isActive && _state.value.isPlaying && sentences.isNotEmpty()) {
@@ -506,6 +531,7 @@ object ReadAloudEngine {
         title: String,
         pageLabel: String,
         rawText: String,
+        wholeDocument: Boolean = true,
         onPageCompleted: (() -> Unit)? = null,
     ) {
         init(context)
@@ -530,6 +556,7 @@ object ReadAloudEngine {
         currentIdx = 0
         onPageCompletedCallback = onPageCompleted
         _state.value = _state.value.copy(
+            autoAdvance = wholeDocument,
             isActive = true,
             isPlaying = true,
             title = title,
@@ -587,6 +614,7 @@ object ReadAloudEngine {
     }
 
     fun stop() {
+        speakingId = ""
         runCatching { tts?.stop() }
         sentences = emptyList()
         currentIdx = 0
@@ -622,8 +650,9 @@ object ReadAloudEngine {
     private fun handleUtteranceFinished(utteranceId: String?) {
         if (utteranceId == null || utteranceId.startsWith("preview_")) return
         if (!_state.value.isActive || !_state.value.isPlaying) return
-        val expectedId = "utt_$currentIdx"
+        val expectedId = speakingId
         if (utteranceId != expectedId) return
+        speakingId = ""
 
         if (currentIdx + 1 < sentences.size) {
             currentIdx++
@@ -656,7 +685,9 @@ object ReadAloudEngine {
         val text = sentences.getOrNull(currentIdx) ?: return
         engine.setSpeechRate((_state.value.speed * currentPack.rateMultiplier).coerceIn(0.5f, 2.5f))
         engine.setPitch(currentPack.pitch.coerceIn(0.6f, 1.5f))
-        engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "utt_$currentIdx")
+        speakingId = "utt_" + (++serial)
+        receivedRange = false
+        if (engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, speakingId) == TextToSpeech.ERROR) failed()
     }
 
     private fun applyVoiceModelToTts() {
@@ -695,24 +726,13 @@ object ReadAloudEngine {
         }
     }
 
+    internal fun cleanSpeech(raw: String): String = raw.replace(Regex("""[\p{S}\p{Co}•·▪◦◆○●■□►★*#|_~\uFFFD]+"""), " ")
+        .replace(Regex("""(?m)^\s*[-–—]+\s*"""), "")
+        .lines().filter { line -> line.any { it.isLetterOrDigit() } }.joinToString("\n").trim()
+
     private fun prepareSentences(raw: String, pack: VoiceModelPack): List<String> {
         if (raw.isBlank()) return emptyList()
-        var text = raw
-            .replace("-\r\n", "")
-            .replace("-\n", "")
-            .replace("\r\n", "\n")
-            .replace("☑", "Checked: ")
-            .replace("☐", "Unchecked: ")
-            .replace("•", ". ")
-            .replace("→", " leads to ")
-            .replace("⇒", " implies ")
-            .replace("≈", " approximately ")
-            .replace("≠", " not equal to ")
-            .replace("≤", " less than or equal to ")
-            .replace("≥", " greater than or equal to ")
-        pack.lexiconRules.forEach { (abbr, expanded) ->
-            text = text.replace(abbr, expanded)
-        }
+        val text = cleanSpeech(raw)
         return text
             .split(Regex("(?<=[.!?])\\s+|\\n+"))
             .map { it.replace(Regex("\\s+"), " ").trim() }
@@ -775,18 +795,6 @@ fun ReadAloudMiniPlayer(
     var optionsExpanded by remember { mutableStateOf(false) }
 
     val reduceMotion = com.pronotes.app.ui.LocalReduceMotion.current
-    var captionTickMs by remember { androidx.compose.runtime.mutableLongStateOf(SystemClock.uptimeMillis()) }
-    LaunchedEffect(st.isActive, st.isPlaying, st.showCaptions, st.sentenceIndex, st.wordStart, st.wordEnd, st.wordStartedAtMs, reduceMotion) {
-        if (!st.isActive || !st.isPlaying || !st.showCaptions || reduceMotion) {
-            captionTickMs = SystemClock.uptimeMillis()
-            return@LaunchedEffect
-        }
-        while (true) {
-            captionTickMs = SystemClock.uptimeMillis()
-            kotlinx.coroutines.delay(32L)
-        }
-    }
-
     val showPill = st.isActive && appSettings.showReadAloudPlayer && !st.playerDismissed
 
     AnimatedVisibility(
@@ -822,53 +830,10 @@ fun ReadAloudMiniPlayer(
                     val highlighted = buildAnnotatedString {
                         val s = st.wordStart.coerceIn(0, sentenceText.length)
                         val e = st.wordEnd.coerceIn(s, sentenceText.length)
+                        append(sentenceText)
                         if (e > s && st.isPlaying) {
-                            val spanLen = (e - s).coerceAtLeast(1)
-                            val estMs = ((spanLen * 56f + 65f) / st.speed.coerceIn(0.75f, 2.0f)).coerceIn(130f, 880f)
-                            val elapsed = (captionTickMs - st.wordStartedAtMs).coerceAtLeast(0L).toFloat()
-                            val prog = if (reduceMotion) 1f else (elapsed / estMs).coerceIn(0f, 1f)
-                            val activeCharIdx = (s + (prog * spanLen).toInt()).coerceIn(s, e - 1)
-
-                            if (s > 0) {
-                                withStyle(SpanStyle(color = scheme.primary.copy(alpha = 0.85f), fontWeight = FontWeight.Medium)) {
-                                    append(sentenceText.substring(0, s))
-                                }
-                            }
-                            for (ci in s until e) {
-                                val ch = sentenceText[ci]
-                                when {
-                                    ci < activeCharIdx -> {
-                                        withStyle(SpanStyle(color = scheme.primary, fontWeight = FontWeight.SemiBold)) {
-                                            append(ch)
-                                        }
-                                    }
-                                    ci == activeCharIdx -> {
-                                        withStyle(
-                                            SpanStyle(
-                                                color = scheme.primary,
-                                                fontWeight = FontWeight.ExtraBold,
-                                                textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline,
-                                            ),
-                                        ) {
-                                            append(ch)
-                                        }
-                                    }
-                                    else -> {
-                                        withStyle(SpanStyle(color = scheme.onSurface.copy(alpha = 0.82f))) {
-                                            append(ch)
-                                        }
-                                    }
-                                }
-                            }
-                            if (e < sentenceText.length) {
-                                withStyle(SpanStyle(color = scheme.onSurface.copy(alpha = 0.58f))) {
-                                    append(sentenceText.substring(e))
-                                }
-                            }
-                        } else {
-                            withStyle(SpanStyle(color = scheme.onSurface, fontWeight = FontWeight.Medium)) {
-                                append(sentenceText)
-                            }
+                            addStyle(SpanStyle(color = if (scheme.surface.luminance() < .45f) Color(0xFFFFAD54) else Color(0xFFB74900),
+                                fontWeight = FontWeight.Bold), s, e)
                         }
                     }
                     val prismPlayer = com.pronotes.app.ui.LocalStudioPrismUi.current
@@ -1244,5 +1209,20 @@ fun VoiceModelsDialog(
         confirmButton = {
             TextButton(onClick = onDismiss) { Text("Done") }
         },
+    )
+}
+
+@Composable
+internal fun ReadingScopeDialog(document: String, dismiss: () -> Unit, choose: (Boolean) -> Unit) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = dismiss,
+        title = { androidx.compose.material3.Text("Read aloud") },
+        text = { androidx.compose.material3.Text("Read this page or start at the beginning and turn pages automatically.") },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = { choose(true) }) {
+            androidx.compose.material3.Text("Whole " + document)
+        } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = { choose(false) }) {
+            androidx.compose.material3.Text("This page")
+        } }
     )
 }

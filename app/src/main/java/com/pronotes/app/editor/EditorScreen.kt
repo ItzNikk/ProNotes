@@ -469,50 +469,52 @@ fun EditorScreen(
 
     var preparingReadAloud by remember { mutableStateOf(false) }
 
-    fun startReadAloudAt(targetPage: Int) {
-        scope.launch {
-            val safePage = targetPage.coerceIn(0, (vm.pages.size - 1).coerceAtLeast(0))
+    var chooseReadingScope by remember { mutableStateOf(false) }
+    var speechJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    fun startReadAloudAt(targetPage: Int, whole: Boolean) {
+        speechJob?.cancel()
+        speechJob = scope.launch {
+            val engine = com.pronotes.app.audio.ReadAloudEngine
             preparingReadAloud = true
-            val text = try {
-                vm.extractPageSpeechText(safePage)
+            try {
+                val limit = if (whole) vm.pages.size else minOf(vm.pages.size, targetPage + 1)
+                for (idx in targetPage until limit) {
+                    val text = engine.cleanSpeech(vm.extractPageSpeechText(idx))
+                    kotlinx.coroutines.yield()
+                    if (text.isBlank()) continue
+                    vm.goToPage(idx); vm.readAloudPage = idx
+                    engine.startReading(
+                        context = context,
+                        title = vm.title,
+                        pageLabel = "Page " + (idx + 1) + " of " + vm.pages.size,
+                        rawText = text,
+                        wholeDocument = whole,
+                        onPageCompleted = {
+                            if (idx + 1 < vm.pages.size) startReadAloudAt(idx + 1, true)
+                            else engine.stop()
+                        },
+                    )
+                    return@launch
+                }
+                engine.stop()
+                android.widget.Toast.makeText(context, "No readable text found", android.widget.Toast.LENGTH_SHORT).show()
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (failure: Exception) {
+                engine.stop()
+                android.widget.Toast.makeText(context, "Unable to read this page", android.widget.Toast.LENGTH_SHORT).show()
             } finally {
                 preparingReadAloud = false
             }
-            if (text.isBlank()) {
-                preparingReadAloud = true
-                val nextNonEmpty = try {
-                    ((safePage + 1) until vm.pages.size).firstOrNull { idx ->
-                        vm.extractPageSpeechText(idx).isNotBlank()
-                    }
-                } finally {
-                    preparingReadAloud = false
-                }
-                if (nextNonEmpty != null) {
-                    vm.goToPage(nextNonEmpty)
-                    startReadAloudAt(nextNonEmpty)
-                } else {
-                    vm.showHint("No readable handwriting, text, or transcript found on this page")
-                }
-                return@launch
-            }
-            vm.readAloudPage = safePage
-            com.pronotes.app.audio.ReadAloudEngine.startReading(
-                context = context,
-                title = vm.title,
-                pageLabel = "Page ${safePage + 1} of ${vm.pages.size}",
-                rawText = text,
-                onPageCompleted = {
-                    val next = safePage + 1
-                    if (next < vm.pages.size) {
-                        vm.goToPage(next)
-                        startReadAloudAt(next)
-                    } else {
-                        vm.readAloudPage = -1
-                        com.pronotes.app.audio.ReadAloudEngine.stop()
-                    }
-                },
-            )
         }
+    }
+    if (chooseReadingScope) com.pronotes.app.audio.ReadingScopeDialog(
+        document = if (vm.isPdf) "PDF" else "notebook",
+        dismiss = { chooseReadingScope = false },
+    ) { whole ->
+        chooseReadingScope = false
+        com.pronotes.app.audio.ReadAloudEngine.stop()
+        startReadAloudAt(if (whole) 0 else vm.pageIndex, whole)
     }
 
     val pickBackground = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -695,7 +697,7 @@ fun EditorScreen(
     }
     val studioPrism = com.pronotes.app.ui.LocalStudioPrismUi.current
     val naturalEditor = com.pronotes.app.ui.LocalNatural.current && !darkUi
-    val workspaceBg = if (naturalEditor) Color(0xFFE9EFFD) else if (darkUi) WorkspaceDarkBg else Color(0xFFEDF4FF)
+    val workspaceBg = if (naturalEditor) Color(0xFFD3E6FF) else if (darkUi) WorkspaceDarkBg else Color(0xFFDFEDFF)
     val tabStripBg = when {
         naturalEditor -> Color(0xFFFFEBAD)
         studioPrism -> if (darkUi) Color(0xF00B0E17) else Color(0xF5F1F5FC)
@@ -960,7 +962,7 @@ fun EditorScreen(
                                 },
                                 onVoiceRecord = { triggerVoiceRecord() },
                                 onVoiceMemos = { vm.showVoiceMemosDialog = true },
-                                onReadAloud = { startReadAloudAt(vm.pageIndex) },
+                                onReadAloud = { chooseReadingScope = true },
                                 splitActive = splitNoteId != null,
                                 onSplitNotes = { splitPickerOpen = true },
                             )
@@ -2567,7 +2569,16 @@ fun EditorScreen(
                 if (!vm.loaded) showOpeningLoader = true
             }
         }
+        if (vm.loadFailed) {
+            AppDialog(
+                onDismissRequest = onBack,
+                title = { Text("Couldn't open this document") },
+                text = { Text("Your saved pages are unchanged. Return to Documents and try opening it again.") },
+                confirmButton = { TextButton(onClick = onBack) { Text("Back to Documents") } },
+            )
+        }
         val editorLoadingLabel = when {
+            vm.loadFailed -> ""
             showOpeningLoader && (!vm.loaded || vm.pages.isEmpty()) -> "Opening notebook…"
             vm.activeLoaderLabel.isNotEmpty() -> vm.activeLoaderLabel
             preparingReadAloud -> "Reading handwriting…"
@@ -2588,7 +2599,7 @@ fun EditorScreen(
     LaunchedEffect(vm.capturingCard) { if (vm.capturingCard) showCards = false }
     if (vm.linkSheet != null) LinkSheet(vm)
     if (stickyBoard) StickyBoard(vm) { stickyBoard = false }
-    if (showCards) FlashcardsDialog(vm, onClose = { showCards = false })
+    if (showCards && vm.cardDraft == null && vm.loaded) FlashcardsDialog(vm, onClose = { showCards = false })
     vm.cardDraft?.let { d -> CardEditorDialog(vm, d) }
     if (showTemplates) TemplateSheet(vm, onClose = { showTemplates = false })
 

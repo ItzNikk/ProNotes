@@ -16,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.lerp
@@ -692,11 +693,18 @@ fun WorkspaceBackdropWallpaper(
         }
     }
     val bmp = bitmap ?: return
+    val photoModifier = if (!LocalTintPhotos.current) modifier else modifier.drawWithCache {
+        val wash = Brush.linearGradient(listOf(Color(0x55FFD94D), Color(0x22FF92B3), Color(0x804497FF)))
+        onDrawWithContent {
+            drawContent()
+            drawRect(wash)
+        }
+    }
     androidx.compose.foundation.Image(
         bitmap = bmp,
         contentDescription = null,
         contentScale = androidx.compose.ui.layout.ContentScale.Crop,
         alpha = opacity,
-        modifier = modifier,
+        modifier = photoModifier,
     )
 }

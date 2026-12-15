@@ -167,10 +167,12 @@ class MainActivity : ComponentActivity() {
                         val activeRoute = craftRoute?.destination?.route.orEmpty()
                         val activeNotebookId = craftRoute?.arguments?.getString("id").orEmpty()
                         val inDocumentView = activeRoute.startsWith("editor/") || activeRoute.startsWith("reader/")
-                        com.pronotes.app.ui.WorkspaceBackdropWallpaper(
-                            modifier = androidx.compose.ui.Modifier.fillMaxSize(),
-                            paused = inDocumentView,
-                        )
+                        if (activeRoute != "books" && !activeRoute.startsWith("reader/")) {
+                            com.pronotes.app.ui.WorkspaceBackdropWallpaper(
+                                modifier = androidx.compose.ui.Modifier.fillMaxSize(),
+                                paused = inDocumentView,
+                            )
+                        }
                         com.pronotes.app.ui.UpdateDialogHost()
                         com.pronotes.app.support.CrashReportDialogHost()
                         val settingsStore = androidx.compose.runtime.remember { SettingsStore.get(this@MainActivity) }
@@ -363,6 +365,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                     composable(
                                         route = "books",
+                                        enterTransition = { androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(if (reduceMotion) 0 else 150)) },
                                         exitTransition = {
                                             val target = targetState.destination.route.orEmpty()
                                             if (target.startsWith("reader/")) {
@@ -388,7 +391,7 @@ class MainActivity : ComponentActivity() {
                                         androidx.compose.runtime.CompositionLocalProvider(
                                             com.pronotes.app.ui.LocalAnimatedVisibilityScope provides this,
                                         ) {
-                                            OneFlowScreenStage(enabled = !isDocumentTransition) {
+                                            OneFlowScreenStage(enabled = false) {
                                                 BookReaderHubScreen(
                                                     onOpenBook = { id -> nav.navigate("reader/$id") { launchSingleTop = true } },
                                                     onBackToLibrary = { nav.popBackStack("library", inclusive = false) },

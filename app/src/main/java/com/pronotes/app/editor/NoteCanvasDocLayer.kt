@@ -1153,34 +1153,7 @@ internal class NoteCanvasDocLayer(
             return hostTrack
         }
 
-        val hostLines = owner.host.readAloudLineRects(pageIndex, st.sentence)
-        val fallbackLines = if (hostLines.isNotEmpty()) {
-            hostLines
-        } else {
-            val total = st.totalSentences.coerceAtLeast(1)
-            val frac = (st.sentenceIndex.toFloat() / total.toFloat()).coerceIn(0f, 0.94f)
-            val marginX = (page.width * 0.08f).coerceAtLeast(16f)
-            val topMargin = (page.height * 0.08f).coerceAtLeast(24f)
-            val usableH = (page.height * 0.80f).coerceAtLeast(120f)
-            val bandH = (usableH / total.coerceIn(6, 22)).coerceIn(28f, 52f)
-            val y = topMargin + frac * (usableH - bandH).coerceAtLeast(0f)
-            listOf(RectF(marginX, y, (page.width - marginX).coerceAtLeast(marginX + 60f), y + bandH))
-        }
-        val band = fallbackLines.first()
-        val len = st.sentence.length.coerceAtLeast(1)
-        val charW = (band.width() / len.toFloat()).coerceAtLeast(2f)
-        val chars = List(st.sentence.length) { idx ->
-            if (st.sentence[idx].isWhitespace()) null
-            else {
-                val cl = band.left + charW * idx
-                val cr = (cl + charW).coerceAtMost(band.right)
-                RectF(cl, band.top, cr, band.bottom)
-            }
-        }
-        return ReadAloudLetterTrack(charRects = chars, lineRects = fallbackLines).also {
-            readCachedKey = key
-            readCachedTrack = it
-        }
+        return null
     }
 
     private val captionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -1228,25 +1201,7 @@ internal class NoteCanvasDocLayer(
                 foundWordRect = true
             }
         }
-        if (!foundWordRect) {
-            var fallbackRect: RectF? = null
-            for (i in s until charRects.size) {
-                val cr = charRects.getOrNull(i)
-                if (cr != null && cr.width() > 0.4f) { fallbackRect = cr; break }
-            }
-            if (fallbackRect == null) {
-                for (i in (s - 1).coerceAtMost(charRects.lastIndex) downTo 0) {
-                    val cr = charRects.getOrNull(i)
-                    if (cr != null && cr.width() > 0.4f) { fallbackRect = cr; break }
-                }
-            }
-            val r = fallbackRect ?: lineRects.first()
-            targetWL = r.left
-            targetWT = r.top
-            targetWR = if (fallbackRect != null) r.right else (r.left + minOf(r.width() * 0.25f, 48f))
-            targetWB = r.bottom
-        }
-
+        if (!foundWordRect) return
         val progress = if (noAnim || !st.isPlaying) 1f else ((nowMs - readWordChangeAtMs) / 145f).coerceIn(0f, 1f)
         val right = targetWL + (targetWR - targetWL) * progress
         canvas.drawRect(targetWL, targetWT, right, targetWB, captionPaint)

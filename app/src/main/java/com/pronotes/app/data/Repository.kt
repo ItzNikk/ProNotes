@@ -31,11 +31,18 @@ import java.io.File
 import java.io.OutputStream
 import java.util.UUID
 
+// A plain PDF page needs only its original geometry until the first edit.
+@Serializable
+private data class PdfBasePage(val index: Int, val width: Float, val height: Float) {
+    fun toDoc(id: String) = PageDoc(id, width, height, PaperStyle.BLANK, pdfPage = index)
+}
+
 @Serializable
 private data class PagesManifest(
     val version: Int = 2,
     val updatedAt: Long = 0L,
     val pageIds: List<String> = emptyList(),
+    val pdfBase: Map<String, PdfBasePage> = emptyMap(),
 )
 
 data class BatchImportResult(
@@ -497,10 +504,20 @@ class Repository private constructor(private val context: Context) {
             (context.contentResolver.openInputStream(uri) ?: error("Can't open file")).use { input ->
                 AtomicFiles.writeBytesAtomic(target) { out -> input.copyTo(out, bufferSize = 64 * 1024) }
             }
-            val (enrichedPages, _) = ExternalNoteImporter.loadAndEnrichPdfFile(context, target, title, onProgress)
+            val (enrichedPages, _) = ExternalNoteImporter.loadAndEnrichPdfFile(context, target, title, onProgress, fastLargeImport = true)
             if (enrichedPages.isEmpty()) error("PDF has no readable pages")
-            // Persist via per-page streaming storage + manifest so large annotated PDFs never OOM on a monolithic String.
-            writePageDocsIncremental(
+            if (enrichedPages.size >= LARGE_PDF_PAGES && enrichedPages.all { page ->
+                    page.pdfPage >= 0 && page == PdfBasePage(page.pdfPage, page.width, page.height).toDoc(page.id)
+                }) {
+                val manifest = PagesManifest(
+                    version = 3,
+                    updatedAt = System.currentTimeMillis(),
+                    pageIds = enrichedPages.map { it.id },
+                    pdfBase = enrichedPages.associate { it.id to PdfBasePage(it.pdfPage, it.width, it.height) },
+                )
+                AtomicFiles.writeJsonAutoEncrypted(context, manifestFile(id), json,
+                    PagesManifest.serializer(), manifest, shouldEncryptLocal())
+            } else writePageDocsIncremental(
                 id = id,
                 docs = enrichedPages,
                 dirtyIds = null,
@@ -1497,14 +1514,18 @@ class Repository private constructor(private val context: Context) {
             }.getOrNull()
             if (manifest != null && manifest.pageIds.isNotEmpty()) {
                 val loaded = ArrayList<PageDoc>(manifest.pageIds.size)
+                val files = if (!pDir.exists()) emptySet() else pDir.list()?.toHashSet()
+                if (manifest.pdfBase.isNotEmpty() && files == null) error("Cannot read PDF edits")
                 for (pid in manifest.pageIds) {
                     val pf = File(pDir, "$pid.json")
-                    val pd = if (pf.exists()) {
+                    val hasOverride = files?.contains(pf.name) ?: pf.exists()
+                    val pd = if (hasOverride) {
                         runCatching {
                             AtomicFiles.readJsonAutoDecrypted(context, pf, json, PageDoc.serializer())
                         }.getOrNull()
-                    } else null
+                    } else manifest.pdfBase[pid]?.toDoc(pid)
                     val resolved = pd ?: legacyLookup(pid)
+                    if (resolved == null && manifest.pdfBase.isNotEmpty()) error("Missing or unreadable PDF page data")
                     if (resolved != null) loaded += resolved
                 }
                 if (loaded.isNotEmpty()) return loaded
@@ -1623,6 +1644,9 @@ class Repository private constructor(private val context: Context) {
         pagesCache.get(id)?.takeIf { it.isNotEmpty() }?.let { return it }
         return withContext(Dispatchers.IO) {
             val docs = loadPageDocsSync(id)
+            if (docs.isNullOrEmpty() && pdfFile(id).exists()) {
+                error("PDF page metadata is unavailable")
+            }
             val decoded = when {
                 docs.isNullOrEmpty() -> listOf(Page(UUID.randomUUID().toString(), PageSize.WIDTH, PageSize.HEIGHT, PaperStyle.RULED))
                 docs.size >= 16 -> withContext(Dispatchers.Default) {
@@ -1653,10 +1677,16 @@ class Repository private constructor(private val context: Context) {
             val pDir = pagesDir(id)
             val mf = manifestFile(id)
             val needFullManifest = structureChanged || !mf.exists()
+            // Edited pages override the immutable base. Never regenerate the other 1,000
+            // files on autosave. Older manifests have an empty base map.
+            val base = if (mf.exists() && !writeFullSnapshot && dirtyPageIds != null && pdfFile(id).exists()) {
+                AtomicFiles.readJsonAutoDecrypted(context, mf, json, PagesManifest.serializer()).pdfBase
+            } else emptyMap()
             val writeAllPages = writeFullSnapshot || dirtyPageIds == null || !mf.exists()
 
             // Convert & stream-write one page at a time so peak heap stays bounded even for huge notebooks.
             for (page in pages) {
+                if (page.id in base && dirtyPageIds != null && page.id !in dirtyPageIds) continue
                 val pf = File(pDir, "${page.id}.json")
                 if (writeAllPages || (dirtyPageIds != null && page.id in dirtyPageIds) || !pf.exists()) {
                     val doc = InkCodec.toDoc(page)
@@ -1665,14 +1695,15 @@ class Repository private constructor(private val context: Context) {
             }
 
             val keepIds = pages.map { it.id }.toSet()
-            val allExist = pages.all { File(pDir, "${it.id}.json").exists() }
+            val allExist = pages.all { it.id in base || File(pDir, "${it.id}.json").exists() }
             if ((needFullManifest || writeFullSnapshot) && allExist) {
                 AtomicFiles.writeJsonAutoEncrypted(
                     context = context,
                     target = mf,
                     json = json,
                     serializer = PagesManifest.serializer(),
-                    value = PagesManifest(updatedAt = System.currentTimeMillis(), pageIds = pages.map { it.id }),
+                    value = PagesManifest(version = if (base.isEmpty()) 2 else 3, updatedAt = System.currentTimeMillis(),
+                        pageIds = pages.map { it.id }, pdfBase = base.filterKeys { it in keepIds }),
                     encrypt = encrypt,
                 )
                 pDir.listFiles()?.forEach { child ->
@@ -1684,9 +1715,8 @@ class Repository private constructor(private val context: Context) {
             }
 
             val noteFile = File(noteDir(id), "note.json")
-            val totalPageBytes = pages.sumOf { File(pDir, "${it.id}.json").length() }
             val allowMonolithicSnapshot = pages.size <= MAX_MONOLITHIC_SNAPSHOT_PAGES &&
-                totalPageBytes <= MAX_MONOLITHIC_SNAPSHOT_BYTES
+                pages.sumOf { File(pDir, "${it.id}.json").length() } <= MAX_MONOLITHIC_SNAPSHOT_BYTES
             if (allowMonolithicSnapshot) {
                 if (writeFullSnapshot || needFullManifest || !noteFile.exists()) {
                     val docs = pages.map { InkCodec.toDoc(it) }
@@ -2044,6 +2074,7 @@ class Repository private constructor(private val context: Context) {
 
     companion object {
         private const val MAX_MONOLITHIC_SNAPSHOT_BYTES = 4L * 1024L * 1024L
+        internal const val LARGE_PDF_PAGES = 500
         private const val MAX_MONOLITHIC_SNAPSHOT_PAGES = 24
         private const val MAX_SAF_MIRROR_BYTES = 16L * 1024L * 1024L
 

@@ -96,15 +96,17 @@ object AtomicFiles {
         json: Json,
         deserializer: DeserializationStrategy<T>,
     ): T {
-        val header = ByteArray(24)
-        val headerRead = FileInputStream(target).use { it.read(header) }
-        val isEncrypted = headerRead >= header.size && SecureVault.isEncryptedLocalBytes(header)
-        if (!isEncrypted) {
-            return BufferedInputStream(FileInputStream(target), 32 * 1024).use { bis ->
-                json.decodeFromStream(deserializer, bis)
+        // Most page files are small. Probe and decode through the same open descriptor.
+        val raw = BufferedInputStream(FileInputStream(target), 4096).use { input ->
+            val header = ByteArray(24)
+            input.mark(header.size)
+            val count = input.read(header)
+            input.reset()
+            if (count < header.size || !SecureVault.isEncryptedLocalBytes(header)) {
+                return json.decodeFromStream(deserializer, input)
             }
+            input.readBytes()
         }
-        val raw = target.readBytes()
         val plain = SecureVault.decryptLocalBytes(context, raw)
         return ByteArrayInputStream(plain).use { bais ->
             json.decodeFromStream(deserializer, bais)

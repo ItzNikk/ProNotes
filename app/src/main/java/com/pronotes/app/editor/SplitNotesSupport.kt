@@ -1328,9 +1328,9 @@ internal fun SplitPaneFocusBadge(
         if (!readOnly) {
             Box(
                 modifier = Modifier
-                    .size(22.dp)
+                    .size(28.dp)
                     .clip(CircleShape)
-                    .background(accent.copy(alpha = if (focused) 0.18f else 0.08f))
+                    .background(Color(0xFF2755CC))
                     .clickable(role = Role.Button, onClickLabel = "Add page to $title") {
                         haptics.tap()
                         onFocus()
@@ -1338,7 +1338,7 @@ internal fun SplitPaneFocusBadge(
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Outlined.Add, contentDescription = "Add page", tint = accent, modifier = Modifier.size(14.dp))
+                Icon(Icons.Outlined.Add, contentDescription = "Add page", tint = Color.White, modifier = Modifier.size(19.dp))
             }
         }
     }

@@ -21,8 +21,8 @@ android {
         applicationId = "com.pronotes.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = (System.getenv("VERSION_CODE") ?: "31").toInt()
-        versionName = System.getenv("VERSION_NAME") ?: "22.0.0"
+        versionCode = (System.getenv("VERSION_CODE") ?: "32").toInt()
+        versionName = System.getenv("VERSION_NAME") ?: "27.0.0"
         ndk {
             // Keep APK lean by packaging 64-bit ARM native libs only (covers modern Android phones & tablets).
             abiFilters += listOf("arm64-v8a")

@@ -58,6 +58,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -3374,7 +3375,7 @@ private fun FolderTile(e: Entry.F, a: TileActions) {
         Box(
             Modifier
                 .fillMaxWidth()
-                .aspectRatio(0.75f)
+                .aspectRatio(1f / .88f)
                 .tactilePressScale(src, pressedScale = 0.962f)
                 .libraryDragSource("folder:${e.folder.id}", e.folder.name)
                 .libraryDropTarget(onHover = { dropHover = it }) { payload -> a.onDrop(payload, e.folder.id) }
@@ -3404,8 +3405,19 @@ private fun NotebookTile(note: NotebookMeta, repo: Repository, a: TileActions) {
         Box(
             Modifier
                 .fillMaxWidth()
-                .aspectRatio(0.75f)
+                .aspectRatio(1f / .88f)
                 .tactilePressScale(src, pressedScale = 0.962f)
+                .then(if (note.deletedAt == null) Modifier.libraryDragSource(if (note.id in a.selectedIds) "notes:"+a.selectedIds.sorted().joinToString(",") else "note:"+note.id, if (note.id in a.selectedIds) "${a.selectedIds.size} documents" else note.title) else Modifier)
+                .combinedClickable(
+                    interactionSource = src,
+                    indication = null,
+                    onClick = { if (note.deletedAt != null) trashPrompt = true else a.onOpenNote(note) },
+                    onLongClick = if (note.deletedAt != null) ({ trashPrompt = true }) else null,
+                )
+                // Folder art fills about 80% of its square. Keep the full tile tappable.
+                .wrapContentSize(Alignment.Center)
+                .fillMaxHeight(.80f)
+                .aspectRatio(.75f, matchHeightConstraintsFirst = true)
                 .then(if (studioPrism && !com.pronotes.app.ui.LocalReduceEffects.current) Modifier.shadow(5.dp, coverShape, clip = false) else Modifier)
                 .clip(coverShape)
                 .border(
@@ -3413,13 +3425,6 @@ private fun NotebookTile(note: NotebookMeta, repo: Repository, a: TileActions) {
                     color = if (prismDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f),
                     shape = coverShape,
                 )
-                .then(if (note.deletedAt == null) Modifier.libraryDragSource(if (note.id in a.selectedIds) "notes:"+a.selectedIds.sorted().joinToString(",") else "note:"+note.id, if (note.id in a.selectedIds) "${a.selectedIds.size} documents" else note.title) else Modifier)
-                .combinedClickable(
-                    interactionSource = src,
-                    indication = null,
-                    onClick = { if (note.deletedAt != null) trashPrompt = true else a.onOpenNote(note) },
-                    onLongClick = if (note.deletedAt != null) ({ trashPrompt = true }) else null,
-                ),
         ) {
             CoverArt(note.coverSpec, note.title, remember(note.id, repo) { repo.noteDirPath(note.id) }, note.modified, Modifier.fillMaxSize(), drawShadow = false, thumbnailLimitPx = 320)
             if (studioPrism && !note.fromPdf) {

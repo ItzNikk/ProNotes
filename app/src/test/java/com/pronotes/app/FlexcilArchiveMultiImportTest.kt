@@ -49,6 +49,39 @@ class FlexcilArchiveMultiImportTest {
     }
 
     @Test
+    fun largePdfRoundTripKeepsOrderAndOnlyWritesEditedPages() = kotlinx.coroutines.runBlocking {
+        val source = File.createTempFile("long-book", ".pdf", app.cacheDir)
+        try {
+            source.writeBytes(buildPdfBytes("Chapter", 1001))
+            val repo = com.pronotes.app.data.Repository.get(app)
+            val id = repo.importPdf(android.net.Uri.fromFile(source), null)
+            val dir = repo.noteDir(id)
+            fun edits() = File(dir, "pages").listFiles().orEmpty().filter { it.extension == "json" }
+            fun fromDisk() = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+                .decodeFromString(com.pronotes.app.data.NoteDoc.serializer(), repo.readSerializedNoteDoc(id)).pages
+
+            assertTrue(edits().isEmpty())
+            val original = fromDisk()
+            assertEquals((0..1000).toList(), original.map { it.pdfPage })
+            val pages = repo.loadPages(id).toMutableList()
+            val marked = pages[500].copy(bookmarked = true, bookmarkTitle = "Review")
+            pages[500] = marked
+            repo.savePages(id, pages, dirtyPageIds = setOf(marked.id), structureChanged = false)
+            assertEquals(listOf(marked.id), edits().map { it.nameWithoutExtension })
+            val reopened = fromDisk()
+            assertEquals(1001, reopened.size)
+            assertEquals(original.first(), reopened.first())
+            assertEquals(original.last(), reopened.last())
+            assertEquals("Review", reopened[500].bookmarkTitle)
+            pages.removeAt(1)
+            repo.savePages(id, pages, dirtyPageIds = emptySet(), structureChanged = true)
+            assertEquals(pages.map { it.id }, fromDisk().map { it.id })
+        } finally {
+            source.delete()
+        }
+    }
+
+    @Test
     fun flexArchiveMultiImportExtractsAllPdfsNestedSubArchiveAndFolderHierarchy() {
         val workDir = File(app.cacheDir, "flex_multi_test_${System.currentTimeMillis()}").apply { mkdirs() }
         try {

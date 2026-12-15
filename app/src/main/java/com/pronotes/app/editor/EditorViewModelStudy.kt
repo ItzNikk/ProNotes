@@ -418,12 +418,30 @@ fun EditorViewModel.moveSlide(from: Int, to: Int) {
 }
 
 fun EditorViewModel.autoGenerateFlashcards() {
+    val current = pageIndex
+    val source = pages.getOrNull(current)
+    viewModelScope.launch {
+        val text = if (isPdf && source != null && source.pdfPage >= 0) {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    PdfTextIndex.build(getApplication(), repo.pdfFile(noteId), setOf(source.pdfPage)) {
+                        source.baseWidth
+                    }.pageText(source.pdfPage).orEmpty()
+                }.getOrDefault("")
+            }
+        } else ""
+        generateCardsFromPairs(source?.id, text)
+    }
+}
+
+private fun EditorViewModel.generateCardsFromPairs(sourceId: String?, pdfText: String) {
     val now = System.currentTimeMillis()
     val existingFronts = cards.map { it.front.trim().lowercase() }.toHashSet()
     val added = ArrayList<Flashcard>()
 
     for (p in pages) {
         val lines = ArrayList<String>()
+        if (p.id == sourceId) lines += pdfText.lines()
         p.items.forEach { item ->
             when (item) {
                 is TextItem -> lines += item.text.lines()
@@ -481,7 +499,8 @@ fun EditorViewModel.autoGenerateFlashcards() {
     }
 
     if (added.isEmpty()) {
-        say("No new Term: Definition pairs found in this notebook")
+        say("No new Term: Definition pairs found. Add a card manually.")
+        if (cardDraft == null) newTextCard()
         return
     }
     cards = cards + added

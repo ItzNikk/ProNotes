@@ -2,10 +2,17 @@
 
 All notable changes to Pro Notes are documented here.
 
-## Unreleased
+## v27.0.0 - 2026-12-15
 
-- Reading Room now offers an optional Device PDFs shelf. Browse accessible PDFs after granting file access. Opening a book imports a copy for annotation.
-- Pets now have transparent backgrounds and appear beside the library controls, on the reading shelf and during updates.
+- Notebook covers in Documents now match folder icon height and keep their full tap area.
+- Read Aloud can read one page or advance through a notebook or PDF. Orange word highlights follow matching PDF text.
+- The workspace around the page has a blue tint. Quick boxes store pens and highlighters.
+- Settings cards animate into view. Scrolling back releases the bottom stack.
+- Flashcards load with the notebook and saving continues after leaving the editor.
+- Reading opens without a zoom transition and displays your workspace image behind the library and reading pages. Large PDFs keep embedded annotations in the source PDF.
+
+- Reading Room now offers an optional Device PDFs list. Browse accessible PDFs after granting file access. Opening a book imports a copy for annotation.
+- Pets now have transparent backgrounds and appear beside the library controls, in Reading and during updates.
 - Natural mode adds higher-contrast tool icons, menus, sliders and buttons. Lasso handles use a yellow fill and teal outline.
 - Split view uses smaller previews. Vertical cards only stack at the bottom when scrolling forward.
 

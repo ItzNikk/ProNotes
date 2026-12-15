@@ -286,7 +286,7 @@ internal fun TabStrip(
                 .defaultMinSize(minWidth = 42.dp, minHeight = 42.dp)
                 .tactilePressScale(addInteraction, pressedScale = 0.90f)
                 .clip(CircleShape)
-                .background(if (studioPrism) com.pronotes.app.ui.StudioPrism.mint(darkUi).copy(alpha = if (darkUi) 0.20f else 0.14f) else Color.Transparent)
+                .background(Color(0xFF2755CC))
                 .focusable()
                 .semantics { contentDescription = "Add page" }
                 .clickable(
@@ -298,11 +298,7 @@ internal fun TabStrip(
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            if (studioPrism) {
-                com.pronotes.app.ui.WorkspaceIcon(ProIcon.ADD, com.pronotes.app.ui.StudioPrism.mint(darkUi), Modifier.size(18.dp))
-            } else {
-                ProIconView(ProIcon.ADD, mutedFg, Modifier.size(17.dp))
-            }
+            ProIconView(ProIcon.ADD, Color.White, Modifier.size(23.dp))
         }
     }
 }
@@ -832,10 +828,10 @@ internal fun TopBar(
         Box(Modifier.craftElement("Insert menu")) {
             AppMenuButton(
                 contentDescription = strings.insertMenu,
-                containerColor = ProButtonPalette.Emerald.copy(alpha = 0.24f),
-                contentPadding = PaddingValues(7.dp),
+                containerColor = Color(0xFF2755CC),
+                contentPadding = PaddingValues(8.dp),
                 buttonContent = {
-                    ProIconView(ProIcon.ADD, Color(0xFF6EE7B7), Modifier.size(20.dp))
+                    ProIconView(ProIcon.ADD, Color.White, Modifier.size(23.dp))
                 },
                 items = insertItems,
             )
@@ -1473,16 +1469,15 @@ internal fun PagesPanel(vm: EditorViewModel, onJump: (Int) -> Unit, onClose: () 
                         modifier = Modifier
                             .size(34.dp)
                             .clip(CircleShape)
-                            .background(StudioPrism.sculpturalFabContainer(isDark))
-                            .border(0.9.dp, StudioPrism.sculpturalFabBorder(isDark), CircleShape)
+                            .background(Color(0xFF2755CC))
                             .clickable(role = Role.Button, onClickLabel = strings.addPageAtEnd) { vm.addPage(atEnd = true) },
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             Icons.Outlined.Add,
                             strings.addPageAtEnd,
-                            tint = StudioPrism.sculpturalFabContent(isDark),
-                            modifier = Modifier.size(18.dp),
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp),
                         )
                     }
                     Box(
@@ -1496,7 +1491,7 @@ internal fun PagesPanel(vm: EditorViewModel, onJump: (Int) -> Unit, onClose: () 
                         Icon(Icons.Filled.Close, strings.close, modifier = Modifier.size(16.dp))
                     }
                 } else {
-                    IconButton(onClick = { vm.addPage(atEnd = true) }) { Icon(Icons.Outlined.Add, strings.addPageAtEnd) }
+                    IconButton(onClick = { vm.addPage(atEnd = true) }, modifier = Modifier.background(Color(0xFF2755CC), CircleShape)) { Icon(Icons.Outlined.Add, strings.addPageAtEnd, tint = Color.White) }
                     IconButton(onClick = onClose) { Icon(Icons.Filled.Close, strings.close) }
                 }
             }

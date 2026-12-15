@@ -83,7 +83,7 @@ fun Modifier.verticalLazyStackCard(
             val itemH = itemInfo.size.toFloat().coerceAtLeast(1f)
             val bottomAnchorOffset = (info.viewportEndOffset.toFloat() - bottomInsetPx - itemH)
                 .coerceAtLeast(topAnchorPx + itemH + itemGapPx)
-            if (listState.lastScrolledBackward || itemY <= bottomAnchorOffset) return@graphicsLayer
+            if (!listState.canScrollForward || listState.lastScrolledBackward || itemY <= bottomAnchorOffset) return@graphicsLayer
             val step = (itemH + itemGapPx).coerceAtLeast(1f)
             if (itemY > bottomAnchorOffset) {
                 val passed = itemY - bottomAnchorOffset
@@ -198,7 +198,7 @@ fun Modifier.gridEdgeDepthCard(
     if (!enabled) return this
     val visibleSlot = VisibleSlot()
     return graphicsLayer {
-        if (gridState.lastScrolledBackward) return@graphicsLayer
+        if (!gridState.canScrollForward || gridState.lastScrolledBackward) return@graphicsLayer
         val info = gridState.layoutInfo
         val visible = info.visibleItemsInfo
         val first = visible.firstOrNull() ?: return@graphicsLayer
@@ -253,7 +253,7 @@ fun Modifier.bottomOnlyDropdownStack(
                     val bottomAnchorOffset = (info.viewportEndOffset.toFloat() - bottomInsetPx - itemH * 1.18f)
                         .coerceAtLeast(itemH * 0.85f)
                     val bottomOverflow = (itemY - bottomAnchorOffset).coerceAtLeast(0f)
-                    if (!listState.lastScrolledBackward && bottomOverflow > 0f) {
+                    if (listState.canScrollForward && !listState.lastScrolledBackward && bottomOverflow > 0f) {
                         dynamicZ = 100f - bottomOverflow * 0.025f
                     }
                 }
@@ -269,7 +269,7 @@ fun Modifier.bottomOnlyDropdownStack(
             val viewportEnd = info.viewportEndOffset.toFloat()
             val bottomAnchorOffset = (viewportEnd - bottomInsetPx - itemH * 1.18f)
                 .coerceAtLeast(itemH * 0.85f)
-            if (listState.lastScrolledBackward) return@graphicsLayer
+            if (!listState.canScrollForward || listState.lastScrolledBackward) return@graphicsLayer
             if (itemY > bottomAnchorOffset) {
                 val passed = itemY - bottomAnchorOffset
                 val depth = passed / step

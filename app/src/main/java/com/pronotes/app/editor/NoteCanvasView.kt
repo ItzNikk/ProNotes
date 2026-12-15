@@ -340,7 +340,7 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         set(value) { field = value; layer.invalidate() }
 
     internal fun deskArgb(): Int = when (settings.deskColor) {
-        com.pronotes.app.data.DeskColor.AUTO -> if (darkUi) 0xFF141518.toInt() else 0xFFECEEF1.toInt()
+        com.pronotes.app.data.DeskColor.AUTO -> if (darkUi) 0xFF141518.toInt() else 0xFFD3E6FF.toInt()
         else -> settings.deskColor.argb
     }
 

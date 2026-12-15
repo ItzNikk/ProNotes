@@ -117,57 +117,18 @@ class PdfTextIndex private constructor(private val pages: Map<Int, PageText>) {
     /** Finds exact per-character and line bounding rectangles on [pdfPage] matching a Read Aloud [sentence]. */
     fun sentenceLetterTrack(pdfPage: Int, sentence: String): ReadAloudLetterTrack? {
         val pt = pages[pdfPage] ?: return null
-        val rawQuery = foldSearchString(sentence.trim()).first.trim()
-        if (rawQuery.length < 2) return null
-        val (folded, idxMap) = foldSearchString(pt.text)
-        if (folded.isEmpty()) return null
-
-        val words = rawQuery.split(' ').filter { it.isNotEmpty() }
-        val probes = ArrayList<String>(4)
-        probes += rawQuery
-        if (words.size > 7) probes += words.take(7).joinToString(" ")
-        if (words.size > 4) probes += words.take(4).joinToString(" ")
-        if (words.size > 2) probes += words.take(2).joinToString(" ")
-
-        for (probe in probes) {
-            if (probe.length < 3) continue
-            val at = folded.indexOf(probe)
-            if (at >= 0) {
-                val origStart = idxMap[at.coerceIn(0, idxMap.lastIndex)]
-                val targetGlyphs = rawQuery.count { !it.isWhitespace() }.coerceAtLeast(1)
-                var glyphsSeen = 0
-                var origEnd = origStart
-                while (origEnd < pt.text.length && glyphsSeen < targetGlyphs) {
-                    val ch = pt.text[origEnd]
-                    if (!ch.isWhitespace()) glyphsSeen++
-                    origEnd++
-                }
-                origEnd = origEnd.coerceAtMost(pt.boxes.size)
-                val nonSpaceBoxes = ArrayList<RectF>((origEnd - origStart).coerceAtLeast(1))
-                for (i in origStart until origEnd) {
-                    val ch = pt.text.getOrNull(i) ?: continue
-                    if (!ch.isWhitespace()) {
-                        pt.boxes.getOrNull(i)?.let { nonSpaceBoxes += RectF(it) }
-                    }
-                }
-                if (nonSpaceBoxes.isEmpty()) continue
-                val lineRects = mergeLine(nonSpaceBoxes)
-                val charRects = ArrayList<RectF?>(sentence.length)
-                var boxCursor = 0
-                val lastBoxIdx = nonSpaceBoxes.lastIndex
-                for (ch in sentence) {
-                    if (ch.isWhitespace()) {
-                        charRects += null
-                    } else {
-                        val b = nonSpaceBoxes[boxCursor.coerceIn(0, lastBoxIdx)]
-                        charRects += RectF(b)
-                        if (boxCursor < lastBoxIdx) boxCursor++
-                    }
-                }
-                return ReadAloudLetterTrack(charRects = charRects, lineRects = lineRects)
-            }
+        val query = sentence.filter { it.isLetterOrDigit() }
+        if (query.isEmpty()) return null
+        val offsets = pt.text.indices.filter { pt.text[it].isLetterOrDigit() }
+        val start = pt.text.filter { it.isLetterOrDigit() }.indexOf(query, ignoreCase = true)
+        if (start < 0) return null
+        var cursor = start
+        val rects = sentence.map { ch ->
+            if (ch.isLetterOrDigit()) pt.boxes.getOrNull(offsets[cursor++])?.let { RectF(it) } else null
         }
-        return null
+        val boxes = rects.filterNotNull()
+        if (boxes.isEmpty()) return null
+        return ReadAloudLetterTrack(charRects = rects, lineRects = mergeLine(boxes))
     }
 
     /** Character under (x, y) in page units, or the nearest one on that line. */
@@ -223,9 +184,11 @@ class PdfTextIndex private constructor(private val pages: Map<Int, PageText>) {
         fun build(context: Context, file: File, only: Set<Int>? = null, pageWidth: (Int) -> Float? = { null }): PdfTextIndex {
             PDFBoxResourceLoader.init(context.applicationContext)
             val result = HashMap<Int, PageText>()
-            PDDocument.load(file).use { doc ->
-                for (i in 0 until doc.numberOfPages) {
-                    if (only != null && i !in only) continue
+            PDDocument.load(file, "", com.tom_roush.pdfbox.io.MemoryUsageSetting.setupTempFileOnly()).use { doc ->
+                val count = doc.numberOfPages
+                val targets: Iterable<Int> = only ?: (0 until count)
+                for (i in targets) {
+                    if (i !in 0 until count) continue
                     val mw = runCatching { doc.getPage(i).mediaBox.width }.getOrDefault(0f)
                     val scale = pageWidth(i)?.takeIf { mw > 0f }?.let { it / mw } ?: 2f
                     val chars = StringBuilder()

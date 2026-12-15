@@ -23,8 +23,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -154,8 +152,8 @@ internal fun DevicePdfShelf(state: DeviceShelfState, query: String, repo: Reposi
                 val index = book.title.lowercase(Locale.ROOT).hashCode()
                 val ink = NaturalPalette.accent(index)
                 val paper = NaturalPalette.card(index)
-                Column(Modifier.size(116.dp, 154.dp).shadow(3.dp, RoundedCornerShape(4.dp,12.dp,12.dp,4.dp))
-                    .background(Brush.horizontalGradient(0f to ink, .055f to ink, .07f to paper, .95f to paper, 1f to Color.White))
+                Column(Modifier.width(206.dp).clip(com.pronotes.app.ui.appCardShape(-4f))
+                    .background(paper)
                     .clickable(enabled = state.opening == null) {
                         if (state.opening != null) return@clickable
                         state.opening = book.identity
@@ -176,14 +174,12 @@ internal fun DevicePdfShelf(state: DeviceShelfState, query: String, repo: Reposi
                     }.padding(start = 15.dp, end = 9.dp, top = 12.dp, bottom = 10.dp),
                     verticalArrangement = Arrangement.SpaceBetween) {
                     Text("PDF", color = ink, style = MaterialTheme.typography.labelSmall)
-                    Text(book.title, maxLines = 4, overflow = TextOverflow.Ellipsis, color = NaturalPalette.ink,
+                    Text(book.title, maxLines = 2, overflow = TextOverflow.Ellipsis, color = NaturalPalette.ink,
                         style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     Text(book.file.parentFile?.name.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.labelSmall, color = ink)
                 }
             }
         }
-        Box(Modifier.fillMaxWidth().height(12.dp).clip(RoundedCornerShape(3.dp))
-            .background(Brush.verticalGradient(listOf(Color(0xFFEDC18B), Color(0xFFB47649), Color(0xFF734734)))))
     }
 }
