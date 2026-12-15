@@ -2468,47 +2468,32 @@ fun LibraryScreen(
                                   modifier = Modifier.weight(1f),
                               )
                               val sunny = com.pronotes.app.ui.LocalNatural.current
-                              val fabBg = if (sunny) com.pronotes.app.ui.NaturalPalette.sunshine else com.pronotes.app.ui.StudioPrism.orangeFabContainer(dockDark)
-                              val fabFg = if (sunny) com.pronotes.app.ui.NaturalPalette.ink else com.pronotes.app.ui.StudioPrism.orangeFabContent(dockDark)
-                              val fabRim = com.pronotes.app.ui.StudioPrism.orangeFabBorder(dockDark)
-                              val fabGlow = if (sunny) fabBg.copy(alpha = .34f) else com.pronotes.app.ui.StudioPrism.orangeFabGlow(dockDark)
+                              val buttonShape = RoundedCornerShape(21.dp)
+                              val buttonColors = when {
+                                  sunny -> listOf(Color(0xFFFFEE91), Color(0xFFFFCB27))
+                                  dockDark -> listOf(Color(0xFFAA9CFF), Color(0xFF7FADFF))
+                                  else -> listOf(Color(0xFF5244CF), Color(0xFF2848BA))
+                              }
                               AppMenuButton(
                                   items = createItems,
                                   contentDescription = appStrings.newAction,
                                   role = SurfaceRole.Control,
-                                  shape = CircleShape,
+                                  shape = buttonShape,
                                   containerColor = Color.Transparent,
                                   contentPadding = PaddingValues(0.dp),
-                                  modifier = Modifier.size(58.dp),
+                                  modifier = Modifier.size(56.dp).shadow(
+                                      if (com.pronotes.app.ui.LocalReduceEffects.current) 0.dp else 9.dp,
+                                      buttonShape, ambientColor = buttonColors.last(), spotColor = buttonColors.last(),
+                                  ),
                               ) {
-                                  Box(
-                                      modifier = Modifier
-                                          .size(58.dp)
-                                          .shadow(
-                                              elevation = if (dockDark) 12.dp else 16.dp,
-                                              shape = CircleShape,
-                                              ambientColor = fabGlow,
-                                              spotColor = fabGlow,
-                                          )
-                                          .clip(CircleShape)
-                                          .background(
-                                              Brush.linearGradient(
-                                                  colors = if (dockDark) {
-                                                      listOf(Color(0xFFFF8F3F), fabBg, Color(0xFFF45C1C))
-                                                  } else {
-                                                      listOf(Color(0xFFFF822E), fabBg, Color(0xFFEA520C))
-                                                  },
-                                              ),
-                                          )
-                                          .border(1.1.dp, fabRim, CircleShape),
-                                      contentAlignment = Alignment.Center,
-                                  ) {
-                                      Icon(
-                                          imageVector = Icons.Rounded.Add,
-                                          contentDescription = appStrings.newAction,
-                                          tint = fabFg,
-                                          modifier = Modifier.size(26.dp),
-                                      )
+                                  Canvas(Modifier.size(56.dp).clip(buttonShape)
+                                      .background(Brush.linearGradient(buttonColors))
+                                      .border(1.dp, Color.White.copy(alpha = .4f), buttonShape)) {
+                                      val ink = if (sunny || dockDark) Color(0xFF172039) else Color.White
+                                      val arm = 11.dp.toPx()
+                                      val cap = androidx.compose.ui.graphics.StrokeCap.Round
+                                      drawLine(ink, center - Offset(arm, 0f), center + Offset(arm, 0f), 4.dp.toPx(), cap)
+                                      drawLine(ink, center - Offset(0f, arm), center + Offset(0f, arm), 4.dp.toPx(), cap)
                                   }
                               }
                           }
@@ -3281,37 +3266,50 @@ internal fun isSymbolFolderBadge(tag: String): Boolean {
 @Composable
 fun FolderArt(color: Int, tag: String, modifier: Modifier = Modifier) {
     Box(modifier, contentAlignment = Alignment.Center) {
+        val c = Color(color)
+        val shadow = androidx.compose.ui.graphics.lerp(c, Color.Black, .22f)
+        val highlight = androidx.compose.ui.graphics.lerp(c, Color.White, .45f)
+        val unlabelled = tag.isBlank()
         Canvas(Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
-            val c = Color(color)
-            val back = Path().apply {
-                moveTo(0f, h * 0.18f); lineTo(w * 0.36f, h * 0.18f); lineTo(w * 0.44f, h * 0.28f); lineTo(w, h * 0.28f)
-                lineTo(w, h * 0.92f); lineTo(0f, h * 0.92f); close()
-            }
-            val radius = CornerRadius(minOf(w, h) * 0.09f)
-            drawPath(back, androidx.compose.ui.graphics.lerp(c, Color.Black, 0.26f))
-            // Two inset sheets peek above the sloped pocket.
-            drawRoundRect(Color(0xFFBBCBE5), Offset(w * .10f, h * .255f), Size(w * .80f, h * .45f), radius)
-            drawRoundRect(Color(0xFFF6FAFF), Offset(w * .055f, h * .30f), Size(w * .89f, h * .45f), radius)
+            val radius = CornerRadius(size.minDimension * .095f)
+            drawRoundRect(shadow.copy(alpha = .18f), Offset(.055f*w,.32f*h), Size(.89f*w,.62f*h), radius)
+            drawRoundRect(shadow, Offset(.03f*w,.13f*h), Size(.44f*w,.4f*h), radius)
+            drawRoundRect(shadow, Offset(.03f*w,.22f*h), Size(.94f*w,.63f*h), radius)
+            drawRoundRect(Color(0xFFFFD34C), Offset(.56f*w,.18f*h), Size(.28f*w,.26f*h), radius)
+            drawRoundRect(Color(0xFFC6E8FF), Offset(.10f*w,.245f*h), Size(.80f*w,.42f*h), radius)
+            drawRoundRect(Color.White, Offset(.075f*w,.29f*h), Size(.85f*w,.45f*h), radius)
             val pocket = Path().apply {
-                moveTo(0f, h * .51f)
-                cubicTo(0f, h * .33f, w * .26f, h * .51f, w * .52f, h * .39f)
-                cubicTo(w * .65f, h * .33f, w, h * .29f, w, h * .42f)
-                lineTo(w, h * .84f)
-                quadraticBezierTo(w, h * .96f, w * .89f, h * .96f)
-                lineTo(w * .11f, h * .96f)
-                quadraticBezierTo(0f, h * .96f, 0f, h * .84f)
+                moveTo(.02f*w,.46f*h)
+                quadraticBezierTo(.02f*w,.38f*h,.12f*w,.38f*h)
+                lineTo(.46f*w,.38f*h)
+                cubicTo(.59f*w,.38f*h,.55f*w,.33f*h,.69f*w,.33f*h)
+                lineTo(.89f*w,.33f*h)
+                quadraticBezierTo(w,.33f*h,.985f*w,.46f*h)
+                lineTo(.95f*w,.81f*h)
+                quadraticBezierTo(.94f*w,.91f*h,.83f*w,.91f*h)
+                lineTo(.17f*w,.91f*h)
+                quadraticBezierTo(.06f*w,.91f*h,.05f*w,.81f*h)
                 close()
             }
-            drawPath(pocket, Brush.linearGradient(listOf(
-                androidx.compose.ui.graphics.lerp(c, Color.White, .48f), c,
-                androidx.compose.ui.graphics.lerp(c, Color.Black, .17f),
-            ), Offset(0f, h * .34f), Offset(w, h)))
-            drawPath(pocket, Color.White.copy(alpha = .30f),
-                style = androidx.compose.ui.graphics.drawscope.Stroke(width = .8.dp.toPx()))
-            drawRoundRect(Color.White.copy(alpha = .62f), Offset(w * .1f, h * .78f),
-                Size(w * .21f, h * .036f), radius)
+            drawPath(pocket, Brush.linearGradient(listOf(highlight,c,shadow),Offset(0f,.32f*h), Offset(.9f*w,h)))
+            drawPath(pocket, Color.White.copy(alpha = .5f), style = androidx.compose.ui.graphics.drawscope.Stroke(size.minDimension*.009f))
+            if (unlabelled) {
+                drawCircle(Color.White.copy(alpha = .92f),.128f*size.minDimension,Offset(.72f*w,.65f*h))
+                val star = Path().apply {
+                    repeat(10) { i ->
+                        val angle = i * Math.PI / 5 - Math.PI / 2
+                        val r = size.minDimension * (if (i % 2 == 0) .103f else .051f)
+                        val x = .72f*w + r*kotlin.math.cos(angle).toFloat()
+                        val y = .65f*h + r*kotlin.math.sin(angle).toFloat()
+                        if (i == 0) moveTo(x,y) else lineTo(x,y)
+                    }
+                    close()
+                }
+                drawPath(star, Color(0xFFFFAE17))
+                drawRoundRect(Color.White.copy(alpha = .8f), Offset(w*.15f,h*.73f), Size(w*.22f,h*.032f), radius)
+            }
         }
         if (tag.isNotBlank()) {
             AppPill(

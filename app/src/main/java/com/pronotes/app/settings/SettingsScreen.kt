@@ -77,6 +77,9 @@ import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.DarkMode
+import com.pronotes.app.data.ToolbarPaper
+import com.pronotes.app.ui.NaturalPalette
+import com.pronotes.app.ui.LocalNatural
 import androidx.compose.material.icons.rounded.Eco
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Search
@@ -1161,7 +1164,8 @@ private fun StudioPrismCategoryBentoCard(
     val shape = RoundedCornerShape(26.dp)
     Surface(
         shape = shape,
-        color = scheme.surface.copy(alpha = if (dark) 0.90f else 0.97f),
+        color = if (LocalNatural.current) NaturalPalette.card(category.ordinal) else scheme.surface.copy(alpha = if (dark) 0.90f else 0.97f),
+        shadowElevation = if (LocalNatural.current && !com.pronotes.app.ui.LocalReduceEffects.current) 3.dp else 0.dp,
         border = BorderStroke(1.1.dp, accent.copy(alpha = if (dark) 0.30f else 0.20f)),
         modifier = modifier
             .height(124.dp)
@@ -1212,7 +1216,7 @@ private fun StudioPrismCategoryBentoCard(
                             fontFamily = com.pronotes.app.ui.ProFonts.EditorialSerif,
                             fontWeight = FontWeight.ExtraBold,
                         ),
-                        color = scheme.onSurface,
+                        color = if (LocalNatural.current) NaturalPalette.accent(category.ordinal) else scheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -1250,7 +1254,7 @@ private fun IosNotificationCategoryCard(
     }
     // High-opacity surface; in Studio Prism mode use plush pastel tint + circular medallion + Editorial Serif + Monospace count
     val cardBg = when {
-        com.pronotes.app.ui.LocalNatural.current -> androidx.compose.ui.graphics.lerp(scheme.surface, com.pronotes.app.ui.NaturalPalette.accent(category.ordinal), if (active) .16f else .07f)
+        com.pronotes.app.ui.LocalNatural.current -> NaturalPalette.card(category.ordinal)
         studioPrism && active -> androidx.compose.ui.graphics.lerp(scheme.surface, accent, if (dark) 0.20f else 0.12f)
         studioPrism -> androidx.compose.ui.graphics.lerp(scheme.surface, accent, if (dark) 0.08f else 0.04f).copy(alpha = if (dark) 0.96f else 0.99f)
         active -> androidx.compose.ui.graphics.lerp(scheme.surfaceContainerHigh, if (dark) scheme.primary else accent, if (dark) 0.18f else 0.14f)
@@ -1773,6 +1777,9 @@ private fun Detail(
                 }
                 Category.TOOLBAR -> {
                     Section("Toolbar") {
+                        Choice("Background color", s.toolbarPaper.label, ToolbarPaper.entries.map { it.label }) { i ->
+                            up { it.copy(toolbarPaper = ToolbarPaper.entries[i]) }
+                        }
                         Segmented(ToolbarStyle.entries.map { it.label }, s.toolbarStyle.ordinal) { i ->
                             val nextStyle = ToolbarStyle.entries[i]
                             up {
@@ -1843,6 +1850,9 @@ private fun Detail(
                     }
                 }
                 Category.LOOK -> {
+                    Section("Library companion") {
+                        com.pronotes.app.ui.PetChoices(s.companionPet) { pet -> up { it.copy(companionPet = pet) } }
+                    }
                     Section("Theme") {
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             ThemeMode.entries.chunked(2).forEach { pair ->
@@ -1869,7 +1879,7 @@ private fun Detail(
                                         ) {
                                             Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                if (mode == ThemeMode.NATURAL) com.pronotes.app.ui.Sprout(30.dp)
+                                                if (mode == ThemeMode.NATURAL) Icon(Icons.Rounded.Eco, null, Modifier.size(30.dp))
                                                 else Icon(when (mode) {
                                                     ThemeMode.SYSTEM -> Icons.Rounded.BrightnessAuto
                                                     ThemeMode.DARK -> Icons.Rounded.DarkMode
@@ -2871,7 +2881,8 @@ private fun Section(title: String, content: @Composable () -> Unit) {
     val minimalMono = com.pronotes.app.ui.LocalUiColorScheme.current == com.pronotes.app.data.UiColorScheme.MINIMAL_DARK
     val scheme = MaterialTheme.colorScheme
     val isDark = scheme.surface.luminance() < 0.45f
-    val prismAccent = com.pronotes.app.ui.StudioPrism.accentAt(kotlin.math.abs(title.hashCode()), isDark)
+    val natural = LocalNatural.current && !isDark
+    val prismAccent = if (natural) NaturalPalette.accent(title.hashCode()) else com.pronotes.app.ui.StudioPrism.accentAt(title.hashCode(), isDark)
     Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().craftElement("Settings section: $title")
         .padding(horizontal = 20.dp, vertical = 10.dp)) {
         Text(
@@ -2893,6 +2904,7 @@ private fun Section(title: String, content: @Composable () -> Unit) {
             shape = RoundedCornerShape(if (expressive || studioPrism) 28.dp else 24.dp),
             colors = CardDefaults.outlinedCardColors(
                 containerColor = when {
+                    natural -> NaturalPalette.card(title.hashCode())
                     minimalMono -> scheme.surfaceContainerLow
                     studioPrism -> androidx.compose.ui.graphics.lerp(scheme.surface, prismAccent, if (isDark) 0.08f else 0.04f)
                     expressive -> androidx.compose.ui.graphics.lerp(scheme.surfaceContainerLow, scheme.primaryContainer, 0.14f)

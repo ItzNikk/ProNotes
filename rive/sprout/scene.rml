@@ -1,72 +1,907 @@
 <Rive version="1" kind="fragment">
-  <Artboard width="72" height="72" name="Sprout" id="0:2" styleId="0:5" defaultStateMachineId="0:7">
-    <LayoutComponentStyle id="0:5"/>
-    <Node name="Notebook" x="36" y="36" id="0:14">
-      <Shape name="Left leaf" x="-6" y="-26" rotation="0.6">
-        <Ellipse originX="0.5" originY="0.5" width="15" height="8"/>
-        <Fill><SolidColor colorValue="FF54CE96"/></Fill>
+  <Artboard name="Dog" width="200" height="200" id="0:1" defaultStateMachineId="0:2">
+    <Shape name="Tap target" id="0:3" x="100" y="100">
+      <Rectangle width="200" height="200" originX="0.5" originY="0.5" />
+      <Fill>
+        <SolidColor colorValue="00000000" />
+      </Fill>
+    </Shape>
+    <Node name="Head" id="0:21" x="100" y="82">
+      <Shape name="Highlight" x="-23" y="-42" rotation="-0.4">
+        <Ellipse originX="0.5" originY="0.5" width="19" height="7" />
+        <Fill>
+          <SolidColor colorValue="88FFFFFF" />
+        </Fill>
       </Shape>
-      <Shape name="Right leaf" x="6" y="-26" rotation="-0.6">
-        <Ellipse originX="0.5" originY="0.5" width="15" height="8"/>
-        <Fill><SolidColor colorValue="FF54CE96"/></Fill>
+      <Shape name="Nose" x="0" y="15" rotation="0">
+        <Ellipse originX="0.5" originY="0.5" width="17" height="12" />
+        <Fill>
+          <SolidColor colorValue="FF352039" />
+        </Fill>
       </Shape>
-      <Shape name="Stem" x="0" y="-20" rotation="0">
-        <Rectangle originX="0.5" originY="0.5" width="3" height="9"/>
-        <Fill><SolidColor colorValue="FF54CE96"/></Fill>
+      <Shape name="Muzzle" x="0" y="19" rotation="0">
+        <Ellipse originX="0.5" originY="0.5" width="47" height="27" />
+        <Fill>
+          <SolidColor colorValue="FFFFF3D6" />
+        </Fill>
       </Shape>
-      <Shape name="Ribbon" x="11" y="29" rotation="0">
-        <Rectangle originX="0.5" originY="0.5" width="7" height="6"/>
-        <Fill><SolidColor colorValue="FF54CE96"/></Fill>
+      <Shape name="Tongue" x="0" y="35" rotation="0">
+        <Ellipse originX="0.5" originY="0.5" width="17" height="12" />
+        <Fill>
+          <SolidColor colorValue="FFFF7881" />
+        </Fill>
       </Shape>
-      <Shape name="Cover" x="0" y="4" rotation="0">
-        <Rectangle cornerRadius="7" originX="0.5" originY="0.5" width="42" height="44"/>
-        <Fill><SolidColor colorValue="FFFFCF21"/></Fill>
+      <Shape name="Smile" x="0" y="29" rotation="0">
+        <Ellipse originX="0.5" originY="0.5" width="27" height="26" />
+        <Fill>
+          <SolidColor colorValue="FF352039" />
+        </Fill>
       </Shape>
-      <Shape name="Spine" x="-13" y="4" rotation="0">
-        <Rectangle originX="0.5" originY="0.5" width="2" height="44"/>
-        <Fill><SolidColor colorValue="FF063F36"/></Fill>
+      <Node name="Blink" id="0:22" x="0" y="1">
+        <Shape name="Spark" x="32" y="5" rotation="0">
+          <Ellipse originX="0.5" originY="0.5" width="4" height="4" />
+          <Fill>
+            <SolidColor colorValue="FFF3C8F5" />
+          </Fill>
+        </Shape>
+        <Shape name="Glint" x="24" y="-6" rotation="0">
+          <Ellipse originX="0.5" originY="0.5" width="8" height="9" />
+          <Fill>
+            <SolidColor colorValue="FFFFFFFF" />
+          </Fill>
+        </Shape>
+        <Shape name="Eye" x="28" y="0" rotation="0">
+          <Ellipse originX="0.5" originY="0.5" width="22" height="30" />
+          <Fill>
+            <SolidColor colorValue="FF352039" />
+          </Fill>
+        </Shape>
+        <Shape name="Spark" x="-24" y="5" rotation="0">
+          <Ellipse originX="0.5" originY="0.5" width="4" height="4" />
+          <Fill>
+            <SolidColor colorValue="FFF3C8F5" />
+          </Fill>
+        </Shape>
+        <Shape name="Glint" x="-32" y="-6" rotation="0">
+          <Ellipse originX="0.5" originY="0.5" width="8" height="9" />
+          <Fill>
+            <SolidColor colorValue="FFFFFFFF" />
+          </Fill>
+        </Shape>
+        <Shape name="Eye" x="-28" y="0" rotation="0">
+          <Ellipse originX="0.5" originY="0.5" width="22" height="30" />
+          <Fill>
+            <SolidColor colorValue="FF352039" />
+          </Fill>
+        </Shape>
+      </Node>
+      <Shape name="Blush" x="47" y="18" rotation="0">
+        <Ellipse originX="0.5" originY="0.5" width="21" height="11" />
+        <Fill>
+          <SolidColor colorValue="FFFF8480" />
+        </Fill>
       </Shape>
-      <Shape name="Left eye" x="-4" y="-1" rotation="0">
-        <Ellipse originX="0.5" originY="0.5" width="4" height="5"/>
-        <Fill><SolidColor colorValue="FF063F36"/></Fill>
+      <Node name="Floppy ear" id="0:32" x="55" y="-38">
+        <Shape name="Satin" x="12" y="17" rotation="0.25">
+          <Ellipse originX="0.5" originY="0.5" width="29" height="65" />
+          <Fill>
+            <SolidColor colorValue="FFAD5029" />
+          </Fill>
+        </Shape>
+        <Shape name="Ear" x="9" y="24" rotation="0.25">
+          <Ellipse originX="0.5" originY="0.5" width="39" height="85" />
+          <Fill>
+            <SolidColor colorValue="FF883D2C" />
+          </Fill>
+        </Shape>
+      </Node>
+      <Shape name="Blush" x="-47" y="18" rotation="0">
+        <Ellipse originX="0.5" originY="0.5" width="21" height="11" />
+        <Fill>
+          <SolidColor colorValue="FFFF8480" />
+        </Fill>
       </Shape>
-      <Shape name="Right eye" x="11" y="-1" rotation="0">
-        <Ellipse originX="0.5" originY="0.5" width="4" height="5"/>
-        <Fill><SolidColor colorValue="FF063F36"/></Fill>
+      <Node name="Floppy ear" id="0:31" x="-55" y="-38">
+        <Shape name="Satin" x="-12" y="17" rotation="-0.25">
+          <Ellipse originX="0.5" originY="0.5" width="29" height="65" />
+          <Fill>
+            <SolidColor colorValue="FFAD5029" />
+          </Fill>
+        </Shape>
+        <Shape name="Ear" x="-9" y="24" rotation="-0.25">
+          <Ellipse originX="0.5" originY="0.5" width="39" height="85" />
+          <Fill>
+            <SolidColor colorValue="FF883D2C" />
+          </Fill>
+        </Shape>
+      </Node>
+      <Shape name="Spot" x="-32" y="-11" rotation="0.35">
+        <Ellipse originX="0.5" originY="0.5" width="53" height="75" />
+        <Fill>
+          <SolidColor colorValue="FFDE7524" />
+        </Fill>
       </Shape>
-      <Shape name="Blush L" x="-8" y="5" rotation="0">
-        <Ellipse originX="0.5" originY="0.5" width="5" height="5"/>
-        <Fill><SolidColor colorValue="FFFF735B"/></Fill>
+      <Shape name="Cheeks" x="0" y="11" rotation="0">
+        <Ellipse originX="0.5" originY="0.5" width="136" height="83" />
+        <Fill>
+          <SolidColor colorValue="FFFFA634" />
+        </Fill>
       </Shape>
-      <Shape name="Blush R" x="14" y="5" rotation="0">
-        <Ellipse originX="0.5" originY="0.5" width="5" height="5"/>
-        <Fill><SolidColor colorValue="FFFF735B"/></Fill>
+      <Shape name="Forehead" x="0" y="-17" rotation="0">
+        <Ellipse originX="0.5" originY="0.5" width="125" height="81" />
+        <Fill>
+          <SolidColor colorValue="FFFFCD66" />
+        </Fill>
       </Shape>
-      <Shape name="Smile" x="3" y="3" rotation="0">
-        <Ellipse originX="0.5" originY="0.5" width="8" height="6"/>
-        <Fill><SolidColor colorValue="FF063F36"/></Fill>
+      <Shape name="Face" x="0" y="-1" rotation="0">
+        <Ellipse originX="0.5" originY="0.5" width="141" height="115" />
+        <Fill>
+          <SolidColor colorValue="FFFFA634" />
+        </Fill>
       </Shape>
-      <Shape name="Lip" x="3" y="1" rotation="0">
-        <Ellipse originX="0.5" originY="0.5" width="9" height="6"/>
-        <Fill><SolidColor colorValue="FFFFCF21"/></Fill>
+      <Shape name="Jaw" x="0" y="3" rotation="0">
+        <Ellipse originX="0.5" originY="0.5" width="141" height="116" />
+        <Fill>
+          <SolidColor colorValue="FFC35A26" />
+        </Fill>
       </Shape>
     </Node>
-    <StateMachine name="Greeting" id="0:7">
-      <StateMachineLayer name="Welcome">
-        <AnyState/>
-        <ExitState/>
-        <EntryState><StateTransition stateToId="0:12"/></EntryState>
-        <AnimationState animationId="0:6" id="0:12"/>
+    <Shape name="Charm" x="100" y="138" rotation="0">
+      <Ellipse originX="0.5" originY="0.5" width="15" height="15" />
+      <Fill>
+        <SolidColor colorValue="FFFFD62D" />
+      </Fill>
+    </Shape>
+    <Shape name="Scarf" x="100" y="126" rotation="0">
+      <Ellipse originX="0.5" originY="0.5" width="85" height="22" />
+      <Fill>
+        <SolidColor colorValue="FFE34C67" />
+      </Fill>
+    </Shape>
+    <Shape name="Paw" x="133" y="162" rotation="0">
+      <Ellipse originX="0.5" originY="0.5" width="38" height="24" />
+      <Fill>
+        <SolidColor colorValue="FFFFF3D6" />
+      </Fill>
+    </Shape>
+    <Shape name="Paw shadow" x="133" y="166" rotation="0">
+      <Ellipse originX="0.5" originY="0.5" width="38" height="24" />
+      <Fill>
+        <SolidColor colorValue="FFC35A26" />
+      </Fill>
+    </Shape>
+    <Shape name="Paw" x="67" y="162" rotation="0">
+      <Ellipse originX="0.5" originY="0.5" width="38" height="24" />
+      <Fill>
+        <SolidColor colorValue="FFFFF3D6" />
+      </Fill>
+    </Shape>
+    <Shape name="Paw shadow" x="67" y="166" rotation="0">
+      <Ellipse originX="0.5" originY="0.5" width="38" height="24" />
+      <Fill>
+        <SolidColor colorValue="FFC35A26" />
+      </Fill>
+    </Shape>
+    <Shape name="Bib" x="100" y="145" rotation="0">
+      <Ellipse originX="0.5" originY="0.5" width="54" height="51" />
+      <Fill>
+        <SolidColor colorValue="FFFFF3D6" />
+      </Fill>
+    </Shape>
+    <Shape name="Chest" x="100" y="132" rotation="0">
+      <Ellipse originX="0.5" originY="0.5" width="97" height="80" />
+      <Fill>
+        <SolidColor colorValue="FFFFA634" />
+      </Fill>
+    </Shape>
+    <Shape name="Body" x="100" y="136" rotation="0">
+      <Ellipse originX="0.5" originY="0.5" width="102" height="84" />
+      <Fill>
+        <SolidColor colorValue="FFC35A26" />
+      </Fill>
+    </Shape>
+    <Node name="Tail" id="0:20" x="140" y="151">
+      <Shape name="Tail" x="18" y="-19" rotation="0.67">
+        <Ellipse originX="0.5" originY="0.5" width="22" height="76" />
+        <Fill>
+          <SolidColor colorValue="FFC35A26" />
+        </Fill>
+      </Shape>
+      <Shape name="Tip" x="36" y="-41" rotation="0.66">
+        <Ellipse originX="0.5" originY="0.5" width="22" height="27" />
+        <Fill>
+          <SolidColor colorValue="FFFFF3D6" />
+        </Fill>
+      </Shape>
+    </Node>
+    <Shape name="Ground" x="100" y="175" rotation="0">
+      <Ellipse originX="0.5" originY="0.5" width="138" height="18" />
+      <Fill>
+        <SolidColor colorValue="32C35A26" />
+      </Fill>
+    </Shape>
+    <StateMachine name="Greeting" id="0:2">
+      <StateMachineTrigger name="Pet" id="0:4" />
+      <StateMachineListenerSingle targetId="0:3" listenerTypeValue="down" name="Pet me">
+        <ListenerTriggerChange inputId="0:4" />
+      </StateMachineListenerSingle>
+      <StateMachineLayer name="Reaction">
+        <AnyState>
+          <StateTransition stateToId="0:6">
+            <TransitionTriggerCondition inputId="0:4" />
+          </StateTransition>
+        </AnyState>
+        <ExitState />
+        <EntryState>
+          <StateTransition stateToId="0:6" />
+        </EntryState>
+        <AnimationState animationId="0:7" id="0:6">
+          <StateTransition stateToId="0:8" enableExitTime="true" exitTime="667" />
+        </AnimationState>
+        <AnimationState animationId="0:9" id="0:8"/>
       </StateMachineLayer>
     </StateMachine>
-    <LinearAnimation duration="48" name="Nod" id="0:6">
-      <KeyedObject objectId="0:14">
+    <LinearAnimation duration="1" name="Rest" id="0:9"/>
+    <LinearAnimation duration="40" name="Hello" id="0:7">
+      <KeyedObject objectId="0:21">
         <KeyedProperty propertyKey="15">
-          <KeyFrameDouble value="0" interpolationType="linear"/>
-          <KeyFrameDouble frame="12" value="0.14" interpolationType="linear"/>
-          <KeyFrameDouble frame="25" value="-0.08" interpolationType="linear"/>
-          <KeyFrameDouble frame="37" value="0.03" interpolationType="linear"/>
-          <KeyFrameDouble frame="48" value="0" interpolationType="linear"/>
+          <KeyFrameDouble frame="0" value="0" interpolationType="linear" />
+          <KeyFrameDouble frame="7" value="-0.1" interpolationType="linear" />
+          <KeyFrameDouble frame="14" value="0.16" interpolationType="linear" />
+          <KeyFrameDouble frame="22" value="0.12" interpolationType="linear" />
+          <KeyFrameDouble frame="31" value="-0.04" interpolationType="linear" />
+          <KeyFrameDouble frame="40" value="0" interpolationType="linear" />
+        </KeyedProperty>
+      </KeyedObject>
+      <KeyedObject objectId="0:22">
+        <KeyedProperty propertyKey="17">
+          <KeyFrameDouble frame="0" value="1" interpolationType="linear" />
+          <KeyFrameDouble frame="6" value="1" interpolationType="linear" />
+          <KeyFrameDouble frame="9" value="0.09" interpolationType="linear" />
+          <KeyFrameDouble frame="12" value="1" interpolationType="linear" />
+          <KeyFrameDouble frame="40" value="1" interpolationType="linear" />
+        </KeyedProperty>
+      </KeyedObject>
+      <KeyedObject objectId="0:20">
+        <KeyedProperty propertyKey="15">
+          <KeyFrameDouble frame="0" value="0" interpolationType="linear" />
+          <KeyFrameDouble frame="5" value="-0.6" interpolationType="linear" />
+          <KeyFrameDouble frame="10" value="0.32" interpolationType="linear" />
+          <KeyFrameDouble frame="15" value="-0.56" interpolationType="linear" />
+          <KeyFrameDouble frame="20" value="0.24" interpolationType="linear" />
+          <KeyFrameDouble frame="25" value="-0.4" interpolationType="linear" />
+          <KeyFrameDouble frame="32" value="0.1" interpolationType="linear" />
+          <KeyFrameDouble frame="40" value="0" interpolationType="linear" />
+        </KeyedProperty>
+      </KeyedObject>
+      <KeyedObject objectId="0:31">
+        <KeyedProperty propertyKey="15">
+          <KeyFrameDouble frame="0" value="0" interpolationType="linear" />
+          <KeyFrameDouble frame="9" value="0.64" interpolationType="linear" />
+          <KeyFrameDouble frame="19" value="-0.15" interpolationType="linear" />
+          <KeyFrameDouble frame="30" value="0.1" interpolationType="linear" />
+          <KeyFrameDouble frame="40" value="0" interpolationType="linear" />
+        </KeyedProperty>
+      </KeyedObject>
+      <KeyedObject objectId="0:32">
+        <KeyedProperty propertyKey="15">
+          <KeyFrameDouble frame="0" value="0" interpolationType="linear" />
+          <KeyFrameDouble frame="9" value="-0.64" interpolationType="linear" />
+          <KeyFrameDouble frame="19" value="0.15" interpolationType="linear" />
+          <KeyFrameDouble frame="30" value="-0.1" interpolationType="linear" />
+          <KeyFrameDouble frame="40" value="0" interpolationType="linear" />
+        </KeyedProperty>
+      </KeyedObject>
+    </LinearAnimation>
+  </Artboard>
+  <Artboard name="Cat" width="200" height="200" id="0:1001" defaultStateMachineId="0:1002">
+    <Shape name="Tap target" id="0:1003" x="100" y="100">
+      <Rectangle width="200" height="200" originX="0.5" originY="0.5" />
+      <Fill>
+        <SolidColor colorValue="00000000" />
+      </Fill>
+    </Shape>
+    <Node name="Head" id="0:1021" x="100" y="82">
+      <Shape name="Highlight" x="-23" y="-42" rotation="-0.4">
+        <Ellipse originX="0.5" originY="0.5" width="19" height="7" />
+        <Fill>
+          <SolidColor colorValue="88FFFFFF" />
+        </Fill>
+      </Shape>
+      <Shape name="Nose" x="0" y="15" rotation="0">
+        <Ellipse originX="0.5" originY="0.5" width="17" height="12" />
+        <Fill>
+          <SolidColor colorValue="FF352039" />
+        </Fill>
+      </Shape>
+      <Shape name="Muzzle" x="0" y="19" rotation="0">
+        <Ellipse originX="0.5" originY="0.5" width="47" height="27" />
+        <Fill>
+          <SolidColor colorValue="FFFFF3D6" />
+        </Fill>
+      </Shape>
+      <Shape name="Tongue" x="0" y="35" rotation="0">
+        <Ellipse originX="0.5" originY="0.5" width="17" height="12" />
+        <Fill>
+          <SolidColor colorValue="FFFF7881" />
+        </Fill>
+      </Shape>
+      <Shape name="Smile" x="0" y="29" rotation="0">
+        <Ellipse originX="0.5" originY="0.5" width="27" height="26" />
+        <Fill>
+          <SolidColor colorValue="FF352039" />
+        </Fill>
+      </Shape>
+      <Node name="Blink" id="0:1022" x="0" y="1">
+        <Shape name="Spark" x="32" y="5" rotation="0">
+          <Ellipse originX="0.5" originY="0.5" width="4" height="4" />
+          <Fill>
+            <SolidColor colorValue="FFF3C8F5" />
+          </Fill>
+        </Shape>
+        <Shape name="Glint" x="24" y="-6" rotation="0">
+          <Ellipse originX="0.5" originY="0.5" width="8" height="9" />
+          <Fill>
+            <SolidColor colorValue="FFFFFFFF" />
+          </Fill>
+        </Shape>
+        <Shape name="Eye" x="28" y="0" rotation="0">
+          <Ellipse originX="0.5" originY="0.5" width="22" height="30" />
+          <Fill>
+            <SolidColor colorValue="FF352039" />
+          </Fill>
+        </Shape>
+        <Shape name="Spark" x="-24" y="5" rotation="0">
+          <Ellipse originX="0.5" originY="0.5" width="4" height="4" />
+          <Fill>
+            <SolidColor colorValue="FFF3C8F5" />
+          </Fill>
+        </Shape>
+        <Shape name="Glint" x="-32" y="-6" rotation="0">
+          <Ellipse originX="0.5" originY="0.5" width="8" height="9" />
+          <Fill>
+            <SolidColor colorValue="FFFFFFFF" />
+          </Fill>
+        </Shape>
+        <Shape name="Eye" x="-28" y="0" rotation="0">
+          <Ellipse originX="0.5" originY="0.5" width="22" height="30" />
+          <Fill>
+            <SolidColor colorValue="FF352039" />
+          </Fill>
+        </Shape>
+      </Node>
+      <Shape name="Whisker" x="62" y="27" rotation="0.21">
+        <Ellipse originX="0.5" originY="0.5" width="29" height="3" />
+        <Fill>
+          <SolidColor colorValue="FF352039" />
+        </Fill>
+      </Shape>
+      <Shape name="Whisker" x="62" y="15" rotation="-0.21">
+        <Ellipse originX="0.5" originY="0.5" width="29" height="3" />
+        <Fill>
+          <SolidColor colorValue="FF352039" />
+        </Fill>
+      </Shape>
+      <Shape name="Blush" x="47" y="18" rotation="0">
+        <Ellipse originX="0.5" originY="0.5" width="21" height="11" />
+        <Fill>
+          <SolidColor colorValue="FFFF8480" />
+        </Fill>
+      </Shape>
+      <Shape name="Whisker" x="-62" y="27" rotation="-0.21">
+        <Ellipse originX="0.5" originY="0.5" width="29" height="3" />
+        <Fill>
+          <SolidColor colorValue="FF352039" />
+        </Fill>
+      </Shape>
+      <Shape name="Whisker" x="-62" y="15" rotation="0.21">
+        <Ellipse originX="0.5" originY="0.5" width="29" height="3" />
+        <Fill>
+          <SolidColor colorValue="FF352039" />
+        </Fill>
+      </Shape>
+      <Shape name="Blush" x="-47" y="18" rotation="0">
+        <Ellipse originX="0.5" originY="0.5" width="21" height="11" />
+        <Fill>
+          <SolidColor colorValue="FFFF8480" />
+        </Fill>
+      </Shape>
+      <Shape name="Stripe" x="16" y="-43" rotation="0.21">
+        <Ellipse originX="0.5" originY="0.5" width="10" height="22" />
+        <Fill>
+          <SolidColor colorValue="FF7663BC" />
+        </Fill>
+      </Shape>
+      <Shape name="Stripe" x="0" y="-43" rotation="0">
+        <Ellipse originX="0.5" originY="0.5" width="10" height="22" />
+        <Fill>
+          <SolidColor colorValue="FF7663BC" />
+        </Fill>
+      </Shape>
+      <Shape name="Stripe" x="-16" y="-43" rotation="-0.21">
+        <Ellipse originX="0.5" originY="0.5" width="10" height="22" />
+        <Fill>
+          <SolidColor colorValue="FF7663BC" />
+        </Fill>
+      </Shape>
+      <Shape name="Cheeks" x="0" y="11" rotation="0">
+        <Ellipse originX="0.5" originY="0.5" width="136" height="83" />
+        <Fill>
+          <SolidColor colorValue="FFB5A5FF" />
+        </Fill>
+      </Shape>
+      <Shape name="Forehead" x="0" y="-17" rotation="0">
+        <Ellipse originX="0.5" originY="0.5" width="125" height="81" />
+        <Fill>
+          <SolidColor colorValue="FFDCD6FF" />
+        </Fill>
+      </Shape>
+      <Shape name="Face" x="0" y="-1" rotation="0">
+        <Ellipse originX="0.5" originY="0.5" width="141" height="115" />
+        <Fill>
+          <SolidColor colorValue="FFB5A5FF" />
+        </Fill>
+      </Shape>
+      <Shape name="Jaw" x="0" y="3" rotation="0">
+        <Ellipse originX="0.5" originY="0.5" width="141" height="116" />
+        <Fill>
+          <SolidColor colorValue="FF7663BC" />
+        </Fill>
+      </Shape>
+      <Shape name="Inner ear" x="46" y="-42" rotation="0.41">
+        <Triangle originX="0.5" originY="0.5" width="42" height="43" />
+        <Fill>
+          <SolidColor colorValue="FFFFADBE" />
+        </Fill>
+      </Shape>
+      <Shape name="Ear" x="46" y="-43" rotation="0.41">
+        <Triangle originX="0.5" originY="0.5" width="60" height="59" />
+        <Fill>
+          <SolidColor colorValue="FF7663BC" />
+        </Fill>
+      </Shape>
+      <Shape name="Inner ear" x="-46" y="-42" rotation="-0.41">
+        <Triangle originX="0.5" originY="0.5" width="42" height="43" />
+        <Fill>
+          <SolidColor colorValue="FFFFADBE" />
+        </Fill>
+      </Shape>
+      <Shape name="Ear" x="-46" y="-43" rotation="-0.41">
+        <Triangle originX="0.5" originY="0.5" width="60" height="59" />
+        <Fill>
+          <SolidColor colorValue="FF7663BC" />
+        </Fill>
+      </Shape>
+    </Node>
+    <Shape name="Charm" x="100" y="138" rotation="0">
+      <Ellipse originX="0.5" originY="0.5" width="15" height="15" />
+      <Fill>
+        <SolidColor colorValue="FFFFD62D" />
+      </Fill>
+    </Shape>
+    <Shape name="Scarf" x="100" y="126" rotation="0">
+      <Ellipse originX="0.5" originY="0.5" width="85" height="22" />
+      <Fill>
+        <SolidColor colorValue="FFE34C67" />
+      </Fill>
+    </Shape>
+    <Shape name="Paw" x="133" y="162" rotation="0">
+      <Ellipse originX="0.5" originY="0.5" width="38" height="24" />
+      <Fill>
+        <SolidColor colorValue="FFFFF3D6" />
+      </Fill>
+    </Shape>
+    <Shape name="Paw shadow" x="133" y="166" rotation="0">
+      <Ellipse originX="0.5" originY="0.5" width="38" height="24" />
+      <Fill>
+        <SolidColor colorValue="FF7663BC" />
+      </Fill>
+    </Shape>
+    <Shape name="Paw" x="67" y="162" rotation="0">
+      <Ellipse originX="0.5" originY="0.5" width="38" height="24" />
+      <Fill>
+        <SolidColor colorValue="FFFFF3D6" />
+      </Fill>
+    </Shape>
+    <Shape name="Paw shadow" x="67" y="166" rotation="0">
+      <Ellipse originX="0.5" originY="0.5" width="38" height="24" />
+      <Fill>
+        <SolidColor colorValue="FF7663BC" />
+      </Fill>
+    </Shape>
+    <Shape name="Bib" x="100" y="145" rotation="0">
+      <Ellipse originX="0.5" originY="0.5" width="54" height="51" />
+      <Fill>
+        <SolidColor colorValue="FFFFF3D6" />
+      </Fill>
+    </Shape>
+    <Shape name="Chest" x="100" y="132" rotation="0">
+      <Ellipse originX="0.5" originY="0.5" width="97" height="80" />
+      <Fill>
+        <SolidColor colorValue="FFB5A5FF" />
+      </Fill>
+    </Shape>
+    <Shape name="Body" x="100" y="136" rotation="0">
+      <Ellipse originX="0.5" originY="0.5" width="102" height="84" />
+      <Fill>
+        <SolidColor colorValue="FF7663BC" />
+      </Fill>
+    </Shape>
+    <Node name="Tail" id="0:1020" x="140" y="151">
+      <Shape name="Tail" x="18" y="-19" rotation="0.67">
+        <Ellipse originX="0.5" originY="0.5" width="22" height="76" />
+        <Fill>
+          <SolidColor colorValue="FF7663BC" />
+        </Fill>
+      </Shape>
+      <Shape name="Tip" x="36" y="-41" rotation="0.66">
+        <Ellipse originX="0.5" originY="0.5" width="22" height="27" />
+        <Fill>
+          <SolidColor colorValue="FFFFF3D6" />
+        </Fill>
+      </Shape>
+    </Node>
+    <Shape name="Ground" x="100" y="175" rotation="0">
+      <Ellipse originX="0.5" originY="0.5" width="138" height="18" />
+      <Fill>
+        <SolidColor colorValue="327663BC" />
+      </Fill>
+    </Shape>
+    <StateMachine name="Greeting" id="0:1002">
+      <StateMachineTrigger name="Pet" id="0:1004" />
+      <StateMachineListenerSingle targetId="0:1003" listenerTypeValue="down" name="Pet me">
+        <ListenerTriggerChange inputId="0:1004" />
+      </StateMachineListenerSingle>
+      <StateMachineLayer name="Reaction">
+        <AnyState>
+          <StateTransition stateToId="0:1006">
+            <TransitionTriggerCondition inputId="0:1004" />
+          </StateTransition>
+        </AnyState>
+        <ExitState />
+        <EntryState>
+          <StateTransition stateToId="0:1006" />
+        </EntryState>
+        <AnimationState animationId="0:1007" id="0:1006">
+          <StateTransition stateToId="0:1008" enableExitTime="true" exitTime="667" />
+        </AnimationState>
+        <AnimationState animationId="0:1009" id="0:1008"/>
+      </StateMachineLayer>
+    </StateMachine>
+    <LinearAnimation duration="1" name="Rest" id="0:1009"/>
+    <LinearAnimation duration="40" name="Hello" id="0:1007">
+      <KeyedObject objectId="0:1021">
+        <KeyedProperty propertyKey="15">
+          <KeyFrameDouble frame="0" value="0" interpolationType="linear" />
+          <KeyFrameDouble frame="7" value="-0.1" interpolationType="linear" />
+          <KeyFrameDouble frame="14" value="0.26" interpolationType="linear" />
+          <KeyFrameDouble frame="22" value="0.12" interpolationType="linear" />
+          <KeyFrameDouble frame="31" value="-0.04" interpolationType="linear" />
+          <KeyFrameDouble frame="40" value="0" interpolationType="linear" />
+        </KeyedProperty>
+      </KeyedObject>
+      <KeyedObject objectId="0:1022">
+        <KeyedProperty propertyKey="17">
+          <KeyFrameDouble frame="0" value="1" interpolationType="linear" />
+          <KeyFrameDouble frame="6" value="1" interpolationType="linear" />
+          <KeyFrameDouble frame="9" value="0.09" interpolationType="linear" />
+          <KeyFrameDouble frame="12" value="1" interpolationType="linear" />
+          <KeyFrameDouble frame="40" value="1" interpolationType="linear" />
+        </KeyedProperty>
+      </KeyedObject>
+      <KeyedObject objectId="0:1020">
+        <KeyedProperty propertyKey="15">
+          <KeyFrameDouble frame="0" value="0" interpolationType="linear" />
+          <KeyFrameDouble frame="5" value="-0.6" interpolationType="linear" />
+          <KeyFrameDouble frame="10" value="0.32" interpolationType="linear" />
+          <KeyFrameDouble frame="15" value="-0.56" interpolationType="linear" />
+          <KeyFrameDouble frame="20" value="0.24" interpolationType="linear" />
+          <KeyFrameDouble frame="25" value="-0.4" interpolationType="linear" />
+          <KeyFrameDouble frame="32" value="0.1" interpolationType="linear" />
+          <KeyFrameDouble frame="40" value="0" interpolationType="linear" />
+        </KeyedProperty>
+      </KeyedObject>
+    </LinearAnimation>
+  </Artboard>
+  <Artboard name="Dragon" width="200" height="200" id="0:2001" defaultStateMachineId="0:2002">
+    <Shape name="Tap target" id="0:2003" x="100" y="100">
+      <Rectangle width="200" height="200" originX="0.5" originY="0.5" />
+      <Fill>
+        <SolidColor colorValue="00000000" />
+      </Fill>
+    </Shape>
+    <Node name="Puff" scaleY="0" id="0:2033" x="136" y="115">
+      <Shape name="Glow" x="0" y="1" rotation="0.63">
+        <Triangle originX="0.5" originY="0.5" width="19" height="32" />
+        <Fill>
+          <SolidColor colorValue="FFFFE253" />
+        </Fill>
+      </Shape>
+      <Shape name="Fire" x="5" y="-5" rotation="0.63">
+        <Triangle originX="0.5" originY="0.5" width="33" height="52" />
+        <Fill>
+          <SolidColor colorValue="FFFF714E" />
+        </Fill>
+      </Shape>
+    </Node>
+    <Node name="Head" id="0:2021" x="100" y="82">
+      <Shape name="Highlight" x="-23" y="-42" rotation="-0.4">
+        <Ellipse originX="0.5" originY="0.5" width="19" height="7" />
+        <Fill>
+          <SolidColor colorValue="88FFFFFF" />
+        </Fill>
+      </Shape>
+      <Shape name="Nostril" x="11" y="19" rotation="0">
+        <Ellipse originX="0.5" originY="0.5" width="6" height="8" />
+        <Fill>
+          <SolidColor colorValue="FF138F87" />
+        </Fill>
+      </Shape>
+      <Shape name="Nostril" x="-11" y="19" rotation="0">
+        <Ellipse originX="0.5" originY="0.5" width="6" height="8" />
+        <Fill>
+          <SolidColor colorValue="FF138F87" />
+        </Fill>
+      </Shape>
+      <Shape name="Muzzle" x="0" y="19" rotation="0">
+        <Ellipse originX="0.5" originY="0.5" width="64" height="27" />
+        <Fill>
+          <SolidColor colorValue="FFFFF3D6" />
+        </Fill>
+      </Shape>
+      <Shape name="Tongue" x="0" y="35" rotation="0">
+        <Ellipse originX="0.5" originY="0.5" width="17" height="12" />
+        <Fill>
+          <SolidColor colorValue="FFFF7881" />
+        </Fill>
+      </Shape>
+      <Shape name="Smile" x="0" y="29" rotation="0">
+        <Ellipse originX="0.5" originY="0.5" width="27" height="26" />
+        <Fill>
+          <SolidColor colorValue="FF352039" />
+        </Fill>
+      </Shape>
+      <Node name="Blink" id="0:2022" x="0" y="1">
+        <Shape name="Spark" x="32" y="5" rotation="0">
+          <Ellipse originX="0.5" originY="0.5" width="4" height="4" />
+          <Fill>
+            <SolidColor colorValue="FFF3C8F5" />
+          </Fill>
+        </Shape>
+        <Shape name="Glint" x="24" y="-6" rotation="0">
+          <Ellipse originX="0.5" originY="0.5" width="8" height="9" />
+          <Fill>
+            <SolidColor colorValue="FFFFFFFF" />
+          </Fill>
+        </Shape>
+        <Shape name="Eye" x="28" y="0" rotation="0">
+          <Ellipse originX="0.5" originY="0.5" width="22" height="30" />
+          <Fill>
+            <SolidColor colorValue="FF352039" />
+          </Fill>
+        </Shape>
+        <Shape name="Spark" x="-24" y="5" rotation="0">
+          <Ellipse originX="0.5" originY="0.5" width="4" height="4" />
+          <Fill>
+            <SolidColor colorValue="FFF3C8F5" />
+          </Fill>
+        </Shape>
+        <Shape name="Glint" x="-32" y="-6" rotation="0">
+          <Ellipse originX="0.5" originY="0.5" width="8" height="9" />
+          <Fill>
+            <SolidColor colorValue="FFFFFFFF" />
+          </Fill>
+        </Shape>
+        <Shape name="Eye" x="-28" y="0" rotation="0">
+          <Ellipse originX="0.5" originY="0.5" width="22" height="30" />
+          <Fill>
+            <SolidColor colorValue="FF352039" />
+          </Fill>
+        </Shape>
+      </Node>
+      <Shape name="Blush" x="47" y="18" rotation="0">
+        <Ellipse originX="0.5" originY="0.5" width="21" height="11" />
+        <Fill>
+          <SolidColor colorValue="FFFF8480" />
+        </Fill>
+      </Shape>
+      <Shape name="Blush" x="-47" y="18" rotation="0">
+        <Ellipse originX="0.5" originY="0.5" width="21" height="11" />
+        <Fill>
+          <SolidColor colorValue="FFFF8480" />
+        </Fill>
+      </Shape>
+      <Shape name="Cheeks" x="0" y="11" rotation="0">
+        <Ellipse originX="0.5" originY="0.5" width="136" height="83" />
+        <Fill>
+          <SolidColor colorValue="FF5AE0BB" />
+        </Fill>
+      </Shape>
+      <Shape name="Forehead" x="0" y="-17" rotation="0">
+        <Ellipse originX="0.5" originY="0.5" width="125" height="81" />
+        <Fill>
+          <SolidColor colorValue="FFA0F9D1" />
+        </Fill>
+      </Shape>
+      <Shape name="Face" x="0" y="-1" rotation="0">
+        <Ellipse originX="0.5" originY="0.5" width="141" height="115" />
+        <Fill>
+          <SolidColor colorValue="FF5AE0BB" />
+        </Fill>
+      </Shape>
+      <Shape name="Jaw" x="0" y="3" rotation="0">
+        <Ellipse originX="0.5" originY="0.5" width="141" height="116" />
+        <Fill>
+          <SolidColor colorValue="FF138F87" />
+        </Fill>
+      </Shape>
+      <Shape name="Crest" x="0" y="-54" rotation="0">
+        <Triangle originX="0.5" originY="0.5" width="32" height="43" />
+        <Fill>
+          <SolidColor colorValue="FFFF9759" />
+        </Fill>
+      </Shape>
+      <Shape name="Fin" x="64" y="-16" rotation="0.93">
+        <Ellipse originX="0.5" originY="0.5" width="28" height="50" />
+        <Fill>
+          <SolidColor colorValue="FF138F87" />
+        </Fill>
+      </Shape>
+      <Shape name="Horn" x="40" y="-49" rotation="0.32">
+        <Triangle originX="0.5" originY="0.5" width="25" height="48" />
+        <Fill>
+          <SolidColor colorValue="FFFFBE40" />
+        </Fill>
+      </Shape>
+      <Shape name="Fin" x="-64" y="-16" rotation="-0.93">
+        <Ellipse originX="0.5" originY="0.5" width="28" height="50" />
+        <Fill>
+          <SolidColor colorValue="FF138F87" />
+        </Fill>
+      </Shape>
+      <Shape name="Horn" x="-40" y="-49" rotation="-0.32">
+        <Triangle originX="0.5" originY="0.5" width="25" height="48" />
+        <Fill>
+          <SolidColor colorValue="FFFFBE40" />
+        </Fill>
+      </Shape>
+    </Node>
+    <Shape name="Charm" x="100" y="138" rotation="0">
+      <Ellipse originX="0.5" originY="0.5" width="15" height="15" />
+      <Fill>
+        <SolidColor colorValue="FFFFD62D" />
+      </Fill>
+    </Shape>
+    <Shape name="Scarf" x="100" y="126" rotation="0">
+      <Ellipse originX="0.5" originY="0.5" width="85" height="22" />
+      <Fill>
+        <SolidColor colorValue="FFE34C67" />
+      </Fill>
+    </Shape>
+    <Shape name="Paw" x="133" y="162" rotation="0">
+      <Ellipse originX="0.5" originY="0.5" width="38" height="24" />
+      <Fill>
+        <SolidColor colorValue="FFFFF3D6" />
+      </Fill>
+    </Shape>
+    <Shape name="Paw shadow" x="133" y="166" rotation="0">
+      <Ellipse originX="0.5" originY="0.5" width="38" height="24" />
+      <Fill>
+        <SolidColor colorValue="FF138F87" />
+      </Fill>
+    </Shape>
+    <Shape name="Paw" x="67" y="162" rotation="0">
+      <Ellipse originX="0.5" originY="0.5" width="38" height="24" />
+      <Fill>
+        <SolidColor colorValue="FFFFF3D6" />
+      </Fill>
+    </Shape>
+    <Shape name="Paw shadow" x="67" y="166" rotation="0">
+      <Ellipse originX="0.5" originY="0.5" width="38" height="24" />
+      <Fill>
+        <SolidColor colorValue="FF138F87" />
+      </Fill>
+    </Shape>
+    <Shape name="Bib" x="100" y="145" rotation="0">
+      <Ellipse originX="0.5" originY="0.5" width="54" height="51" />
+      <Fill>
+        <SolidColor colorValue="FFFFF3D6" />
+      </Fill>
+    </Shape>
+    <Shape name="Chest" x="100" y="132" rotation="0">
+      <Ellipse originX="0.5" originY="0.5" width="97" height="80" />
+      <Fill>
+        <SolidColor colorValue="FF5AE0BB" />
+      </Fill>
+    </Shape>
+    <Shape name="Body" x="100" y="136" rotation="0">
+      <Ellipse originX="0.5" originY="0.5" width="102" height="84" />
+      <Fill>
+        <SolidColor colorValue="FF138F87" />
+      </Fill>
+    </Shape>
+    <Node name="Tail" id="0:2020" x="140" y="151">
+      <Shape name="Tail" x="18" y="-19" rotation="0.67">
+        <Ellipse originX="0.5" originY="0.5" width="22" height="76" />
+        <Fill>
+          <SolidColor colorValue="FF138F87" />
+        </Fill>
+      </Shape>
+      <Shape name="Tip" x="36" y="-41" rotation="0.66">
+        <Ellipse originX="0.5" originY="0.5" width="22" height="27" />
+        <Fill>
+          <SolidColor colorValue="FFFFAD4D" />
+        </Fill>
+      </Shape>
+    </Node>
+    <Shape name="Ground" x="100" y="175" rotation="0">
+      <Ellipse originX="0.5" originY="0.5" width="138" height="18" />
+      <Fill>
+        <SolidColor colorValue="32138F87" />
+      </Fill>
+    </Shape>
+    <StateMachine name="Greeting" id="0:2002">
+      <StateMachineTrigger name="Pet" id="0:2004" />
+      <StateMachineListenerSingle targetId="0:2003" listenerTypeValue="down" name="Pet me">
+        <ListenerTriggerChange inputId="0:2004" />
+      </StateMachineListenerSingle>
+      <StateMachineLayer name="Reaction">
+        <AnyState>
+          <StateTransition stateToId="0:2006">
+            <TransitionTriggerCondition inputId="0:2004" />
+          </StateTransition>
+        </AnyState>
+        <ExitState />
+        <EntryState>
+          <StateTransition stateToId="0:2006" />
+        </EntryState>
+        <AnimationState animationId="0:2007" id="0:2006">
+          <StateTransition stateToId="0:2008" enableExitTime="true" exitTime="667" />
+        </AnimationState>
+        <AnimationState animationId="0:2009" id="0:2008"/>
+      </StateMachineLayer>
+    </StateMachine>
+    <LinearAnimation duration="1" name="Rest" id="0:2009"/>
+    <LinearAnimation duration="40" name="Hello" id="0:2007">
+      <KeyedObject objectId="0:2021">
+        <KeyedProperty propertyKey="15">
+          <KeyFrameDouble frame="0" value="0" interpolationType="linear" />
+          <KeyFrameDouble frame="7" value="-0.1" interpolationType="linear" />
+          <KeyFrameDouble frame="14" value="0.16" interpolationType="linear" />
+          <KeyFrameDouble frame="22" value="0.12" interpolationType="linear" />
+          <KeyFrameDouble frame="31" value="-0.04" interpolationType="linear" />
+          <KeyFrameDouble frame="40" value="0" interpolationType="linear" />
+        </KeyedProperty>
+      </KeyedObject>
+      <KeyedObject objectId="0:2022">
+        <KeyedProperty propertyKey="17">
+          <KeyFrameDouble frame="0" value="1" interpolationType="linear" />
+          <KeyFrameDouble frame="6" value="1" interpolationType="linear" />
+          <KeyFrameDouble frame="9" value="0.09" interpolationType="linear" />
+          <KeyFrameDouble frame="12" value="1" interpolationType="linear" />
+          <KeyFrameDouble frame="40" value="1" interpolationType="linear" />
+        </KeyedProperty>
+      </KeyedObject>
+      <KeyedObject objectId="0:2020">
+        <KeyedProperty propertyKey="15">
+          <KeyFrameDouble frame="0" value="0" interpolationType="linear" />
+          <KeyFrameDouble frame="5" value="-0.6" interpolationType="linear" />
+          <KeyFrameDouble frame="10" value="0.32" interpolationType="linear" />
+          <KeyFrameDouble frame="15" value="-0.56" interpolationType="linear" />
+          <KeyFrameDouble frame="20" value="0.24" interpolationType="linear" />
+          <KeyFrameDouble frame="25" value="-0.4" interpolationType="linear" />
+          <KeyFrameDouble frame="32" value="0.1" interpolationType="linear" />
+          <KeyFrameDouble frame="40" value="0" interpolationType="linear" />
+        </KeyedProperty>
+      </KeyedObject>
+      <KeyedObject objectId="0:2033">
+        <KeyedProperty propertyKey="17">
+          <KeyFrameDouble frame="0" value="0" interpolationType="linear" />
+          <KeyFrameDouble frame="9" value="0" interpolationType="linear" />
+          <KeyFrameDouble frame="17" value="1" interpolationType="linear" />
+          <KeyFrameDouble frame="24" value="0.72" interpolationType="linear" />
+          <KeyFrameDouble frame="31" value="0" interpolationType="linear" />
+          <KeyFrameDouble frame="40" value="0" interpolationType="linear" />
         </KeyedProperty>
       </KeyedObject>
     </LinearAnimation>

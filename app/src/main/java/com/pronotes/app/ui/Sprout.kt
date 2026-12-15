@@ -1,47 +1,117 @@
 package com.pronotes.app.ui
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.size
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
-import com.pronotes.app.R
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.pronotes.app.data.LibraryPet
 import com.pronotes.app.data.PerformanceMode
+import com.pronotes.app.data.SettingsStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
-/** Decorative companion. Only the graphics layer observes animation frames. */
 @Composable
-internal fun Sprout(size: Dp, greeting: Int = 0) {
-    val still = LocalReduceMotion.current || LocalReduceEffects.current ||
-        LocalPerformanceMode.current == PerformanceMode.MAXIMUM
-    val lift = remember { Animatable(0f) }
-    LaunchedEffect(greeting, still) {
-        lift.snapTo(0f)
-        if (!still) {
-            lift.animateTo(1f, tween(170))
-            lift.animateTo(0f, spring(dampingRatio = .48f, stiffness = 310f))
+private fun selectedPet(store: SettingsStore): LibraryPet {
+    val pet by remember(store) { store.select { it.companionPet } }
+        .collectAsStateWithLifecycle(initialValue = store.settings.value.companionPet)
+    return pet
+}
+
+@Composable
+internal fun CompanionPrompt(store: SettingsStore) {
+    if (selectedPet(store) != LibraryPet.ASK) return
+    fun choose(pet: LibraryPet) = store.update { it.copy(companionPet = pet) }
+    AppDialog(
+        title = { Text("Choose a library pet") },
+        text = {
+            Column {
+                Text("Tap a pet to choose it. Your companion stays outside your notes. Change it anytime in Appearance.")
+                PetChoices(LibraryPet.ASK) { choose(it) }
+            }
+        },
+        onDismissRequest = { choose(LibraryPet.OFF) },
+        confirmButton = { TextButton(onClick = { choose(LibraryPet.OFF) }) { Text("No pet") } },
+    )
+}
+
+@Composable
+internal fun PetChoices(selected: LibraryPet, onPick: (LibraryPet) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(8.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            listOf(LibraryPet.DOG, LibraryPet.CAT, LibraryPet.DRAGON).forEach { pet ->
+                Surface(
+                    selected = selected == pet, onClick = { onPick(pet) },
+                    modifier = Modifier.weight(1f), shape = MaterialTheme.shapes.medium,
+                    color = if (selected == pet) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                ) {
+                    Column(Modifier.padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        RenderedPet(Modifier.size(48.dp).clip(CircleShape), pet, 0, true)
+                        Text(pet.label, style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
         }
-    }
-    Box(Modifier.size(size).graphicsLayer {
-        translationY = -this.size.height * .10f * lift.value
-        rotationZ = -10f * lift.value
-        scaleY = 1f + .06f * lift.value
-        scaleX = 1f - .04f * lift.value
-    }) {
-        SproutArt(Modifier.fillMaxSize(), still)
+        if (selected != LibraryPet.ASK) {
+            TextButton(onClick = { onPick(LibraryPet.OFF) }, enabled = selected != LibraryPet.OFF) {
+                Text(if (selected == LibraryPet.OFF) "Pet is off" else "Turn off pet")
+            }
+        }
     }
 }
 
 @Composable
-internal fun StaticSprout(modifier: Modifier) {
-    Image(painterResource(R.drawable.sprout), contentDescription = null,
-        modifier = modifier.graphicsLayer { scaleX = 1.55f; scaleY = 1.55f })
+internal fun Sprout(size: Dp, greeting: Int = 0) {
+    val context = LocalContext.current
+    val pet = selectedPet(remember(context) { SettingsStore.get(context) })
+    if (pet == LibraryPet.ASK || pet == LibraryPet.OFF) return
+    val still = LocalReduceMotion.current || LocalReduceEffects.current ||
+        LocalPerformanceMode.current == PerformanceMode.MAXIMUM
+    var taps by remember(pet) { mutableIntStateOf(0) }
+    val haptics = rememberProHaptics()
+    val modifier = Modifier.size(size.coerceAtLeast(48.dp)).clip(CircleShape)
+        .semantics { contentDescription = pet.label }
+        .clickable(onClickLabel = "Pet the " + pet.label.lowercase()) {
+            haptics.tap()
+            taps++
+        }
+    key(pet) { SproutArt(modifier, pet, greeting + taps, still) }
+}
+
+// Offline frames come directly from the Rive artboard. Decode away from the UI thread.
+@Composable
+internal fun RenderedPet(modifier: Modifier, pet: LibraryPet, reaction: Int, still: Boolean) {
+    val assets = LocalContext.current.assets
+    val frames by produceState<List<androidx.compose.ui.graphics.ImageBitmap>>(emptyList(), pet, still) {
+        fun load(index: Int) = assets.open("companions/" + pet.label + index + ".png").use {
+            checkNotNull(android.graphics.BitmapFactory.decodeStream(it)).asImageBitmap()
+        }
+        val rest = withContext(Dispatchers.IO) { load(19) }
+        value = listOf(rest)
+        if (!still) value = withContext(Dispatchers.IO) { List(19) { load(it) } + rest }
+    }
+    val frame = remember { androidx.compose.animation.core.Animatable(19f) }
+    LaunchedEffect(reaction, frames.size, still) {
+        if (still || frames.size < 20) return@LaunchedEffect
+        frame.snapTo(0f)
+        frame.animateTo(19f, androidx.compose.animation.core.tween(660, easing = androidx.compose.animation.core.LinearEasing))
+    }
+    Canvas(modifier) {
+        if (frames.isNotEmpty()) drawImage(
+            image = frames[frame.value.toInt().coerceIn(0, frames.lastIndex)],
+            dstSize = IntSize(size.width.toInt(), size.height.toInt()),
+        )
+    }
 }

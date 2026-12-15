@@ -1167,17 +1167,26 @@ private fun ContinueReadingCard(
     onOpen: () -> Unit,
 ) {
     val total = book.pageCount.coerceAtLeast(1)
+    val page = savedPage.coerceIn(0, total - 1) + 1
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.45f
-    val progressFrac = if (total > 1) ((savedPage + 1).toFloat() / total.toFloat()).coerceIn(0f, 1f) else 1f
+    val progressFrac = if (total > 1) (page.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 1f
     val pct = (progressFrac * 100f).roundToInt()
-    val heroShape = RoundedCornerShape(26.dp)
-    val cardBrush = if (dark) {
+    val natural = com.pronotes.app.ui.LocalNatural.current && !dark
+    val accent = when {
+        natural -> Color(0xFF764309)
+        dark -> Color(0xFFB8D8FF)
+        else -> Color(0xFF384DA7)
+    }
+    val heroShape = RoundedCornerShape(28.dp)
+    val cardBrush = if (natural) {
+        Brush.linearGradient(listOf(Color(0xFFFFDC68), Color(0xFFFFF3B8), Color(0xFFFFDBC8)))
+    } else if (dark) {
         Brush.linearGradient(listOf(Color(0xFF1A2136), Color(0xFF141929)))
     } else {
-        Brush.linearGradient(listOf(Color(0xFFFFFFFF), Color(0xFFF6F8FE)))
+        Brush.linearGradient(listOf(Color(0xFFE1EEFF), Color(0xFFF2ECFF)))
     }
     val borderCol = if (dark) Color.White.copy(alpha = 0.12f) else Color(0xFF14182B).copy(alpha = 0.08f)
-    val inkPrimary = if (dark) Color.White else Color(0xFF121626)
+    val inkPrimary = if (natural) Color(0xFF194B3F) else if (dark) Color.White else Color(0xFF121626)
     val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
 
     Box(
@@ -1185,10 +1194,10 @@ private fun ContinueReadingCard(
             .fillMaxWidth()
             .tactilePressScale(src, pressedScale = 0.985f)
             .shadow(
-                elevation = if (dark) 10.dp else 14.dp,
+                elevation = if (com.pronotes.app.ui.LocalReduceEffects.current) 0.dp else 7.dp,
                 shape = heroShape,
                 ambientColor = Color.Black.copy(alpha = if (dark) 0.38f else 0.09f),
-                spotColor = Color.Black.copy(alpha = if (dark) 0.38f else 0.09f),
+                spotColor = if (natural) Color(0x70F8AE22) else Color.Black.copy(alpha = if (dark) 0.38f else 0.09f),
             )
             .clip(heroShape)
             .background(cardBrush)
@@ -1243,7 +1252,7 @@ private fun ContinueReadingCard(
                         Modifier
                             .size(7.dp)
                             .clip(CircleShape)
-                            .background(ProButtonPalette.ElectricBlue),
+                            .background(accent),
                     )
                     Text(
                         text = if (book.shelfCategory.isNotBlank()) "READING · ${book.shelfCategory.uppercase()}" else "CURRENTLY READING",
@@ -1253,7 +1262,7 @@ private fun ContinueReadingCard(
                             fontWeight = FontWeight.Bold,
                             fontSize = 10.sp,
                         ),
-                        color = ProButtonPalette.ElectricBlue,
+                        color = accent,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -1279,7 +1288,7 @@ private fun ContinueReadingCard(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = if (showProgress && savedPage > 0) "Page ${savedPage + 1} of $total"
+                            text = if (showProgress && savedPage > 0) "Page $page of $total"
                             else if (total == 1) "1 page · PDF" else "$total pages · PDF",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontFamily = com.pronotes.app.ui.ProFonts.StudioMono,
@@ -1293,7 +1302,7 @@ private fun ContinueReadingCard(
                                     fontFamily = com.pronotes.app.ui.ProFonts.StudioMono,
                                     fontWeight = FontWeight.Bold,
                                 ),
-                                color = ProButtonPalette.ElectricBlue,
+                                color = accent,
                             )
                         }
                     }
@@ -1301,7 +1310,7 @@ private fun ContinueReadingCard(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(4.dp)
+                                .height(7.dp)
                                 .clip(CircleShape)
                                 .background(inkPrimary.copy(alpha = 0.08f)),
                         ) {
@@ -1310,7 +1319,7 @@ private fun ContinueReadingCard(
                                     .fillMaxHeight()
                                     .fillMaxWidth(progressFrac)
                                     .clip(CircleShape)
-                                    .background(ProButtonPalette.ElectricBlue),
+                                    .background(Brush.horizontalGradient(listOf(inkPrimary, accent))),
                             )
                         }
                     }
@@ -1319,15 +1328,15 @@ private fun ContinueReadingCard(
                 Row(
                     modifier = Modifier
                         .clip(CircleShape)
-                        .background(if (dark) Color.White else Color(0xFF14182B))
-                        .clickable(onClick = onOpen)
+                        .background(inkPrimary)
                         .padding(horizontal = 14.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text(
-                        text = if (showProgress && savedPage > 0) "Continue Reading" else "Open Book",
+                        text = if (savedPage > 0) "Continue reading" else "Start reading",
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
                         color = if (dark) Color(0xFF121626) else Color.White,
                     )
                     Icon(

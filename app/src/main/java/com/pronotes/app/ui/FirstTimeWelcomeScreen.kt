@@ -191,8 +191,6 @@ fun FirstTimeWelcomeScreen(
                         .fillMaxWidth()
                         .verticalScroll(rememberScrollState()),
                 ) {
-                    Sprout(64.dp)
-                    Spacer(Modifier.height(12.dp))
                     Text(
                         text = "Your canvas is ready.",
                         color = Color.White,

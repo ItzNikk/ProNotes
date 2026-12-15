@@ -274,6 +274,9 @@ class MainActivity : ComponentActivity() {
                         }
                         var dismissingWelcome by androidx.compose.runtime.remember { mutableStateOf(false) }
                         val showPostUpdateWelcome = onboardingDone && (lastSeenVersionCode < BuildConfig.VERSION_CODE || dismissingWelcome)
+                        if (activeRoute == "library" && onboardingDone && !showPostUpdateWelcome && !tourRequested) {
+                            com.pronotes.app.ui.CompanionPrompt(settingsStore)
+                        }
                         val welcomeBlur by androidx.compose.animation.core.animateDpAsState(
                             targetValue = if (showPostUpdateWelcome && !dismissingWelcome) 28.dp else 0.dp,
                             animationSpec = androidx.compose.animation.core.tween(420),

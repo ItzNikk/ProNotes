@@ -5,8 +5,9 @@ All notable changes to Pro Notes are documented here.
 ## Unreleased
 
 - Pick Natural in Appearance for a cream workspace, soft corner colors, yellow actions and Lora headings with Nunito body text.
-- Meet Sprout on the welcome screen, in Appearance, and in the library. Tap the library greeting to see a new prompt. The note editor stays pet-free.
-- Added a matching adaptive launcher icon and replaced the continuously animated greeting with a short response to taps.
+- Choose a dog, cat or dragon after updating, or turn pets off in Appearance. Tap your pet in the library to see its reaction.
+- Pick a toolbar color under Settings → Toolbar. Fixed and floating toolbars adapt icon contrast to the chosen background.
+- Updated the launcher icon, folders, create button, reading progress and Natural settings cards.
 
 ## v22.0.0 - 2026-12-12
 

@@ -296,7 +296,7 @@ internal fun StudioPrismHeroDesk(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(9.dp),
                 ) {
-                    com.pronotes.app.ui.Sprout(38.dp, waveNonce)
+                    com.pronotes.app.ui.Sprout(48.dp, waveNonce)
                     KineticGreetingHeadline(
                         text = greeting,
                         brush = greetingGradient,
@@ -405,6 +405,7 @@ private fun StudioPrismSpotlightCard(
     onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val natural = com.pronotes.app.ui.LocalNatural.current && !dark
     val interactionSource = remember { MutableInteractionSource() }
     val relTime = remember(note.modified) { studioPrismRelativeTime(note.modified).uppercase() }
     val metaLine = remember(note.pageCount, note.isWhiteboard, note.fromPdf, relTime) {
@@ -418,9 +419,9 @@ private fun StudioPrismSpotlightCard(
 
     Surface(
         shape = RoundedCornerShape(26.dp),
-        color = scheme.surface.copy(alpha = if (dark) 0.94f else 0.99f),
-        border = BorderStroke(1.dp, if (dark) Color(0xFF433F60) else Color(0xFFE0DEFA)),
-        shadowElevation = if (dark) 3.dp else 5.dp,
+        color = if (natural) Color(0xFFFFEDA2) else scheme.surface.copy(alpha = if (dark) 0.94f else 0.99f),
+        border = BorderStroke(1.dp, if (natural) Color(0xFFECC159) else if (dark) Color(0xFF433F60) else Color(0xFFE0DEFA)),
+        shadowElevation = if (com.pronotes.app.ui.LocalReduceEffects.current) 0.dp else if (dark) 3.dp else 5.dp,
         modifier = Modifier
             .fillMaxWidth()
             .tactilePressScale(interactionSource, pressedScale = 0.985f)
@@ -432,7 +433,7 @@ private fun StudioPrismSpotlightCard(
                 .fillMaxWidth()
                 .background(
                     Brush.horizontalGradient(
-                        colors = listOf(
+                        colors = if (natural) listOf(Color(0xFFFFE16A), Color(0xFFFFF3C2), Color(0xFFFFD5BB)) else listOf(
                             Color(0xFF82BCFF).copy(alpha = if (dark) 0.14f else 0.10f),
                             StudioPrism.berry(dark).copy(alpha = if (dark) 0.09f else 0.045f),
                             Color(0xFFAE91FF).copy(alpha = .09f),
@@ -450,7 +451,7 @@ private fun StudioPrismSpotlightCard(
                         cubicTo(w * .62f, y + h * .6f, w * .66f, y - h * .52f, w * 1.06f, y)
                     }
                 }
-                val tint = if (dark) Color(0xFFB9AAFF) else Color(0xFF6246BD)
+                val tint = if (natural) Color(0xFFD38B17) else if (dark) Color(0xFFB9AAFF) else Color(0xFF6246BD)
                 val wash = Brush.radialGradient(
                     listOf(tint.copy(alpha = if (dark) .22f else .13f), Color.Transparent),
                     center = Offset(w * .89f, h), radius = maxOf(1f, w * .48f),
@@ -488,15 +489,15 @@ private fun StudioPrismSpotlightCard(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
-                        text = if (note.fromPdf) "RESUME PDF" else "CONTINUE WRITING",
+                        text = if (note.fromPdf) "CONTINUE READING" else "CONTINUE WRITING",
                         style = ProFontVoice.microMeta(),
-                        color = if (dark) Color(0xFFC7BAFF) else Color(0xFF503DA9),
+                        color = if (natural) Color(0xFF87401B) else if (dark) Color(0xFFC7BAFF) else Color(0xFF503DA9),
                         maxLines = 1,
                     )
                     Text(
                         text = note.title.ifBlank { "Untitled notebook" },
                         style = ProFontVoice.sectionEditorial().copy(fontSize = 19.sp),
-                        color = scheme.onSurface,
+                        color = if (natural) Color(0xFF124F44) else scheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -513,7 +514,7 @@ private fun StudioPrismSpotlightCard(
                     modifier = Modifier
                         .size(42.dp)
                         .clip(CircleShape)
-                        .background(if (dark) Color(0xFFE8E4FF) else Color(0xFF252044))
+                        .background(if (natural) Color(0xFF184D42) else if (dark) Color(0xFFE8E4FF) else Color(0xFF252044))
                         .border(1.dp, StudioPrism.sculpturalFabBorder(dark), CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {

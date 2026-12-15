@@ -180,17 +180,21 @@ fun AdaptiveFixedToolbar(
     onResetPosition: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val natural = com.pronotes.app.ui.LocalNatural.current
+    val custom = settings.toolbarPaper.argb?.let { Color(it) } ?: if (natural) Color(0xFFFFE494) else null
+    val darkBar = custom?.let { it.luminance() < .35f } ?: darkUi
     val isVertical = settings.toolbarDock == ToolbarDock.LEFT || settings.toolbarDock == ToolbarDock.RIGHT
     val studioPrism = com.pronotes.app.ui.LocalStudioPrismUi.current
     val barBg = when {
-        studioPrism && darkUi -> Color(0xEB151726)
+        custom != null -> custom
+        studioPrism && darkBar -> Color(0xEB151726)
         studioPrism -> Color(0xF5FFFFFF)
-        darkUi -> Color(0xDE131720)
+        darkBar -> Color(0xDE131720)
         else -> Color(0xECF8FAFC)
     }
-    val barFg = if (darkUi) Color(0xFFF5F5FC) else Color(0xFF151624)
-    val rimColor = if (darkUi) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f)
-    val hairlineColor = if (darkUi) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.10f)
+    val barFg = if (darkBar) Color(0xFFF5F5FC) else Color(0xFF151624)
+    val rimColor = if (darkBar) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f)
+    val hairlineColor = if (darkBar) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.10f)
     val reduceEffects = LocalReduceEffects.current
     val context = LocalContext.current
     val store = remember(context) { SettingsStore.get(context) }
@@ -206,7 +210,7 @@ fun AdaptiveFixedToolbar(
 
     AppSurface(
         role = SurfaceRole.Chrome,
-        containerColor = if (com.pronotes.app.ui.hasCraftBackgroundImage("Drawing toolbar")) Color.Transparent else barBg,
+        containerColor = if (settings.toolbarPaper.argb == null && com.pronotes.app.ui.hasCraftBackgroundImage("Drawing toolbar")) Color.Transparent else barBg,
         contentColor = barFg,
         shape = barShape,
         shadowElevation = if (reduceEffects) 0.dp else if (studioPrism) 8.dp else 4.dp,
@@ -226,7 +230,7 @@ fun AdaptiveFixedToolbar(
                 if (isVertical) maxHeight.toPx().toInt() else maxWidth.toPx().toInt()
             }
             val hasOpts = toolHasInlineOptions(vm.tool)
-            val slotPx = (46f * density).toInt()
+            val slotPx = (50f * density).toInt()
             val reservedPx = when {
                 isVertical -> if (hasOpts) (180f * density).toInt() else (112f * density).toInt()
                 hasOpts -> (276f * density).toInt()
@@ -295,7 +299,7 @@ fun AdaptiveFixedToolbar(
                                 vm = vm,
                                 t = t,
                                 settings = settings,
-                                darkUi = darkUi,
+                                darkUi = darkBar,
                                 barFg = barFg,
                                 popoverOpen = activePopoverTool == t,
                                 verticalBar = true,
@@ -322,7 +326,7 @@ fun AdaptiveFixedToolbar(
                             vertical = true,
                             settings = settings,
                             dockFg = barFg,
-                            darkDock = true,
+                            darkDock = darkBar,
                         )
                     }
                 }
@@ -367,7 +371,7 @@ fun AdaptiveFixedToolbar(
                                     vm = vm,
                                     t = t,
                                     settings = settings,
-                                    darkUi = darkUi,
+                                    darkUi = darkBar,
                                     barFg = barFg,
                                     popoverOpen = activePopoverTool == t,
                                     verticalBar = false,
@@ -399,7 +403,7 @@ fun AdaptiveFixedToolbar(
                                     vertical = false,
                                     settings = settings,
                                     dockFg = barFg,
-                                    darkDock = true,
+                                    darkDock = darkBar,
                                 )
                             }
                         }
@@ -464,9 +468,12 @@ fun FloatingToolbarPill(
     onResetPosition: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val dockBg = if (darkUi) Color(0xDE131720) else Color(0xECF8FAFC)
-    val dockFg = if (darkUi) Color(0xFFF1F5F9) else Color(0xFF0F172A)
-    val hairlineColor = if (darkUi) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.10f)
+    val natural = com.pronotes.app.ui.LocalNatural.current
+    val custom = settings.toolbarPaper.argb?.let { Color(it) } ?: if (natural) Color(0xFFFFE494) else null
+    val darkBar = custom?.let { it.luminance() < .35f } ?: darkUi
+    val dockBg = if (darkBar) Color(0xDE131720) else Color(0xECF8FAFC)
+    val dockFg = if (darkBar) Color(0xFFF1F5F9) else Color(0xFF0F172A)
+    val hairlineColor = if (darkBar) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.10f)
     val reduceEffects = LocalReduceEffects.current
     val density = LocalDensity.current.density
     val visibleTools = remember(settings.toolbarTools) { ToolbarOrder.visible(settings.toolbarTools) }
@@ -528,7 +535,8 @@ fun FloatingToolbarPill(
 
     val studioPrismPill = com.pronotes.app.ui.LocalStudioPrismUi.current
     val pillBg = when {
-        studioPrismPill && darkUi -> Color(0xEB151726)
+        custom != null -> custom
+        studioPrismPill && darkBar -> Color(0xEB151726)
         studioPrismPill -> Color(0xF6FFFFFF)
         else -> dockBg
     }
@@ -539,7 +547,7 @@ fun FloatingToolbarPill(
     }
     AppSurface(
         role = SurfaceRole.Chrome,
-        containerColor = if (com.pronotes.app.ui.hasCraftBackgroundImage("Drawing toolbar")) Color.Transparent else pillBg,
+        containerColor = if (settings.toolbarPaper.argb == null && com.pronotes.app.ui.hasCraftBackgroundImage("Drawing toolbar")) Color.Transparent else pillBg,
         contentColor = dockFg,
         shape = pillShape,
         shadowElevation = if (reduceEffects) 0.dp else if (studioPrismPill) 16.dp else 14.dp,
@@ -553,7 +561,7 @@ fun FloatingToolbarPill(
                 if (studioPrismPill) {
                     Modifier.border(
                         width = 1.25.dp,
-                        brush = StudioPrism.aiEnergyAuraBrush(darkUi, alpha = if (darkUi) 0.52f else 0.36f),
+                        brush = StudioPrism.aiEnergyAuraBrush(darkBar, alpha = if (darkBar) 0.52f else 0.36f),
                         shape = pillShape,
                     )
                 } else Modifier,
@@ -616,7 +624,7 @@ fun FloatingToolbarPill(
                         vm = vm,
                         t = t,
                         settings = settings,
-                        darkUi = darkUi,
+                        darkUi = darkBar,
                         barFg = dockFg,
                         popoverOpen = activePopoverTool == t,
                         verticalBar = true,
@@ -636,7 +644,7 @@ fun FloatingToolbarPill(
                 }
                 if (layout.showInlineOptions && toolHasInlineOptions(vm.tool)) {
                     StudioHairline(vertical = false, color = hairlineColor)
-                    ToolOptions(vm = vm, vertical = true, settings = settings, dockFg = dockFg, darkDock = true)
+                    ToolOptions(vm = vm, vertical = true, settings = settings, dockFg = dockFg, darkDock = darkBar)
                 }
             }
         } else {
@@ -675,7 +683,7 @@ fun FloatingToolbarPill(
                             vm = vm,
                             t = t,
                             settings = settings,
-                            darkUi = darkUi,
+                            darkUi = darkBar,
                             barFg = dockFg,
                             popoverOpen = activePopoverTool == t,
                             verticalBar = false,
@@ -701,7 +709,7 @@ fun FloatingToolbarPill(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        ToolOptions(vm = vm, vertical = false, settings = settings, dockFg = dockFg, darkDock = true)
+                        ToolOptions(vm = vm, vertical = false, settings = settings, dockFg = dockFg, darkDock = darkBar)
                     }
                 }
                 StudioHairline(vertical = true, color = hairlineColor)
@@ -1191,7 +1199,8 @@ fun ToolButton(
     val studioPrism = com.pronotes.app.ui.LocalStudioPrismUi.current
     val minimalMono = !studioPrism && com.pronotes.app.ui.LocalUiColorScheme.current == com.pronotes.app.data.UiColorScheme.MINIMAL_DARK
     val scheme = MaterialTheme.colorScheme
-    val pedestalBg = WorkbenchDarkElevated
+    val natural = com.pronotes.app.ui.LocalNatural.current
+    val pedestalBg = if (darkUi) WorkbenchDarkElevated else Color.White
     val prismToolAccent = when (t) {
         Tool.PEN, Tool.CRAYON, Tool.AUTO_TEXT -> com.pronotes.app.ui.StudioPrism.berry(darkUi)
         Tool.HIGHLIGHTER -> com.pronotes.app.ui.StudioPrism.amber(darkUi)
@@ -1204,11 +1213,13 @@ fun ToolButton(
         Tool.LASER -> com.pronotes.app.ui.StudioPrism.berry(darkUi)
     }
     val activeAccent = when {
+        natural && !darkUi -> com.pronotes.app.ui.NaturalPalette.accent(t.ordinal)
         minimalMono -> scheme.primary
         studioPrism -> prismToolAccent
         else -> accent
     }
     val targetSlotBg = when {
+        selected && natural -> if (darkUi) Color(0xFF34435A) else Color(0xFFFFFBE9)
         dragging -> activeAccent.copy(alpha = 0.28f)
         selected && studioPrism -> activeAccent.copy(alpha = if (darkUi) 0.28f else 0.18f)
         selected && expressive -> activeAccent.copy(alpha = 0.30f)
@@ -1331,14 +1342,14 @@ fun ToolButton(
                             }
                         }
                     }
-                }
-                .then(dragReorderMod),
+                },
             contentAlignment = Alignment.Center,
         ) {
             val glyphTint = when {
-                selected && !hasColorBar -> ProButtonPalette.ElectricBlue
-                selected -> Color.White
-                else -> barFg.copy(alpha = 0.84f)
+                selected && natural && !darkUi -> activeAccent
+                selected -> barFg
+                natural && !darkUi -> com.pronotes.app.ui.NaturalPalette.accent(t.ordinal)
+                else -> barFg.copy(alpha = 0.88f)
             }
             ToolGlyph(
                 tool = t,
@@ -1352,7 +1363,7 @@ fun ToolButton(
                 Icon(
                     if (popoverOpen) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
                     contentDescription = null,
-                    tint = accent.copy(alpha = 0.9f),
+                    tint = glyphTint,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(top = 2.dp, end = 2.dp)

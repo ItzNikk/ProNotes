@@ -90,6 +90,17 @@ enum class ScribbleSensitivity(val label: String) { GENTLE("Gentle"), BALANCED("
 enum class HighlighterMode(val label: String) { FREEHAND("Freehand"), AUTO("Auto-straighten"), STRAIGHT("Always straight") }
 enum class LaserMode(val label: String) { TRAIL("Trail"), DOT("Dot pointer") }
 enum class LassoMode(val label: String) { FREEFORM("Freeform"), RECT("Rectangle") }
+enum class LibraryPet(val label: String) {
+    ASK("Choose a pet"), DOG("Dog"), CAT("Cat"), DRAGON("Dragon"), OFF("Off")
+}
+
+enum class ToolbarPaper(val label: String, val argb: Long?) {
+    AUTO("Match theme", null), HONEY("Honey", 0xFFFFE494), CREAM("Cream", 0xFFFFF7DF),
+    MINT("Mint", 0xFFC7F2DA), SKY("Sky", 0xFFCFEBFF), LILAC("Lilac", 0xFFE6DCFF),
+    ROSE("Rose", 0xFFFFDADB), PAPER("White", 0xFFFFFFFF), INK("Ink", 0xFF192339),
+    PINE("Forest", 0xFF123F35), BLACK("Black", 0xFF090A0B)
+}
+
 enum class ThemeMode(val label: String) { SYSTEM("System"), LIGHT("Light"), DARK("Dark"), NATURAL("Natural") }
 enum class AppFont(val label: String) { MODERN_SANS("Editorial Mix"), EDITORIAL_SERIF("Classic Serif"), STUDIO_MONO("Studio Mono"), ROUNDED("Soft Rounded") }
 
@@ -444,6 +455,8 @@ data class AppSettings(
     /** Forces sRGB PDFBox software rendering to fix OEM/Android PdfRenderer Red<->Blue image swaps on affected PDFs. */
     val pdfAccurateColors: Boolean = false,
     // toolbar
+    val companionPet: LibraryPet = LibraryPet.ASK,
+    val toolbarPaper: ToolbarPaper = ToolbarPaper.AUTO,
     val toolbarDock: ToolbarDock = ToolbarDock.TOP,
     val toolbarStyle: ToolbarStyle = ToolbarStyle.FIXED_BAR,
     val toolbarPos: String = "0.5,0.03",
@@ -776,6 +789,8 @@ class SettingsStore private constructor(context: Context, file: String = "settin
                 if (raw == "HEADER") ToolbarDock.TOP
                 else runCatching { ToolbarDock.valueOf(raw ?: d.toolbarDock.name) }.getOrDefault(d.toolbarDock)
             },
+            companionPet = enumOf("companionPet", d.companionPet),
+            toolbarPaper = enumOf("toolbarPaper", d.toolbarPaper),
             toolbarStyle = enumOf("toolbarStyle", d.toolbarStyle),
             toolbarPos = prefs.getString("toolbarPos", d.toolbarPos) ?: d.toolbarPos,
             toolDefaults = ToolDefaults(
@@ -967,6 +982,8 @@ class SettingsStore private constructor(context: Context, file: String = "settin
         putB("darkPdf", prev.darkPdf, s.pdfDisplayMode == PdfDisplayMode.DARK)
         putS("pdfDisplayMode", prev.pdfDisplayMode.name, s.pdfDisplayMode.name)
         putS("toolbarDock", prev.toolbarDock.name, s.toolbarDock.name)
+        putS("companionPet", prev.companionPet.name, s.companionPet.name)
+        putS("toolbarPaper", prev.toolbarPaper.name, s.toolbarPaper.name)
         putS("toolbarStyle", prev.toolbarStyle.name, s.toolbarStyle.name)
         putS("toolbarPos", prev.toolbarPos, s.toolbarPos)
 
