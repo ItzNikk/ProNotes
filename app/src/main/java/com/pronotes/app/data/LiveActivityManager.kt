@@ -137,7 +137,7 @@ object LiveActivityManager {
 
         val startedAt = if (sessionStartMs > 0L) sessionStartMs else System.currentTimeMillis()
         val builder = Notification.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.quill_mono)
             .setContentTitle(title)
             .setContentText(subtitle)
             .setSubText("Live Activity")

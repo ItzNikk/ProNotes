@@ -1126,6 +1126,7 @@ internal fun Modifier.craftElement(
         Modifier.craftPointerWaveEmitter(screen, name, holder)
     } else Modifier
     val darkSurface = MaterialTheme.colorScheme.surface.luminance() < 0.45f
+    val photoWash = if (bgImageBitmap != null && LocalTintPhotos.current) androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(0x55FFDC51), Color(0x24FF95B8), Color(0x407ABEFF))) else null
     val bgImageMod = if (bgImageBitmap == null) Modifier else Modifier.drawWithContent {
         val img = bgImageBitmap
         if (img != null && size.width > 1f && size.height > 1f) {
@@ -1146,6 +1147,7 @@ internal fun Modifier.craftElement(
                 dstSize = IntSize(dstW.roundToInt().coerceAtLeast(1), dstH.roundToInt().coerceAtLeast(1)),
                 alpha = style.bgImageAlpha.coerceIn(0.20f, 1f),
             )
+            if (photoWash != null) drawRect(photoWash)
             // Subtle legibility veil so icons & labels remain effortless to read on bright or dark photos
             drawRect(
                 color = if (darkSurface) Color.Black.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.14f),

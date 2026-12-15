@@ -150,7 +150,7 @@ fun CoverArt(
                     }
                     var measuredSize by remember { mutableStateOf(explicitSize ?: IntSize.Zero) }
                     val effectiveSize = explicitSize ?: measuredSize
-                    val maxW = perfMode.thumbWidthPx.coerceAtLeast(180)
+                    val maxW = perfMode.thumbWidthPx.coerceAtLeast(180).coerceAtMost(thumbnailLimitPx)
                     val (targetW, targetH) = remember(effectiveSize, maxW) {
                         quantizeThumbSize(effectiveSize.width, effectiveSize.height, maxW)
                     }

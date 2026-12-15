@@ -179,11 +179,10 @@ fun appCardShape(offsetDp: Float = 0f): RoundedCornerShape {
 
 @Composable
 fun appPillShape(): Shape {
-    if (LocalNatural.current) return RoundedCornerShape(16.dp)
+    if (LocalNatural.current) return appCardShape(-4f)
     val expressive = LocalMaterial3Expressive.current
-    if (expressive) return CircleShape
     val base = LocalCornerRoundness.current.value
-    val radius = if (base <= 12f) (base * 1.15f).coerceAtMost(14f) else 999f
+    val radius = (base * if (expressive) 1.25f else 1.1f).coerceIn(8f, 40f)
     return RoundedCornerShape(radius.dp)
 }
 
@@ -349,11 +348,7 @@ fun AppCard(
     val expressive = LocalMaterial3Expressive.current
     val studioPrism = LocalStudioPrismUi.current
     val minimalMono = LocalUiColorScheme.current == com.pronotes.app.data.UiColorScheme.MINIMAL_DARK
-    val resolvedShape = when {
-        studioPrism && shape == appCardShape() -> RoundedCornerShape(26.dp)
-        expressive && shape == appCardShape() -> RoundedCornerShape(28.dp)
-        else -> shape
-    }
+    val resolvedShape = shape
     val bg = containerColor ?: when {
         minimalMono && hero -> Color(0xFF141418)
         minimalMono -> scheme.surfaceContainerLow
@@ -417,7 +412,7 @@ fun AppDialogSurface(
     val studioPrism = LocalStudioPrismUi.current
     val scheme = MaterialTheme.colorScheme
     val dark = scheme.surface.luminance() < 0.45f
-    val resolvedShape = if (studioPrism) RoundedCornerShape(30.dp) else shape
+    val resolvedShape = shape
     AppSurface(
         modifier = modifier,
         role = SurfaceRole.Popover,
@@ -728,7 +723,7 @@ fun AppActionButton(
         .tactilePressScale(interactionSource, enabled = enabled, pressedScale = 0.94f)
     val naturalButton = LocalNatural.current && !dark
     val btnShape = when {
-        naturalButton -> RoundedCornerShape(16.dp)
+        naturalButton -> appCardShape(-4f)
         studioPrism -> CircleShape
         expressive -> RoundedCornerShape(18.dp)
         else -> CircleShape

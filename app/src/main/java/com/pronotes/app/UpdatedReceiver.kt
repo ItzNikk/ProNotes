@@ -44,7 +44,7 @@ class UpdatedReceiver : BroadcastReceiver() {
         nm.notify(
             4201,
             NotificationCompat.Builder(context, "updates")
-                .setSmallIcon(R.mipmap.ic_launcher)
+                .setSmallIcon(R.drawable.quill_mono)
                 .setContentTitle("Pro Notes updated")
                 .setContentText("Tap to open")
                 .setContentIntent(pi)

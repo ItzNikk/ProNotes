@@ -68,7 +68,7 @@ class InstallResultReceiver : BroadcastReceiver() {
         nm.notify(
             Updater.NOTIF_READY_TO_INSTALL,
             NotificationCompat.Builder(context, "updates")
-                .setSmallIcon(R.mipmap.ic_launcher)
+                .setSmallIcon(R.drawable.quill_mono)
                 .setContentTitle("Pro Notes update ready")
                 .setContentText("Tap to confirm installation")
                 .setContentIntent(pi)

@@ -193,16 +193,23 @@ fun Modifier.gridEdgeDepthCard(
     enabled: Boolean,
     topEdgePx: Float,
     bottomInsetPx: Float,
+    gridIndex: Int? = null,
 ): Modifier {
     if (!enabled) return this
     val visibleSlot = VisibleSlot()
     return graphicsLayer {
+        if (gridState.lastScrolledBackward) return@graphicsLayer
         val info = gridState.layoutInfo
-        val itemInfo = visibleSlot.find(info.visibleItemsInfo, itemKey) { it.key } ?: return@graphicsLayer
+        val visible = info.visibleItemsInfo
+        val first = visible.firstOrNull() ?: return@graphicsLayer
+        // Normal grid order gives a direct slot. Validate keys for changes and pinned headers.
+        val candidate = gridIndex?.let { visible.getOrNull(it - first.index) }
+        val itemInfo = candidate?.takeIf { it.key == itemKey }
+            ?: visibleSlot.find(visible, itemKey) { it.key } ?: return@graphicsLayer
         val itemY = itemInfo.offset.y.toFloat()
         val itemH = itemInfo.size.height.toFloat().coerceAtLeast(1f)
         val bottomEdge = info.viewportEndOffset.toFloat() - bottomInsetPx
-        if (!gridState.lastScrolledBackward && itemY >= topEdgePx && itemY + itemH > bottomEdge) {
+        if (itemY >= topEdgePx && itemY + itemH > bottomEdge) {
             val p = (((itemY + itemH) - bottomEdge) / itemH).coerceIn(0f, 1f)
             val s = 1f - p * 0.058f
             scaleX = s

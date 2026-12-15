@@ -211,7 +211,7 @@ private fun intervalLabel(ms: Long): String = when {
 
 @Composable
 private fun studyAccent(): Color =
-    if (MaterialTheme.colorScheme.surface.luminance() < .5f) Color(0xFFC8BCFF) else Color(0xFF5039B4)
+    if (MaterialTheme.colorScheme.surface.luminance() < .5f) Color(0xFFC8BCFF) else Color(0xFF783554)
 
 @Composable
 private fun CardPicture(vm: EditorViewModel, file: String?, modifier: Modifier) {
@@ -240,10 +240,10 @@ private fun CardStar(selected: Boolean, toggle: () -> Unit) {
 @Composable
 private fun StudyPanel(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(24.dp)
+    val shape = com.pronotes.app.ui.appCardShape()
     Column(modifier.fillMaxWidth().clip(shape).background(scheme.surface)
-        .background(Brush.linearGradient(listOf(studyAccent().copy(alpha = .10f), Color.Transparent,
-            Color(0x1872C6EF))))
+        .background(Brush.linearGradient(listOf(Color(0x38FFD14D), Color(0x14FF93BC),
+            Color(0x2272C6EF))))
         .border(1.dp, studyAccent().copy(alpha = .16f), shape).padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
 }
@@ -333,7 +333,7 @@ fun FlashcardsDialog(vm: EditorViewModel, onClose: () -> Unit) {
                                             val w = size.width
                                             listOf(-14f, 0f, 13f).forEachIndexed { i, angle ->
                                                 rotate(angle, androidx.compose.ui.geometry.Offset(w * .5f, w * .85f)) {
-                                                    drawRoundRect(listOf(Color(0xFF91C5FF), Color(0xFFA997FF), Color(0xFF5945BE))[i],
+                                                    drawRoundRect(listOf(Color(0xFF67A5E5), Color(0xFFF492A6), Color(0xFFFFC439))[i],
                                                         androidx.compose.ui.geometry.Offset(w * .23f, w * .13f),
                                                         androidx.compose.ui.geometry.Size(w * .54f, w * .72f),
                                                         androidx.compose.ui.geometry.CornerRadius(w * .085f))

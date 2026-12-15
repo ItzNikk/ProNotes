@@ -303,6 +303,8 @@ private val SettingsSearchIndex = listOf(
     SettingSearchEntry("Workbench (Experimental)", "Long-press pickaxe in top bar to customize UI elements", Category.SHELVES, "procraft pickaxe layout"),
     SettingSearchEntry("Studio Prism UI (Experimental)", "Modern, colorful, connected redesign with mixed fonts and calm motion", Category.SHELVES, "studio prism new ui redesign modern google colorful fonts experimental"),
     SettingSearchEntry("Material 3 Expressive", "Playful spring physics, extra-rounded pill containers, expressive typography", Category.SHELVES, "material3 expressive experimental rounded spring"),
+    SettingSearchEntry("Scroll stacking", "Turn bottom card stacking on or off", Category.SHELVES, "stacking scroll stack cards disable"),
+    SettingSearchEntry("Quick pen boxes", "Save pen shortcuts for notes and PDFs", Category.SHELVES, "shortcuts quick pens"),
     SettingSearchEntry("Corner roundness", "Customize card and control corner radius", Category.SHELVES, "corner radius roundness"),
     SettingSearchEntry("Performance & screen refresh rate", "Battery saver, balanced, maximum & 90/120/144Hz panel speed", Category.PERFORMANCE, "speed refresh rate 90hz 120hz 144hz fps smooth battery"),
     SettingSearchEntry("Live blur & visual effects", "Glass blur effects and reduced visual transparency", Category.PERFORMANCE, "glass blur effects gpu"),
@@ -2155,6 +2157,11 @@ private fun Detail(
                         onToggle = { enabled -> up { it.copy(studioPrismUiExperimental = enabled) } },
                     )
                     Section("Studio & UI Style") {
+                        Toggle("Scroll stacking", "Layer cards near the bottom while scrolling down.", s.scrollStacking) { value -> up { it.copy(scrollStacking = value) } }
+                        Toggle("Quick pen boxes", "Tap an empty slot to save a pen. Hold a slot to replace it. Drag the grip to move.", s.quickPens) { value -> up { it.copy(quickPens = value) } }
+                        Toggle("Both sides", "Show a pair of pen slots on each side.", s.twoPenBoxes) { value -> up { it.copy(twoPenBoxes = value) } }
+                        Toggle("Separate pens per document", "Keep different shortcuts for each notebook and PDF.", s.localPens) { value -> up { it.copy(localPens = value) } }
+                        Toggle("Tint photo backgrounds", "Blend a soft yellow, blue and pink wash over workspace photos.", s.tintPhotos) { value -> up { it.copy(tintPhotos = value) } }
                         Toggle(
                             "Material 3 Expressive",
                             "Playful spring physics, extra-rounded pill containers, and emphasized typography",
@@ -2192,23 +2199,8 @@ private fun Detail(
                                     )
                                 }
                             }
-                            Text(
-                                "READING ROOM BOOKSHELF",
-                                style = com.pronotes.app.ui.ProFontVoice.microMeta(),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                com.pronotes.app.data.LibraryShelfTheme.entries.forEach { theme ->
-                                    AppChip(
-                                        selected = s.readerShelfTheme == theme,
-                                        onClick = { up { it.copy(readerShelfTheme = theme) } },
-                                        label = theme.label,
-                                        tint = ProButtonPalette.Emerald,
-                                    )
-                                }
-                            }
                         }
-                        Info("Store your documents and PDF books on warm timber, mahogany, birch, or midnight shelves organized by category.")
+                        Info("Shelf themes apply to Documents. Reading uses a PDF gallery.")
                         HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
                         Toggle(
                             "Progress tracker on home",
@@ -2277,6 +2269,7 @@ private fun Detail(
                         Toggle("Live blur", "Soften menus, reading chrome, and panels on Android 12 or later", s.liveBlur) { enabled ->
                             up { it.copy(liveBlur = enabled, topScrollBlur = enabled) }
                         }
+                        Toggle("Scroll stacking", "Stack cards at the lower edge when scrolling down", s.scrollStacking) { value -> up { it.copy(scrollStacking = value) } }
                         Toggle(
                             stringResource(R.string.setting_reduce_effects),
                             stringResource(R.string.setting_reduce_effects_sub),

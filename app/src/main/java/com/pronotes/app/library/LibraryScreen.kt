@@ -82,6 +82,7 @@ import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.materials.HazeMaterials
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -826,6 +827,7 @@ fun LibraryScreen(
     var pdfImportProgress by remember { mutableStateOf<Triple<String, Int, Int>?>(null) }
     var pendingShelfImportCategory by remember { mutableStateOf<String?>(null) }
 
+    val askPdfTitle = com.pronotes.app.ui.rememberPdfTitlePrompt()
     val importFilesLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         val targetShelf = pendingShelfImportCategory
         pendingShelfImportCategory = null
@@ -833,6 +835,7 @@ fun LibraryScreen(
             try {
                 runCatching {
                     repo.importFilesBatch(
+                        askTitle = askPdfTitle,
                         uris = uris,
                         folderId = folderId,
                         shelfCategory = targetShelf.orEmpty(),
@@ -922,7 +925,7 @@ fun LibraryScreen(
             val importedIds = try {
                 runCatching {
                     when {
-                        pendingImport.uris.isNotEmpty() -> repo.importFilesBatch(pendingImport.uris, null) { title, page, total ->
+                        pendingImport.uris.isNotEmpty() -> repo.importFilesBatch(pendingImport.uris, null, askTitle = askPdfTitle) { title, page, total ->
                             pdfImportProgress = Triple(title, page, total)
                         }.createdNoteIds
                         !pendingImport.text.isNullOrBlank() -> listOf(repo.importStructuredText(pendingImport.title ?: "", pendingImport.text, null))
@@ -2217,18 +2220,18 @@ fun LibraryScreen(
                                       ) {
                                           libraryScrollHeader()
                                       }
-                                      items(
+                                      gridItemsIndexed(
                                           entries,
-                                          key = { keyOf(it) },
-                                          contentType = { if (it is Entry.F) "folder_tile" else "note_tile" },
-                                      ) { e ->
+                                          key = { _, entry -> keyOf(entry) },
+                                          contentType = { _, entry -> if (entry is Entry.F) "folder_tile" else "note_tile" },
+                                      ) { tileIndex, e ->
                                           val itemKey = remember(e) { keyOf(e) }
-                                          val animMod = (if (reduceMotion) Modifier else Modifier.animateItem())
-                                              .then(if (scrollStacking) Modifier else Modifier.scrollRevealItem(itemKey))
+                                          val animMod = Modifier
                                               .then(if (e is Entry.N) Modifier.sharedCardElement("note-${e.note.id}") else Modifier)
                                           Box(
                                               modifier = animMod.gridEdgeDepthCard(
                                                   gridState = paneGridState,
+                                                  gridIndex = tileIndex + 1,
                                                   itemKey = itemKey,
                                                   enabled = scrollStacking,
                                                   topEdgePx = gridTopEdgePx,
@@ -3097,7 +3100,7 @@ private fun Sidebar(
             }
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 6.dp, bottom = 20.dp)) {
                 androidx.compose.foundation.Image(
-                    painterResource(R.drawable.ic_launcher_foreground),
+                    painterResource(R.drawable.quill),
                     null,
                     Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(Color.White),
                 )
@@ -3395,7 +3398,7 @@ private fun NotebookTile(note: NotebookMeta, repo: Repository, a: TileActions) {
     val src = remember { MutableInteractionSource() }
     val studioPrism = com.pronotes.app.ui.LocalStudioPrismUi.current
     val prismDark = MaterialTheme.colorScheme.surface.luminance() < 0.4f
-    val prismCoverShape = RoundedCornerShape(topStart = 6.dp, bottomStart = 6.dp, topEnd = 18.dp, bottomEnd = 18.dp)
+    val prismCoverShape = appCardShape(-2f)
     val coverShape = if (studioPrism) prismCoverShape else appCardShape()
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
@@ -3418,7 +3421,7 @@ private fun NotebookTile(note: NotebookMeta, repo: Repository, a: TileActions) {
                     onLongClick = if (note.deletedAt != null) ({ trashPrompt = true }) else null,
                 ),
         ) {
-            CoverArt(note.coverSpec, note.title, repo.noteDirPath(note.id), note.modified, Modifier.fillMaxSize())
+            CoverArt(note.coverSpec, note.title, remember(note.id, repo) { repo.noteDirPath(note.id) }, note.modified, Modifier.fillMaxSize(), drawShadow = false, thumbnailLimitPx = 320)
             if (studioPrism && !note.fromPdf) {
                 // A narrow debossed hinge leaves custom cover artwork visible.
                 Box(Modifier.matchParentSize().background(Brush.horizontalGradient(
@@ -3500,6 +3503,7 @@ private fun Caption(title: String, sub: String, menuItemsProvider: () -> List<Ap
         ) {
             Text(
                 title,
+                color = MaterialTheme.colorScheme.onSurface,
                 style = if (studioPrism) {
                     MaterialTheme.typography.titleMedium.copy(
                         fontFamily = com.pronotes.app.ui.ProFonts.EditorialSerif,
@@ -3622,6 +3626,7 @@ private fun ListRow(e: Entry, repo: Repository, a: TileActions) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         if (e is Entry.F) e.folder.name else (e as Entry.N).note.title,
+                        color = MaterialTheme.colorScheme.onSurface,
                         style = if (studioPrism) {
                             MaterialTheme.typography.titleMedium.copy(
                                 fontFamily = com.pronotes.app.ui.ProFonts.EditorialSerif,

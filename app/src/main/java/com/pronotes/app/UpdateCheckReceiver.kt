@@ -45,7 +45,7 @@ class UpdateCheckReceiver : BroadcastReceiver() {
         nm.notify(
             4202,
             NotificationCompat.Builder(context, "updates")
-                .setSmallIcon(R.mipmap.ic_launcher)
+                .setSmallIcon(R.drawable.quill_mono)
                 .setContentTitle("Pro Notes ${rel.tag} is ready")
                 .setContentText(firstLine ?: "Tap to see what's new")
                 .setStyle(NotificationCompat.BigTextStyle().bigText(firstLine ?: "Tap to see what's new"))

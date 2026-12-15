@@ -1348,7 +1348,12 @@ fun ToolButton(
                 natural && !darkUi -> com.pronotes.app.ui.NaturalPalette.accent(t.ordinal)
                 else -> barFg.copy(alpha = 0.88f)
             }
-            val glyphTint = preferredTint.takeIf { com.pronotes.app.ui.contrastRatio(it, slot) >= 4.5f } ?: fallback
+            val solidInk = ink.copy(alpha = 1f)
+            val glyphTint = if (hasColorBar && com.pronotes.app.ui.contrastRatio(solidInk, preferredTint) < 2f) {
+                listOf(Color(0xFF6588AE), Color(0xFF946080), Color(0xFFFFCB5B), fallback)
+                    .firstOrNull { com.pronotes.app.ui.contrastRatio(it, slot) >= 3f &&
+                        com.pronotes.app.ui.contrastRatio(it, solidInk) >= 3f } ?: fallback
+            } else preferredTint.takeIf { com.pronotes.app.ui.contrastRatio(it, slot) >= 4.5f } ?: fallback
             ToolGlyph(
                 tool = t,
                 tint = glyphTint,

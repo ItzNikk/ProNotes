@@ -418,7 +418,7 @@ class PdfPages(private val file: File) {
         }
         val strategy = PdfColorPipeline.effectiveStrategy(file.parentFile)
         if (strategy == PdfColorPipeline.Strategy.PDFBOX_ACCURATE) {
-            val boxBmp = renderViaPdfBox(index, width, height)
+            val boxBmp = runCatching { renderViaPdfBox(index, width, height) }.getOrNull()
             if (boxBmp != null) {
                 if (useCache && !closed) {
                     cache.put(index, boxBmp)
@@ -427,8 +427,14 @@ class PdfPages(private val file: File) {
                 return boxBmp
             }
         }
-        val r = open() ?: return null
-        if (index !in 0 until r.pageCount) return null
+        fun fallback(): Bitmap? {
+            if (strategy == PdfColorPipeline.Strategy.PDFBOX_ACCURATE) return null
+            return runCatching { renderViaPdfBox(index, width, height) }.getOrNull()?.also {
+                if (useCache && !closed) cache.put(index, it)
+            }
+        }
+        val r = open() ?: return fallback()
+        if (index !in 0 until r.pageCount) return fallback()
         val mode = if (strategy == PdfColorPipeline.Strategy.NATIVE_PRINT) {
             PdfRenderer.Page.RENDER_MODE_FOR_PRINT
         } else {
@@ -448,7 +454,7 @@ class PdfPages(private val file: File) {
                 }
                 bmp
             }
-        }.getOrNull()
+        }.getOrNull() ?: fallback()
     }
 
     /**
@@ -459,8 +465,8 @@ class PdfPages(private val file: File) {
     fun renderRegion(index: Int, pageW: Float, region: RectF, outW: Int, outH: Int): Bitmap? {
         if (closed || outW <= 0 || outH <= 0) return null
         val strategy = PdfColorPipeline.effectiveStrategy(file.parentFile)
-        if (strategy == PdfColorPipeline.Strategy.PDFBOX_ACCURATE) {
-            val pr = openPdfBox()
+        fun boxTile(): Bitmap? {
+            val pr = runCatching { openPdfBox() }.getOrNull()
             val doc = pdDoc
             if (pr != null && doc != null && index in 0 until doc.numberOfPages) {
                 val boxRegion = runCatching {
@@ -478,11 +484,15 @@ class PdfPages(private val file: File) {
                     bmp.prepareToDraw()
                     bmp
                 }.getOrNull()
-                if (boxRegion != null) return boxRegion
+                return boxRegion
             }
+            return null
         }
-        val r = open() ?: return null
-        if (index !in 0 until r.pageCount) return null
+        val preferBox = strategy == PdfColorPipeline.Strategy.PDFBOX_ACCURATE
+        if (preferBox) boxTile()?.let { return it }
+        fun retryTile() = if (preferBox) null else boxTile()
+        val r = open() ?: return retryTile()
+        if (index !in 0 until r.pageCount) return retryTile()
         val mode = if (strategy == PdfColorPipeline.Strategy.NATIVE_PRINT) {
             PdfRenderer.Page.RENDER_MODE_FOR_PRINT
         } else {
@@ -504,7 +514,7 @@ class PdfPages(private val file: File) {
                 bmp.prepareToDraw()
                 bmp
             }
-        }.getOrNull()
+        }.getOrNull() ?: retryTile()
     }
 
     @Synchronized

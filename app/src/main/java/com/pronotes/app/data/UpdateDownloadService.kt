@@ -145,7 +145,7 @@ class UpdateDownloadService : Service() {
             val speedLabel = if (speedBps > 0) " · ${formatBytes(speedBps)}/s" else ""
             val sizeLabel = if (total > 0) "${formatBytes(done)} / ${formatBytes(total)}" else formatBytes(done)
             return NotificationCompat.Builder(c, CHANNEL_ID)
-                .setSmallIcon(R.mipmap.ic_launcher)
+                .setSmallIcon(R.drawable.quill_mono)
                 .setContentTitle("Downloading Pro Notes $tag")
                 .setContentText("$sizeLabel$speedLabel${formatEta(etaSec)}")
                 .setOngoing(true)
@@ -167,7 +167,7 @@ class UpdateDownloadService : Service() {
             val tag = Updater.release?.tag ?: "Update"
             val pct = (Updater.progress * 100).toInt().coerceIn(0, 100)
             return NotificationCompat.Builder(c, CHANNEL_ID)
-                .setSmallIcon(R.mipmap.ic_launcher)
+                .setSmallIcon(R.drawable.quill_mono)
                 .setContentTitle("Update $tag paused ($pct%)")
                 .setContentText("Tap Resume to continue downloading in background")
                 .setOnlyAlertOnce(true)

@@ -90,7 +90,7 @@ internal fun rememberDeviceShelf(): DeviceShelfState {
 }
 
 @Composable
-internal fun DevicePdfShelf(state: DeviceShelfState, query: String, repo: Repository, scope: CoroutineScope, onOpen: (String) -> Unit) {
+internal fun DevicePdfShelf(state: DeviceShelfState, query: String, repo: Repository, scope: CoroutineScope, askTitle: suspend (String) -> String, onOpen: (String) -> Unit) {
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("device_shelf", Context.MODE_PRIVATE) }
     val colors = MaterialTheme.colorScheme
@@ -164,7 +164,7 @@ internal fun DevicePdfShelf(state: DeviceShelfState, query: String, repo: Reposi
                                 if (!canBrowse(context)) { setEnabled(false); return@launch }
                                 val cached = prefs.getString(book.identity, null)
                                 val id = cached?.takeIf { key -> repo.library.value.notebooks.any { it.id == key && it.deletedAt == null } }
-                                    ?: repo.importPdf(Uri.fromFile(book.file), null, "Device PDFs").also {
+                                    ?: repo.importPdf(Uri.fromFile(book.file), null, "Device PDFs", preferredTitle = askTitle(book.title)).also {
                                         prefs.edit().putString(book.identity, it).apply()
                                     }
                                 ensureActive()

@@ -51,6 +51,7 @@ val LocalNatural = compositionLocalOf { false }
 val LocalTitleGradient = compositionLocalOf<List<Color>?> { null }
 val LocalColorfulUiText = compositionLocalOf { true }
 val LocalMotionStyle = compositionLocalOf { MotionStyle.SPRING }
+val LocalTintPhotos = compositionLocalOf { false }
 val LocalCornerRoundness = compositionLocalOf<Dp> { 20.dp }
 val LocalPerformanceMode = compositionLocalOf { PerformanceMode.BALANCED }
 val LocalUiColorScheme = compositionLocalOf { UiColorScheme.SLATE_STUDIO }
@@ -158,6 +159,7 @@ private data class ThemeSlice(
     val performanceMode: PerformanceMode,
     val motionStyle: MotionStyle,
     val liveBlur: Boolean,
+    val tintPhotos: Boolean,
     val scrollStacking: Boolean,
     val classicAppearance: Boolean,
     val reduceEffects: Boolean,
@@ -181,6 +183,7 @@ private fun com.pronotes.app.data.AppSettings.toThemeSlice() = ThemeSlice(
     performanceMode = performanceMode,
     motionStyle = motionStyle,
     liveBlur = liveBlur,
+    tintPhotos = tintPhotos,
     scrollStacking = scrollStacking,
     classicAppearance = classicAppearance,
     reduceEffects = reduceEffects,
@@ -466,6 +469,7 @@ fun ProNotesTheme(content: @Composable () -> Unit) {
         LocalPerformanceMode provides perf,
         LocalUiColorScheme provides uiScheme,
         LocalLiveBlur provides settings.liveBlur,
+        LocalTintPhotos provides settings.tintPhotos,
         LocalScrollStacking provides settings.scrollStacking,
         LocalClassicAppearance provides settings.classicAppearance,
         LocalWorkspaceDarkScheme provides darkScheme,

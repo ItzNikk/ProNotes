@@ -302,6 +302,7 @@ fun GlowingWorkspace(
                     bloom(1f, 0f, .44f, Color(0x45FF91B2)),
                     bloom(0f, 1f, .39f, Color(0x539FE1BF)),
                     bloom(1f, 1f, .36f, Color(0x50ACABFF)),
+                    bloom(1f, .52f, .38f, Color(0x3875B9FF)),
                 ) else listOf(
                     bloom(0f, 0f, .28f, Color(0x2372ADFF)),
                     bloom(1f, 0f, .28f, Color(0x258C70FD)),

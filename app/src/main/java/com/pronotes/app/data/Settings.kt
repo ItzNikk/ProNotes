@@ -533,6 +533,10 @@ data class AppSettings(
     val motionStyle: MotionStyle = MotionStyle.SPRING,
     val liveBlur: Boolean = true,
     val topScrollBlur: Boolean = true,
+    val quickPens: Boolean = false,
+    val twoPenBoxes: Boolean = false,
+    val localPens: Boolean = false,
+    val tintPhotos: Boolean = false,
     val scrollStacking: Boolean = true,
     val classicAppearance: Boolean = false,
     val reduceEffects: Boolean = false,
@@ -894,6 +898,10 @@ class SettingsStore private constructor(context: Context, file: String = "settin
             motionStyle = motionStyleOf("motionStyle", d.motionStyle),
             liveBlur = b("liveBlur", true),
             topScrollBlur = b("topScrollBlur", d.topScrollBlur),
+            quickPens = b("quickPens", d.quickPens),
+            twoPenBoxes = b("twoPenBoxes", d.twoPenBoxes),
+            localPens = b("localPens", d.localPens),
+            tintPhotos = b("tintPhotos", d.tintPhotos),
             scrollStacking = b("scrollStacking", d.scrollStacking),
             classicAppearance = b("classicAppearance", d.classicAppearance),
             reduceEffects = b("reduceEffects", d.reduceEffects),
@@ -1089,6 +1097,10 @@ class SettingsStore private constructor(context: Context, file: String = "settin
         putS("motionStyle", prev.motionStyle.name, s.motionStyle.name)
         putB("liveBlur", prev.liveBlur, s.liveBlur)
         putB("topScrollBlur", prev.topScrollBlur, s.topScrollBlur)
+        putB("quickPens", prev.quickPens, s.quickPens)
+        putB("twoPenBoxes", prev.twoPenBoxes, s.twoPenBoxes)
+        putB("localPens", prev.localPens, s.localPens)
+        putB("tintPhotos", prev.tintPhotos, s.tintPhotos)
         putB("scrollStacking", prev.scrollStacking, s.scrollStacking)
         putB("classicAppearance", prev.classicAppearance, s.classicAppearance)
         putB("reduceEffects", prev.reduceEffects, s.reduceEffects)

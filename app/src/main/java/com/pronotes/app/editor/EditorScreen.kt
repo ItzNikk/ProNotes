@@ -695,7 +695,7 @@ fun EditorScreen(
     }
     val studioPrism = com.pronotes.app.ui.LocalStudioPrismUi.current
     val naturalEditor = com.pronotes.app.ui.LocalNatural.current && !darkUi
-    val workspaceBg = if (naturalEditor) Color(0xFFFFF6DC) else if (darkUi) WorkspaceDarkBg else WorkspaceLightBg
+    val workspaceBg = if (naturalEditor) Color(0xFFE9EFFD) else if (darkUi) WorkspaceDarkBg else Color(0xFFEDF4FF)
     val tabStripBg = when {
         naturalEditor -> Color(0xFFFFEBAD)
         studioPrism -> if (darkUi) Color(0xF00B0E17) else Color(0xF5F1F5FC)
@@ -1383,6 +1383,7 @@ fun EditorScreen(
                     )
 
                     // Interactive manual page-extend overlay with draggable edge handles + precision controls
+                    if (settings.quickPens && !vm.readOnly && !vm.manualExtendMode) QuickPenBoxes(vm, settings)
                     PageExtendOverlay(
                         vm = vm,
                         canvas = canvas,

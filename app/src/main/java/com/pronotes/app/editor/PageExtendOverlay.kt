@@ -115,6 +115,7 @@ fun PageExtendOverlay(
     viewportTick: () -> Int,
     modifier: Modifier = Modifier,
 ) {
+    androidx.activity.compose.BackHandler(enabled = vm.manualExtendMode) { vm.manualExtendMode = false }
     val current = vm.currentPage
     val visible = vm.manualExtendMode && !vm.readOnly && current != null && !current.isWhiteboard
     LaunchedEffect(vm.readOnly, current?.isWhiteboard) {
@@ -410,8 +411,9 @@ fun PageExtendOverlay(
                                 )
                             }
                         }
+                        androidx.compose.material3.TextButton(onClick = { vm.manualExtendMode = false }) { Text("Cancel") }
                         Button(
-                            onClick = { vm.manualExtendMode = false },
+                            onClick = { vm.commitExtensions() },
                             shape = CircleShape,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = ProButtonPalette.ElectricBlue,
@@ -425,7 +427,7 @@ fun PageExtendOverlay(
                                 modifier = Modifier.size(16.dp),
                             )
                             Spacer(Modifier.width(5.dp))
-                            Text(strings.done, fontWeight = FontWeight.SemiBold)
+                            Text("Save", fontWeight = FontWeight.SemiBold)
                         }
                     }
 

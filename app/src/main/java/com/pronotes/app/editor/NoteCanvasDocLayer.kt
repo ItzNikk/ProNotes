@@ -1131,52 +1131,16 @@ internal class NoteCanvasDocLayer(
         if (drewAny && st.isPlaying && !noAnim) postInvalidateOnAnimation()
     }
 
-    // Editorial Read Aloud highlight: subtle sentence wash + gliding fluid word pill + clean sweep underline
-    private val readSentenceWashPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0x0F2563EB
-    }
-    private val readSpokenLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-        color = 0x522563EB
-    }
-    private val readIdleLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-        color = 0x1E2563EB
-    }
-    private val readWordPillFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0x263B82F6
-    }
-    private val readWordSweepPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0x1E2563EB
-    }
-    private val readWordPillRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        color = 0x482563EB
-    }
+    // Screen blending warms dark glyphs without painting over the white page.
     private val readWordUnderlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
-        color = 0xE62563EB.toInt()
+        color = 0xFFEA740D.toInt()
     }
-    private val readMarginCaretPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xD82563EB.toInt()
-    }
-    private val readWordScratch = RectF()
-    private val readLineScratch = RectF()
     private var readCachedKey: String = ""
     private var readCachedTrack: ReadAloudLetterTrack? = null
     private var lastReadWordKey: String = ""
     private var readWordChangeAtMs: Long = 0L
-    private var readSmoothSentenceKey: String = ""
-    private var readLastFrameMs: Long = 0L
-    private var readSmoothWL: Float = Float.NaN
-    private var readSmoothWT: Float = Float.NaN
-    private var readSmoothWR: Float = Float.NaN
-    private var readSmoothWB: Float = Float.NaN
-    private var readSmoothBeaconTop: Float = Float.NaN
-    private var readSmoothBeaconBottom: Float = Float.NaN
 
     private fun resolveReadAloudTrack(pageIndex: Int, page: Page, st: ReadAloudCanvasState): ReadAloudLetterTrack? {
         val key = "$pageIndex:${st.sentenceIndex}:${st.sentence.hashCode()}"
@@ -1217,6 +1181,11 @@ internal class NoteCanvasDocLayer(
             readCachedKey = key
             readCachedTrack = it
         }
+    }
+
+    private val captionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFFEE720C.toInt()
+        xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SCREEN)
     }
 
     private fun drawReadAloudHighlight(canvas: Canvas, pageIndex: Int, page: Page, nowMs: Long) {
@@ -1278,134 +1247,12 @@ internal class NoteCanvasDocLayer(
             targetWB = r.bottom
         }
 
-        val targetMidY = (targetWT + targetWB) * 0.5f
-        val wordH = (targetWB - targetWT).coerceIn(10f, 76f)
-        var activeLine = lineRects.first()
-        var bestDist = Float.MAX_VALUE
-        for (lr in lineRects) {
-            val d = abs(lr.centerY() - targetMidY)
-            if (d < bestDist) {
-                bestDist = d
-                activeLine = lr
-            }
-        }
-
-        val sentKey = "$pageIndex:${st.sentenceIndex}:${st.sentence.hashCode()}"
-        val dtSec = if (readLastFrameMs > 0L) ((nowMs - readLastFrameMs).coerceIn(1L, 50L) / 1000f) else 0.016f
-        readLastFrameMs = nowMs
-
-        if (noAnim || sentKey != readSmoothSentenceKey || readSmoothWL.isNaN()) {
-            readSmoothSentenceKey = sentKey
-            readSmoothWL = targetWL
-            readSmoothWT = targetWT
-            readSmoothWR = targetWR
-            readSmoothWB = targetWB
-            readSmoothBeaconTop = activeLine.top
-            readSmoothBeaconBottom = activeLine.bottom
-        } else {
-            val slideAlpha = 1f - exp(-23f * dtSec)
-            val lineAlpha = 1f - exp(-18f * dtSec)
-            val curMidY = (readSmoothWT + readSmoothWB) * 0.5f
-            if (abs(targetMidY - curMidY) > wordH * 0.9f) {
-                // Wrapped to a new line: snap vertically and slide cleanly from word's left edge
-                readSmoothWL = targetWL
-                readSmoothWT = targetWT
-                readSmoothWR = targetWL + (targetWR - targetWL) * 0.35f
-                readSmoothWB = targetWB
-            } else {
-                readSmoothWL += (targetWL - readSmoothWL) * slideAlpha
-                readSmoothWT += (targetWT - readSmoothWT) * slideAlpha
-                readSmoothWR += (targetWR - readSmoothWR) * slideAlpha
-                readSmoothWB += (targetWB - readSmoothWB) * slideAlpha
-            }
-            readSmoothBeaconTop += (activeLine.top - readSmoothBeaconTop) * lineAlpha
-            readSmoothBeaconBottom += (activeLine.bottom - readSmoothBeaconBottom) * lineAlpha
-        }
-
-        val invScale = 1f / owner.scale.coerceAtLeast(0.4f)
-        val unit = density * invScale
-        val padX = (3.5f * unit).coerceIn(2.5f, 9f)
-        val padY = (2.0f * unit).coerceIn(1.5f, 6f)
-        val barW = (2.6f * unit).coerceIn(2.0f, 5.0f)
-        val underlineStroke = (2.2f * unit).coerceIn(1.6f, 4.2f)
-        val guideStroke = (1.25f * unit).coerceIn(1.0f, 2.5f)
-
-        // 1. Quiet sentence backdrop wash so current spoken paragraph stays grounded without boxiness
-        for (lr in lineRects) {
-            readLineScratch.set(lr.left - padX, lr.top - padY * 0.6f, lr.right + padX, lr.bottom + padY * 0.6f)
-            val lrRad = (minOf(readLineScratch.height() * 0.28f, 7f * unit)).coerceAtLeast(3f)
-            canvas.drawRoundRect(readLineScratch, lrRad, lrRad, readSentenceWashPaint)
-
-            val ly = lr.bottom + padY
-            val lineMidY = lr.centerY()
-            val isSpokenLine = lineMidY < targetMidY - wordH * 0.85f
-            val isActiveLine = abs(lineMidY - targetMidY) <= wordH * 0.85f
-            when {
-                isSpokenLine -> {
-                    readSpokenLinePaint.strokeWidth = guideStroke
-                    canvas.drawLine(lr.left, ly, lr.right, ly, readSpokenLinePaint)
-                }
-                isActiveLine -> {
-                    val splitX = readSmoothWL.coerceIn(lr.left, lr.right)
-                    if (splitX > lr.left + 1f) {
-                        readSpokenLinePaint.strokeWidth = guideStroke
-                        canvas.drawLine(lr.left, ly, splitX, ly, readSpokenLinePaint)
-                    }
-                    if (lr.right > splitX + 1f) {
-                        readIdleLinePaint.strokeWidth = guideStroke
-                        canvas.drawLine(splitX, ly, lr.right, ly, readIdleLinePaint)
-                    }
-                }
-                else -> {
-                    readIdleLinePaint.strokeWidth = guideStroke
-                    canvas.drawLine(lr.left, ly, lr.right, ly, readIdleLinePaint)
-                }
-            }
-        }
-
-        // 2. Crisp gliding left margin caret aligned with active line
-        val bLeft = activeLine.left - barW - 5.5f * unit
-        val bTop = readSmoothBeaconTop + 1f
-        val bBottom = (readSmoothBeaconBottom - 1f).coerceAtLeast(bTop + 8f)
-        readMarginCaretPaint.alpha = if (st.isPlaying) 215 else 155
-        canvas.drawRoundRect(bLeft, bTop, bLeft + barW, bBottom, barW * 0.5f, barW * 0.5f, readMarginCaretPaint)
-
-        // 3. Fluid gliding word highlighter pill + subtle progressive sweep fill + crisp underline
-        readWordScratch.set(readSmoothWL - padX, readSmoothWT - padY, readSmoothWR + padX, readSmoothWB + padY)
-        val pillCorner = (minOf(readWordScratch.height() * 0.28f, 8f * unit)).coerceAtLeast(3.5f)
-        readWordPillFillPaint.alpha = if (st.isPlaying) 40 else 30
-        canvas.drawRoundRect(readWordScratch, pillCorner, pillCorner, readWordPillFillPaint)
-
-        if (st.isPlaying && !noAnim && e > s) {
-            val spanLen = (e - s).coerceAtLeast(1)
-            val estWordMs = ((spanLen * 54f + 70f) / st.speed.coerceIn(0.75f, 2.0f)).coerceIn(130f, 820f)
-            val rawProg = ((nowMs - readWordChangeAtMs).coerceAtLeast(0L).toFloat() / estWordMs).coerceIn(0f, 1f)
-            val sweepProg = 1f - (1f - rawProg) * (1f - rawProg)
-            if (sweepProg > 0.02f) {
-                val sweepRight = readWordScratch.left + readWordScratch.width() * sweepProg
-                val save = canvas.save()
-                canvas.clipRect(readWordScratch.left, readWordScratch.top, sweepRight, readWordScratch.bottom)
-                readWordSweepPaint.alpha = 30
-                canvas.drawRoundRect(readWordScratch, pillCorner, pillCorner, readWordSweepPaint)
-                canvas.restoreToCount(save)
-            }
-        }
-
-        readWordPillRimPaint.strokeWidth = (1.0f * unit).coerceIn(0.75f, 2.0f)
-        readWordPillRimPaint.alpha = if (st.isPlaying) 76 else 52
-        canvas.drawRoundRect(readWordScratch, pillCorner, pillCorner, readWordPillRimPaint)
-
-        val ulY = readWordScratch.bottom + 0.6f * unit
-        readWordUnderlinePaint.strokeWidth = underlineStroke
-        readWordUnderlinePaint.alpha = if (st.isPlaying) 232 else 175
-        canvas.drawLine(readSmoothWL, ulY, readSmoothWR, ulY, readWordUnderlinePaint)
-
-        val stillSettling = abs(readSmoothWL - targetWL) > 0.35f ||
-            abs(readSmoothWR - targetWR) > 0.35f ||
-            abs(readSmoothBeaconTop - activeLine.top) > 0.35f
-        if ((st.isPlaying || stillSettling) && !noAnim) {
-            postInvalidateOnAnimation()
-        }
+        val progress = if (noAnim || !st.isPlaying) 1f else ((nowMs - readWordChangeAtMs) / 145f).coerceIn(0f, 1f)
+        val right = targetWL + (targetWR - targetWL) * progress
+        canvas.drawRect(targetWL, targetWT, right, targetWB, captionPaint)
+        readWordUnderlinePaint.strokeWidth = 1.6f
+        canvas.drawLine(targetWL, targetWB, right, targetWB, readWordUnderlinePaint)
+        if (progress < 1f) postInvalidateOnAnimation()
     }
 
     private fun drawLinks(canvas: Canvas) {

@@ -336,9 +336,7 @@ fun BookReaderHubScreen(
     val eggStore = remember(context) { com.pronotes.app.ui.EasterEggStore.get(context) }
     val deviceShelf = rememberDeviceShelf()
     val library by repo.library.collectAsStateWithLifecycle()
-    val readerShelfTheme by remember(store) {
-        store.select { it.readerShelfTheme }
-    }.collectAsStateWithLifecycle(initialValue = remember(store) { store.settings.value.readerShelfTheme })
+    val readerShelfTheme = com.pronotes.app.data.LibraryShelfTheme.GALLERY_GRID
     val customShelfCategoriesJson by remember(store) {
         store.select { it.customShelfCategoriesJson }
     }.collectAsStateWithLifecycle(initialValue = remember(store) { store.settings.value.customShelfCategoriesJson })
@@ -393,6 +391,7 @@ fun BookReaderHubScreen(
     }
     val activeCategory = if (selectedCategory in categoryTabs) selectedCategory else "All"
 
+    val askPdfTitle = com.pronotes.app.ui.rememberPdfTitlePrompt()
     val importBookLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments(),
     ) { uris ->
@@ -406,6 +405,7 @@ fun BookReaderHubScreen(
                 val batchResult = try {
                     runCatching {
                         repo.importFilesBatch(
+                            askTitle = askPdfTitle,
                             uris = uris,
                             folderId = null,
                             shelfCategory = targetShelf.orEmpty(),
@@ -483,8 +483,8 @@ fun BookReaderHubScreen(
         )
     } else {
         Brush.verticalGradient(
-            0.00f to Color(0xFFFFFFFF),
-            0.40f to Color(0xFFFAFBFD),
+            0.00f to Color(0xFFFFF2C9),
+            0.40f to Color(0xFFFFF9FA),
             0.78f to Color(0xFFF3F6FC),
             1.00f to Color(0xFFECEFF9),
         )
@@ -499,16 +499,6 @@ fun BookReaderHubScreen(
     val topReaderInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 72.dp
     val bottomPad = appContentBottomPadding(24.dp)
 
-    val shelfThemeMenuItems = remember(readerShelfTheme) {
-        com.pronotes.app.data.LibraryShelfTheme.entries.map { theme ->
-            com.pronotes.app.ui.AppMenuItem(
-                label = theme.label,
-                selected = readerShelfTheme == theme,
-            ) {
-                store.update { it.copy(readerShelfTheme = theme) }
-            }
-        }
-    }
 
     Box(
         Modifier
@@ -546,7 +536,7 @@ fun BookReaderHubScreen(
                                 color = ProButtonPalette.ElectricBlue,
                             )
                             Text(
-                                text = "Bookshelves",
+                                text = "My PDFs",
                                 style = MaterialTheme.typography.headlineMedium.copy(
                                     fontFamily = com.pronotes.app.ui.ProFonts.DisplaySerif,
                                     fontWeight = FontWeight.Bold,
@@ -562,7 +552,7 @@ fun BookReaderHubScreen(
                                     .padding(horizontal = 11.dp, vertical = 5.dp),
                             ) {
                                 Text(
-                                    text = "${pdfBooks.size} ${if (pdfBooks.size == 1) "book" else "books"} · ${allShelfSections.size} ${if (allShelfSections.size == 1) "shelf" else "shelves"}",
+                                    text = pdfBooks.size.toString() + " PDFs",
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontFamily = com.pronotes.app.ui.ProFonts.StudioMono,
                                         fontWeight = FontWeight.SemiBold,
@@ -663,7 +653,7 @@ fun BookReaderHubScreen(
                 )
 
                 // Shelf Category Rail
-                DevicePdfShelf(deviceShelf, query, repo, scope, onOpenBook)
+                DevicePdfShelf(deviceShelf, query, repo, scope, askPdfTitle, onOpenBook)
                 com.pronotes.app.library.BookshelfCategoryRail(
                     sections = allShelfSections,
                     totalCount = pdfBooks.size,
@@ -677,11 +667,7 @@ fun BookReaderHubScreen(
         }
 
         Box(Modifier.fillMaxSize().then(if (readerHazeState != null) Modifier.hazeSource(readerHazeState) else Modifier)) {
-            val showEmptyPlaceholder = if (readerShelfTheme.isBookshelf) {
-                displayedSections.isEmpty() && pdfBooks.isEmpty()
-            } else {
-                displayedFlat.isEmpty()
-            }
+            val showEmptyPlaceholder = displayedFlat.isEmpty()
             if (showEmptyPlaceholder) {
                 Column(
                     Modifier
@@ -715,7 +701,7 @@ fun BookReaderHubScreen(
                                     modifier = Modifier.size(44.dp),
                                 )
                                 Text(
-                                    text = if (deviceShelf.books.isNotEmpty()) "Open a device PDF to keep it here" else if (pdfBooks.isEmpty()) "Your PDF Reading Shelf is empty" else "No matching PDF books",
+                                    text = if (deviceShelf.books.isNotEmpty()) "Open a device PDF to keep it here" else if (pdfBooks.isEmpty()) "Your PDF library is empty" else "No matching PDF books",
                                     style = com.pronotes.app.ui.ProFontVoice.sectionEditorial(),
                                     textAlign = TextAlign.Center,
                                 )
@@ -745,88 +731,6 @@ fun BookReaderHubScreen(
                         }
                     }
                 }
-            } else if (readerShelfTheme.isBookshelf) {
-                // Categorized Bookshelf Theme View (Oak, Mahogany, Nordic Birch, Midnight Shelf)
-                LazyColumn(
-                    state = shelfListState,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topReaderInset, bottom = bottomPad),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    item(key = "hub-header") {
-                        hubHeader()
-                    }
-                    if (continueBook != null && query.isBlank()) {
-                        item(key = "continue") {
-                            ContinueReadingCard(
-                                book = continueBook,
-                                savedPage = if (showProgressTracker) store.readerPage(continueBook.id).coerceIn(0, (continueBook.pageCount - 1).coerceAtLeast(0)) else 0,
-                                showProgress = showProgressTracker,
-                                repo = repo,
-                                onOpen = { onOpenBook(continueBook.id) },
-                            )
-                        }
-                    }
-                    items(displayedSections, key = { "reader-shelf-${it.categoryName}" }) { sec ->
-                        com.pronotes.app.library.BookshelfCabinetSection(
-                            section = sec,
-                            theme = readerShelfTheme,
-                            repo = repo,
-                            savedPageOf = if (showProgressTracker) { id -> store.readerPage(id) } else null,
-                            showReadingProgress = showProgressTracker,
-                            showShelfCharm = sec == displayedSections.firstOrNull(),
-                            onShelfCharmEasterEgg = {
-                                eggStore.trigger(com.pronotes.app.ui.EasterEggCatalog.BOOKSHELF_CHARM_SECRET)
-                            },
-                            onAddBooksToShelf = { quickAddShelfSection = sec },
-                            onImportPdfToShelf = {
-                                pendingImportShelfCategory = sec.categoryName
-                                pendingImportStayOnShelf = true
-                                importBookLauncher.launch(arrayOf("application/pdf", "*/*"))
-                            },
-                            onEditCustomShelf = if (sec.isCustom) {
-                                {
-                                    editingCustomShelf = customShelfCategories.firstOrNull {
-                                        it.name.equals(sec.categoryName, ignoreCase = true)
-                                    }
-                                }
-                            } else null,
-                            onDeleteCustomShelf = if (sec.isCustom) {
-                                {
-                                    store.update { s ->
-                                        s.copy(
-                                            customShelfCategoriesJson = com.pronotes.app.library.ShelfCategoryCodec.removeCategory(
-                                                s.customShelfCategoriesJson,
-                                                sec.categoryName,
-                                            ),
-                                        )
-                                    }
-                                    if (selectedCategory.equals(sec.categoryName, ignoreCase = true)) {
-                                        selectedCategory = "All"
-                                    }
-                                    scope.launch {
-                                        sec.books.filter { it.shelfCategory.equals(sec.categoryName, ignoreCase = true) }.forEach { book ->
-                                            repo.setNotebookCategory(book.id, "")
-                                        }
-                                    }
-                                }
-                            } else null,
-                            onOpenBook = { book -> onOpenBook(book.id) },
-                            onLongPressBook = { book -> categoryFor = book },
-                        )
-                    }
-                    item(key = "shelf-tip") {
-                        Text(
-                            text = "Tip: Long-press any book on a shelf to move it into another reading category.",
-                            style = com.pronotes.app.ui.ProFontVoice.whisperItalic(),
-                            color = readerScheme.onSurfaceVariant.copy(alpha = 0.78f),
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 4.dp, bottom = 8.dp),
-                        )
-                    }
-                }
             } else {
                 // Gallery Grid View (strictly PDF books only)
 
@@ -837,7 +741,7 @@ fun BookReaderHubScreen(
 
                 LazyVerticalGrid(
                     state = shelfGridState,
-                    columns = GridCells.Adaptive(minSize = 160.dp),
+                    columns = GridCells.Adaptive(minSize = 176.dp),
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topReaderInset, bottom = bottomPad),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -919,27 +823,9 @@ fun BookReaderHubScreen(
             }
             Spacer(Modifier.weight(1f))
 
-            // Clean Shelf / Grid View Theme Switcher Pill
-            com.pronotes.app.ui.AppMenuButton(
-                contentPadding = PaddingValues(0.dp),
-                items = shelfThemeMenuItems,
-                contentDescription = "Reading shelf theme",
-                role = SurfaceRole.Control,
-                shape = CircleShape,
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    Text(
-                        text = readerShelfTheme.label,
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = readerScheme.onSurface,
-                        maxLines = 1,
-                    )
-                }
-            }
+            androidx.compose.material3.FilledTonalButton(
+                onClick = { importBookLauncher.launch(arrayOf("application/pdf")) }
+            ) { Text("Select PDFs") }
 
             Box(
                 modifier = Modifier
@@ -1845,7 +1731,7 @@ fun BookReaderScreen(
             if (disposed.get()) return@withContext null
             bitmapCache.get(key)?.let { return@withContext it }
             if (!page.width.isFinite() || !page.height.isFinite() || page.width <= 0 || page.height <= 0) return@withContext null
-            val pixelBudget = (bitmapCache.maxSize() / 12.0).coerceIn(6_000_000.0, 12_000_000.0)
+            val pixelBudget = (bitmapCache.maxSize() / 16.0).coerceAtMost(8_000_000.0)
             val scale = minOf(
                 widthPx.toDouble() / page.width,
                 4.0,
@@ -1862,6 +1748,8 @@ fun BookReaderScreen(
                     null
                 }
             } else null
+            // Never cache a blank sheet for a failed PDF. A later retry must be able to render it.
+            if (page.pdfPage >= 0 && pdfBmp == null) return@withContext null
             val out = if (pdfBmp != null && page.items.isEmpty() && !page.hasExtension && page.cover == null && page.bgImage == null) {
                 pdfBmp
             } else {
@@ -1981,7 +1869,10 @@ fun BookReaderScreen(
 
         // Prefetch current and adjacent pages scaled by PerformanceMode
         val prefetchDepth = appSettings.performanceMode.pdfPrefetchPages
-        LaunchedEffect(loaded, currentPage, effectiveSpread, renderWidthPx, prefetchDepth, bookId) {
+        var renderFailed by remember(bookId, currentPage, renderWidthPx) { mutableStateOf(false) }
+        var retryPage by remember(bookId) { mutableIntStateOf(0) }
+        LaunchedEffect(loaded, currentPage, effectiveSpread, renderWidthPx, prefetchDepth, bookId, retryPage) {
+            renderFailed = false
             if (!loaded || pages.isEmpty()) return@LaunchedEffect
             val order = buildList {
                 add(currentPage)
@@ -2002,7 +1893,11 @@ fun BookReaderScreen(
             for (idx in order) {
                 // Reserve room for the next page without evicting the visible spread.
                 if (bytesInWorkingSet > bitmapCache.maxSize() * 3 / 4) break
-                val bitmap = ensureRendered(idx, renderWidthPx) ?: continue
+                val bitmap = ensureRendered(idx, renderWidthPx)
+                if (bitmap == null) {
+                    if (idx == currentPage || (effectiveSpread && idx == currentPage + 1)) renderFailed = true
+                    continue
+                }
                 bytesInWorkingSet += bitmap.allocationByteCount
             }
         }
@@ -2235,7 +2130,12 @@ fun BookReaderScreen(
         }
 
 
-        val readerBarShape = RoundedCornerShape(28.dp)
+        if (renderFailed) {
+            androidx.compose.material3.FilledTonalButton(
+                onClick = { retryPage++ }, modifier = Modifier.align(Alignment.Center)
+            ) { Text("Page unavailable · Retry") }
+        }
+        val readerBarShape = com.pronotes.app.ui.appCardShape()
         val studioPrismReader = com.pronotes.app.ui.LocalStudioPrismUi.current
         val readerOrange = com.pronotes.app.ui.StudioPrism.orangeFabContainer(theme.isDark)
 
@@ -3458,16 +3358,6 @@ fun BookReaderScreen(
 
 // BookCurlStage, BookSheetFrame, and page loader preview extracted to BookReaderCanvas.kt
 
-private class SmoothWordTracker {
-    var sentenceKey: String = ""
-    var lastFrameMs: Long = 0L
-    var wl: Float = Float.NaN
-    var wt: Float = Float.NaN
-    var wr: Float = Float.NaN
-    var wb: Float = Float.NaN
-    var beaconTop: Float = Float.NaN
-    var beaconBot: Float = Float.NaN
-}
 
 @Composable
 private fun BookReadAloudStageHighlight(
@@ -3480,16 +3370,12 @@ private fun BookReadAloudStageHighlight(
     if (!st.isActive || page == null) return
 
     val reduceMotion = com.pronotes.app.ui.LocalReduceMotion.current
-    var tickMs by remember { mutableLongStateOf(android.os.SystemClock.uptimeMillis()) }
-    LaunchedEffect(st.isActive, st.isPlaying, st.sentenceIndex, st.wordStart, st.wordEnd, st.wordStartedAtMs, reduceMotion) {
-        if (!st.isActive || !st.isPlaying || reduceMotion) {
-            tickMs = android.os.SystemClock.uptimeMillis()
-            return@LaunchedEffect
-        }
-        while (true) {
-            androidx.compose.runtime.withFrameMillis { frameMs ->
-                tickMs = frameMs
-            }
+    val sweep = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(st.wordStartedAtMs, st.wordStart, st.isPlaying, reduceMotion) {
+        if (reduceMotion || !st.isPlaying) sweep.snapTo(1f)
+        else {
+            sweep.snapTo(0f)
+            sweep.animateTo(1f, androidx.compose.animation.core.tween(145))
         }
     }
 
@@ -3518,7 +3404,7 @@ private fun BookReadAloudStageHighlight(
         }
     }
 
-    val smoother = remember(page.id) { SmoothWordTracker() }
+
     val pw = page.width.coerceAtLeast(1f)
     val ph = page.height.coerceAtLeast(1f)
     val sentence = st.currentSentence
@@ -3573,174 +3459,11 @@ private fun BookReadAloudStageHighlight(
             targetWB = mapY(r.bottom).coerceAtLeast(targetWT + 12.dp.toPx())
         }
 
-        val targetMidY = (targetWT + targetWB) * 0.5f
-        val wordH = (targetWB - targetWT).coerceIn(10.dp.toPx(), 48.dp.toPx())
-
-        var activeLine = lines.first()
-        var bestDist = Float.MAX_VALUE
-        for (lr in lines) {
-            val lMidY = (mapY(lr.top) + mapY(lr.bottom)) * 0.5f
-            val d = kotlin.math.abs(lMidY - targetMidY)
-            if (d < bestDist) {
-                bestDist = d
-                activeLine = lr
-            }
-        }
-        val actLineTop = mapY(activeLine.top)
-        val actLineBot = mapY(activeLine.bottom).coerceAtLeast(actLineTop + 12.dp.toPx())
-
-        val sentKey = "${page.id}:${st.sentenceIndex}:${sentence.hashCode()}"
-        val dtSec = if (smoother.lastFrameMs > 0L) ((tickMs - smoother.lastFrameMs).coerceIn(1L, 50L) / 1000f) else 0.016f
-        smoother.lastFrameMs = tickMs
-
-        if (reduceMotion || sentKey != smoother.sentenceKey || smoother.wl.isNaN()) {
-            smoother.sentenceKey = sentKey
-            smoother.wl = targetWL
-            smoother.wt = targetWT
-            smoother.wr = targetWR
-            smoother.wb = targetWB
-            smoother.beaconTop = actLineTop
-            smoother.beaconBot = actLineBot
-        } else {
-            val slideAlpha = 1f - kotlin.math.exp(-23f * dtSec)
-            val lineAlpha = 1f - kotlin.math.exp(-18f * dtSec)
-            val curMidY = (smoother.wt + smoother.wb) * 0.5f
-            if (kotlin.math.abs(targetMidY - curMidY) > wordH * 0.9f) {
-                smoother.wl = targetWL
-                smoother.wt = targetWT
-                smoother.wr = targetWL + (targetWR - targetWL) * 0.35f
-                smoother.wb = targetWB
-            } else {
-                smoother.wl += (targetWL - smoother.wl) * slideAlpha
-                smoother.wt += (targetWT - smoother.wt) * slideAlpha
-                smoother.wr += (targetWR - smoother.wr) * slideAlpha
-                smoother.wb += (targetWB - smoother.wb) * slideAlpha
-            }
-            smoother.beaconTop += (actLineTop - smoother.beaconTop) * lineAlpha
-            smoother.beaconBot += (actLineBot - smoother.beaconBot) * lineAlpha
-        }
-
-        val padX = 3.5.dp.toPx()
-        val padY = 2.dp.toPx()
-
-        // 1. Quiet sentence backdrop wash & spoken/unspoken baseline
-        for (lr in lines) {
-            val l = mapX(lr.left)
-            val r = mapX(lr.right).coerceAtLeast(l + 16.dp.toPx())
-            val lTop = mapY(lr.top)
-            val lBot = mapY(lr.bottom).coerceAtLeast(lTop + 10.dp.toPx())
-            val lRad = minOf((lBot - lTop) * 0.28f, 7.dp.toPx()).coerceAtLeast(3.dp.toPx())
-            drawRoundRect(
-                color = Color(0xFF2563EB).copy(alpha = 0.055f),
-                topLeft = Offset(l - padX, lTop - padY * 0.6f),
-                size = androidx.compose.ui.geometry.Size((r - l) + padX * 2f, (lBot - lTop) + padY * 1.2f),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(lRad),
-            )
-            val lineMidY = (lTop + lBot) * 0.5f
-            val ly = lBot + padY
-            val isSpoken = lineMidY < targetMidY - wordH * 0.85f
-            val isActive = kotlin.math.abs(lineMidY - targetMidY) <= wordH * 0.85f
-            when {
-                isSpoken -> drawLine(
-                    color = Color(0xFF2563EB).copy(alpha = 0.32f),
-                    start = Offset(l, ly),
-                    end = Offset(r, ly),
-                    strokeWidth = 1.3.dp.toPx(),
-                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
-                )
-                isActive -> {
-                    val splitX = smoother.wl.coerceIn(l, r)
-                    if (splitX > l + 1f) {
-                        drawLine(
-                            color = Color(0xFF2563EB).copy(alpha = 0.32f),
-                            start = Offset(l, ly),
-                            end = Offset(splitX, ly),
-                            strokeWidth = 1.3.dp.toPx(),
-                            cap = androidx.compose.ui.graphics.StrokeCap.Round,
-                        )
-                    }
-                    if (r > splitX + 1f) {
-                        drawLine(
-                            color = Color(0xFF2563EB).copy(alpha = 0.12f),
-                            start = Offset(splitX, ly),
-                            end = Offset(r, ly),
-                            strokeWidth = 1.3.dp.toPx(),
-                            cap = androidx.compose.ui.graphics.StrokeCap.Round,
-                        )
-                    }
-                }
-                else -> drawLine(
-                    color = Color(0xFF2563EB).copy(alpha = 0.12f),
-                    start = Offset(l, ly),
-                    end = Offset(r, ly),
-                    strokeWidth = 1.3.dp.toPx(),
-                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
-                )
-            }
-        }
-
-        // 2. Clean gliding left margin caret
-        val barW = 2.6.dp.toPx()
-        val barX = mapX(activeLine.left) - barW - 6.dp.toPx()
-        drawRoundRect(
-            color = Color(0xFF2563EB).copy(alpha = if (st.isPlaying) 0.84f else 0.6f),
-            topLeft = Offset(barX, smoother.beaconTop + 1f),
-            size = androidx.compose.ui.geometry.Size(barW, (smoother.beaconBot - smoother.beaconTop - 2f).coerceAtLeast(8.dp.toPx())),
-            cornerRadius = androidx.compose.ui.geometry.CornerRadius(barW * 0.5f),
-        )
-
-        // 3. Fluid gliding word highlighter pill + smooth progressive fill + crisp underline
-        val pillL = smoother.wl - padX
-        val pillT = smoother.wt - padY
-        val pillW = ((smoother.wr - smoother.wl) + padX * 2f).coerceAtLeast(10.dp.toPx())
-        val pillH = ((smoother.wb - smoother.wt) + padY * 2f).coerceAtLeast(12.dp.toPx())
-        val pillRad = minOf(pillH * 0.28f, 8.dp.toPx()).coerceAtLeast(4.dp.toPx())
-
-        drawRoundRect(
-            color = Color(0xFF3B82F6).copy(alpha = if (st.isPlaying) 0.16f else 0.12f),
-            topLeft = Offset(pillL, pillT),
-            size = androidx.compose.ui.geometry.Size(pillW, pillH),
-            cornerRadius = androidx.compose.ui.geometry.CornerRadius(pillRad),
-        )
-
-        if (st.isPlaying && !reduceMotion && e > s) {
-            val spanLen = (e - s).coerceAtLeast(1)
-            val estMs = ((spanLen * 54f + 70f) / st.speed.coerceIn(0.75f, 2.0f)).coerceIn(130f, 820f)
-            val rawProg = ((tickMs - st.wordStartedAtMs).coerceAtLeast(0L).toFloat() / estMs).coerceIn(0f, 1f)
-            val sweepProg = 1f - (1f - rawProg) * (1f - rawProg)
-            if (sweepProg > 0.02f) {
-                clipRect(
-                    left = pillL,
-                    top = pillT,
-                    right = pillL + pillW * sweepProg,
-                    bottom = pillT + pillH,
-                ) {
-                    drawRoundRect(
-                        color = Color(0xFF2563EB).copy(alpha = 0.12f),
-                        topLeft = Offset(pillL, pillT),
-                        size = androidx.compose.ui.geometry.Size(pillW, pillH),
-                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(pillRad),
-                    )
-                }
-            }
-        }
-
-        drawRoundRect(
-            color = Color(0xFF2563EB).copy(alpha = if (st.isPlaying) 0.30f else 0.20f),
-            topLeft = Offset(pillL, pillT),
-            size = androidx.compose.ui.geometry.Size(pillW, pillH),
-            cornerRadius = androidx.compose.ui.geometry.CornerRadius(pillRad),
-            style = Stroke(width = 1.dp.toPx()),
-        )
-
-        val ulY = pillT + pillH + 0.6.dp.toPx()
-        drawLine(
-            color = Color(0xFF2563EB).copy(alpha = if (st.isPlaying) 0.92f else 0.68f),
-            start = Offset(smoother.wl, ulY),
-            end = Offset(smoother.wr, ulY),
-            strokeWidth = 2.2.dp.toPx(),
-            cap = androidx.compose.ui.graphics.StrokeCap.Round,
-        )
+        val right = targetWL + (targetWR - targetWL) * sweep.value
+        drawRect(Color(0xFFEE720C), Offset(targetWL, targetWT),
+            androidx.compose.ui.geometry.Size(right - targetWL, targetWB - targetWT),
+            blendMode = androidx.compose.ui.graphics.BlendMode.Screen)
+        drawLine(Color(0xFFEA740D), Offset(targetWL, targetWB), Offset(right, targetWB), 1.5.dp.toPx())
     }
 }
 

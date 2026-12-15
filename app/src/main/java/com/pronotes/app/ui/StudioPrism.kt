@@ -388,9 +388,9 @@ fun StudioPrismPreviewCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(28.dp))
+            .clip(appCardShape())
             .background(cardFill)
-            .border(width = if (enabled) 1.5.dp else 1.dp, brush = borderBrush, shape = RoundedCornerShape(28.dp))
+            .border(width = if (enabled) 1.5.dp else 1.dp, brush = borderBrush, shape = appCardShape())
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -405,7 +405,7 @@ fun StudioPrismPreviewCard(
                         colors = if (dark) {
                             listOf(Color(0xFF23162D), Color(0xFF1B1936), Color(0xFF14242C))
                         } else {
-                            listOf(Color(0xFFFFF0F5), Color(0xFFF5EEFF), Color(0xFFECFDF7))
+                            listOf(Color(0xFFFFDF69), Color(0xFFFFDBE6), Color(0xFFD5ECFF))
                         },
                     ),
                 )
@@ -446,7 +446,7 @@ fun StudioPrismPreviewCard(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    StudioPrism.energyColors(dark).forEach { dotColor ->
+                    listOf(Color(0xFFFFBF32), Color(0xFFF17D92), Color(0xFF629EDF), Color(0xFF47AA91)).forEach { dotColor ->
                         Box(
                             Modifier
                                 .size(8.dp)

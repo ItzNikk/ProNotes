@@ -37,6 +37,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -195,7 +197,7 @@ internal fun StudioPrismHeroDesk(
     val proHaptics = com.pronotes.app.ui.rememberProHaptics()
     val scheme = MaterialTheme.colorScheme
     val dark = scheme.surface.luminance() < 0.45f
-    val currentHour = remember { Calendar.getInstance().get(Calendar.HOUR_OF_DAY) }
+    var currentHour by remember { mutableIntStateOf(Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) }
     val greeting = remember(currentHour) { studioPrismGreeting(currentHour) }
     val dayOfWeek = remember(wide) {
         SimpleDateFormat(if (wide) "EEEE" else "EEE", Locale.getDefault())
@@ -211,7 +213,7 @@ internal fun StudioPrismHeroDesk(
         greetingRevealed = true
     }
 
-    // Change prompts on tap so an idle library does no timer-driven work.
+    // Local prompts remain available without a network connection.
     val studioPrompts = remember(currentHour) {
         when (currentHour) {
             in 5..11 -> listOf("What do you want to learn today?", "Sketch one idea before breakfast", "Star a note to find it faster")
@@ -221,6 +223,39 @@ internal fun StudioPrismHeroDesk(
         }
     }
     var promptIndex by remember { mutableIntStateOf(0) }
+
+    var quote by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        val cache = context.getSharedPreferences("studio-quotes", 0)
+        while (true) {
+            currentHour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+            val slot = System.currentTimeMillis() / 600000L
+            quote = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val saved = cache.getString("lines", "").orEmpty()
+                val lines = if (saved.isNotBlank() && cache.getLong("day", -1) == slot / 144) saved else {
+                    runCatching {
+                        val url = java.net.URL("https://dummyjson.com/quotes?limit=100&select=quote,author")
+                        val connection = url.openConnection().apply { connectTimeout = 3500; readTimeout = 3500 }
+                        val raw = connection.getInputStream().bufferedReader().use { it.readText() }
+                        val entries = org.json.JSONObject(raw).getJSONArray("quotes")
+                        val positive = Regex("learn|practice|dream|success|effort|courage|begin|work|improve|believe|progress", RegexOption.IGNORE_CASE)
+                        (0 until entries.length()).mapNotNull { i ->
+                            val entry = entries.getJSONObject(i)
+                            val line = entry.getString("quote").trim()
+                            if (line.length in 12..105 && positive.containsMatchIn(line))
+                                line + " — " + entry.optString("author") else null
+                        }.joinToString("\n").also {
+                            if (it.isNotBlank()) cache.edit().putString("lines", it).putLong("day", slot / 144).apply()
+                        }
+                    }.getOrDefault(saved)
+                }
+                val pool = lines.lines().filter { it.isNotBlank() }
+                if (pool.isEmpty()) null else pool[(slot % pool.size).toInt()]
+            }
+            if (quote == null) promptIndex = (slot % studioPrompts.size).toInt()
+            kotlinx.coroutines.delay(600000L - System.currentTimeMillis() % 600000L)
+        }
+    }
 
     val headerAlpha by animateFloatAsState(
         targetValue = if (greetingRevealed) 1f else 0f,
@@ -245,9 +280,8 @@ internal fun StudioPrismHeroDesk(
     val natural = com.pronotes.app.ui.LocalNatural.current
     val greetingGradient = remember(dark, natural) {
         Brush.horizontalGradient(
-            if (natural) listOf(Color(0xFF512641), Color(0xFFA53856), Color(0xFF854206))
-            else if (dark) listOf(Color(0xFFF5F2FF), Color(0xFFBDB3FF), Color(0xFF97DCFF))
-            else listOf(Color(0xFF171932), Color(0xFF403595), Color(0xFF5844C1)),
+            if (dark) listOf(Color(0xFFFFE468), Color(0xFFFFAC50), Color(0xFFFF915A))
+            else listOf(Color(0xFF935100), Color(0xFFC37800), Color(0xFFAA3C09)),
         )
     }
 
@@ -301,6 +335,7 @@ internal fun StudioPrismHeroDesk(
                     ) {
                         proHaptics.tap()
                         waveNonce++
+                        quote = null
                         promptIndex = (promptIndex + 1) % studioPrompts.size
                         greetingTapCount++
                         if (greetingTapCount >= 5) {
@@ -315,6 +350,10 @@ internal fun StudioPrismHeroDesk(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(9.dp),
                 ) {
+                    Icon(if (currentHour in 6..17) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
+                        contentDescription = if (currentHour in 6..17) "Day" else "Night",
+                        tint = if (currentHour in 6..17) Color(0xFFDA8100) else if (dark) Color(0xFFFFD778) else Color(0xFF57488F),
+                        modifier = Modifier.size(24.dp))
                     KineticGreetingHeadline(
                         text = greeting,
                         brush = greetingGradient,
@@ -338,7 +377,7 @@ internal fun StudioPrismHeroDesk(
                         overflow = TextOverflow.Ellipsis,
                     )
                     AnimatedContent(
-                        targetState = studioPrompts[promptIndex],
+                        targetState = quote ?: studioPrompts[promptIndex],
                         transitionSpec = {
                             if (reduceMotion) {
                                 fadeIn(tween(0)) togetherWith fadeOut(tween(0))
@@ -356,7 +395,7 @@ internal fun StudioPrismHeroDesk(
                                 fontWeight = FontWeight.Medium,
                             ),
                             color = scheme.onSurfaceVariant.copy(alpha = 0.82f),
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }

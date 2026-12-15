@@ -138,11 +138,13 @@ internal fun LibraryCreateMenu(
     val minimalMono = com.pronotes.app.ui.LocalUiColorScheme.current == com.pronotes.app.data.UiColorScheme.MINIMAL_DARK
     val expressive = com.pronotes.app.ui.LocalMaterial3Expressive.current
     val baseBg = when {
+        com.pronotes.app.ui.LocalNatural.current -> Color(0xFFFFD456)
         minimalMono -> scheme.primary
         expressive -> scheme.primaryContainer
         else -> scheme.primary
     }
     val contentFg = when {
+        com.pronotes.app.ui.LocalNatural.current -> Color(0xFF462836)
         minimalMono -> scheme.onPrimary
         expressive -> scheme.onPrimaryContainer
         else -> scheme.onPrimary
@@ -153,8 +155,8 @@ internal fun LibraryCreateMenu(
         animationSpec = if (reduceMotion) snap() else tween(140),
         label = "createBtnBg",
     )
-    val triggerShape = if (expressive) androidx.compose.foundation.shape.CircleShape else appCardShape()
-    val cardShape = RoundedCornerShape(26.dp)
+    val triggerShape = appCardShape(-3f)
+    val cardShape = appCardShape()
     val glowModifier = Modifier
     val density = LocalDensity.current
     val yOffsetPx = remember(density) { with(density) { 46.dp.roundToPx() } }

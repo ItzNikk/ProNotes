@@ -299,7 +299,30 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
     }
 
     /** Interactive manual Page Extend mode: displays draggable page-edge handles + precision slider. */
-    var manualExtendMode by mutableStateOf(false)
+    private val extentOriginals = mutableMapOf<String, Page>()
+    private var extending by mutableStateOf(false)
+    var manualExtendMode: Boolean
+        get() = extending
+        set(value) {
+            if (!value && extentOriginals.isNotEmpty()) {
+                pages.indices.forEach { i -> extentOriginals[pages[i].id]?.let { pages[i] = it } }
+                extentOriginals.clear()
+                onPagesChanged?.invoke()
+            }
+            extending = value
+        }
+
+    private fun pagesForSave() = pages.map { extentOriginals[it.id] ?: it }
+
+    fun commitExtensions() {
+        if (extentOriginals.isNotEmpty()) {
+            dirtyPageIds.addAll(extentOriginals.keys)
+            extentOriginals.clear()
+            structureDirty = true
+            scheduleSave()
+        }
+        manualExtendMode = false
+    }
 
     /** Last time the user wrote, erased or moved around (for the study timer's idle pause). */
     var lastActivity by mutableStateOf(System.currentTimeMillis())
@@ -3451,7 +3474,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
             kotlin.math.abs(dT) < 0.25f && kotlin.math.abs(dB) < 0.25f
         ) return
 
-        if (recordUndo) beginEdit(pageIndex)
+        if (manualExtendMode) extentOriginals.putIfAbsent(p.id, p) else if (recordUndo) beginEdit(pageIndex)
         val shiftedItems = if (kotlin.math.abs(dL) >= 0.25f || kotlin.math.abs(dT) >= 0.25f) {
             p.items.map { item ->
                 // Even pinned stickies must stay aligned with the base paper coordinate frame!
@@ -3471,6 +3494,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
             items = shiftedItems,
         )
         pages[pageIndex] = updated
+        if (manualExtendMode) { onPagesChanged?.invoke(); return }
         dirtyPageIds += updated.id
         structureDirty = true
         scheduleSave(); onPagesChanged?.invoke()
@@ -3479,7 +3503,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
 
     /** Captures a single undo snapshot before starting a continuous manual edge drag or slider scrub. */
     fun beginManualExtendEdit() {
-        if (readOnly || currentPage == null) return
+        if (manualExtendMode || readOnly || currentPage == null) return
         beginEdit(pageIndex)
     }
 
@@ -5001,7 +5025,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         saveJob = viewModelScope.launch {
             delay(debounceMs)
             if (loadFailed || !loaded) return@launch
-            val snapshot = pages.toList()
+            val snapshot = pagesForSave()
             if (snapshot.isEmpty()) return@launch
             val dirtySnap = synchronized(dirtyPageIds) { HashSet(dirtyPageIds) }
             val structSnap = structureDirty
@@ -5035,7 +5059,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         store.setPref("tools_$noteId", toolPreferences())
         if (!loaded || loadFailed) return
         saveJob?.cancel()
-        val snapshot = pages.toList()
+        val snapshot = pagesForSave()
         if (snapshot.isEmpty()) return
         val dirtySnap = synchronized(dirtyPageIds) {
             HashSet(dirtyPageIds).also { dirtyPageIds.clear() }
@@ -5065,7 +5089,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
     suspend fun exportPdf(out: OutputStream) {
         activeLoaderLabel = "Exporting PDF…"
         try {
-            repo.exportPdf(noteId, pages.toList(), out)
+            repo.exportPdf(noteId, pagesForSave(), out)
         } finally {
             if (activeLoaderLabel == "Exporting PDF…") activeLoaderLabel = ""
         }

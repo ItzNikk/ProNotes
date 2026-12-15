@@ -67,7 +67,7 @@ internal object StudyTimerLiveAlert {
         }
 
         val builder = Notification.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.quill_mono)
             .setContentTitle(if (pomoMode) "Pomodoro Focus" else "Study Session")
             .setContentText(notebookTitle.ifBlank { "Focused Study" })
             .setColor(0xFF0044EA.toInt())

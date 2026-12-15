@@ -485,11 +485,12 @@ class Repository private constructor(private val context: Context) {
         uri: Uri,
         folderId: String?,
         shelfCategory: String = "",
+        preferredTitle: String? = null,
         onProgress: ((title: String, page: Int, total: Int) -> Unit)? = null,
     ): String = withContext(Dispatchers.IO) {
         val id = UUID.randomUUID().toString()
         val target = pdfFile(id)
-        val title = displayName(uri)?.removeSuffix(".pdf")?.removeSuffix(".PDF")?.ifBlank { null } ?: "Imported PDF"
+        val title = preferredTitle ?: displayName(uri)?.removeSuffix(".pdf")?.removeSuffix(".PDF")?.ifBlank { null } ?: "Imported PDF"
         val cleanShelf = shelfCategory.trim().take(32)
         onProgress?.invoke(title, 0, 0)
         try {
@@ -546,7 +547,7 @@ class Repository private constructor(private val context: Context) {
         folderId: String?,
         shelfCategory: String = "",
         onProgress: ((title: String, page: Int, total: Int) -> Unit)? = null,
-    ): String? = importFilesBatch(uris, folderId, shelfCategory, onProgress).createdNoteIds.firstOrNull()
+    ): String? = importFilesBatch(uris, folderId, shelfCategory, onProgress = onProgress).createdNoteIds.firstOrNull()
 
     /** Imports a single external note-app archive (.flx, .flex, .goodnotes, .xopp, .xoj, .note, .sdocx, .zip) as a notebook. */
     suspend fun importExternalNoteArchive(
@@ -706,6 +707,7 @@ class Repository private constructor(private val context: Context) {
         uris: List<Uri>,
         folderId: String?,
         shelfCategory: String = "",
+        askTitle: (suspend (String) -> String)? = null,
         onProgress: ((title: String, page: Int, total: Int) -> Unit)? = null,
     ): BatchImportResult = withContext(Dispatchers.IO) {
         if (uris.isEmpty()) return@withContext BatchImportResult(emptyList())
@@ -715,7 +717,7 @@ class Repository private constructor(private val context: Context) {
         val otherUris = ArrayList<Uri>()
         for (u in uris) {
             val name = displayName(u).orEmpty()
-            val mime = context.contentResolver.getType(u)?.lowercase().orEmpty()
+            val mime = runCatching { context.contentResolver.getType(u) }.getOrNull()?.lowercase().orEmpty()
             val isOffice = OfficeDocumentImporter.isSupportedFile(name, mime)
             val isArchiveByMeta = !isOffice && ExternalNoteImporter.isExternalNoteArchive(name, mime)
             val isKnownPdf = mime == "application/pdf" || name.endsWith(".pdf", true)
@@ -740,8 +742,11 @@ class Repository private constructor(private val context: Context) {
         var skipped = 0
         var lastError: Throwable? = null
 
+        val names = pdfUris.associateWith { uri ->
+            askTitle?.invoke(displayName(uri)?.substringBeforeLast('.')?.ifBlank { null } ?: "Imported PDF")
+        }
         if (pdfUris.size == 1 && archiveUris.isEmpty() && otherUris.isEmpty()) {
-            val id = importPdf(pdfUris.first(), folderId, shelfCategory, onProgress)
+            val id = importPdf(pdfUris.first(), folderId, shelfCategory, names[pdfUris.first()], onProgress)
             return@withContext BatchImportResult(listOf(id))
         }
 
@@ -751,7 +756,7 @@ class Repository private constructor(private val context: Context) {
 
         for ((index, pdfUri) in pdfUris.withIndex()) {
             val res = runCatching {
-                importPdf(pdfUri, folderId, shelfCategory) { title, page, total ->
+                importPdf(pdfUri, folderId, shelfCategory, names[pdfUri]) { title, page, total ->
                     val label = if (pdfUris.size > 1) "[${index + 1}/${pdfUris.size}] $title" else title
                     onProgress?.invoke(label, page, total)
                 }

@@ -63,7 +63,7 @@ import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AllInclusive
 import androidx.compose.material.icons.outlined.AspectRatio
-import androidx.compose.material.icons.outlined.VerticalSplit
+import androidx.compose.material.icons.outlined.ViewWeek
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BookmarkAdd
 import androidx.compose.material.icons.outlined.ContentCut
@@ -484,7 +484,7 @@ internal fun TopBar(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    Icons.Outlined.VerticalSplit,
+                    Icons.Outlined.ViewWeek,
                     contentDescription = if (splitActive) "Split Notes active" else "Split Notes",
                     tint = if (splitActive || studioPrism) splitAccent else fgColor,
                     modifier = Modifier.size(18.dp),
@@ -710,7 +710,7 @@ internal fun TopBar(
                             indication = androidx.compose.foundation.LocalIndication.current,
                             role = Role.Button,
                             onClickLabel = "Extend page",
-                        ) { vm.manualExtendMode = !vm.manualExtendMode },
+                        ) { if (vm.manualExtendMode) vm.commitExtensions() else vm.manualExtendMode = true },
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
@@ -851,10 +851,10 @@ internal fun TopBar(
         if (!compact) Box(Modifier.craftElement("Share menu")) {
             AppMenuButton(
                 contentDescription = strings.share,
-                containerColor = ProButtonPalette.SkyCyan.copy(alpha = 0.24f),
+                containerColor = if (darkUi) Color(0xFF263D56) else Color(0xFFDCEEFF),
                 contentPadding = PaddingValues(7.dp),
                 buttonContent = {
-                    ProIconView(ProIcon.SHARE, Color(0xFF7DD3FC), Modifier.size(20.dp))
+                    ProIconView(ProIcon.SHARE, if (darkUi) Color(0xFFB5E3FF) else Color(0xFF234F7C), Modifier.size(20.dp))
                 },
                 items = shareItems,
             )
@@ -891,7 +891,7 @@ internal fun TopBar(
                     selected = splitActive,
                     dividerBefore = isNotEmpty(),
                     sectionLabel = "Page & View",
-                    iconVector = Icons.Outlined.VerticalSplit,
+                    iconVector = Icons.Outlined.ViewWeek,
                 ) { onSplitNotes() },
             )
             add(
