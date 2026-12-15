@@ -268,8 +268,8 @@ internal class NoteCanvasDocLayer(
         // Never restart from phase 0 if already smoothly flowing.
         if (antsAnim?.isRunning == true) return
         antsAnim?.cancel()
-        val period = (10f + 6f) * density
-        antsAnim = ValueAnimator.ofFloat(0f, -period).apply {
+        val period = (7f + 5f) * density
+        antsAnim = ValueAnimator.ofFloat(antsPhase % period, antsPhase % period - period).apply {
             duration = 680L
             interpolator = android.view.animation.LinearInterpolator()
             repeatCount = ValueAnimator.INFINITE

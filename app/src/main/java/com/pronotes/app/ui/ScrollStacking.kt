@@ -3,6 +3,7 @@ package com.pronotes.app.ui
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
@@ -48,10 +49,12 @@ fun Modifier.verticalLazyStackCard(
     itemGapPx: Float,
     peekStepPx: Float,
     minScale: Float = 0.84f,
+    stackIndex: Int? = null,
 ): Modifier {
     if (!enabled) return this
     val visibleSlot = VisibleSlot()
-    return this
+    // Earlier rows cover later rows. Stable indices avoid a layout pass per scroll tick.
+    val ordered = if (stackIndex != null) this.zIndex(-stackIndex.toFloat()) else this
         .layout { measurable, constraints ->
             val placeable = measurable.measure(constraints)
             layout(placeable.width, placeable.height) {
@@ -73,7 +76,7 @@ fun Modifier.verticalLazyStackCard(
                 placeable.place(0, 0, zIndex = dynamicZ)
             }
         }
-        .graphicsLayer {
+    return ordered.graphicsLayer {
             val info = listState.layoutInfo
             val itemInfo = visibleSlot.find(info.visibleItemsInfo, itemKey) { it.key } ?: return@graphicsLayer
             val itemY = itemInfo.offset.toFloat()
@@ -225,10 +228,12 @@ fun Modifier.bottomOnlyDropdownStack(
     itemGapPx: Float,
     peekStepPx: Float,
     minScale: Float = 0.87f,
+    stackIndex: Int? = null,
 ): Modifier {
     if (!enabled) return this
     val visibleSlot = VisibleSlot()
-    return this
+    // Earlier rows cover later rows. Stable indices avoid a layout pass per scroll tick.
+    val ordered = if (stackIndex != null) this.zIndex(-stackIndex.toFloat()) else this
         .layout { measurable, constraints ->
             val placeable = measurable.measure(constraints)
             layout(placeable.width, placeable.height) {
@@ -248,7 +253,7 @@ fun Modifier.bottomOnlyDropdownStack(
                 placeable.place(0, 0, zIndex = dynamicZ)
             }
         }
-        .graphicsLayer {
+    return ordered.graphicsLayer {
             val info = listState.layoutInfo
             val itemInfo = visibleSlot.find(info.visibleItemsInfo, itemKey) { it.key } ?: return@graphicsLayer
             val itemY = itemInfo.offset.toFloat()

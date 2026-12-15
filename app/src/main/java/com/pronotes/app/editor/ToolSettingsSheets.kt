@@ -178,8 +178,8 @@ fun ToolPopoverCard(
         targetValue = if (showing) 1f else 0f,
         animationSpec = when {
             reduceMotion -> snap()
-            showing -> spring(dampingRatio = 0.78f, stiffness = 560f)
-            else -> tween(durationMillis = 165, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+            showing -> spring(dampingRatio = 0.92f, stiffness = 900f)
+            else -> tween(durationMillis = 120, easing = androidx.compose.animation.core.FastOutSlowInEasing)
         },
         label = "Tool menu",
     )
@@ -191,9 +191,8 @@ fun ToolPopoverCard(
     val scheme = MaterialTheme.colorScheme
     val naturalPanel = com.pronotes.app.ui.LocalNatural.current && !darkUi
     val cardBg = when {
-        naturalPanel -> Color(0xFFFFF7DC)
+        !darkUi -> Color.White.copy(alpha = if (com.pronotes.app.ui.LocalLiveBlur.current && !com.pronotes.app.ui.LocalReduceEffects.current) .91f else 1f)
         studioPrism && darkUi -> Color(0xFF141826)
-        studioPrism -> Color(0xFFFFFFFF)
         minimalMono && darkUi -> scheme.surfaceContainerLow
         darkUi -> Color(0xFF161A24)
         else -> Color(0xFFFFFFFF)
@@ -852,13 +851,7 @@ private fun PenCardContent(vm: EditorViewModel, darkUi: Boolean, fgColor: Color)
         darkUi -> Color(0xFF2C2C2C)
         else -> MaterialTheme.colorScheme.primaryContainer
     }
-    val tileIdleBg = when {
-        com.pronotes.app.ui.LocalNatural.current && !darkUi -> Color(0xFFFFF0C5)
-        studioPrism && darkUi -> Color(0xFF1A1D2E)
-        studioPrism -> Color(0xFFF6F5FB)
-        darkUi -> Color(0xFF232326)
-        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-    }
+    val tileIdleBg = Color.Transparent
     val mutedFg = fgColor.copy(alpha = 0.62f)
     val eyebrowStyle = if (studioPrism) {
         MaterialTheme.typography.labelSmall.copy(
@@ -1090,8 +1083,8 @@ private fun PenCardContent(vm: EditorViewModel, darkUi: Boolean, fgColor: Color)
         } else {
             Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFF3F6FD)))
         }
-        val sectionCardBg = if (com.pronotes.app.ui.LocalNatural.current && !darkUi) Color(0xFFFFEAA2) else if (darkUi) Color(0xFF1A1E2E) else Color(0xFFF7F9FE)
-        val sectionBorder = if (darkUi) Color.White.copy(alpha = 0.09f) else Color(0xFF15192B).copy(alpha = 0.07f)
+        val sectionCardBg = Color.Transparent
+        val sectionBorder = Color.Transparent
         val penSubtitle = when (vm.penType) {
             PenType.FOUNTAIN -> "Calligraphic tapered flow"
             PenType.BALL -> "Smooth everyday ink"
@@ -1189,18 +1182,13 @@ private fun PenCardContent(vm: EditorViewModel, darkUi: Boolean, fgColor: Color)
                 } else {
                     Brush.verticalGradient(listOf(Color(0xFFFFFFFF), penAccent.copy(alpha = 0.10f)))
                 }
-                val idleBg = if (darkUi) {
-                    Brush.verticalGradient(listOf(Color(0xFF1A1E2D), Color(0xFF161926)))
-                } else {
-                    Brush.verticalGradient(listOf(Color(0xFFFAFBFD), Color(0xFFF3F5FB)))
-                }
                 Box(
                     Modifier
                         .width(74.dp)
                         .defaultMinSize(minHeight = 76.dp)
                         .tactilePressScale(penSrc, pressedScale = 0.93f)
                         .clip(penCardShape)
-                        .background(if (sel) selBg else idleBg)
+                        .then(if (sel) Modifier.background(selBg) else Modifier)
                         .border(
                             width = if (sel) 1.7.dp else 1.dp,
                             color = if (sel) penAccent.copy(alpha = if (darkUi) 0.85f else 0.72f) else sectionBorder,

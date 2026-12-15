@@ -76,7 +76,7 @@ enum class ProIcon(internal val parts: List<Part>) {
         P("M14.2 11.5l3.8-3.8 1.4 1.4-3.8 3.8-1.8.4z"),
     )),
     LASER(listOf(
-        P("M12.2 11.8l-7.6 7.6a1.5 1.5 0 0 0 2.1 2.1l7.6-7.6z"), P("M13.8 10.2l1.6-1.6"),
+        P("M10 10.8 3.2 17.6a1.6 1.6 0 0 0 0 2.3l.9.9a1.6 1.6 0 0 0 2.3 0l6.8-6.8z"), P("M12.1 11.9l2.6-2.6M7.9 13l3.1 3.1"),
         C(18f, 6f, 1.5f, filled = true, body = true), P("M18 2.5v1.2M21.5 6h-1.2M20.5 3.5l-.9.9M15.5 3.5l.9.9"),
     )),
     ADD(listOf(P("M12 5v14M5 12h14"))),
@@ -230,12 +230,9 @@ fun DrawScope.drawProIcon(icon: ProIcon, tint: Color, ink: Color?, inkAlpha: Flo
             val stroke = Stroke(width = 1.75f, cap = StrokeCap.Round, join = StrokeJoin.Round)
             val bodyBorderStroke = Stroke(width = 2.05f, cap = StrokeCap.Round, join = StrokeJoin.Round)
             val dashed = Stroke(width = 1.75f, cap = StrokeCap.Round, join = StrokeJoin.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(3f, 3f)))
-            val bodyBorder = if (ink != null) adaptiveInkBorderColor(ink, tint) else tint
-            val outline = if (ink != null) {
-                // If tint has low contrast against ink, use adaptive border for outline as well
-                val lumDiff = kotlin.math.abs(ink.luminance() - tint.luminance())
-                if (lumDiff < 0.28f) bodyBorder else tint
-            } else tint
+            // The toolbar has already checked tint against its paper. Keep that outer silhouette.
+            val bodyBorder = tint
+            val outline = tint
             for (part in icon.parts) when (part) {
                 is P -> {
                     val path = pathOf(part.d)
@@ -344,7 +341,7 @@ fun ToolGlyph(tool: Tool, tint: Color, inkColor: Color, modifier: Modifier = Mod
 /** Classic two-tone bright blue & crisp white rubber eraser glyph. */
 private fun DrawScope.drawRealEraserIcon(outlineHint: Color) {
     val k = size.minDimension / 24f
-    val borderCol = if (outlineHint.luminance() > 0.6f) Color(0xFF0F172A) else Color(0xFF1E293B)
+    val borderCol = outlineHint
     translate((size.width - 24f * k) / 2f, (size.height - 24f * k) / 2f) {
         scale(k, k, pivot = Offset.Zero) {
             // Subtle erase wipe line on the baseline

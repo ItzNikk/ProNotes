@@ -126,12 +126,12 @@ internal fun LibraryCreateMenu(
     val interactionSource = remember { MutableInteractionSource() }
     val plusRotation by animateFloatAsState(
         targetValue = if (expanded) 45f else 0f,
-        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.78f, stiffness = 540f),
+        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.92f, stiffness = 860f),
         label = "createPlusSpin",
     )
     val btnScale by animateFloatAsState(
         targetValue = if (expanded) 0.94f else 1f,
-        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.80f, stiffness = 540f),
+        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.92f, stiffness = 860f),
         label = "createBtnScale",
     )
     val scheme = MaterialTheme.colorScheme
@@ -211,13 +211,11 @@ internal fun LibraryCreateMenu(
             val isDark = scheme.surface.luminance() < 0.45f
             val glassBg = remember(isDark, reduceEffects, scheme.surfaceContainerHigh) {
                 when {
+                    reduceEffects && !isDark -> Color.White
                     reduceEffects -> scheme.surfaceContainerHigh
                     isDark -> Color(0xFA141620)
-                    else -> Color(0xFAF9F8FF)
+                    else -> Color(0xE6FFFFFF)
                 }
-            }
-            val rowBg = remember(isDark) {
-                if (isDark) Color(0xFF141824).copy(alpha = 0.74f) else Color.White.copy(alpha = 0.78f)
             }
             val borderCol = remember(isDark, scheme.outlineVariant) {
                 if (isDark) Color.White.copy(alpha = 0.13f) else scheme.outlineVariant.copy(alpha = 0.52f)
@@ -356,6 +354,7 @@ internal fun LibraryCreateMenu(
                                                             .fillMaxWidth()
                                                             .bottomOnlyDropdownStack(
                                                                 listState = listState,
+                                                                stackIndex = index * 2,
                                                                 itemKey = "__group_$group",
                                                                 enabled = stackEnabled,
                                                                 bottomInsetPx = bottomInsetPx,
@@ -386,6 +385,7 @@ internal fun LibraryCreateMenu(
                                                         .fillMaxWidth()
                                                         .bottomOnlyDropdownStack(
                                                             listState = listState,
+                                                            stackIndex = index * 2 + 1,
                                                             itemKey = rowKey,
                                                             enabled = stackEnabled,
                                                             bottomInsetPx = bottomInsetPx,
@@ -395,7 +395,6 @@ internal fun LibraryCreateMenu(
                                                         .padding(horizontal = 8.dp, vertical = 2.dp)
                                                         .heightIn(min = 48.dp)
                                                         .clip(CreateMenuRowShape)
-                                                        .background(rowBg)
                                                         .clickable(enabled = item.enabled) {
                                                             expanded = false
                                                             item.onClick()

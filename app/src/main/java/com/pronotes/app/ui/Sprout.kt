@@ -71,7 +71,7 @@ internal fun PetChoices(selected: LibraryPet, onPick: (LibraryPet) -> Unit) {
 }
 
 @Composable
-internal fun Sprout(size: Dp, greeting: Int = 0) {
+internal fun Sprout(size: Dp, greeting: Int = 0, encourage: Boolean = false) {
     val context = LocalContext.current
     val pet = selectedPet(remember(context) { SettingsStore.get(context) })
     if (pet == LibraryPet.ASK || pet == LibraryPet.OFF) return
@@ -85,7 +85,42 @@ internal fun Sprout(size: Dp, greeting: Int = 0) {
             haptics.tap()
             taps++
         }
-    key(pet) { SproutArt(modifier, pet, greeting + taps, still) }
+    var cheer by remember(pet) { mutableIntStateOf(0) }
+    LaunchedEffect(pet, encourage, still) {
+        if (encourage && !still) {
+            kotlinx.coroutines.delay(4500)
+            cheer++
+        }
+    }
+    val reaction = greeting + taps + cheer
+    var talking by remember(pet) { mutableStateOf(false) }
+    LaunchedEffect(reaction, encourage) {
+        if (encourage && reaction > 0) {
+            talking = true
+            kotlinx.coroutines.delay(2400)
+            talking = false
+        }
+    }
+    Box {
+        key(pet) { SproutArt(modifier, pet, reaction, still) }
+        if (talking) androidx.compose.ui.window.Popup(
+            alignment = Alignment.TopEnd,
+            offset = androidx.compose.ui.unit.IntOffset(0, with(androidx.compose.ui.platform.LocalDensity.current) { (-28).dp.roundToPx() })
+        ) {
+            Surface(
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp, 16.dp, 3.dp, 16.dp),
+                color = androidx.compose.ui.graphics.Color(0xFFFFEDAF),
+                contentColor = androidx.compose.ui.graphics.Color(0xFF562D44),
+                shadowElevation = 2.dp
+            ) {
+                Text(when (reaction % 3) {
+                    1 -> "You've got this!"
+                    2 -> "One page at a time"
+                    else -> "Keep going!"
+                }, Modifier.padding(horizontal = 10.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium)
+            }
+        }
+    }
 }
 
 // Offline frames come directly from the Rive artboard. Decode away from the UI thread.

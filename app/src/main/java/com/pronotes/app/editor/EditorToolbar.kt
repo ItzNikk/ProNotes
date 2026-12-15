@@ -1246,9 +1246,11 @@ fun ToolButton(
         animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.58f, stiffness = 460f),
         label = "toolExpressiveScale",
     )
-    val prismBorderBrush = remember(darkUi) {
-        StudioPrism.aiEnergyAuraBrush(darkUi, alpha = if (darkUi) 0.78f else 0.62f)
-    }
+    val paper = settings.toolbarPaper.argb?.let { Color(it) }
+        ?: if (natural) Color(0xFFFFE494) else pedestalBg
+    val slot = androidx.compose.ui.graphics.lerp(paper, targetSlotBg.copy(alpha = 1f), targetSlotBg.alpha)
+    val fallback = if (slot.luminance() > .18f) Color.Black else Color.White
+    val edge = if (com.pronotes.app.ui.contrastRatio(activeAccent, slot) >= 3f) activeAccent else fallback
     val prismCornerDp by animateDpAsState(
         targetValue = StudioPrism.morphingCornerDp(selected || dragging, idleDp = 22.dp, activeDp = 13.dp),
         animationSpec = if (reduceMotion) snap() else StudioPrism.expressiveDpSpring(),
@@ -1321,19 +1323,8 @@ fun ToolButton(
                 }
                 .then(
                     when {
-                        selected || dragging || popoverOpen -> if (studioPrism) {
-                            Modifier.border(
-                                width = 1.4.dp,
-                                brush = prismBorderBrush,
-                                shape = pedestalShape,
-                            )
-                        } else {
-                            Modifier.border(
-                                width = 1.4.dp,
-                                color = accent.copy(alpha = if (darkUi) 0.72f else 0.58f),
-                                shape = pedestalShape,
-                            )
-                        }
+                        selected || dragging || popoverOpen -> Modifier.border(1.5.dp, edge, pedestalShape)
+                        hovered -> Modifier.border(1.dp, edge, pedestalShape)
                         else -> Modifier
                     },
                 )
@@ -1350,16 +1341,18 @@ fun ToolButton(
                 },
             contentAlignment = Alignment.Center,
         ) {
-            val glyphTint = when {
+            val preferredTint = when {
+                t == Tool.LASER -> ink.copy(alpha = 1f)
                 selected && natural && !darkUi -> activeAccent
                 selected -> barFg
                 natural && !darkUi -> com.pronotes.app.ui.NaturalPalette.accent(t.ordinal)
                 else -> barFg.copy(alpha = 0.88f)
             }
+            val glyphTint = preferredTint.takeIf { com.pronotes.app.ui.contrastRatio(it, slot) >= 4.5f } ?: fallback
             ToolGlyph(
                 tool = t,
                 tint = glyphTint,
-                inkColor = if (com.pronotes.app.ui.contrastRatio(ink, if (darkUi) Color(0xFF192339) else Color(0xFFFFEDB8)) < 3f) glyphTint else ink,
+                inkColor = ink,
                 modifier = Modifier.size((21 * settings.toolbarSize.scale).dp),
                 active = selected || dragging,
             )

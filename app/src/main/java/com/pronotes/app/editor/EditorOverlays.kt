@@ -204,6 +204,8 @@ fun SelectionMenu(
             onDelete = { vm.deletePageItems(pageId, ids) },
         )
     }
+    val naturalStrip = com.pronotes.app.ui.LocalNatural.current
+    val stripInk = if (naturalStrip) Color(0xFF442632) else Color.White
     val fg = MaterialTheme.colorScheme.onSurface
     val mutedFg = MaterialTheme.colorScheme.onSurfaceVariant
     val darkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
@@ -240,11 +242,11 @@ fun SelectionMenu(
 
     AppSurface(
         role = SurfaceRole.Chrome,
-        containerColor = if (darkTheme) Color(0xF7141822) else Color(0xF8FFFFFF),
+        containerColor = if (darkTheme) Color(0xF7141822) else Color(0xF2FFFFFF),
         contentColor = fg,
         shape = RoundedCornerShape(22.dp),
         borderColor = if (darkTheme) Color.Black else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-        shadowElevation = if (reduceEffects) 0.dp else 14.dp,
+        shadowElevation = if (reduceEffects) 0.dp else 7.dp,
         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
         modifier = Modifier.widthIn(max = maxMenuW),
     ) {
@@ -276,17 +278,17 @@ fun SelectionMenu(
                         modifier = Modifier
                             .height(34.dp)
                             .clip(RoundedCornerShape(14.dp))
-                            .background(if (transformEnabled) ProButtonPalette.ElectricBlue else fg.copy(alpha = 0.06f))
+                            .background(if (!transformEnabled) fg.copy(alpha = 0.06f) else if (naturalStrip) Color(0xFFFFDC69) else ProButtonPalette.ElectricBlue)
                             .padding(horizontal = if (transformEnabled) 10.dp else 7.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                             com.pronotes.app.ui.TransformSelectionIcon(
-                                tint = if (transformEnabled) Color.White else fg,
+                                tint = if (transformEnabled) stripInk else fg,
                                 modifier = Modifier.size(19.dp),
                             )
                             if (transformEnabled) {
-                                Text("Done", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = Color.White)
+                                Text("Done", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = stripInk)
                             }
                         }
                     }
@@ -1094,9 +1096,9 @@ fun QuickActionsOverlay(
         if (reduceMotion) {
             appear.snapTo(if (showing) 1f else 0f)
         } else if (showing) {
-            appear.animateTo(1f, spring(dampingRatio = 0.74f, stiffness = 560f))
+            appear.animateTo(1f, spring(dampingRatio = 0.92f, stiffness = 880f))
         } else {
-            appear.animateTo(0.20f, tween(durationMillis = 155, easing = FastOutSlowInEasing))
+            appear.animateTo(0.20f, tween(durationMillis = 110, easing = FastOutSlowInEasing))
         }
     }
 
@@ -1205,18 +1207,20 @@ fun QuickActionsOverlay(
 
     val scheme = MaterialTheme.colorScheme
     val arcSurface = when {
+        com.pronotes.app.ui.LocalNatural.current -> Color(0xF5FFFFFF)
         studioPrism && darkTheme -> StudioPrism.DarkSurface.copy(alpha = 0.96f)
         studioPrism -> StudioPrism.LightSurface.copy(alpha = 0.98f)
         darkTheme -> Color(0xF6131722)
         else -> Color(0xFAFFFFFF)
     }
     val arcBorder = when {
+        com.pronotes.app.ui.LocalNatural.current -> Color(0xFFB88A47)
         studioPrism && darkTheme -> StudioPrism.DarkOutline.copy(alpha = 0.85f)
         studioPrism -> StudioPrism.LightOutline.copy(alpha = 0.85f)
         darkTheme -> Color.Black
         else -> scheme.outlineVariant.copy(alpha = 0.72f)
     }
-    val arcFg = if (studioPrism) {
+    val arcFg = if (com.pronotes.app.ui.LocalNatural.current) Color(0xFF42283A) else if (studioPrism) {
         if (darkTheme) StudioPrism.DarkInk else StudioPrism.LightInk
     } else {
         scheme.onSurface
@@ -1272,7 +1276,7 @@ fun QuickActionsOverlay(
             dismissOnClickOutside = true,
         ),
     ) {
-        com.pronotes.app.ui.ForceHighRefreshPopupWindow()
+        com.pronotes.app.ui.ApplySmoothBlurredPopupWindow(com.pronotes.app.ui.LocalLiveBlur.current && !com.pronotes.app.ui.LocalReduceEffects.current)
         Box(
             modifier = Modifier
                 .size(canvasW, canvasH)
@@ -2021,7 +2025,6 @@ fun QuickColorWheelOverlay(
             appear.animateTo(0.35f, tween(durationMillis = 140, easing = FastOutSlowInEasing))
         }
     }
-    val wheelAlpha = ((appear.value - 0.35f) / 0.65f).coerceIn(0f, 1f)
 
     val wheelSizeDp = 246.dp
     val wheelPx = (246f * density).roundToInt()
@@ -2057,18 +2060,20 @@ fun QuickColorWheelOverlay(
         }
     }
 
+    val warmWheel = com.pronotes.app.ui.LocalNatural.current
     val ringBg = when {
+        warmWheel -> Color(0xF5FFFFFF)
         studioPrism && darkTheme -> StudioPrism.DarkSurface.copy(alpha = 0.96f)
         studioPrism -> StudioPrism.LightSurface.copy(alpha = 0.98f)
         darkTheme -> Color(0xF6141824)
         else -> Color(0xFAFFFFFF)
     }
-    val inkFg = if (studioPrism) {
+    val inkFg = if (warmWheel) Color(0xFF442632) else if (studioPrism) {
         if (darkTheme) StudioPrism.DarkInk else StudioPrism.LightInk
     } else {
         MaterialTheme.colorScheme.onSurface
     }
-    val ringBorderColor = if (darkTheme) Color.White.copy(alpha = 0.14f) else Color(0xFF0F172A).copy(alpha = 0.12f)
+    val ringBorderColor = if (warmWheel) Color(0xFFB88A47) else if (darkTheme) Color.White.copy(alpha = 0.14f) else Color(0xFF0F172A).copy(alpha = 0.12f)
 
     val centerPx = wheelPx / 2f
     val orbitRadiusPx = 80f * density
@@ -2085,14 +2090,14 @@ fun QuickColorWheelOverlay(
             dismissOnClickOutside = true,
         ),
     ) {
-        com.pronotes.app.ui.ForceHighRefreshPopupWindow()
+        com.pronotes.app.ui.ApplySmoothBlurredPopupWindow(com.pronotes.app.ui.LocalLiveBlur.current && !com.pronotes.app.ui.LocalReduceEffects.current)
         Box(
             modifier = Modifier
                 .size(wheelSizeDp)
                 .graphicsLayer {
                     scaleX = if (reduceMotion) 1f else appear.value
                     scaleY = if (reduceMotion) 1f else appear.value
-                    alpha = if (reduceMotion) appear.value.coerceIn(0f, 1f) else wheelAlpha
+                    alpha = if (reduceMotion) appear.value.coerceIn(0f, 1f) else ((appear.value - 0.35f) / 0.65f).coerceIn(0f, 1f)
                 }
                 .onPreviewKeyEvent { ev ->
                     if (ev.type == KeyEventType.KeyDown && ev.key == Key.Escape) {
@@ -2295,7 +2300,7 @@ fun QuickColorWheelOverlay(
 
             // Interactive Center Hub: active ink orb — tap to cycle rapidly to the next colour!
             val centerInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-            val centerFg = if (activeColor.luminance() > 0.56f) Color(0xFF101320) else Color.White
+            val centerFg = if (activeColor.luminance() > 0.18f) Color(0xFF101320) else Color.White
             Column(
                 modifier = Modifier
                     .size(72.dp)

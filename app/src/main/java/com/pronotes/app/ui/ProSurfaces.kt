@@ -1632,8 +1632,8 @@ fun AppContextMenu(
                 progress.animateTo(
                     targetValue = 1f,
                     animationSpec = spring(
-                        dampingRatio = if (expressive) 0.68f else 0.80f,
-                        stiffness = if (expressive) 480f else 580f,
+                        dampingRatio = if (expressive) 0.86f else 0.94f,
+                        stiffness = 900f,
                     ),
                 )
             }
@@ -1644,7 +1644,7 @@ fun AppContextMenu(
             } else {
                 progress.animateTo(
                     targetValue = 0f,
-                    animationSpec = tween(155, easing = FastOutSlowInEasing),
+                    animationSpec = tween(130, easing = FastOutSlowInEasing),
                 )
             }
             mounted = false
@@ -1704,27 +1704,7 @@ fun AppContextMenu(
 
     // High-opacity frosted live-blur surface (never transparent/washed out; rich frosted scrim over live blur)
     val naturalMenu = LocalNatural.current && !isDark
-        val glassBg = remember(naturalMenu, isDark, liveBlurActive, reduceEffects, minimalMonoDark, studioPrismMenu, scheme.surfaceContainerHigh) {
-        val alpha = if (liveBlurActive) 0.95f else 1.0f
-        when {
-            naturalMenu -> Color(0xFFFFF4CD)
-            reduceEffects -> scheme.surfaceContainerHigh.copy(alpha = 1.0f)
-            studioPrismMenu && isDark -> Color(0xFF141620).copy(alpha = alpha)
-            studioPrismMenu -> Color(0xFFFCFCFE).copy(alpha = alpha)
-            minimalMonoDark -> Color(0xFF0E0E12).copy(alpha = alpha)
-            isDark -> Color(0xFF141720).copy(alpha = alpha)
-            else -> Color(0xFFF6F8FC).copy(alpha = alpha)
-        }
-    }
-    val rowBg = remember(naturalMenu, isDark, minimalMonoDark, studioPrismMenu) {
-            if (naturalMenu) return@remember Color(0xFFFFFCF0)
-        when {
-            studioPrismMenu -> Color.Transparent
-            minimalMonoDark -> Color(0xFF16161C).copy(alpha = 0.96f)
-            isDark -> Color(0xFF1B202E).copy(alpha = 0.95f)
-            else -> Color.White.copy(alpha = 0.96f)
-        }
-    }
+    val glassBg = if (isDark) Color(0xF21B1D28) else Color.White.copy(alpha = if (liveBlurActive) .88f else .98f)
     val borderCol = remember(isDark, minimalMonoDark, expressive, studioPrismMenu, scheme.outlineVariant) {
         when {
             studioPrismMenu && isDark -> Color.White.copy(alpha = 0.12f)
@@ -1745,19 +1725,12 @@ fun AppContextMenu(
         }
     }
     val selectedColor = when {
-        naturalMenu -> scheme.primary
-            studioPrismMenu -> if (isDark) Color(0xFFC6BBFF) else Color(0xFF5139B4)
+        naturalMenu -> Color(0xFF78401F)
+        studioPrismMenu -> if (isDark) Color(0xFFC6BBFF) else Color(0xFF5139B4)
         minimalMonoDark -> scheme.primary
         else -> ProButtonPalette.ElectricBlue
     }
-    val selectedRowBg = remember(naturalMenu, selectedColor, studioPrismMenu, isDark) {
-            if (naturalMenu) return@remember Color(0xFFFFE178)
-        if (studioPrismMenu) {
-            selectedColor.copy(alpha = if (isDark) 0.11f else 0.065f)
-        } else {
-            selectedColor.copy(alpha = 0.15f)
-        }
-    }
+    val selectedRowBg = selectedColor.copy(alpha = .09f)
     val disabledColor = scheme.onSurface.copy(alpha = 0.38f)
 
     Popup(
@@ -1927,6 +1900,7 @@ fun AppContextMenu(
                                 !item.enabled -> disabledColor
                                 item.destructive -> scheme.error
                                 item.selected -> selectedColor
+                                naturalMenu -> Color(0xFF372737)
                                 else -> scheme.onSurface
                             }
                             val iconTint = when {
@@ -1965,6 +1939,7 @@ fun AppContextMenu(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .bottomOnlyDropdownStack(
+                                        stackIndex = idx,
                                         listState = listState,
                                         itemKey = "${idx}_${item.label}",
                                         enabled = stackEnabled,
@@ -1978,7 +1953,6 @@ fun AppContextMenu(
                                     .background(
                                         when {
                                             item.selected -> selectedRowBg
-                                            naturalMenu || stackEnabled -> rowBg
                                             else -> Color.Transparent
                                         },
                                     )

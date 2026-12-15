@@ -60,6 +60,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.graphicsLayer
 import com.pronotes.app.ui.LocalReduceMotion
 import androidx.compose.ui.Alignment
@@ -244,7 +245,7 @@ internal fun StudioPrismHeroDesk(
     val natural = com.pronotes.app.ui.LocalNatural.current
     val greetingGradient = remember(dark, natural) {
         Brush.horizontalGradient(
-            if (natural) com.pronotes.app.ui.NaturalPalette.heading
+            if (natural) listOf(Color(0xFF512641), Color(0xFFA53856), Color(0xFF854206))
             else if (dark) listOf(Color(0xFFF5F2FF), Color(0xFFBDB3FF), Color(0xFF97DCFF))
             else listOf(Color(0xFF171932), Color(0xFF403595), Color(0xFF5844C1)),
         )
@@ -262,10 +263,28 @@ internal fun StudioPrismHeroDesk(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        val hover = remember { mutableStateOf(Offset.Zero) }
         // Greeting + Sprout + Monospace Meta + Folder Button
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .pointerInput(reduceMotion) {
+                    hover.value = Offset.Zero
+                    if (!reduceMotion) awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val pen = event.changes.firstOrNull {
+                                it.type == androidx.compose.ui.input.pointer.PointerType.Stylus
+                            } ?: continue
+                            hover.value = if (event.type == androidx.compose.ui.input.pointer.PointerEventType.Exit || pen.pressed) {
+                                Offset.Zero
+                            } else Offset(
+                                ((pen.position.x - size.width + 30.dp.toPx()) / 120.dp.toPx()).coerceIn(-1f, 1f),
+                                (pen.position.y / size.height.coerceAtLeast(1) * 2f - 1f).coerceIn(-1f, 1f)
+                            )
+                        }
+                    }
+                }
                 .graphicsLayer {
                     alpha = headerAlpha
                     translationY = headerLiftPx
@@ -347,7 +366,13 @@ internal fun StudioPrismHeroDesk(
             Spacer(Modifier.width(8.dp))
 
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                com.pronotes.app.ui.Sprout(58.dp, waveNonce)
+                Box(Modifier.graphicsLayer {
+                    translationX = hover.value.x * 7.dp.toPx()
+                    translationY = hover.value.y * 4.dp.toPx()
+                    rotationZ = hover.value.x * 9f
+                }) {
+                    com.pronotes.app.ui.Sprout(58.dp, waveNonce, encourage = true)
+                }
                 val folderSrc = remember { MutableInteractionSource() }
                 Row(
                     modifier = Modifier
@@ -631,7 +656,7 @@ internal fun StudioPrismGalleryHeader(
 
         if (showSelect) {
             val selectBg = if (selectionMode) scheme.primary else scheme.primary.copy(alpha = if (dark) 0.20f else 0.12f)
-            val selectFg = if (selectionMode) Color.White else scheme.primary
+            val selectFg = if (selectionMode) scheme.onPrimary else scheme.primary
             val selectSrc = remember { MutableInteractionSource() }
             Box(
                 modifier = Modifier

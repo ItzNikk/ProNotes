@@ -1641,7 +1641,7 @@ fun EditorScreen(
                             onDismissRequest = { activePopoverTool = null },
                             properties = PopupProperties(focusable = true),
                         ) {
-                            com.pronotes.app.ui.ForceHighRefreshPopupWindow()
+                            com.pronotes.app.ui.ApplySmoothBlurredPopupWindow(com.pronotes.app.ui.LocalLiveBlur.current && !com.pronotes.app.ui.LocalReduceEffects.current)
                             Box(Modifier.onSizeChanged { popoverSize = it }) {
                                 androidx.compose.animation.AnimatedContent(
                                     targetState = activeForGeom,

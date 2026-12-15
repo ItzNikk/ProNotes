@@ -88,6 +88,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -2159,19 +2160,20 @@ fun LibraryScreen(
                                       item(key = "lib-header", contentType = "header") {
                                           libraryScrollHeader()
                                       }
-                                      items(
+                                      itemsIndexed(
                                           entries,
-                                          key = { keyOf(it) },
-                                          contentType = { if (it is Entry.F) "folder_row" else "note_row" },
-                                      ) { e ->
+                                          key = { _, entry -> keyOf(entry) },
+                                          contentType = { _, entry -> if (entry is Entry.F) "folder_row" else "note_row" },
+                                          ) { stackIndex, e ->
                                           val itemKey = remember(e) { keyOf(e) }
                                           val animMod = (if (reduceMotion) Modifier else Modifier.animateItem())
-                                              .scrollRevealItem(itemKey)
+                                              .then(if (scrollStacking) Modifier else Modifier.scrollRevealItem(itemKey))
                                               .then(if (e is Entry.N) Modifier.sharedCardElement("note-${e.note.id}") else Modifier)
                                           Box(
                                               modifier = animMod
                                                   .fillMaxWidth()
                                                   .verticalLazyStackCard(
+                                                      stackIndex = stackIndex,
                                                       listState = paneListState,
                                                       itemKey = itemKey,
                                                       enabled = scrollStacking,
@@ -2222,7 +2224,7 @@ fun LibraryScreen(
                                       ) { e ->
                                           val itemKey = remember(e) { keyOf(e) }
                                           val animMod = (if (reduceMotion) Modifier else Modifier.animateItem())
-                                              .scrollRevealItem(itemKey)
+                                              .then(if (scrollStacking) Modifier else Modifier.scrollRevealItem(itemKey))
                                               .then(if (e is Entry.N) Modifier.sharedCardElement("note-${e.note.id}") else Modifier)
                                           Box(
                                               modifier = animMod.gridEdgeDepthCard(
