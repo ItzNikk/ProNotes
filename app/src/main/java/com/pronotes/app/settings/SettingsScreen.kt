@@ -77,6 +77,7 @@ import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Eco
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Speed
@@ -978,15 +979,17 @@ private fun StudioPrismSettingsBentoHub(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            val themeAccent = com.pronotes.app.ui.StudioPrism.berry(dark)
+            val themeAccent = if (settings.themeMode == ThemeMode.NATURAL) scheme.primary else com.pronotes.app.ui.StudioPrism.berry(dark)
             val nextTheme = when (settings.themeMode) {
                 ThemeMode.SYSTEM -> ThemeMode.LIGHT
                 ThemeMode.LIGHT -> ThemeMode.DARK
-                ThemeMode.DARK -> ThemeMode.SYSTEM
+                ThemeMode.DARK -> ThemeMode.NATURAL
+                ThemeMode.NATURAL -> ThemeMode.SYSTEM
             }
             val themeIcon = when (settings.themeMode) {
                 ThemeMode.LIGHT -> Icons.Rounded.LightMode
                 ThemeMode.DARK -> Icons.Rounded.DarkMode
+                ThemeMode.NATURAL -> Icons.Rounded.Eco
                 ThemeMode.SYSTEM -> Icons.Rounded.BrightnessAuto
             }
             StudioPrismQuickSettingTile(
@@ -1050,7 +1053,7 @@ private fun StudioPrismSettingsBentoHub(
                 pair.forEach { (idx, cat) ->
                     StudioPrismCategoryBentoCard(
                         category = cat,
-                        accent = com.pronotes.app.ui.StudioPrism.accentAt(idx, dark),
+                        accent = if (com.pronotes.app.ui.LocalNatural.current) com.pronotes.app.ui.NaturalPalette.accent(idx) else com.pronotes.app.ui.StudioPrism.accentAt(idx, dark),
                         optionCount = optionCounts[cat] ?: 0,
                         dark = dark,
                         strings = strings,
@@ -1083,7 +1086,7 @@ private fun StudioPrismQuickSettingTile(
     val shape = RoundedCornerShape(24.dp)
     Surface(
         shape = shape,
-        color = scheme.surface.copy(alpha = if (dark) 0.90f else 0.97f),
+        color = if (com.pronotes.app.ui.LocalNatural.current) androidx.compose.ui.graphics.lerp(scheme.surface, accent, .08f) else scheme.surface.copy(alpha = if (dark) 0.90f else 0.97f),
         border = BorderStroke(1.15.dp, accent.copy(alpha = if (dark) 0.36f else 0.24f)),
         modifier = modifier
             .tactilePressScale(src, pressedScale = 0.97f)
@@ -1247,6 +1250,7 @@ private fun IosNotificationCategoryCard(
     }
     // High-opacity surface; in Studio Prism mode use plush pastel tint + circular medallion + Editorial Serif + Monospace count
     val cardBg = when {
+        com.pronotes.app.ui.LocalNatural.current -> androidx.compose.ui.graphics.lerp(scheme.surface, com.pronotes.app.ui.NaturalPalette.accent(category.ordinal), if (active) .16f else .07f)
         studioPrism && active -> androidx.compose.ui.graphics.lerp(scheme.surface, accent, if (dark) 0.20f else 0.12f)
         studioPrism -> androidx.compose.ui.graphics.lerp(scheme.surface, accent, if (dark) 0.08f else 0.04f).copy(alpha = if (dark) 0.96f else 0.99f)
         active -> androidx.compose.ui.graphics.lerp(scheme.surfaceContainerHigh, if (dark) scheme.primary else accent, if (dark) 0.18f else 0.14f)
@@ -1840,14 +1844,51 @@ private fun Detail(
                 }
                 Category.LOOK -> {
                     Section("Theme") {
-                        Segmented(ThemeMode.entries.map { it.label }, s.themeMode.ordinal) { i -> up { it.copy(themeMode = ThemeMode.entries[i]) } }
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ThemeMode.entries.chunked(2).forEach { pair ->
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    pair.forEach { mode ->
+                                        val selected = s.themeMode == mode
+                                        val colors = MaterialTheme.colorScheme
+                                        Surface(
+                                            selected = selected,
+                                            onClick = { up { it.copy(themeMode = mode) } },
+                                            modifier = Modifier.weight(1f),
+                                            shape = RoundedCornerShape(18.dp),
+                                            color = when {
+                                                mode == ThemeMode.NATURAL -> Color(0xFFFFE89C)
+                                                selected -> colors.primaryContainer
+                                                else -> colors.surfaceContainer
+                                            },
+                                            contentColor = when {
+                                                mode == ThemeMode.NATURAL -> Color(0xFF153D34)
+                                                selected -> colors.onPrimaryContainer
+                                                else -> colors.onSurface
+                                            },
+                                            border = if (selected) BorderStroke(2.dp, colors.primary) else null,
+                                        ) {
+                                            Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                if (mode == ThemeMode.NATURAL) com.pronotes.app.ui.Sprout(30.dp)
+                                                else Icon(when (mode) {
+                                                    ThemeMode.SYSTEM -> Icons.Rounded.BrightnessAuto
+                                                    ThemeMode.DARK -> Icons.Rounded.DarkMode
+                                                    else -> Icons.Rounded.LightMode
+                                                }, null, Modifier.size(30.dp))
+                                                Text(mode.label, style = MaterialTheme.typography.bodyMedium)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                     Section("Color themes") {
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             UiColorScheme.entries.chunked(2).forEach { pair ->
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     pair.forEach { scheme ->
-                                        val selected = s.uiColorScheme == scheme
+                                        val selected = s.themeMode != ThemeMode.NATURAL && s.uiColorScheme == scheme
                                         Box(
                                             Modifier
                                                 .weight(1f)
@@ -1865,7 +1906,11 @@ private fun Detail(
                                                     up {
                                                         it.copy(
                                                             uiColorScheme = scheme,
-                                                            themeMode = if (scheme == UiColorScheme.MINIMAL_DARK) ThemeMode.DARK else it.themeMode,
+                                                            themeMode = when {
+                                                                scheme == UiColorScheme.MINIMAL_DARK -> ThemeMode.DARK
+                                                                it.themeMode == ThemeMode.NATURAL -> ThemeMode.LIGHT
+                                                                else -> it.themeMode
+                                                            },
                                                         )
                                                     }
                                                 }

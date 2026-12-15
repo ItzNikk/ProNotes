@@ -7,9 +7,15 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
+// Enable the native Rive runtime only when the exported artboard is bundled.
+val hasSproutRive = file("src/main/res/raw/sprout.riv").isFile
+
 android {
     namespace = "com.pronotes.app"
     compileSdk = 37
+    sourceSets.getByName("main").kotlin.srcDir(
+        if (hasSproutRive) "src/sproutRive/kotlin" else "src/sproutVector/kotlin"
+    )
 
     defaultConfig {
         applicationId = "com.pronotes.app"
@@ -111,6 +117,7 @@ kotlin {
 }
 
 dependencies {
+    if (hasSproutRive) implementation("app.rive:rive-android:11.16.3")
     val composeBom = platform("androidx.compose:compose-bom:2026.09.00")
     implementation(composeBom)
     implementation("androidx.compose.ui:ui")

@@ -2,6 +2,12 @@
 
 All notable changes to Pro Notes are documented here.
 
+## Unreleased
+
+- Pick Natural in Appearance for a cream workspace, soft corner colors, yellow actions and Lora headings with Nunito body text.
+- Meet Sprout on the welcome screen, in Appearance, and in the library. Tap the library greeting to see a new prompt. The note editor stays pet-free.
+- Added a matching adaptive launcher icon and replaced the continuously animated greeting with a short response to taps.
+
 ## v22.0.0 - 2026-12-12
 
 ### Tour and menus

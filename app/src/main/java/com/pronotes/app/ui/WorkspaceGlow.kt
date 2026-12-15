@@ -278,8 +278,9 @@ fun GlowingWorkspace(
     content: @Composable BoxWithConstraintsScope.() -> Unit,
 ) {
     BoxWithConstraints(modifier.fillMaxSize()) {
-        if (documentPaper) {
-            val paper = if (MaterialTheme.colorScheme.background.luminance() > .5f) Color.White else Color(0xFF090A10)
+        val natural = LocalNatural.current
+        if (documentPaper || natural) {
+            val paper = if (natural) MaterialTheme.colorScheme.background else if (MaterialTheme.colorScheme.background.luminance() > .5f) Color.White else Color(0xFF090A10)
             androidx.compose.foundation.layout.Spacer(Modifier.fillMaxSize().drawWithCache {
                 // Anchor washes to the edges, leaving the reading area pure paper white.
                 val edge = size.minDimension.coerceAtLeast(1f)
@@ -296,7 +297,12 @@ fun GlowingWorkspace(
                         minOf(size.width, center.x + r), minOf(size.height, center.y + r),
                     )
                 }
-                val corners = listOf(
+                val corners = if (natural) listOf(
+                    bloom(0f, 0f, .48f, Color(0x69FFCF44)),
+                    bloom(1f, 0f, .40f, Color(0x50FFA59D)),
+                    bloom(0f, 1f, .39f, Color(0x539FE1BF)),
+                    bloom(1f, 1f, .36f, Color(0x50ACABFF)),
+                ) else listOf(
                     bloom(0f, 0f, .28f, Color(0x2372ADFF)),
                     bloom(1f, 0f, .28f, Color(0x258C70FD)),
                     bloom(0f, 1f, .25f, Color(0x2060CDBE)),

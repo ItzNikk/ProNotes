@@ -47,6 +47,7 @@ import kotlin.math.min
 
 val Accent = Color(0xFF1A84FF)
 
+val LocalNatural = compositionLocalOf { false }
 val LocalTitleGradient = compositionLocalOf<List<Color>?> { null }
 val LocalColorfulUiText = compositionLocalOf { true }
 val LocalMotionStyle = compositionLocalOf { MotionStyle.SPRING }
@@ -199,7 +200,9 @@ fun ProNotesTheme(content: @Composable () -> Unit) {
     val settings by remember(store) {
         store.select { it.toThemeSlice() }
     }.collectAsStateWithLifecycle(initialValue = remember(store) { store.settings.value.toThemeSlice() })
+    val natural = settings.themeMode == ThemeMode.NATURAL
     val dark = when {
+        natural -> false
         settings.uiColorScheme == UiColorScheme.MINIMAL_DARK && settings.themeMode != ThemeMode.LIGHT -> true
         settings.themeMode == ThemeMode.SYSTEM -> isSystemInDarkTheme()
         settings.themeMode == ThemeMode.LIGHT -> false
@@ -215,13 +218,18 @@ fun ProNotesTheme(content: @Composable () -> Unit) {
             }
         }
     }
-    val uiScheme = settings.uiColorScheme
+    val uiScheme = if (natural) UiColorScheme.COLORFUL else settings.uiColorScheme
     val studioPrism = settings.studioPrismUiExperimental
     val minimalMono = !studioPrism && uiScheme == UiColorScheme.MINIMAL_DARK
     val colorful = !studioPrism && uiScheme == UiColorScheme.COLORFUL
     val expressive = settings.material3ExpressiveExperimental
     val accent = settings.accent
-    val schemeBundle = remember(uiScheme, accent, expressive, studioPrism) {
+    val schemeBundle = remember(uiScheme, accent, expressive, studioPrism, natural) {
+        if (natural) {
+            val day = naturalScheme()
+            val night = StudioPrism.darkScheme(accent)
+            return@remember Triple(day, night, day.primary to night.primary)
+        }
         if (studioPrism) {
             val l = StudioPrism.lightScheme(accent)
             val d = StudioPrism.darkScheme(accent)
@@ -361,7 +369,8 @@ fun ProNotesTheme(content: @Composable () -> Unit) {
 
     // Vibrant multi-stop colorful UI gradient for headings & expressive titles (strictly follows settings & disabled in Minimal Dark).
     val enableGradients = !minimalMono && (settings.gradientTitles || studioPrism)
-    val gradient = remember(enableGradients, dark, primary, darkPrimary, studioPrism) {
+    val gradient = remember(enableGradients, dark, primary, darkPrimary, studioPrism, natural) {
+        if (natural) return@remember if (enableGradients) NaturalPalette.heading else null
         if (studioPrism) {
             StudioPrism.titleGradient(dark, if (dark) darkPrimary else primary)
         } else if (enableGradients) {
@@ -384,7 +393,8 @@ fun ProNotesTheme(content: @Composable () -> Unit) {
             null
         }
     }
-    val subGradient = remember(settings.colorfulUiText, minimalMono, dark, studioPrism) {
+    val subGradient = remember(settings.colorfulUiText, minimalMono, dark, studioPrism, natural) {
+        if (natural) return@remember null
         if (studioPrism) {
             null // Keep subheadings crisp solid ink for professional editorial legibility
         } else if (!minimalMono && settings.colorfulUiText) {
@@ -397,8 +407,13 @@ fun ProNotesTheme(content: @Composable () -> Unit) {
             null
         }
     }
-    val typography = remember(settings.appFont, gradient, subGradient, expressive, studioPrism) {
-        typographyFor(settings.appFont, gradient, subGradient, expressive, studioPrism)
+    val typography = remember(settings.appFont, gradient, subGradient, expressive, studioPrism, natural) {
+        if (natural && settings.appFont == AppFont.MODERN_SANS) {
+            val rounded = typographyFor(AppFont.ROUNDED, gradient, null, expressive)
+            val serif = typographyFor(AppFont.EDITORIAL_SERIF, gradient, null, expressive)
+            rounded.copy(displaySmall = serif.displaySmall, headlineLarge = serif.headlineLarge,
+                headlineMedium = serif.headlineMedium, headlineSmall = serif.headlineSmall)
+        } else typographyFor(settings.appFont, gradient, subGradient, expressive, studioPrism)
     }
     val userRoundness = settings.cornerRoundnessDp.coerceIn(8f, 32f)
     val roundnessValue = when {
@@ -443,6 +458,7 @@ fun ProNotesTheme(content: @Composable () -> Unit) {
     }
     val activeScheme = if (dark) darkScheme else light
     CompositionLocalProvider(
+        LocalNatural provides natural,
         LocalTitleGradient provides (if (minimalMono) null else gradient),
         LocalColorfulUiText provides (if (minimalMono) false else settings.colorfulUiText),
         LocalMotionStyle provides effectiveMotion,
@@ -529,6 +545,7 @@ internal fun workspaceBackground(base: Color = MaterialTheme.colorScheme.backgro
     val scheme = MaterialTheme.colorScheme
     val dark = base.luminance() < 0.45f
     val stops = when {
+        LocalNatural.current && !dark -> listOf(Color(0xFFFFF2CE), base, Color(0xFFE3F6EB))
         dark && LocalUiColorScheme.current == UiColorScheme.MINIMAL_DARK -> listOf(
             Color(0xFF000000),
             Color(0xFF070709),

@@ -126,11 +126,10 @@ object StudioPrism {
     }
 
     /** Playful 6-color cycle for dropdown icon badges, tags, and interactive cards. */
-    fun paletteCycle(dark: Boolean): List<Color> = if (dark) {
-        listOf(TangerineDark, BerryDark, MintDark, PeriwinkleDark, AmberDark, CoralDark)
-    } else {
-        listOf(TangerineLight, BerryLight, MintLight, PeriwinkleLight, AmberLight, CoralLight)
-    }
+    private val darkCycle = listOf(TangerineDark, BerryDark, MintDark, PeriwinkleDark, AmberDark, CoralDark)
+    private val lightCycle = listOf(TangerineLight, BerryLight, MintLight, PeriwinkleLight, AmberLight, CoralLight)
+
+    fun paletteCycle(dark: Boolean): List<Color> = if (dark) darkCycle else lightCycle
 
     fun accentAt(index: Int, dark: Boolean): Color {
         val list = paletteCycle(dark)

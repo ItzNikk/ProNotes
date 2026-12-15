@@ -3,13 +3,9 @@ package com.pronotes.app.library
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateIntAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -200,7 +196,6 @@ internal fun StudioPrismHeroDesk(
     val dark = scheme.surface.luminance() < 0.45f
     val currentHour = remember { Calendar.getInstance().get(Calendar.HOUR_OF_DAY) }
     val greeting = remember(currentHour) { studioPrismGreeting(currentHour) }
-    val isDaytime = currentHour in 5..17
     val dayOfWeek = remember(wide) {
         SimpleDateFormat(if (wide) "EEEE" else "EEE", Locale.getDefault())
             .format(Date())
@@ -208,7 +203,6 @@ internal fun StudioPrismHeroDesk(
     }
     var greetingTapCount by remember { mutableIntStateOf(0) }
     var waveNonce by remember { mutableIntStateOf(0) }
-    var iconSpinTarget by remember { mutableIntStateOf(0) }
 
     val reduceMotion = LocalReduceMotion.current
     var greetingRevealed by remember { mutableStateOf(reduceMotion) }
@@ -216,23 +210,16 @@ internal fun StudioPrismHeroDesk(
         greetingRevealed = true
     }
 
-    // Playful rotating studio subtitle that softly cross-fades every few seconds
+    // Change prompts on tap so an idle library does no timer-driven work.
     val studioPrompts = remember(currentHour) {
         when (currentHour) {
-            in 5..11 -> listOf("Fresh pages waiting", "Sketch a bright idea", "Swipe left for PDFs & Favorites")
-            in 12..16 -> listOf("Keep your momentum flowing", "Ready for your next note", "Swipe left for PDFs & Favorites")
-            in 17..20 -> listOf("Unwind & capture today's thoughts", "Your quiet studio desk", "Swipe left for PDFs & Favorites")
-            else -> listOf("Late-night inspiration", "Calm canvas, sharp ideas", "Swipe left for PDFs & Favorites")
+            in 5..11 -> listOf("What do you want to learn today?", "Sketch one idea before breakfast", "Star a note to find it faster")
+            in 12..16 -> listOf("What’s the next small step?", "Summarize a page in one sentence", "Star a note to find it faster")
+            in 17..20 -> listOf("What surprised you today?", "Save one question for tomorrow", "Star a note to find it faster")
+            else -> listOf("What’s still on your mind?", "Leave a note for tomorrow", "Star a note to find it faster")
         }
     }
     var promptIndex by remember { mutableIntStateOf(0) }
-    LaunchedEffect(reduceMotion, studioPrompts) {
-        if (reduceMotion) return@LaunchedEffect
-        while (true) {
-            kotlinx.coroutines.delay(5200L)
-            promptIndex = (promptIndex + 1) % studioPrompts.size
-        }
-    }
 
     val headerAlpha by animateFloatAsState(
         targetValue = if (greetingRevealed) 1f else 0f,
@@ -244,11 +231,6 @@ internal fun StudioPrismHeroDesk(
         animationSpec = if (reduceMotion) tween(0) else spring(dampingRatio = 0.72f, stiffness = 380f),
         label = "greetingLift",
     )
-    val iconSpinDeg by animateFloatAsState(
-        targetValue = iconSpinTarget * 360f,
-        animationSpec = if (reduceMotion) tween(0) else spring(dampingRatio = 0.62f, stiffness = 240f),
-        label = "greetingIconSpin",
-    )
     val animatedNotebooks by animateIntAsState(
         targetValue = totalNotebooks,
         animationSpec = if (reduceMotion) tween(0) else tween(420, easing = FastOutSlowInEasing),
@@ -259,36 +241,11 @@ internal fun StudioPrismHeroDesk(
         animationSpec = if (reduceMotion) tween(0) else tween(420, easing = FastOutSlowInEasing),
         label = "foldersCount",
     )
-    val infiniteGreeting = rememberInfiniteTransition(label = "greetingMotion")
-    val iconBreath by if (reduceMotion) {
-        remember { mutableStateOf(1f) }
-    } else {
-        infiniteGreeting.animateFloat(
-            initialValue = 0.92f,
-            targetValue = 1.09f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(2100, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "greetingIconBreath",
-        )
-    }
-    val iconRock by if (reduceMotion) {
-        remember { mutableStateOf(0f) }
-    } else {
-        infiniteGreeting.animateFloat(
-            initialValue = if (isDaytime) -12f else -9f,
-            targetValue = if (isDaytime) 12f else 9f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(if (isDaytime) 3000 else 2600, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "greetingIconRock",
-        )
-    }
-    val greetingGradient = remember(dark) {
+    val natural = com.pronotes.app.ui.LocalNatural.current
+    val greetingGradient = remember(dark, natural) {
         Brush.horizontalGradient(
-            if (dark) listOf(Color(0xFFF5F2FF), Color(0xFFBDB3FF), Color(0xFF97DCFF))
+            if (natural) com.pronotes.app.ui.NaturalPalette.heading
+            else if (dark) listOf(Color(0xFFF5F2FF), Color(0xFFBDB3FF), Color(0xFF97DCFF))
             else listOf(Color(0xFF171932), Color(0xFF403595), Color(0xFF5844C1)),
         )
     }
@@ -300,13 +257,12 @@ internal fun StudioPrismHeroDesk(
         }.joinToString(" · ")
     }
 
-    val orbAccent = if (isDaytime) StudioPrism.amber(dark) else StudioPrism.berry(dark)
 
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        // Kinetic Animated Editorial Serif Greeting + Radiant Orb + Monospace Meta + Folder Button
+        // Greeting + Sprout + Monospace Meta + Folder Button
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -326,7 +282,6 @@ internal fun StudioPrismHeroDesk(
                     ) {
                         proHaptics.tap()
                         waveNonce++
-                        iconSpinTarget++
                         promptIndex = (promptIndex + 1) % studioPrompts.size
                         greetingTapCount++
                         if (greetingTapCount >= 5) {
@@ -341,28 +296,7 @@ internal fun StudioPrismHeroDesk(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(9.dp),
                 ) {
-                    // Floating radiant sun/moon badge
-                    Box(
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(orbAccent.copy(alpha = if (dark) 0.22f else 0.14f))
-                            .border(1.dp, orbAccent.copy(alpha = if (dark) 0.45f else 0.30f), CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = if (isDaytime) Icons.Rounded.WbSunny else Icons.Rounded.DarkMode,
-                            contentDescription = if (isDaytime) "Daytime" else "Evening",
-                            tint = orbAccent,
-                            modifier = Modifier
-                                .size(19.dp)
-                                .graphicsLayer {
-                                    scaleX = iconBreath
-                                    scaleY = iconBreath
-                                    rotationZ = iconRock + iconSpinDeg
-                                },
-                        )
-                    }
+                    com.pronotes.app.ui.Sprout(38.dp, waveNonce)
                     KineticGreetingHeadline(
                         text = greeting,
                         brush = greetingGradient,
@@ -377,21 +311,13 @@ internal fun StudioPrismHeroDesk(
                         softWrap = false,
                     )
                 }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(
                         text = summary,
                         style = ProFontVoice.microMeta(),
-                        color = scheme.onSurfaceVariant,
+                        color = if (natural) scheme.secondary else scheme.onSurfaceVariant,
                         maxLines = 1,
-                        softWrap = false,
-                    )
-                    Text(
-                        text = "•",
-                        style = ProFontVoice.microMeta(),
-                        color = orbAccent.copy(alpha = 0.72f),
+                        overflow = TextOverflow.Ellipsis,
                     )
                     AnimatedContent(
                         targetState = studioPrompts[promptIndex],
@@ -404,7 +330,7 @@ internal fun StudioPrismHeroDesk(
                             }
                         },
                         label = "studioPromptCycle",
-                        modifier = Modifier.weight(1f, fill = false),
+                        modifier = Modifier.fillMaxWidth(),
                     ) { line ->
                         Text(
                             text = line,
@@ -624,7 +550,8 @@ private fun KineticGreetingHeadline(
     }
     Text(
         text = text,
-        style = ProFontVoice.heroDisplay().copy(brush = brush),
+        style = if (com.pronotes.app.ui.LocalNatural.current) MaterialTheme.typography.headlineLarge.copy(brush = brush)
+            else ProFontVoice.heroDisplay().copy(brush = brush),
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = modifier.graphicsLayer {

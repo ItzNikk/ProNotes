@@ -1,0 +1,74 @@
+<Rive version="1" kind="fragment">
+  <Artboard width="72" height="72" name="Sprout" id="0:2" styleId="0:5" defaultStateMachineId="0:7">
+    <LayoutComponentStyle id="0:5"/>
+    <Node name="Notebook" x="36" y="36" id="0:14">
+      <Shape name="Left leaf" x="-6" y="-26" rotation="0.6">
+        <Ellipse originX="0.5" originY="0.5" width="15" height="8"/>
+        <Fill><SolidColor colorValue="FF54CE96"/></Fill>
+      </Shape>
+      <Shape name="Right leaf" x="6" y="-26" rotation="-0.6">
+        <Ellipse originX="0.5" originY="0.5" width="15" height="8"/>
+        <Fill><SolidColor colorValue="FF54CE96"/></Fill>
+      </Shape>
+      <Shape name="Stem" x="0" y="-20" rotation="0">
+        <Rectangle originX="0.5" originY="0.5" width="3" height="9"/>
+        <Fill><SolidColor colorValue="FF54CE96"/></Fill>
+      </Shape>
+      <Shape name="Ribbon" x="11" y="29" rotation="0">
+        <Rectangle originX="0.5" originY="0.5" width="7" height="6"/>
+        <Fill><SolidColor colorValue="FF54CE96"/></Fill>
+      </Shape>
+      <Shape name="Cover" x="0" y="4" rotation="0">
+        <Rectangle cornerRadius="7" originX="0.5" originY="0.5" width="42" height="44"/>
+        <Fill><SolidColor colorValue="FFFFCF21"/></Fill>
+      </Shape>
+      <Shape name="Spine" x="-13" y="4" rotation="0">
+        <Rectangle originX="0.5" originY="0.5" width="2" height="44"/>
+        <Fill><SolidColor colorValue="FF063F36"/></Fill>
+      </Shape>
+      <Shape name="Left eye" x="-4" y="-1" rotation="0">
+        <Ellipse originX="0.5" originY="0.5" width="4" height="5"/>
+        <Fill><SolidColor colorValue="FF063F36"/></Fill>
+      </Shape>
+      <Shape name="Right eye" x="11" y="-1" rotation="0">
+        <Ellipse originX="0.5" originY="0.5" width="4" height="5"/>
+        <Fill><SolidColor colorValue="FF063F36"/></Fill>
+      </Shape>
+      <Shape name="Blush L" x="-8" y="5" rotation="0">
+        <Ellipse originX="0.5" originY="0.5" width="5" height="5"/>
+        <Fill><SolidColor colorValue="FFFF735B"/></Fill>
+      </Shape>
+      <Shape name="Blush R" x="14" y="5" rotation="0">
+        <Ellipse originX="0.5" originY="0.5" width="5" height="5"/>
+        <Fill><SolidColor colorValue="FFFF735B"/></Fill>
+      </Shape>
+      <Shape name="Smile" x="3" y="3" rotation="0">
+        <Ellipse originX="0.5" originY="0.5" width="8" height="6"/>
+        <Fill><SolidColor colorValue="FF063F36"/></Fill>
+      </Shape>
+      <Shape name="Lip" x="3" y="1" rotation="0">
+        <Ellipse originX="0.5" originY="0.5" width="9" height="6"/>
+        <Fill><SolidColor colorValue="FFFFCF21"/></Fill>
+      </Shape>
+    </Node>
+    <StateMachine name="Greeting" id="0:7">
+      <StateMachineLayer name="Welcome">
+        <AnyState/>
+        <ExitState/>
+        <EntryState><StateTransition stateToId="0:12"/></EntryState>
+        <AnimationState animationId="0:6" id="0:12"/>
+      </StateMachineLayer>
+    </StateMachine>
+    <LinearAnimation duration="48" name="Nod" id="0:6">
+      <KeyedObject objectId="0:14">
+        <KeyedProperty propertyKey="15">
+          <KeyFrameDouble value="0" interpolationType="linear"/>
+          <KeyFrameDouble frame="12" value="0.14" interpolationType="linear"/>
+          <KeyFrameDouble frame="25" value="-0.08" interpolationType="linear"/>
+          <KeyFrameDouble frame="37" value="0.03" interpolationType="linear"/>
+          <KeyFrameDouble frame="48" value="0" interpolationType="linear"/>
+        </KeyedProperty>
+      </KeyedObject>
+    </LinearAnimation>
+  </Artboard>
+</Rive>

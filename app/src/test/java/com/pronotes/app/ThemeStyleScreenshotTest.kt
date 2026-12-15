@@ -176,7 +176,7 @@ class ThemeStyleScreenshotTest {
     fun libraryScreen_rendersLightAndDark() {
         renderScreenVariants(
             screenName = "library",
-            variants = listOf(AppearanceVariant(ThemeMode.LIGHT), AppearanceVariant(ThemeMode.DARK)),
+            variants = listOf(AppearanceVariant(ThemeMode.LIGHT), AppearanceVariant(ThemeMode.DARK), AppearanceVariant(ThemeMode.NATURAL)),
         ) {
             rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Documents"))[0].assertIsDisplayed()
             rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Favorites"))[0].assertIsDisplayed()
@@ -192,7 +192,7 @@ class ThemeStyleScreenshotTest {
     fun settingsScreen_rendersLightAndDark() {
         renderScreenVariants(
             screenName = "settings",
-            variants = listOf(AppearanceVariant(ThemeMode.LIGHT), AppearanceVariant(ThemeMode.DARK)),
+            variants = listOf(AppearanceVariant(ThemeMode.LIGHT), AppearanceVariant(ThemeMode.DARK), AppearanceVariant(ThemeMode.NATURAL)),
         ) {
             rule.onAllNodesWithText("Settings")[0].assertIsDisplayed()
         }
@@ -202,7 +202,7 @@ class ThemeStyleScreenshotTest {
     fun bookReaderHubScreen_rendersCleanly() {
         renderScreenVariants(
             screenName = "books",
-            variants = listOf(AppearanceVariant(ThemeMode.LIGHT), AppearanceVariant(ThemeMode.DARK)),
+            variants = listOf(AppearanceVariant(ThemeMode.LIGHT), AppearanceVariant(ThemeMode.DARK), AppearanceVariant(ThemeMode.NATURAL)),
         ) {
             assertAnyTextDisplayed("READING ROOM")
         }
@@ -212,7 +212,7 @@ class ThemeStyleScreenshotTest {
     fun supportScreen_rendersCleanly() {
         renderScreenVariants(
             screenName = "support",
-            variants = listOf(AppearanceVariant(ThemeMode.LIGHT), AppearanceVariant(ThemeMode.DARK)),
+            variants = listOf(AppearanceVariant(ThemeMode.LIGHT), AppearanceVariant(ThemeMode.DARK), AppearanceVariant(ThemeMode.NATURAL)),
         ) {
             rule.onNodeWithText("Send Applause").assertIsDisplayed()
         }

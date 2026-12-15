@@ -90,7 +90,7 @@ enum class ScribbleSensitivity(val label: String) { GENTLE("Gentle"), BALANCED("
 enum class HighlighterMode(val label: String) { FREEHAND("Freehand"), AUTO("Auto-straighten"), STRAIGHT("Always straight") }
 enum class LaserMode(val label: String) { TRAIL("Trail"), DOT("Dot pointer") }
 enum class LassoMode(val label: String) { FREEFORM("Freeform"), RECT("Rectangle") }
-enum class ThemeMode(val label: String) { SYSTEM("System"), LIGHT("Light"), DARK("Dark") }
+enum class ThemeMode(val label: String) { SYSTEM("System"), LIGHT("Light"), DARK("Dark"), NATURAL("Natural") }
 enum class AppFont(val label: String) { MODERN_SANS("Editorial Mix"), EDITORIAL_SERIF("Classic Serif"), STUDIO_MONO("Studio Mono"), ROUNDED("Soft Rounded") }
 
 /** Selectable visual themes for the Library & Reading Room shelves. */

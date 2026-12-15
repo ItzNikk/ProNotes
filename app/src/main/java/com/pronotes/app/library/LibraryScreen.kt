@@ -288,7 +288,8 @@ internal fun LibraryDock(
         section == Section.FAVORITES -> LibraryDockAction.FAVORITES
         else -> LibraryDockAction.DOCUMENTS
     }
-    fun prismAccentFor(action: LibraryDockAction): Color = when (action) {
+    val natural = com.pronotes.app.ui.LocalNatural.current
+    fun prismAccentFor(action: LibraryDockAction): Color = if (natural) com.pronotes.app.ui.NaturalPalette.accent(action.ordinal) else when (action) {
         LibraryDockAction.DOCUMENTS -> com.pronotes.app.ui.StudioPrism.berry(darkDock)
         LibraryDockAction.PDFS -> com.pronotes.app.ui.StudioPrism.tangerine(darkDock)
         LibraryDockAction.FAVORITES -> com.pronotes.app.ui.StudioPrism.amber(darkDock)
@@ -313,12 +314,14 @@ internal fun LibraryDock(
         label = "dockPill",
     )
     val pillBg = when {
+        natural -> scheme.secondaryContainer
         studioPrism -> if (darkDock) selectedPrismAccent.copy(alpha = .22f) else Color(0xFFECEBFF)
         minimalMono -> scheme.primary.copy(alpha = 0.18f)
         expressive -> scheme.primaryContainer
         else -> scheme.secondaryContainer
     }
     val pillBorder = when {
+        natural -> scheme.secondary.copy(alpha = .27f)
         studioPrism -> if (darkDock) selectedPrismAccent.copy(alpha = .48f) else Color(0xFFD9D6FF)
         minimalMono -> scheme.primary.copy(alpha = 0.42f)
         expressive -> scheme.primary.copy(alpha = 0.35f)
@@ -402,9 +405,9 @@ internal fun LibraryDock(
             Row(Modifier.fillMaxWidth().selectableGroup()) {
                 for (action in controls) {
                     val (label, icon) = when (action) {
-                        LibraryDockAction.DOCUMENTS -> strings.documents to Icons.Rounded.Folder
+                        LibraryDockAction.DOCUMENTS -> strings.documents to if (selected == action) Icons.Rounded.FolderSpecial else Icons.Rounded.Folder
                         LibraryDockAction.PDFS -> strings.pdfs to Icons.Rounded.PictureAsPdf
-                        LibraryDockAction.FAVORITES -> strings.favorites to Icons.Rounded.StarBorder
+                        LibraryDockAction.FAVORITES -> strings.favorites to if (selected == action) Icons.Rounded.Star else Icons.Rounded.StarBorder
                         LibraryDockAction.READER -> "Reader" to Icons.AutoMirrored.Outlined.MenuBook
                         LibraryDockAction.SEARCH -> strings.search to Icons.Rounded.Search
                         LibraryDockAction.SETTINGS -> strings.settings to Icons.Rounded.Settings
@@ -415,7 +418,7 @@ internal fun LibraryDock(
                         selected = action == selected,
                         modifier = Modifier.weight(1f).craftElement(action.title),
                         tabHeight = tabHeight,
-                        prismAccent = if (studioPrism) prismAccentFor(action) else null,
+                        prismAccent = if (studioPrism || natural) prismAccentFor(action) else null,
                     ) {
                         select(action)
                     }
@@ -440,6 +443,8 @@ private fun DockTab(
     val minimalMono = prismAccent == null && com.pronotes.app.ui.LocalUiColorScheme.current == com.pronotes.app.data.UiColorScheme.MINIMAL_DARK
     val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val tint = when {
+        com.pronotes.app.ui.LocalNatural.current && selected -> scheme.onSecondaryContainer
+        com.pronotes.app.ui.LocalNatural.current && prismAccent != null -> prismAccent
         selected && prismAccent != null -> if (scheme.background.luminance() > .5f) Color(0xFF4634AD) else prismAccent
         selected && minimalMono -> scheme.primary
         selected && expressive -> scheme.onPrimaryContainer
@@ -2462,10 +2467,11 @@ fun LibraryScreen(
                                   onSettings = onSettings,
                                   modifier = Modifier.weight(1f),
                               )
-                              val fabBg = com.pronotes.app.ui.StudioPrism.orangeFabContainer(dockDark)
-                              val fabFg = com.pronotes.app.ui.StudioPrism.orangeFabContent(dockDark)
+                              val sunny = com.pronotes.app.ui.LocalNatural.current
+                              val fabBg = if (sunny) com.pronotes.app.ui.NaturalPalette.sunshine else com.pronotes.app.ui.StudioPrism.orangeFabContainer(dockDark)
+                              val fabFg = if (sunny) com.pronotes.app.ui.NaturalPalette.ink else com.pronotes.app.ui.StudioPrism.orangeFabContent(dockDark)
                               val fabRim = com.pronotes.app.ui.StudioPrism.orangeFabBorder(dockDark)
-                              val fabGlow = com.pronotes.app.ui.StudioPrism.orangeFabGlow(dockDark)
+                              val fabGlow = if (sunny) fabBg.copy(alpha = .34f) else com.pronotes.app.ui.StudioPrism.orangeFabGlow(dockDark)
                               AppMenuButton(
                                   items = createItems,
                                   contentDescription = appStrings.newAction,
@@ -3215,6 +3221,11 @@ private fun Sidebar(
 @Composable
 private fun EmptyState(section: Section, inFolder: Boolean, onNew: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        val natural = com.pronotes.app.ui.LocalNatural.current
+        if (section != Section.DOCUMENTS || inFolder || !com.pronotes.app.ui.LocalStudioPrismUi.current) {
+            com.pronotes.app.ui.Sprout(68.dp)
+            Spacer(Modifier.height(12.dp))
+        }
         Text(
             when (section) {
                 Section.FAVORITES -> "No favorites yet"
@@ -3243,11 +3254,12 @@ private fun EmptyState(section: Section, inFolder: Boolean, onNew: () -> Unit) {
                 shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = when {
+                        natural -> com.pronotes.app.ui.NaturalPalette.sunshine
                         studioPrismEmpty -> com.pronotes.app.ui.StudioPrism.orangeFabContainer(emptyDark)
                         minimalMonoEmpty -> MaterialTheme.colorScheme.primary
                         else -> ProButtonPalette.ElectricBlue
                     },
-                    contentColor = if (minimalMonoEmpty && !studioPrismEmpty) MaterialTheme.colorScheme.onPrimary else Color.White,
+                    contentColor = if (natural) com.pronotes.app.ui.NaturalPalette.ink else if (minimalMonoEmpty && !studioPrismEmpty) MaterialTheme.colorScheme.onPrimary else Color.White,
                 ),
             ) {
                 Icon(Icons.Rounded.Add, null)
