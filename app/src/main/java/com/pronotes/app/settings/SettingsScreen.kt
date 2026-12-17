@@ -1,5 +1,8 @@
 package com.pronotes.app.settings
 
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.foundation.focusable
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInWindow
 import com.pronotes.app.ui.craftElement
@@ -3833,6 +3836,7 @@ private fun PensSection(store: SettingsStore) {
                     IconButton(onClick = { renameTarget = p }) { Icon(Icons.Outlined.Edit, "Rename pen") }
                     TextButton(onClick = { confirmForgetPen = true }) { Text("Forget") }
                 }
+                PenKeySetup(store, p)
                 Choice(
                     title = "Hold side button",
                     value = p.sideButton.label,
@@ -3939,4 +3943,50 @@ private fun Modifier.settingsEntrance(): Modifier {
             alpha = .55f + .45f * progress.value
             translationY = (1f - progress.value) * 12.dp.toPx()
         }
+}
+
+@Composable
+private fun PenKeySetup(store: SettingsStore, pen: PenProfile) {
+    var testing by remember(pen.name) { mutableStateOf(false) }
+    var candidate by remember(pen.name) { mutableStateOf<PenProfile?>(null) }
+    Row {
+        TextButton(onClick = { candidate = null; testing = true }) {
+            Text(if (pen.buttonCode == 0) "Pen test mode" else "Test key " + pen.buttonCode)
+        }
+        if (pen.buttonCode > 0) TextButton(onClick = {
+            store.updatePen(pen.copy(buttonCode = 0, buttonDevice = ""))
+        }) { Text("Clear key") }
+    }
+    if (!testing) return
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = { testing = false },
+        title = { Text("Pen test mode") },
+        text = {
+            LaunchedEffect(focus) { focus.requestFocus() }
+            Text(candidate?.let { "Detected key " + it.buttonCode + ". Save to use your single and double click actions." }
+                ?: "Press your stylus button. Standard hover buttons already work automatically.",
+                Modifier.focusRequester(focus).onPreviewKeyEvent { input ->
+                    val event = input.nativeKeyEvent
+                    val descriptor = event.device?.descriptor.orEmpty()
+                    if (descriptor.isBlank() || event.device?.isVirtual != false ||
+                        event.keyCode in listOf(0, android.view.KeyEvent.KEYCODE_BACK, android.view.KeyEvent.KEYCODE_HOME,
+                            android.view.KeyEvent.KEYCODE_POWER, android.view.KeyEvent.KEYCODE_ESCAPE)) false
+                    else {
+                        if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0)
+                            candidate = pen.copy(buttonCode = event.keyCode, buttonDevice = descriptor)
+                        true
+                    }
+                }.focusable())
+        },
+        confirmButton = { TextButton(enabled = candidate != null, onClick = {
+            candidate?.let { next ->
+                store.pens.value.filter { it.name != next.name && it.buttonCode == next.buttonCode &&
+                    it.buttonDevice == next.buttonDevice }.forEach { store.updatePen(it.copy(buttonCode = 0, buttonDevice = "")) }
+                store.updatePen(next)
+            }
+            testing = false
+        }) { Text("Save key") } },
+        dismissButton = { TextButton(onClick = { testing = false }) { Text("Cancel") } },
+    )
 }

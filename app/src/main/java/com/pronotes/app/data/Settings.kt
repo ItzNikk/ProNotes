@@ -193,6 +193,8 @@ data class PenProfile(
     val click: PenAction = PenAction.QUICK_WHEEL,
     val doubleClick: PenAction = PenAction.UNDO,
     val alias: String = "",
+    val buttonCode: Int = 0,
+    val buttonDevice: String = "",
 ) {
     fun displayName(): String = alias.ifBlank { brand.ifBlank { name } }
 }
@@ -1282,7 +1284,9 @@ class SettingsStore private constructor(context: Context, file: String = "settin
                 val keepHardwareName = if (ex.name.startsWith("pen-") && !p.name.startsWith("pen-") && !isGeneric) p.name else ex.name
                 val keepAlias = ex.alias.ifBlank { p.alias }
                 val keepBrand = if (ex.brand != "Stylus") ex.brand else p.brand
-                result[existingIdx] = ex.copy(name = keepHardwareName, brand = keepBrand, alias = keepAlias)
+                val binding = if (ex.buttonCode > 0) ex else p
+                result[existingIdx] = ex.copy(name = keepHardwareName, brand = keepBrand, alias = keepAlias,
+                    buttonCode = binding.buttonCode, buttonDevice = binding.buttonDevice)
             } else {
                 result.add(p)
             }
@@ -1301,6 +1305,8 @@ class SettingsStore private constructor(context: Context, file: String = "settin
                     click = runCatching { PenAction.valueOf(p[3]) }.getOrDefault(PenAction.QUICK_WHEEL),
                     doubleClick = runCatching { PenAction.valueOf(p[4]) }.getOrDefault(PenAction.UNDO),
                     alias = p.getOrNull(5) ?: "",
+                    buttonCode = p.getOrNull(6)?.toIntOrNull() ?: 0,
+                    buttonDevice = p.getOrNull(7).orEmpty(),
                 )
             }.getOrNull()
         }
@@ -1309,7 +1315,7 @@ class SettingsStore private constructor(context: Context, file: String = "settin
             prefs.edit().putString(
                 "pens",
                 clean.joinToString("\n") {
-                    "${esc(it.name)}\t${esc(it.brand)}\t${it.sideButton}\t${it.click}\t${it.doubleClick}\t${esc(it.alias)}"
+                    "${esc(it.name)}\t${esc(it.brand)}\t${it.sideButton}\t${it.click}\t${it.doubleClick}\t${esc(it.alias)}\t${it.buttonCode}\t${esc(it.buttonDevice)}"
                 },
             ).apply()
         }
@@ -1322,7 +1328,7 @@ class SettingsStore private constructor(context: Context, file: String = "settin
         prefs.edit().putString(
             "pens",
             clean.joinToString("\n") {
-                "${esc(it.name)}\t${esc(it.brand)}\t${it.sideButton}\t${it.click}\t${it.doubleClick}\t${esc(it.alias)}"
+                "${esc(it.name)}\t${esc(it.brand)}\t${it.sideButton}\t${it.click}\t${it.doubleClick}\t${esc(it.alias)}\t${it.buttonCode}\t${esc(it.buttonDevice)}"
             },
         ).apply()
     }

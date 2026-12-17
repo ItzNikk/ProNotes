@@ -4008,17 +4008,21 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
 
     internal fun handleStylusKeyEvent(event: KeyEvent): Boolean {
         if (readOnly || !isAttachedToWindow || !isShown) return false
-        if (!StylusButtonTracker.isStylusKeyEvent(event)) return false
+        val mapped = if (event.keyCode > 0) com.pronotes.app.data.SettingsStore.get(context).pens.value.firstOrNull {
+            it.buttonCode == event.keyCode && it.buttonDevice.isNotBlank() &&
+                it.buttonDevice == event.device?.descriptor
+        } else null
+        if (mapped == null && !StylusButtonTracker.isStylusKeyEvent(event)) return false
         val now = SystemClock.uptimeMillis()
         lastStylusTime = now
         sawStylus = true
-        event.device?.name?.takeIf { it.isNotBlank() && lastStylusDeviceName.isBlank() }?.let { devName ->
+        if (mapped == null) event.device?.name?.takeIf { it.isNotBlank() && lastStylusDeviceName.isBlank() }?.let { devName ->
             lastStylusDeviceName = devName
             penSide = host.penProfile(devName).sideButton
         }
         val hx = if (lastHoverX.isNaN()) width * 0.5f else lastHoverX
         val hy = if (lastHoverY.isNaN()) height * 0.5f else lastHoverY
-        val prof = host.penProfile(lastStylusDeviceName)
+        val prof = mapped ?: host.penProfile(lastStylusDeviceName)
         val outcome = stylusButtons.onStylusKeyEvent(
             nowMs = now,
             action = event.action,
@@ -4033,7 +4037,7 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         if (stylusHovering && stylusPointer == -1) {
             updateHoverVisuals(hx, hy, stylusButtons.isCurrentlyHeld(), toolTypeEraser = false)
         }
-        dispatchPenButtonOutcome(outcome, hx, hy, lastStylusDeviceName)
+        dispatchPenButtonOutcome(outcome, hx, hy, prof.name)
         return true
     }
 

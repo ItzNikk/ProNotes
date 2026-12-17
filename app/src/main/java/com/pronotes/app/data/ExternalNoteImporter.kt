@@ -801,11 +801,39 @@ object ExternalNoteImporter {
             }
         }
 
+        fun pageGeometry(doc: PDDocument, count: Int): List<PageDoc> {
+            val extracted = ArrayList<PageDoc>(count)
+            for ((i, pdPage) in doc.pages.withIndex()) {
+                if (i % 100 == 0) onProgress?.invoke(title, i, count)
+                val box = pdPage.cropBox ?: pdPage.mediaBox
+                val rot = ((pdPage.rotation % 360) + 360) % 360
+                val rawW = (if (rot == 90 || rot == 270) box.height else box.width).coerceAtLeast(72f)
+                val rawH = (if (rot == 90 || rot == 270) box.width else box.height).coerceAtLeast(72f)
+                val k = (PageSize.WIDTH / minOf(rawW, rawH)).coerceIn(1f, 4f)
+                extracted += PageDoc(UUID.randomUUID().toString(), rawW * k, rawH * k, PaperStyle.BLANK, pdfPage = i)
+            }
+            onProgress?.invoke(title, extracted.size, count)
+            return extracted
+        }
+
         fun readPagesViaPdfRenderer(file: File): List<PageDoc> {
             val pages = ArrayList<PageDoc>()
             PdfRenderer(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)).use { r ->
                 val total = r.pageCount.coerceAtLeast(1)
                 onProgress?.invoke(title, 0, total)
+                // Read the page tree once. Opening thousands of native pages can parse
+                // every content stream before the first page becomes visible.
+                if (fastLargeImport && total >= Repository.LARGE_PDF_PAGES) {
+                    val geometry = try {
+                        ensurePdfBox(context)
+                        PDDocument.load(file, "", com.tom_roush.pdfbox.io.MemoryUsageSetting.setupTempFileOnly()).use { doc ->
+                            pageGeometry(doc, total)
+                        }
+                    } catch (_: Exception) { null }
+                    if (geometry?.size == total && geometry.all { it.width.isFinite() && it.height.isFinite() }) {
+                        return geometry
+                    }
+                }
                 val step = maxOf(total / 100, if (total > 24) 8 else 4)
                 for (i in 0 until r.pageCount) {
                     r.openPage(i).use { p ->
@@ -837,15 +865,7 @@ object ExternalNoteImporter {
                     val count = doc.numberOfPages
                     if (count > 0) {
                         onProgress?.invoke(title, 0, count)
-                        val extracted = ArrayList<PageDoc>(count)
-                        for ((i, pdPage) in doc.pages.withIndex()) {
-                            val box = pdPage.cropBox ?: pdPage.mediaBox
-                            val rot = ((pdPage.rotation % 360) + 360) % 360
-                            val rawW = (if (rot == 90 || rot == 270) box.height else box.width).coerceAtLeast(72f)
-                            val rawH = (if (rot == 90 || rot == 270) box.width else box.height).coerceAtLeast(72f)
-                            val k = (PageSize.WIDTH / minOf(rawW, rawH)).coerceIn(1f, 4f)
-                            extracted += PageDoc(UUID.randomUUID().toString(), rawW * k, rawH * k, PaperStyle.BLANK, pdfPage = i)
-                        }
+                        val extracted = pageGeometry(doc, count)
                         pdfBoxPages = extracted
                         if (doc.isEncrypted) {
                             runCatching { doc.setAllSecurityToBeRemoved(true) }

@@ -920,6 +920,7 @@ private fun PenCardContent(vm: EditorViewModel, darkUi: Boolean, fgColor: Color)
 
             // Pen button single-click & double-click actions (including Cycle ink colour)
             val appStore = SettingsStore.get(context)
+            PenBoxToggle(appStore)
             val pens by appStore.pens.collectAsStateWithLifecycle()
             val activePen = pens.firstOrNull()
             val currentClick = activePen?.click ?: PenAction.QUICK_WHEEL
@@ -1599,6 +1600,18 @@ private fun PresetChip(p: PenPreset, fgColor: Color, onClick: () -> Unit, onRena
 }
 
 @Composable
+private fun PenBoxToggle(appStore: SettingsStore) {
+    val quickBoxes by remember(appStore) { appStore.select { it.quickPens } }
+        .collectAsStateWithLifecycle(initialValue = appStore.settings.value.quickPens)
+    AppChip(
+        selected = quickBoxes,
+        onClick = { appStore.update { it.copy(quickPens = !it.quickPens) } },
+        label = if (quickBoxes) "Hide pen box" else "Show pen box",
+        tint = ProButtonPalette.ElectricBlue,
+    )
+}
+
+@Composable
 private fun HighlighterCardContent(vm: EditorViewModel, darkUi: Boolean, fgColor: Color) {
     val style = vm.highlighterStyle
     val context = LocalContext.current
@@ -1614,6 +1627,7 @@ private fun HighlighterCardContent(vm: EditorViewModel, darkUi: Boolean, fgColor
     val hlMode = s.second
     val hlBehind = s.third.first
     val hlIgnoreTilt = s.third.second
+    PenBoxToggle(SettingsStore.get(context))
     StrokePreview(
         color = Color(style.color).copy(alpha = opacityVal),
         width = style.size * 1.2f,

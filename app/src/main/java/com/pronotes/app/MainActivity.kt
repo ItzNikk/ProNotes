@@ -70,8 +70,7 @@ class MainActivity : ComponentActivity() {
     private var displayListener: android.hardware.display.DisplayManager.DisplayListener? = null
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
-        if (com.pronotes.app.editor.StylusButtonTracker.isStylusKeyEvent(event) &&
-            com.pronotes.app.editor.StylusKeyBridge.dispatch(event)
+        if (com.pronotes.app.editor.StylusKeyBridge.dispatch(event)
         ) {
             return true
         }

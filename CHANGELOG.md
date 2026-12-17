@@ -2,6 +2,12 @@
 
 All notable changes to Pro Notes are documented here.
 
+## Unreleased
+
+- Large PDF imports read page sizes from the page tree, with a native fallback for incompatible files (#19).
+- Show or hide quick pen and highlighter boxes from either tool's settings (#18).
+- Pen test mode learns a device-specific button key for single and double clicks. Clear it anytime under Your pens (#20).
+
 ## v27.0.0 - 2026-12-15
 
 - Notebook covers in Documents now match folder icon height and keep their full tap area.
