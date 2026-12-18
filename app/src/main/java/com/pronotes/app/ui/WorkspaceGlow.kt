@@ -299,8 +299,8 @@ fun GlowingWorkspace(
                 }
                 val corners = if (natural) listOf(
                     bloom(0f, 0f, .58f, Color(0x90FFCC26)),
-                    bloom(1f, 0f, .44f, Color(0x45FFAB72)),
-                    bloom(0f, 1f, .39f, Color(0x539FE1BF)),
+                    bloom(1f, 0f, .58f, NaturalPalette.orange.copy(alpha = .72f)),
+                    bloom(0f, 1f, .56f, NaturalPalette.green.copy(alpha = .84f)),
                     bloom(1f, 1f, .36f, Color(0x50ACABFF)),
                     bloom(1f, .52f, if (documentPaper) .66f else .38f, if (documentPaper) Color(0x994597FF) else Color(0x3875B9FF)),
                 ) else listOf(

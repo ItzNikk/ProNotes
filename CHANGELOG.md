@@ -9,7 +9,8 @@ All notable changes to Pro Notes are documented here.
 - Recently rendered PDF backgrounds are cached privately and encrypted on disk, with automatic size limits and invalidation when the PDF changes (#19).
 - Vertical page scrolling maintains the original page aspect ratio, uses actual page bounds for tracking, and avoids rendering distant selected pages.
 - Reader controls keep system navigation visible and stable; the editor respects navigation-bar insets and hides duplicate page indicators while reading.
-- Added subtle orange accents to the workspace and editor, while keeping writing surfaces clear.
+- Natural mode uses warm orange and pastel green across toolbars, navigation, settings cards and workspace gradients.
+- Narrow editor toolbars keep primary tools in view, move secondary tools into the overflow menu and give the fixed toolbar a separate scrollable row for tool options.
 - Removed the Library Theme picker from Documents. Shelf appearance remains available in Settings.
 - Share just the current page or an entire PDF with your own Gemini or other compatible assistant through Android sharing; accept incoming Android note-creation requests.
 - An opt-in Android AppFunctions developer-preview build exposes three limited assistant actions (open Documents, create a notebook, save text as a new note). Public Gemini Connected Apps availability requires Google's approval and Play registration.

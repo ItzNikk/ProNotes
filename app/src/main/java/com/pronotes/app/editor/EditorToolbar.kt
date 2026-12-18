@@ -1,5 +1,6 @@
 package com.pronotes.app.editor
 
+import com.pronotes.app.ui.NaturalPalette
 import com.pronotes.app.ui.craftElement
 import com.pronotes.app.ui.craftTouchWave
 
@@ -181,7 +182,7 @@ fun AdaptiveFixedToolbar(
     modifier: Modifier = Modifier,
 ) {
     val natural = com.pronotes.app.ui.LocalNatural.current
-    val custom = settings.toolbarPaper.argb?.let { Color(it) } ?: if (natural) Color(0xFFFFE494) else null
+    val custom = settings.toolbarPaper.argb?.let { Color(it) } ?: if (natural) NaturalPalette.orange else null
     val darkBar = custom?.let { it.luminance() < .35f } ?: darkUi
     val isVertical = settings.toolbarDock == ToolbarDock.LEFT || settings.toolbarDock == ToolbarDock.RIGHT
     val studioPrism = com.pronotes.app.ui.LocalStudioPrismUi.current
@@ -230,13 +231,15 @@ fun AdaptiveFixedToolbar(
                 if (isVertical) maxHeight.toPx().toInt() else maxWidth.toPx().toInt()
             }
             val hasOpts = toolHasInlineOptions(vm.tool)
+            val narrow = !isVertical && maxWidth < 540.dp
             val slotPx = (50f * density).toInt()
             val reservedPx = when {
                 isVertical -> if (hasOpts) (180f * density).toInt() else (112f * density).toInt()
+                narrow -> (230f * density).toInt()
                 hasOpts -> (276f * density).toInt()
                 else -> (148f * density).toInt()
             }
-            val layout = remember(settings.toolbarDock, settings.toolbarStyle, visibleTools, vm.tool, availablePx, slotPx, reservedPx) {
+            val layout = remember(settings.toolbarDock, settings.toolbarStyle, visibleTools, vm.tool, availablePx, slotPx, reservedPx, narrow) {
                 ToolbarGeometry.computeAdaptiveLayout(
                     dockEdge = settings.toolbarDock,
                     style = ToolbarStyle.FIXED_BAR,
@@ -245,6 +248,7 @@ fun AdaptiveFixedToolbar(
                     availablePx = availablePx,
                     slotExtentPx = slotPx,
                     reservedPx = reservedPx,
+                    minimumSlots = if (narrow) 1 else 3,
                 )
             }
 
@@ -331,97 +335,111 @@ fun AdaptiveFixedToolbar(
                     }
                 }
             } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    // Left: clean history cluster
-                    ToolbarUndoRedoCluster(vm = vm, vertical = false, fgColor = barFg)
-                    StudioHairline(vertical = true, color = hairlineColor)
-
-                    // Center: open instrument rail + live tool inspector strip
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .weight(1f, fill = false)
-                                .horizontalScroll(rememberScrollState()),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                val overflowButton = @Composable {
+                    if (layout.overflowTools.isNotEmpty()) {
+                        OverflowToolsButton(
+                            tools = layout.overflowTools,
+                            vm = vm,
+                            fgColor = barFg,
+                            onPickTool = { picked ->
+                                if (vm.tool == picked) onTogglePopover(picked) else vm.tool = picked
+                            },
+                        )
+                    }
+                }
+                val auxiliaryActions = @Composable {
+                    if (settings.videoInToolbar) {
+                        IconButton(
+                            onClick = onVideo,
+                            modifier = Modifier.size(42.dp),
                         ) {
-                            if (settings.videoInToolbar) {
-                                IconButton(
-                                    onClick = onVideo,
-                                    modifier = Modifier.size(42.dp),
-                                ) {
-                                    Icon(Icons.Outlined.PlayCircleOutline, "Floating video", tint = barFg, modifier = Modifier.size(21.dp))
-                                }
-                            }
-                            QuickCalculatorToolbarButton(
-                                active = calculatorOpen,
-                                fgColor = barFg,
-                                onClick = onToggleCalculator,
-                            )
-                            layout.pinnedTools.forEach { t ->
-                                ToolButton(
-                                    vm = vm,
-                                    t = t,
-                                    settings = settings,
-                                    darkUi = darkBar,
-                                    barFg = barFg,
-                                    popoverOpen = activePopoverTool == t,
-                                    verticalBar = false,
-                                    onOpenPopover = { onTogglePopover(t) },
-                                    onReorderStep = reorderTool,
-                                )
-                            }
-                            if (layout.overflowTools.isNotEmpty()) {
-                                OverflowToolsButton(
-                                    tools = layout.overflowTools,
-                                    vm = vm,
-                                    fgColor = barFg,
-                                    onPickTool = { picked ->
-                                        if (vm.tool == picked) onTogglePopover(picked) else vm.tool = picked
-                                    },
-                                )
-                            }
-                        }
-
-                        if (toolHasInlineOptions(vm.tool)) {
-                            StudioHairline(vertical = true, color = hairlineColor)
-                            Row(
-                                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                ToolOptions(
-                                    vm = vm,
-                                    vertical = false,
-                                    settings = settings,
-                                    dockFg = barFg,
-                                    darkDock = darkBar,
-                                )
-                            }
+                            Icon(Icons.Outlined.PlayCircleOutline, "Floating video", tint = barFg, modifier = Modifier.size(21.dp))
                         }
                     }
-
-                    // Right: dock & toolbar style button
-                    StudioHairline(vertical = true, color = hairlineColor)
-                    ToolbarLayoutMenuButton(
-                        settings = settings,
+                    QuickCalculatorToolbarButton(
+                        active = calculatorOpen,
                         fgColor = barFg,
-                        onUpdateTools = { newSpec ->
-                            store.update { it.copy(toolbarTools = newSpec) }
-                            vm.notebookSettings.update { it.copy(toolbarTools = newSpec) }
-                        },
-                        onSelectDock = onSelectDock,
-                        onSelectStyle = onSelectStyle,
-                        onResetPosition = onResetPosition,
+                        onClick = onToggleCalculator,
                     )
+                }
+                val optionsRail = @Composable {
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        ToolOptions(
+                            vm = vm,
+                            vertical = false,
+                            settings = settings,
+                            dockFg = barFg,
+                            darkDock = darkBar,
+                        )
+                    }
+                }
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        // Left: clean history cluster
+                        ToolbarUndoRedoCluster(vm = vm, vertical = false, fgColor = barFg)
+                        StudioHairline(vertical = true, color = hairlineColor)
+
+                        // Center: open instrument rail + live tool inspector strip
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f, fill = false)
+                                    .horizontalScroll(rememberScrollState()),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                if (!narrow) auxiliaryActions()
+                                layout.pinnedTools.forEach { t ->
+                                    ToolButton(
+                                        vm = vm,
+                                        t = t,
+                                        settings = settings,
+                                        darkUi = darkBar,
+                                        barFg = barFg,
+                                        popoverOpen = activePopoverTool == t,
+                                        verticalBar = false,
+                                        onOpenPopover = { onTogglePopover(t) },
+                                        onReorderStep = reorderTool,
+                                    )
+                                }
+                                if (narrow) auxiliaryActions() else overflowButton()
+                            }
+
+                            if (narrow) overflowButton()
+
+                            if (hasOpts && !narrow) {
+                                StudioHairline(vertical = true, color = hairlineColor)
+                                optionsRail()
+                            }
+                        }
+
+                        // Right: dock & toolbar style button
+                        StudioHairline(vertical = true, color = hairlineColor)
+                        ToolbarLayoutMenuButton(
+                            settings = settings,
+                            fgColor = barFg,
+                            onUpdateTools = { newSpec ->
+                                store.update { it.copy(toolbarTools = newSpec) }
+                                vm.notebookSettings.update { it.copy(toolbarTools = newSpec) }
+                            },
+                            onSelectDock = onSelectDock,
+                            onSelectStyle = onSelectStyle,
+                            onResetPosition = onResetPosition,
+                        )
+                    }
+                    if (hasOpts && narrow) optionsRail()
                 }
             }
         }
@@ -469,7 +487,7 @@ fun FloatingToolbarPill(
     modifier: Modifier = Modifier,
 ) {
     val natural = com.pronotes.app.ui.LocalNatural.current
-    val custom = settings.toolbarPaper.argb?.let { Color(it) } ?: if (natural) Color(0xFFFFE494) else null
+    val custom = settings.toolbarPaper.argb?.let { Color(it) } ?: if (natural) NaturalPalette.orange else null
     val darkBar = custom?.let { it.luminance() < .35f } ?: darkUi
     val dockBg = if (darkBar) Color(0xDE131720) else Color(0xECF8FAFC)
     val dockFg = if (darkBar) Color(0xFFF1F5F9) else Color(0xFF0F172A)
@@ -485,17 +503,27 @@ fun FloatingToolbarPill(
     val context = LocalContext.current
     val store = remember(context) { SettingsStore.get(context) }
 
-    val layout = remember(settings.toolbarDock, settings.toolbarStyle, visibleTools, vm.tool, area, density) {
+    val narrow = area.width < 560f * density
+    val layout = remember(settings.toolbarDock, settings.toolbarStyle, visibleTools, vm.tool, area, density, narrow) {
         val isVert = settings.toolbarDock == ToolbarDock.LEFT || settings.toolbarDock == ToolbarDock.RIGHT
-        val availablePx = if (isVert) (area.height - (100f * density).toInt()) else (area.width - (140f * density).toInt())
+        val availablePx = when {
+            isVert -> area.height - (100f * density).toInt()
+            narrow -> area.width - (24f * density).toInt()
+            else -> area.width - (140f * density).toInt()
+        }
         ToolbarGeometry.computeAdaptiveLayout(
             dockEdge = settings.toolbarDock,
             style = if (settings.toolbarStyle == ToolbarStyle.FIXED_BAR) ToolbarStyle.FLOATING_PILL else settings.toolbarStyle,
             visibleTools = visibleTools,
             activeTool = vm.tool,
-            availablePx = availablePx.coerceAtLeast((220f * density).toInt()),
+            availablePx = if (narrow && !isVert) availablePx else availablePx.coerceAtLeast((220f * density).toInt()),
             slotExtentPx = (48f * density).toInt(),
-            reservedPx = if (isVert) (108f * density).toInt() else (196f * density).toInt(),
+            reservedPx = when {
+                isVert -> (108f * density).toInt()
+                narrow -> (192f * density).toInt()
+                else -> (196f * density).toInt()
+            },
+            minimumSlots = if (narrow && !isVert) 1 else 3,
         )
     }
 
@@ -503,7 +531,7 @@ fun FloatingToolbarPill(
     val dens = LocalDensity.current
     val areaW = with(dens) { area.width.toDp() }
     val areaH = with(dens) { area.height.toDp() }
-    val maxDockW = if (isVertical) 66.dp else (areaW - 24.dp).coerceAtLeast(220.dp)
+    val maxDockW = if (isVertical) 66.dp else (areaW - 24.dp).coerceAtLeast(0.dp)
     val maxDockH = if (isVertical) (areaH - 24.dp).coerceAtLeast(220.dp) else 84.dp
 
     val dragHandleDesc = stringResource(R.string.toolbar_drag_handle)
@@ -648,6 +676,30 @@ fun FloatingToolbarPill(
                 }
             }
         } else {
+            val auxiliaryActions = @Composable {
+                if (settings.videoInToolbar) {
+                    IconButton(onClick = onVideo) {
+                        Icon(Icons.Outlined.PlayCircleOutline, "Floating video", tint = dockFg)
+                    }
+                }
+                QuickCalculatorToolbarButton(
+                    active = calculatorOpen,
+                    fgColor = dockFg,
+                    onClick = onToggleCalculator,
+                )
+            }
+            val overflowButton = @Composable {
+                if (layout.overflowTools.isNotEmpty()) {
+                    OverflowToolsButton(
+                        tools = layout.overflowTools,
+                        vm = vm,
+                        fgColor = dockFg,
+                        onPickTool = { picked ->
+                            if (vm.tool == picked) onTogglePopover(picked) else vm.tool = picked
+                        },
+                    )
+                }
+            }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -668,16 +720,7 @@ fun FloatingToolbarPill(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    if (settings.videoInToolbar) {
-                        IconButton(onClick = onVideo) {
-                            Icon(Icons.Outlined.PlayCircleOutline, "Floating video", tint = dockFg)
-                        }
-                    }
-                    QuickCalculatorToolbarButton(
-                        active = calculatorOpen,
-                        fgColor = dockFg,
-                        onClick = onToggleCalculator,
-                    )
+                    if (!narrow) auxiliaryActions()
                     layout.pinnedTools.forEach { t ->
                         ToolButton(
                             vm = vm,
@@ -691,18 +734,10 @@ fun FloatingToolbarPill(
                             onReorderStep = reorderTool,
                         )
                     }
-                    if (layout.overflowTools.isNotEmpty()) {
-                        OverflowToolsButton(
-                            tools = layout.overflowTools,
-                            vm = vm,
-                            fgColor = dockFg,
-                            onPickTool = { picked ->
-                                if (vm.tool == picked) onTogglePopover(picked) else vm.tool = picked
-                            },
-                        )
-                    }
+                    if (narrow) auxiliaryActions() else overflowButton()
                 }
-                if (layout.showInlineOptions && toolHasInlineOptions(vm.tool)) {
+                if (narrow) overflowButton()
+                if (!narrow && layout.showInlineOptions && toolHasInlineOptions(vm.tool)) {
                     StudioHairline(vertical = true, color = hairlineColor)
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -1224,7 +1259,7 @@ fun ToolButton(
         else -> accent
     }
     val targetSlotBg = when {
-        selected && natural -> if (darkUi) Color(0xFF34435A) else Color(0xFFFFFBE9)
+        selected && natural -> if (darkUi) Color(0xFF34435A) else NaturalPalette.mint
         dragging -> activeAccent.copy(alpha = 0.28f)
         selected && studioPrism -> activeAccent.copy(alpha = if (darkUi) 0.28f else 0.18f)
         selected && expressive -> activeAccent.copy(alpha = 0.30f)
@@ -1247,7 +1282,7 @@ fun ToolButton(
         label = "toolExpressiveScale",
     )
     val paper = settings.toolbarPaper.argb?.let { Color(it) }
-        ?: if (natural) Color(0xFFFFE494) else pedestalBg
+        ?: if (natural) NaturalPalette.orange else pedestalBg
     val slot = androidx.compose.ui.graphics.lerp(paper, targetSlotBg.copy(alpha = 1f), targetSlotBg.alpha)
     val fallback = if (slot.luminance() > .18f) Color.Black else Color.White
     val edge = if (com.pronotes.app.ui.contrastRatio(activeAccent, slot) >= 3f) activeAccent else fallback

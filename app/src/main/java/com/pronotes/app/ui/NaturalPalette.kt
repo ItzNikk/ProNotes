@@ -5,11 +5,15 @@ import androidx.compose.ui.graphics.Color
 
 internal object NaturalPalette {
     val sunshine = Color(0xFFFFD54C)
+    val orange = Color(0xFFFFB76B)
+    val peach = Color(0xFFFFDACA)
+    val green = Color(0xFFBFE8C5)
+    val mint = Color(0xFFBFF1D9)
     val ink = Color(0xFF153D34)
     val heading = listOf(Color(0xFF12604F), Color(0xFF425187), Color(0xFF933D54))
     private val papers = listOf(
-        Color(0xFFFFE58B), Color(0xFFFFDACA), Color(0xFFFFEEAF), Color(0xFFE7DCFF),
-        Color(0xFFCEE9FF), Color(0xFFFFD9EB), Color(0xFFBFF1D9), Color(0xFFFFD7A0),
+        Color(0xFFFFE58B), peach, green, Color(0xFFE7DCFF),
+        Color(0xFFCEE9FF), Color(0xFFFFD9EB), mint, orange,
         Color(0xFFF6EDAB), Color(0xFFDBDFFF),
     )
     fun card(index: Int) = papers[Math.floorMod(index, papers.size)]
@@ -23,10 +27,10 @@ internal object NaturalPalette {
 internal fun naturalScheme() = lightColorScheme(
     primary = Color(0xFF11634F), onPrimary = Color.White,
     primaryContainer = Color(0xFFFFDF72), onPrimaryContainer = NaturalPalette.ink,
-    secondary = Color(0xFF775100), onSecondary = Color.White,
-    secondaryContainer = Color(0xFFFFE89C), onSecondaryContainer = Color(0xFF503500),
+    secondary = Color(0xFF365D41), onSecondary = Color.White,
+    secondaryContainer = NaturalPalette.green, onSecondaryContainer = NaturalPalette.ink,
     tertiary = Color(0xFF944258), onTertiary = Color.White,
-    tertiaryContainer = Color(0xFFFFDAD9), onTertiaryContainer = Color(0xFF622336),
+    tertiaryContainer = NaturalPalette.peach, onTertiaryContainer = Color(0xFF622336),
     background = Color(0xFFFFF5CC), onBackground = NaturalPalette.ink,
     surface = Color(0xFFFFFBE9), onSurface = NaturalPalette.ink,
     surfaceVariant = Color(0xFFE3F1E4), onSurfaceVariant = Color(0xFF41584E),

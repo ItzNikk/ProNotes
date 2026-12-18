@@ -33,6 +33,7 @@ object ToolbarGeometry {
         availablePx: Int,
         slotExtentPx: Int,
         reservedPx: Int,
+        minimumSlots: Int = 3,
     ): ToolbarAdaptiveLayout {
         val orientation = if (dockEdge == ToolbarDock.LEFT || dockEdge == ToolbarDock.RIGHT) {
             ToolbarOrientation.VERTICAL
@@ -59,8 +60,8 @@ object ToolbarGeometry {
             )
         }
 
-        val usablePx = (availablePx - reservedPx).coerceAtLeast(slotExtentPx * 3)
-        val maxSlotsBySpace = (usablePx / slotExtentPx.coerceAtLeast(1)).coerceAtLeast(3)
+        val usablePx = (availablePx - reservedPx).coerceAtLeast(slotExtentPx * minimumSlots)
+        val maxSlotsBySpace = (usablePx / slotExtentPx.coerceAtLeast(1)).coerceAtLeast(minimumSlots)
         val styleCap = when (style) {
             ToolbarStyle.FIXED_BAR -> visibleTools.size
             ToolbarStyle.FLOATING_PILL -> 7

@@ -707,13 +707,13 @@ fun EditorScreen(
     val naturalEditor = com.pronotes.app.ui.LocalNatural.current && !darkUi
     val workspaceBg = if (naturalEditor) Color(0xFFD3E6FF) else if (darkUi) WorkspaceDarkBg else Color(0xFFDFEDFF)
     val tabStripBg = when {
-        naturalEditor -> Color(0xFFFFE1B5)
+        naturalEditor -> com.pronotes.app.ui.NaturalPalette.peach
         studioPrism -> if (darkUi) Color(0xF00B0E17) else Color(0xF5F1F5FC)
         darkUi -> Color(0xE6080A0F)
         else -> Color(0xEDF1F5F9)
     }
     val topBarBg = when {
-        naturalEditor -> Color(0xFFFFF3E3)
+        naturalEditor -> com.pronotes.app.ui.NaturalPalette.green
         studioPrism -> if (darkUi) Color(0xEB111624) else Color(0xF5FFF8F0)
         darkUi -> Color(0xE00C0F16)
         else -> Color(0xEAF8FAFC)
