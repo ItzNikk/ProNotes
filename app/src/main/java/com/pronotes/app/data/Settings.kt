@@ -184,6 +184,9 @@ enum class PenAction(val label: String) {
     NONE("Nothing"),
 }
 
+@Immutable
+data class StylusKeyBinding(val code: Int, val device: String, val action: PenAction)
+
 /** Per-pen settings, keyed by the pen's input device name. */
 @Immutable
 data class PenProfile(
@@ -195,6 +198,7 @@ data class PenProfile(
     val alias: String = "",
     val buttonCode: Int = 0,
     val buttonDevice: String = "",
+    val keyBindings: List<StylusKeyBinding> = emptyList(),
 ) {
     fun displayName(): String = alias.ifBlank { brand.ifBlank { name } }
 }
@@ -577,6 +581,7 @@ data class AppSettings(
     val customColorPresetsJson: String = "",
     // Security, Voice & Sticky Pages
     val encryptLocalData: Boolean = true,
+    val connectedAssistantEnabled: Boolean = false,
     val selectedVoiceModelId: String = "system",
     val readAloudSpeed: Float = 1.0f,
     val showReadAloudCaptions: Boolean = false,
@@ -937,6 +942,7 @@ class SettingsStore private constructor(context: Context, file: String = "settin
             customStickyPresetsJson = prefs.getString("customStickyPresetsJson", "") ?: "",
             customColorPresetsJson = prefs.getString("customColorPresetsJson", "") ?: "",
             encryptLocalData = b("encryptLocalData", d.encryptLocalData),
+            connectedAssistantEnabled = b("connectedAssistantEnabled", d.connectedAssistantEnabled),
             selectedVoiceModelId = prefs.getString("selectedVoiceModelId", d.selectedVoiceModelId) ?: d.selectedVoiceModelId,
             readAloudSpeed = prefs.getFloat("readAloudSpeed", d.readAloudSpeed).coerceIn(0.75f, 2.0f),
             showReadAloudCaptions = b("showReadAloudCaptions", d.showReadAloudCaptions),
@@ -1134,6 +1140,7 @@ class SettingsStore private constructor(context: Context, file: String = "settin
         putS("customStickyPresetsJson", prev.customStickyPresetsJson, s.customStickyPresetsJson)
         putS("customColorPresetsJson", prev.customColorPresetsJson, s.customColorPresetsJson)
         putB("encryptLocalData", prev.encryptLocalData, s.encryptLocalData)
+        putB("connectedAssistantEnabled", prev.connectedAssistantEnabled, s.connectedAssistantEnabled)
         putS("selectedVoiceModelId", prev.selectedVoiceModelId, s.selectedVoiceModelId)
         putF("readAloudSpeed", prev.readAloudSpeed.coerceIn(0.75f, 2.0f), s.readAloudSpeed.coerceIn(0.75f, 2.0f))
         putB("showReadAloudCaptions", prev.showReadAloudCaptions, s.showReadAloudCaptions)
@@ -1286,12 +1293,36 @@ class SettingsStore private constructor(context: Context, file: String = "settin
                 val keepBrand = if (ex.brand != "Stylus") ex.brand else p.brand
                 val binding = if (ex.buttonCode > 0) ex else p
                 result[existingIdx] = ex.copy(name = keepHardwareName, brand = keepBrand, alias = keepAlias,
-                    buttonCode = binding.buttonCode, buttonDevice = binding.buttonDevice)
+                    buttonCode = binding.buttonCode, buttonDevice = binding.buttonDevice,
+                    keyBindings = (ex.keyBindings + p.keyBindings).distinctBy { it.device to it.code })
             } else {
                 result.add(p)
             }
         }
         return result
+    }
+
+    private fun encodeKeyBindings(bindings: List<StylusKeyBinding>): String = org.json.JSONArray().apply {
+        bindings.forEach { binding -> put(org.json.JSONObject().put("code", binding.code).put("device", binding.device).put("action", binding.action.name)) }
+    }.toString()
+
+    private fun decodeKeyBindings(raw: String): List<StylusKeyBinding> = runCatching {
+        val array = org.json.JSONArray(raw)
+        (0 until array.length()).mapNotNull { index ->
+            runCatching {
+                val obj = array.getJSONObject(index)
+                StylusKeyBinding(obj.getInt("code"), obj.getString("device"), PenAction.valueOf(obj.getString("action")))
+            }.getOrNull()
+        }
+    }.getOrDefault(emptyList())
+
+    fun assignStylusKey(penName: String, binding: StylusKeyBinding) {
+        savePens(_pens.value.map { profile ->
+            val remaining = profile.keyBindings.filterNot { it.code == binding.code && it.device == binding.device }
+            profile.copy(keyBindings = if (profile.name == penName) remaining + binding else remaining,
+                buttonCode = if (profile.buttonCode == binding.code && profile.buttonDevice == binding.device) 0 else profile.buttonCode,
+                buttonDevice = if (profile.buttonCode == binding.code && profile.buttonDevice == binding.device) "" else profile.buttonDevice)
+        })
     }
 
     private fun loadPens(): List<PenProfile> {
@@ -1307,6 +1338,7 @@ class SettingsStore private constructor(context: Context, file: String = "settin
                     alias = p.getOrNull(5) ?: "",
                     buttonCode = p.getOrNull(6)?.toIntOrNull() ?: 0,
                     buttonDevice = p.getOrNull(7).orEmpty(),
+                    keyBindings = decodeKeyBindings(p.getOrNull(8).orEmpty()),
                 )
             }.getOrNull()
         }
@@ -1315,7 +1347,7 @@ class SettingsStore private constructor(context: Context, file: String = "settin
             prefs.edit().putString(
                 "pens",
                 clean.joinToString("\n") {
-                    "${esc(it.name)}\t${esc(it.brand)}\t${it.sideButton}\t${it.click}\t${it.doubleClick}\t${esc(it.alias)}\t${it.buttonCode}\t${esc(it.buttonDevice)}"
+                    "${esc(it.name)}\t${esc(it.brand)}\t${it.sideButton}\t${it.click}\t${it.doubleClick}\t${esc(it.alias)}\t${it.buttonCode}\t${esc(it.buttonDevice)}\t${encodeKeyBindings(it.keyBindings)}"
                 },
             ).apply()
         }
@@ -1328,7 +1360,7 @@ class SettingsStore private constructor(context: Context, file: String = "settin
         prefs.edit().putString(
             "pens",
             clean.joinToString("\n") {
-                "${esc(it.name)}\t${esc(it.brand)}\t${it.sideButton}\t${it.click}\t${it.doubleClick}\t${esc(it.alias)}\t${it.buttonCode}\t${esc(it.buttonDevice)}"
+                "${esc(it.name)}\t${esc(it.brand)}\t${it.sideButton}\t${it.click}\t${it.doubleClick}\t${esc(it.alias)}\t${it.buttonCode}\t${esc(it.buttonDevice)}\t${encodeKeyBindings(it.keyBindings)}"
             },
         ).apply()
     }

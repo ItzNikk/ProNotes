@@ -1542,10 +1542,10 @@ internal fun SplitSecondaryCanvasPane(
                         override fun onEraserLifted() = splitVm.onEraserLifted()
                         override fun onZoom(percent: Int?) = splitVm.onZoom(percent)
                         override fun penProfile(deviceName: String) = store.registerPen(deviceName)
-                        override fun onPenButton(doubleClick: Boolean, x: Float, y: Float, deviceName: String) {
+                        override fun onPenButton(doubleClick: Boolean, x: Float, y: Float, deviceName: String, directAction: com.pronotes.app.data.PenAction?) {
                             if (splitVm.readOnly) return
                             val prof = store.registerPen(deviceName)
-                            when (if (doubleClick) prof.doubleClick else prof.click) {
+                            when (directAction ?: if (doubleClick) prof.doubleClick else prof.click) {
                                 com.pronotes.app.data.PenAction.UNDO -> splitVm.undo()
                                 com.pronotes.app.data.PenAction.TOGGLE_ERASER ->
                                     splitVm.tool = if (splitVm.tool == Tool.ERASER) Tool.PEN else Tool.ERASER

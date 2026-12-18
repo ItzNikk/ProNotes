@@ -309,7 +309,8 @@ object PdfQualityPolicy {
 }
 
 /** Renders PDF backgrounds with color-accurate sRGB output and keeps a bounded bitmap cache. */
-class PdfPages(private val file: File) {
+class PdfPages(private val file: File, cacheContext: android.content.Context? = null) {
+    private val diskCache = cacheContext?.applicationContext?.let { PdfReopenCache(it, file) }
     private var renderer: PdfRenderer? = null
     private var pdDoc: com.tom_roush.pdfbox.pdmodel.PDDocument? = null
     private var pdRenderer: com.tom_roush.pdfbox.rendering.PDFRenderer? = null
@@ -417,12 +418,21 @@ class PdfPages(private val file: File) {
             if (!it.isRecycled && it.width >= width * PdfQualityPolicy.CACHE_SHARPNESS_THRESHOLD) return it
         }
         val strategy = PdfColorPipeline.effectiveStrategy(file.parentFile)
+        if (useCache) diskCache?.read(index, width, height, strategy.name)?.let { bitmap ->
+            cache.put(index, bitmap)
+            bitmap.prepareToDraw()
+            return bitmap
+        }
+        fun rememberRendered(bitmap: Bitmap) {
+            cache.put(index, bitmap)
+            bitmap.prepareToDraw()
+            diskCache?.write(index, width, height, strategy.name, bitmap)
+        }
         if (strategy == PdfColorPipeline.Strategy.PDFBOX_ACCURATE) {
             val boxBmp = runCatching { renderViaPdfBox(index, width, height) }.getOrNull()
             if (boxBmp != null) {
                 if (useCache && !closed) {
-                    cache.put(index, boxBmp)
-                    boxBmp.prepareToDraw()
+                    rememberRendered(boxBmp)
                 }
                 return boxBmp
             }
@@ -430,7 +440,7 @@ class PdfPages(private val file: File) {
         fun fallback(): Bitmap? {
             if (strategy == PdfColorPipeline.Strategy.PDFBOX_ACCURATE) return null
             return runCatching { renderViaPdfBox(index, width, height) }.getOrNull()?.also {
-                if (useCache && !closed) cache.put(index, it)
+                if (useCache && !closed) rememberRendered(it)
             }
         }
         val r = open() ?: return fallback()
@@ -448,9 +458,7 @@ class PdfPages(private val file: File) {
                     PdfColorPipeline.swapRedBlueInPlace(bmp)
                 }
                 if (useCache && !closed) {
-                    cache.put(index, bmp)
-                    // Upload to the GPU now, off the UI thread, so the first frame with this page does not stutter.
-                    bmp.prepareToDraw()
+                    rememberRendered(bmp)
                 }
                 bmp
             }

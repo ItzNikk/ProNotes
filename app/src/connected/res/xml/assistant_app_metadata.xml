@@ -1,0 +1,2 @@
+<AppFunctionAppMetadata xmlns:appfn="http://schemas.android.com/apk/androidx.appfunctions"
+    appfn:instructions="Open Documents or create new notebooks with the user's requested title and text. Existing notebooks cannot be read, changed, deleted or exported through these functions. The user must enable connected assistant actions in settings." />

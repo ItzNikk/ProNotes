@@ -2140,8 +2140,8 @@ private fun Detail(
                     )
                     Section("Studio & UI Style") {
                         Toggle("Scroll stacking", "Layer cards near the bottom while scrolling down.", s.scrollStacking) { value -> up { it.copy(scrollStacking = value) } }
-                        Toggle("Quick pen boxes", "Tap + to save your pen or highlighter. Hold to replace or clear. Drag the grip to move.", s.quickPens) { value -> up { it.copy(quickPens = value) } }
-                        Toggle("Both sides", "Show a pair of pen slots on each side.", s.twoPenBoxes) { value -> up { it.copy(twoPenBoxes = value) } }
+                        Toggle("Quick pen boxes", "Save up to ten tools per box. Tap an active slot to edit, hold to manage, and drag the grip to move.", s.quickPens) { value -> up { it.copy(quickPens = value) } }
+                        Toggle("Both sides", "Show up to ten custom pen or highlighter slots on each side.", s.twoPenBoxes) { value -> up { it.copy(twoPenBoxes = value) } }
                         Toggle("Separate pens per document", "Keep different shortcuts for each notebook and PDF.", s.localPens) { value -> up { it.copy(localPens = value) } }
                         Toggle("Tint photo backgrounds", "Blend a soft yellow, blue and pink wash over workspace photos.", s.tintPhotos) { value -> up { it.copy(tintPhotos = value) } }
                         Toggle(
@@ -2539,6 +2539,13 @@ private fun Detail(
                     }
                 }
                 Category.LIBRARY -> {
+                    if (com.pronotes.app.BuildConfig.CONNECTED_ASSISTANT && android.os.Build.VERSION.SDK_INT >= 36) {
+                        Section("Connected assistant (preview)") {
+                            Toggle("Allow assistant actions", "Allow an authorized system assistant to create new notes or open Documents. It cannot read, modify or delete your existing notes.", s.connectedAssistantEnabled) { enabled ->
+                                up { it.copy(connectedAssistantEnabled = enabled) }
+                            }
+                        }
+                    }
                     Section("Security & Local Encryption") {
                         val libRepo = remember { Repository.get(context) }
                         val secScope = rememberCoroutineScope()
@@ -3948,14 +3955,30 @@ private fun Modifier.settingsEntrance(): Modifier {
 @Composable
 private fun PenKeySetup(store: SettingsStore, pen: PenProfile) {
     var testing by remember(pen.name) { mutableStateOf(false) }
-    var candidate by remember(pen.name) { mutableStateOf<PenProfile?>(null) }
-    Row {
-        TextButton(onClick = { candidate = null; testing = true }) {
-            Text(if (pen.buttonCode == 0) "Pen test mode" else "Test key " + pen.buttonCode)
+    var candidate by remember(pen.name) { mutableStateOf<Pair<Int, String>?>(null) }
+    var action by remember(pen.name) { mutableStateOf(PenAction.TOGGLE_ERASER) }
+    Column {
+        pen.keyBindings.forEach { binding ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Key ${binding.code}: ${binding.action.label}", Modifier.weight(1f))
+                TextButton(onClick = {
+                    candidate = binding.code to binding.device
+                    action = binding.action
+                    testing = true
+                }) { Text("Edit") }
+                TextButton(onClick = {
+                    store.updatePen(pen.copy(keyBindings = pen.keyBindings - binding))
+                }) { Text("Clear") }
+            }
         }
-        if (pen.buttonCode > 0) TextButton(onClick = {
-            store.updatePen(pen.copy(buttonCode = 0, buttonDevice = ""))
-        }) { Text("Clear key") }
+        Row {
+            TextButton(onClick = { candidate = null; action = PenAction.TOGGLE_ERASER; testing = true }) {
+                Text("Learn stylus key")
+            }
+            if (pen.buttonCode > 0) TextButton(onClick = {
+                store.updatePen(pen.copy(buttonCode = 0, buttonDevice = ""))
+            }) { Text("Clear legacy key ${pen.buttonCode}") }
+        }
     }
     if (!testing) return
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
@@ -3964,29 +3987,40 @@ private fun PenKeySetup(store: SettingsStore, pen: PenProfile) {
         title = { Text("Pen test mode") },
         text = {
             LaunchedEffect(focus) { focus.requestFocus() }
-            Text(candidate?.let { "Detected key " + it.buttonCode + ". Save to use your single and double click actions." }
-                ?: "Press your stylus button. Standard hover buttons already work automatically.",
-                Modifier.focusRequester(focus).onPreviewKeyEvent { input ->
-                    val event = input.nativeKeyEvent
-                    val descriptor = event.device?.descriptor.orEmpty()
-                    if (descriptor.isBlank() || event.device?.isVirtual != false ||
-                        event.keyCode in listOf(0, android.view.KeyEvent.KEYCODE_BACK, android.view.KeyEvent.KEYCODE_HOME,
-                            android.view.KeyEvent.KEYCODE_POWER, android.view.KeyEvent.KEYCODE_ESCAPE)) false
-                    else {
-                        if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0)
-                            candidate = pen.copy(buttonCode = event.keyCode, buttonDevice = descriptor)
-                        true
+            Column(Modifier.verticalScroll(rememberScrollState()).focusRequester(focus).onPreviewKeyEvent { input ->
+                val event = input.nativeKeyEvent
+                val descriptor = event.device?.descriptor.orEmpty()
+                if (descriptor.isBlank() || event.device?.isVirtual != false ||
+                    event.keyCode in listOf(0, android.view.KeyEvent.KEYCODE_BACK, android.view.KeyEvent.KEYCODE_HOME,
+                        android.view.KeyEvent.KEYCODE_POWER, android.view.KeyEvent.KEYCODE_ESCAPE)) false
+                else {
+                    if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                        candidate = event.keyCode to descriptor
+                        action = pen.keyBindings.firstOrNull { it.code == event.keyCode && it.device == descriptor }?.action
+                            ?: PenAction.TOGGLE_ERASER
                     }
-                }.focusable())
+                    true
+                }
+            }.focusable()) {
+                Text(candidate?.let { "Detected key ${it.first}. Choose its action." }
+                    ?: "Press a stylus button, double-click, or hold to learn its key.")
+                if (candidate != null) {
+                    PenAction.entries.forEach { option ->
+                        Row(Modifier.fillMaxWidth().clickable { action = option },
+                            verticalAlignment = Alignment.CenterVertically) {
+                            androidx.compose.material3.RadioButton(selected = action == option, onClick = { action = option })
+                            Text(option.label)
+                        }
+                    }
+                }
+            }
         },
         confirmButton = { TextButton(enabled = candidate != null, onClick = {
-            candidate?.let { next ->
-                store.pens.value.filter { it.name != next.name && it.buttonCode == next.buttonCode &&
-                    it.buttonDevice == next.buttonDevice }.forEach { store.updatePen(it.copy(buttonCode = 0, buttonDevice = "")) }
-                store.updatePen(next)
+            candidate?.let { (code, device) ->
+                store.assignStylusKey(pen.name, com.pronotes.app.data.StylusKeyBinding(code, device, action))
             }
             testing = false
-        }) { Text("Save key") } },
+        }) { Text("Save action") } },
         dismissButton = { TextButton(onClick = { testing = false }) { Text("Cancel") } },
     )
 }

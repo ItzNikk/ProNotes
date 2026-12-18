@@ -1212,26 +1212,31 @@ fun BookReaderScreen(
             controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             controller.isAppearanceLightStatusBars = !theme.isDark
             controller.isAppearanceLightNavigationBars = !theme.isDark
-            if (anyOverlayOpen) {
-                controller.show(WindowInsetsCompat.Type.systemBars())
-            } else {
-                controller.hide(WindowInsetsCompat.Type.systemBars())
-            }
+            // Keep the navigation area stable while tapping to reveal reading controls.
+            controller.show(WindowInsetsCompat.Type.navigationBars())
+            if (anyOverlayOpen) controller.show(WindowInsetsCompat.Type.statusBars())
+            else controller.hide(WindowInsetsCompat.Type.statusBars())
         }
         DisposableEffect(view) {
+            val activity = generateSequence(context) { (it as? android.content.ContextWrapper)?.baseContext }
+                .filterIsInstance<android.app.Activity>().firstOrNull()
+            val controller = activity?.window?.let { WindowCompat.getInsetsController(it, view) }
+            val lightStatus = controller?.isAppearanceLightStatusBars
+            val lightNavigation = controller?.isAppearanceLightNavigationBars
+            val behavior = controller?.systemBarsBehavior
             onDispose {
-                val activity = generateSequence(context) { (it as? android.content.ContextWrapper)?.baseContext }
-                    .filterIsInstance<android.app.Activity>()
-                    .firstOrNull()
-                val window = activity?.window ?: return@onDispose
-                WindowCompat.getInsetsController(window, view)
-                    .show(WindowInsetsCompat.Type.systemBars())
+                controller?.let {
+                    it.show(WindowInsetsCompat.Type.systemBars())
+                    lightStatus?.let { value -> it.isAppearanceLightStatusBars = value }
+                    lightNavigation?.let { value -> it.isAppearanceLightNavigationBars = value }
+                    behavior?.let { value -> it.systemBarsBehavior = value }
+                }
             }
         }
     }
 
     val pdfPages = remember(bookId) {
-        PdfPages(repo.pdfFile(bookId))
+        PdfPages(repo.pdfFile(bookId), context)
     }
     val pageRenderer = remember(bookId) {
         PageRenderer(repo.noteDirPath(bookId))

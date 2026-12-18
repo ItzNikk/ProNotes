@@ -260,7 +260,7 @@ private val PopoverDarkBg = Color(0xFF1C1C1C)
 private val PopoverLightBg = Color(0xFFFAF8F3)
 
 /** Shares a bitmap as a PNG through the system share sheet. */
-private suspend fun shareBitmap(context: Context, bmp: Bitmap, name: String) {
+private suspend fun shareBitmap(context: Context, bmp: Bitmap, name: String, assistant: Boolean = false) {
     val file = withContext(Dispatchers.IO) {
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
         File(dir, name.replace(Regex("[^A-Za-z0-9 _-]"), "_") + ".png").also { f ->
@@ -272,7 +272,9 @@ private suspend fun shareBitmap(context: Context, bmp: Bitmap, name: String) {
         .setType("image/png")
         .putExtra(Intent.EXTRA_STREAM, uri)
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    context.startActivity(Intent.createChooser(send, "Share image"))
+    send.clipData = android.content.ClipData.newRawUri(name, uri)
+    if (assistant) send.putExtra(Intent.EXTRA_TEXT, "Help me understand this page: $name")
+    context.startActivity(Intent.createChooser(send, if (assistant) "Choose Gemini or your assistant" else "Share image"))
 }
 
 
@@ -558,16 +560,22 @@ fun EditorScreen(
         vm.cardOpen = activePopoverTool != null || quickInsert != null || wheelAt != null || colorWheelAt != null
     }
 
-    fun sharePdf() = scope.launch {
+    fun sharePdf(assistant: Boolean = false) = scope.launch {
+        try {
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
-        val file = File(dir, vm.title.replace(Regex("[^A-Za-z0-9 _-]"), "_") + ".pdf")
+        val file = File.createTempFile("note-", ".pdf", dir)
         file.outputStream().use { vm.exportPdf(it) }
         val uri = FileProvider.getUriForFile(context, context.packageName + ".files", file)
         val send = Intent(Intent.ACTION_SEND)
             .setType("application/pdf")
             .putExtra(Intent.EXTRA_STREAM, uri)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        context.startActivity(Intent.createChooser(send, "Share PDF"))
+        send.putExtra(Intent.EXTRA_SUBJECT, vm.title)
+        send.clipData = android.content.ClipData.newRawUri(vm.title, uri)
+        if (assistant) send.putExtra(Intent.EXTRA_TEXT, "Help me study this document: ${vm.title}")
+        context.startActivity(Intent.createChooser(send, if (assistant) "Choose Gemini or your assistant" else "Share PDF"))
+        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+        catch (_: Exception) { vm.showHint("Could not prepare the PDF for sharing.") }
     }
 
     var predictiveBackProgress by remember { mutableFloatStateOf(0f) }
@@ -699,14 +707,14 @@ fun EditorScreen(
     val naturalEditor = com.pronotes.app.ui.LocalNatural.current && !darkUi
     val workspaceBg = if (naturalEditor) Color(0xFFD3E6FF) else if (darkUi) WorkspaceDarkBg else Color(0xFFDFEDFF)
     val tabStripBg = when {
-        naturalEditor -> Color(0xFFFFEBAD)
+        naturalEditor -> Color(0xFFFFE1B5)
         studioPrism -> if (darkUi) Color(0xF00B0E17) else Color(0xF5F1F5FC)
         darkUi -> Color(0xE6080A0F)
         else -> Color(0xEDF1F5F9)
     }
     val topBarBg = when {
-        naturalEditor -> Color(0xFFFFF9EA)
-        studioPrism -> if (darkUi) Color(0xEB111624) else Color(0xF5FAFBFD)
+        naturalEditor -> Color(0xFFFFF3E3)
+        studioPrism -> if (darkUi) Color(0xEB111624) else Color(0xF5FFF8F0)
         darkUi -> Color(0xE00C0F16)
         else -> Color(0xEAF8FAFC)
     }
@@ -758,6 +766,7 @@ fun EditorScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .navigationBarsPadding()
             .graphicsLayer {
                 val p = predictiveBackProgress
                 if (p > 0.002f) {
@@ -927,6 +936,18 @@ fun EditorScreen(
                                 onFocus = { focus = true },
                                 onExport = { exportPdf.launch(vm.title + ".pdf") },
                                 onShare = { sharePdf() },
+                                onAskAssistant = {
+                                    scope.launch {
+                                        try {
+                                            val pageNumber = vm.pageIndex + 1
+                                            val image = vm.pageImage(vm.pageIndex)
+                                            if (image != null) shareBitmap(context, image, "${vm.title} p$pageNumber", assistant = true)
+                                            else vm.showHint("Could not prepare this page. Try again once it loads.")
+                                        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                                        catch (_: Exception) { vm.showHint("Could not share this page.") }
+                                    }
+                                },
+                                onAskAssistantDocument = { sharePdf(assistant = true) },
                                 onSharePage = {
                                     scope.launch {
                                         vm.pageImage(vm.pageIndex)?.let { shareBitmap(context, it, "${vm.title} p${vm.pageIndex + 1}") }
@@ -1175,10 +1196,10 @@ fun EditorScreen(
                                                 override fun onEraserLifted() = vm.onEraserLifted()
                                                 override fun onZoom(percent: Int?) = vm.onZoom(percent)
                                                 override fun penProfile(deviceName: String) = store.registerPen(deviceName)
-                                                override fun onPenButton(doubleClick: Boolean, x: Float, y: Float, deviceName: String) {
+                                                override fun onPenButton(doubleClick: Boolean, x: Float, y: Float, deviceName: String, directAction: com.pronotes.app.data.PenAction?) {
                                                     if (vm.readOnly) return
                                                     val prof = store.registerPen(deviceName)
-                                                    when (if (doubleClick) prof.doubleClick else prof.click) {
+                                                    when (directAction ?: if (doubleClick) prof.doubleClick else prof.click) {
                                                         PenAction.QUICK_WHEEL -> {
                                                             colorWheelAt = null
                                                             wheelAt = Offset(x, y)
@@ -1385,7 +1406,7 @@ fun EditorScreen(
                     )
 
                     // Interactive manual page-extend overlay with draggable edge handles + precision controls
-                    if (settings.quickPens && !vm.readOnly && !vm.manualExtendMode) QuickPenBoxes(vm, settings)
+                    if (settings.quickPens && !hideTools && !activeEditVm.manualExtendMode && !activeEditVm.readOnly) QuickPenBoxes(activeEditVm, settings)
                     PageExtendOverlay(
                         vm = vm,
                         canvas = canvas,
@@ -1431,7 +1452,7 @@ fun EditorScreen(
                     val marginPx = (12f * density).roundToInt()
                     val undoClearPx = (144f * density).roundToInt()
                     val statusPadPx = with(LocalDensity.current) { WindowInsets.statusBars.asPaddingValues().calculateTopPadding().toPx().roundToInt() }
-                    val navPadPx = with(LocalDensity.current) { WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding().toPx().roundToInt() }
+                    val navPadPx = 0 // Outer editor already consumes navigation-bar insets.
                     val topSafePx = if (focus) statusPadPx + marginPx else marginPx
                     val bottomSafePx = navPadPx + marginPx
 
@@ -2183,7 +2204,7 @@ fun EditorScreen(
 
                     // Bottom-Left Page Indicator Pill (animated open & close)
                     androidx.compose.animation.AnimatedVisibility(
-                        visible = !focus && settings.pageNumbers,
+                        visible = !focus && !vm.readOnly && settings.pageNumbers,
                         enter = com.pronotes.app.ui.ProMotion.elementPopEnter(reduceMotion, fromBottom = true),
                         exit = com.pronotes.app.ui.ProMotion.elementPopExit(reduceMotion, fromBottom = true),
                         modifier = Modifier

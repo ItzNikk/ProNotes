@@ -160,7 +160,7 @@ fun WorkspaceGlow(
                     ampX = 0.05f, ampY = 0.035f,
                     freqX = 2f, freqY = 1f, phaseOff = 5.1f,
                     radiusFactor = 0.64f, useMinDim = false, breatheAmp = 0.04f,
-                    color = if (dark) lerp(StudioPrism.emerald(true), StudioPrism.amber(true), 0.42f) else Color(0xFFFDE68A),
+                    color = if (dark) lerp(StudioPrism.emerald(true), StudioPrism.amber(true), 0.42f) else Color(0xFFFFCE9C),
                     coreAlpha = (if (dark) 0.13f else 0.10f) * k,
                 ),
             )
@@ -299,7 +299,7 @@ fun GlowingWorkspace(
                 }
                 val corners = if (natural) listOf(
                     bloom(0f, 0f, .58f, Color(0x90FFCC26)),
-                    bloom(1f, 0f, .44f, Color(0x45FF91B2)),
+                    bloom(1f, 0f, .44f, Color(0x45FFAB72)),
                     bloom(0f, 1f, .39f, Color(0x539FE1BF)),
                     bloom(1f, 1f, .36f, Color(0x50ACABFF)),
                     bloom(1f, .52f, if (documentPaper) .66f else .38f, if (documentPaper) Color(0x994597FF) else Color(0x3875B9FF)),
@@ -308,7 +308,7 @@ fun GlowingWorkspace(
                     bloom(1f, .52f, .62f, Color(0x774597FF)),
                     bloom(1f, 0f, .28f, Color(0x258C70FD)),
                     bloom(0f, 1f, .25f, Color(0x2060CDBE)),
-                    bloom(1f, 1f, .25f, Color(0x22FF91B6)),
+                    bloom(1f, 1f, .36f, Color(0x38FFAA66)),
                 )
                 onDrawBehind {
                     drawRect(paper)

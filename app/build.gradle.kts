@@ -1,11 +1,22 @@
 import java.util.Base64
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
+buildscript {
+    // Only resolve the Google Connected Apps toolchain in the opt-in preview build.
+    if (project.providers.gradleProperty("connectedAssistant").orNull == "true") {
+        repositories { google(); mavenCentral(); gradlePluginPortal() }
+        dependencies { classpath("com.google.devtools.ksp:symbol-processing-gradle-plugin:2.3.12") }
+    }
+}
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.kotlin.plugin.serialization")
 }
+
+val connectedAssistant = providers.gradleProperty("connectedAssistant").orNull == "true"
+if (connectedAssistant) apply(plugin = "com.google.devtools.ksp")
 
 // Enable the native Rive runtime only when the exported artboard is bundled.
 val hasSproutRive = file("src/main/res/raw/sprout.riv").isFile
@@ -13,6 +24,10 @@ val hasSproutRive = file("src/main/res/raw/sprout.riv").isFile
 android {
     namespace = "com.pronotes.app"
     compileSdk = 37
+    if (connectedAssistant) {
+        flavorDimensions += "assistant"
+        productFlavors { create("connected") { dimension = "assistant" } }
+    }
     sourceSets.getByName("main").kotlin.srcDir(
         if (hasSproutRive) "src/sproutRive/kotlin" else "src/sproutVector/kotlin"
     )
@@ -21,6 +36,7 @@ android {
         applicationId = "com.pronotes.app"
         minSdk = 26
         targetSdk = 36
+        buildConfigField("boolean", "CONNECTED_ASSISTANT", connectedAssistant.toString())
         versionCode = (System.getenv("VERSION_CODE") ?: "32").toInt()
         versionName = System.getenv("VERSION_NAME") ?: "27.0.0"
         ndk {
@@ -117,6 +133,10 @@ kotlin {
 }
 
 dependencies {
+    if (connectedAssistant) {
+        implementation("androidx.appfunctions:appfunctions:1.0.0")
+        add("ksp", "androidx.appfunctions:appfunctions-compiler:1.0.0")
+    }
     if (hasSproutRive) implementation("app.rive:rive-android:11.16.3")
     val composeBom = platform("androidx.compose:compose-bom:2026.09.00")
     implementation(composeBom)

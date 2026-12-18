@@ -685,6 +685,14 @@ class MainActivity : ComponentActivity() {
             Intent.ACTION_VIEW -> intent.data?.let { uri ->
                     pendingImport = PendingImport(uris = listOf(uri))
             }
+            "android.intent.action.CREATE_NOTE" -> {
+                val title = intent.getCharSequenceExtra(Intent.EXTRA_TITLE)?.toString()
+                    ?: intent.getStringExtra(Intent.EXTRA_SUBJECT)
+                val body = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
+                if (!body.isNullOrBlank()) pendingImport = PendingImport(text = body, title = title)
+                else if (!title.isNullOrBlank()) pendingImport = PendingImport(text = title, title = title)
+                else widgetAction = "quick_note"
+            }
             Intent.ACTION_SEND -> {
                 @Suppress("DEPRECATION")
                 val stream = intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)

@@ -20,6 +20,9 @@ import androidx.compose.ui.unit.dp
 import com.pronotes.app.data.AppSettings
 import com.pronotes.app.data.PenPreset
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.toArgb
+
+internal const val QUICK_PEN_SLOTS_PER_SIDE = 10
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -27,15 +30,17 @@ internal fun QuickPenBoxes(vm: EditorViewModel, settings: AppSettings) {
     val prefs = LocalContext.current.getSharedPreferences("quick-pens", 0)
     val scope = if (settings.localPens) vm.noteId else "global"
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val travel = (maxHeight - 154.dp).coerceAtLeast(0.dp)
+        val boxHeight = (maxHeight * .80f).coerceAtMost(510.dp).coerceAtLeast(0.dp)
+        val travel = (maxHeight - boxHeight - 24.dp).coerceAtLeast(0.dp)
         repeat(if (settings.twoPenBoxes) 2 else 1) { side ->
             key(scope, side, settings.twoPenBoxes) {
                 val key = scope + "/" + side
                 var right by remember { mutableStateOf(if (settings.twoPenBoxes) side == 1 else prefs.getBoolean(key+"right", true)) }
-                var y by remember { mutableStateOf(prefs.getFloat(key+"y", .5f)) }
+                var y by remember { mutableStateOf(prefs.getFloat(key+"y", .5f).takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: .5f) }
                 Surface(
                     Modifier.align(if (right) Alignment.TopEnd else Alignment.TopStart)
-                        .offset(y = 12.dp + travel * y),
+                        .offset(y = minOf(12.dp, maxHeight * .1f) + travel * y)
+                        .heightIn(max = boxHeight),
                     shape = if (right) RoundedCornerShape(16.dp, 0.dp, 0.dp, 16.dp) else RoundedCornerShape(0.dp, 16.dp, 16.dp, 0.dp),
                     shadowElevation = 3.dp,
                     color = MaterialTheme.colorScheme.surface.copy(alpha = .97f)
@@ -55,7 +60,9 @@ internal fun QuickPenBoxes(vm: EditorViewModel, settings: AppSettings) {
                                 y = (y + delta.y / travel.toPx().coerceAtLeast(1f)).coerceIn(0f, 1f)
                             }
                         }, contentAlignment = Alignment.Center) { Box(Modifier.size(24.dp, 4.dp).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .45f), RoundedCornerShape(4.dp))) }
-                        repeat(2) { index ->
+                        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                            horizontalAlignment = Alignment.CenterHorizontally) {
+                        repeat(QUICK_PEN_SLOTS_PER_SIDE) { index ->
                             val id = key + "/" + index
                             var preset by remember {
                                 mutableStateOf(prefs.getString(id, null)?.split('|')?.let {
@@ -69,16 +76,20 @@ internal fun QuickPenBoxes(vm: EditorViewModel, settings: AppSettings) {
                             val active = p != null && vm.tool == kind && p.color == style.color &&
                                 p.size == style.size && (marker || vm.penType.name == p.type)
                             var menu by remember { mutableStateOf(false) }
+                            var editing by remember { mutableStateOf(false) }
+                            fun storePreset(next: PenPreset) {
+                                preset = next
+                                prefs.edit().putString(id, listOf(next.type, next.color, next.size).joinToString("|")).apply()
+                            }
                             fun save(tool: Tool) {
                                 val highlighter = tool == Tool.HIGHLIGHTER
                                 val current = if (highlighter) vm.highlighterStyle else vm.penStyle
                                 val next = PenPreset(if (highlighter) "HIGHLIGHTER" else vm.penType.name, current.color, current.size)
-                                preset = next
-                                prefs.edit().putString(id, listOf(next.type, next.color, next.size).joinToString("|")).apply()
+                                storePreset(next)
                                 menu = false
                             }
                             Box(Modifier.size(66.dp, 48.dp).clip(RoundedCornerShape(12.dp))
-                                .background(if (active) Color(0xFFFFDE75) else Color.Transparent)
+                                .background(if (active) Color(0xFFFFCA92) else Color.Transparent)
                                 .combinedClickable(
                                     onClickLabel = if (p == null) "Save current tool" else "Use " + p.type,
                                     onLongClickLabel = "Manage shortcut",
@@ -86,6 +97,7 @@ internal fun QuickPenBoxes(vm: EditorViewModel, settings: AppSettings) {
                                     onClick = {
                                         when {
                                             p == null -> if (vm.tool == Tool.HIGHLIGHTER || vm.tool == Tool.PEN) save(vm.tool) else menu = true
+                                            active -> editing = true
                                             marker -> {
                                                 vm.updateStyle(kind, vm.highlighterStyle.copy(color = p.color, size = p.size))
                                                 vm.tool = kind
@@ -137,6 +149,10 @@ internal fun QuickPenBoxes(vm: EditorViewModel, settings: AppSettings) {
                                         color = if (com.pronotes.app.ui.contrastRatio(ink, Color.White) >= 4.5f) Color.White else Color.Black)
                                 }
                                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                    if (p != null) DropdownMenuItem(text = { Text("Edit shortcut") }, onClick = {
+                                        menu = false
+                                        editing = true
+                                    })
                                     DropdownMenuItem(text = { Text("Save current pen") }, onClick = { save(Tool.PEN) })
                                     DropdownMenuItem(text = { Text("Save current highlighter") }, onClick = { save(Tool.HIGHLIGHTER) })
                                     if (p != null) DropdownMenuItem(text = { Text("Clear slot") }, onClick = {
@@ -146,10 +162,70 @@ internal fun QuickPenBoxes(vm: EditorViewModel, settings: AppSettings) {
                                     })
                                 }
                             }
+                            if (editing && p != null) {
+                                QuickPresetEditor(p, onDismiss = { editing = false }, onSave = { next ->
+                                    storePreset(next)
+                                    if (next.type == "HIGHLIGHTER") {
+                                        vm.updateStyle(Tool.HIGHLIGHTER, vm.highlighterStyle.copy(color = next.color, size = next.size))
+                                        vm.tool = Tool.HIGHLIGHTER
+                                    } else vm.applyPreset(next)
+                                    editing = false
+                                })
+                            }
+                        }
                         }
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun QuickPresetEditor(preset: PenPreset, onDismiss: () -> Unit, onSave: (PenPreset) -> Unit) {
+    var type by remember(preset) { mutableStateOf(preset.type) }
+    var color by remember(preset) { mutableStateOf("%08X".format(preset.color)) }
+    var width by remember(preset) { mutableStateOf(preset.size.toString()) }
+    var typesOpen by remember { mutableStateOf(false) }
+    val parsedColor = color.removePrefix("#").let {
+        when (it.length) {
+            6 -> ("FF" + it).toLongOrNull(16)?.toInt()
+            8 -> it.toLongOrNull(16)?.toInt()
+            else -> null
+        }
+    }
+    val parsedWidth = width.toFloatOrNull()?.takeIf { it.isFinite() && it in 0.1f..200f }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edit pen shortcut") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box {
+                    OutlinedButton(onClick = { typesOpen = true }) {
+                        Text(PenType.entries.firstOrNull { it.name == type }?.label ?: "Highlighter")
+                    }
+                    DropdownMenu(typesOpen, { typesOpen = false }) {
+                        (PenType.entries.map { it.name to it.label } + ("HIGHLIGHTER" to "Highlighter")).forEach { (name, label) ->
+                            DropdownMenuItem(text = { Text(label) }, onClick = { type = name; typesOpen = false })
+                        }
+                    }
+                }
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(Color.Black, Color(0xFFEF4444), Color(0xFF2563EB), Color(0xFF16835E), Color(0xFFF59E0B), Color(0xFF9333EA)).forEach { swatch ->
+                        Box(Modifier.size(34.dp).clip(RoundedCornerShape(100.dp)).background(swatch)
+                            .clickable { color = "%08X".format(swatch.toArgb()) })
+                    }
+                }
+                OutlinedTextField(color, { color = it }, label = { Text("Color (RGB or ARGB hex)") },
+                    singleLine = true, isError = parsedColor == null,
+                    leadingIcon = { Box(Modifier.size(22.dp).background(Color(parsedColor ?: preset.color), RoundedCornerShape(6.dp))) })
+                OutlinedTextField(width, { width = it }, label = { Text("Stroke width") },
+                    singleLine = true, isError = parsedWidth == null)
+            }
+        },
+        confirmButton = { TextButton(enabled = parsedColor != null && parsedWidth != null, onClick = {
+            onSave(PenPreset(type, requireNotNull(parsedColor), requireNotNull(parsedWidth)))
+        }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }

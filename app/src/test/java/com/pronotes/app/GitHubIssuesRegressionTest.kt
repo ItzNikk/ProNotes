@@ -38,6 +38,29 @@ class GitHubIssuesRegressionTest {
     private val app: Application get() = ApplicationProvider.getApplicationContext()
 
     @Test
+    fun issue18_quickBoxSupportsTenShortcutsPerSide() {
+        assertEquals(10, com.pronotes.app.editor.QUICK_PEN_SLOTS_PER_SIDE)
+    }
+
+    @Test
+    fun issue20_eachHardwareKeyRetainsItsOwnActionAndDevice() {
+        val store = SettingsStore.get(app)
+        val pen = store.registerPen("pen-regression-${UUID.randomUUID()}", brand = "Regression stylus")
+        val a = com.pronotes.app.data.StylusKeyBinding(601, "test-device-a", com.pronotes.app.data.PenAction.NEXT_COLOR)
+        val b = com.pronotes.app.data.StylusKeyBinding(602, "test-device-a", com.pronotes.app.data.PenAction.TOGGLE_ERASER)
+        val c = com.pronotes.app.data.StylusKeyBinding(601, "test-device-b", com.pronotes.app.data.PenAction.UNDO)
+        try {
+            listOf(a, b, c).forEach { store.assignStylusKey(pen.name, it) }
+            assertEquals(setOf(a, b, c), store.pens.value.first { it.name == pen.name }.keyBindings.toSet())
+            val updated = a.copy(action = com.pronotes.app.data.PenAction.LAST_TOOL)
+            store.assignStylusKey(pen.name, updated)
+            assertEquals(setOf(updated, b, c), store.pens.value.first { it.name == pen.name }.keyBindings.toSet())
+        } finally {
+            store.forgetPen(pen.name)
+        }
+    }
+
+    @Test
     fun issue11_largeNotebookSavesPerPageWithoutMonolithicNoteJson() = runBlocking {
         val repo = Repository.get(app)
         val noteId = repo.createNotebook("Large Notebook", null, 0xFF3D6CF4.toInt(), PaperStyle.RULED)

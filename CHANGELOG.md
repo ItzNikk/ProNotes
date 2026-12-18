@@ -4,6 +4,16 @@ All notable changes to Pro Notes are documented here.
 
 ## Unreleased
 
+- Quick pen boxes now hold ten pen or highlighter shortcuts per side (#18). Scroll the box on smaller screens, tap the selected shortcut to edit its color, type and width, or hold any slot to manage it.
+- Your pens can learn several separate hardware keycodes, each with its own action, such as undo, pen/eraser and the color wheel (#20). Existing single/double-click profiles remain supported.
+- Recently rendered PDF backgrounds are cached privately and encrypted on disk, with automatic size limits and invalidation when the PDF changes (#19).
+- Vertical page scrolling maintains the original page aspect ratio, uses actual page bounds for tracking, and avoids rendering distant selected pages.
+- Reader controls keep system navigation visible and stable; the editor respects navigation-bar insets and hides duplicate page indicators while reading.
+- Added subtle orange accents to the workspace and editor, while keeping writing surfaces clear.
+- Removed the Library Theme picker from Documents. Shelf appearance remains available in Settings.
+- Share just the current page or an entire PDF with your own Gemini or other compatible assistant through Android sharing; accept incoming Android note-creation requests.
+- An opt-in Android AppFunctions developer-preview build exposes three limited assistant actions (open Documents, create a notebook, save text as a new note). Public Gemini Connected Apps availability requires Google's approval and Play registration.
+
 - Large PDF imports read page sizes from the page tree, with a native fallback for incompatible files (#19).
 - Show or hide quick pen and highlighter boxes from either tool's settings (#18).
 - Pen test mode learns a device-specific button key for single and double clicks. Clear it anytime under Your pens (#20).

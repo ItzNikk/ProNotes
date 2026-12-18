@@ -377,7 +377,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         thumbPdfInstance = null
         val f = repo.pdfFile(noteId)
         val hasPdf = f.exists()
-        pdf = if (hasPdf) PdfPages(f) else null
+        pdf = if (hasPdf) PdfPages(f, getApplication<Application>()) else null
         isPdf = hasPdf
     }
 
@@ -430,7 +430,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
             val (pdfExists, preopenedPdf, loadOutcome) = withContext(Dispatchers.IO) {
                 val pdfFile = repo.pdfFile(noteId)
                 val exists = pdfFile.exists()
-                val openedPdf = if (exists) runCatching { PdfPages(pdfFile) }.getOrNull() else null
+                val openedPdf = if (exists) runCatching { PdfPages(pdfFile, getApplication<Application>()) }.getOrNull() else null
                 val pagesResult = runCatching { repo.loadPages(noteId) }
                 Triple(exists, openedPdf, pagesResult)
             }

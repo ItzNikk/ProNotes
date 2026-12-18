@@ -562,10 +562,7 @@ private fun KineticGreetingHeadline(
     )
 }
 
-/**
- * Gallery controls include sorting, selection and
- * the Library Theme switcher (Gallery Grid, List, Oak / Mahogany / Nordic / Midnight Bookshelves).
- */
+/** Gallery controls: sorting, selection and grid/list layout. */
 @Composable
 internal fun StudioPrismGalleryHeader(
     title: String,
@@ -584,17 +581,6 @@ internal fun StudioPrismGalleryHeader(
 ) {
     val scheme = MaterialTheme.colorScheme
     val dark = scheme.surface.luminance() < 0.45f
-    val shelfItems = remember(shelfTheme, listView) {
-        LibraryShelfTheme.entries.map { theme ->
-            AppMenuItem(
-                label = theme.label,
-                selected = shelfTheme == theme && !listView,
-            ) {
-                onListViewChange(false)
-                onShelfThemeChange(theme)
-            }
-        }
-    }
 
     Row(
         modifier = modifier
@@ -647,33 +633,6 @@ internal fun StudioPrismGalleryHeader(
             }
         }
 
-        // Bookshelf / Theme picker pill
-        AppMenuButton(
-            contentPadding = PaddingValues(0.dp),
-            items = shelfItems,
-            contentDescription = "Library theme",
-            role = SurfaceRole.Control,
-            shape = CircleShape,
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Icon(
-                    Icons.Rounded.AutoStories,
-                    contentDescription = "Shelf theme",
-                    modifier = Modifier.size(15.dp),
-                    tint = if (shelfTheme.isBookshelf && !listView) StudioPrism.amber(dark) else scheme.onSurfaceVariant,
-                )
-                Text(
-                    text = if (shelfTheme.isBookshelf && !listView) "Shelf" else "Theme",
-                    style = ProFontVoice.microMeta(),
-                    color = scheme.onSurface,
-                    maxLines = 1,
-                )
-            }
-        }
 
         AppMenuButton(
             contentPadding = PaddingValues(0.dp),

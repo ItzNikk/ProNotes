@@ -156,7 +156,7 @@ interface CanvasHost {
     /** Settings for the pen with this input-device name (registers new pens). */
     fun penProfile(deviceName: String): com.pronotes.app.data.PenProfile
     /** Pen button clicked while hovering (no touch). */
-    fun onPenButton(doubleClick: Boolean, x: Float, y: Float, deviceName: String)
+    fun onPenButton(doubleClick: Boolean, x: Float, y: Float, deviceName: String, directAction: com.pronotes.app.data.PenAction? = null)
     /** Colour and on-screen size of the hover dot, or null for no dot. */
     fun hoverInk(): Pair<Int, Float>?
     /** Called when user places a new WriteBoxItem on the canvas with Tool.TEXT. */
@@ -681,7 +681,8 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
     internal fun visiblePageRange(): IntRange {
         if (pages.isEmpty()) return IntRange.EMPTY
         if (width <= 0 || height <= 0 || origins.size < pages.size * 2 || !scale.isFinite() || scale <= 0.01f) {
-            return pages.indices
+            val current = currentIndex.coerceIn(0, pages.lastIndex)
+            return (current - 1).coerceAtLeast(0)..(current + 1).coerceAtMost(pages.lastIndex)
         }
         val horizontal = settings.scroll == ScrollDirection.HORIZONTAL
         tmpRangePts[0] = 0f
@@ -690,7 +691,8 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         tmpRangePts[3] = height.toFloat()
         inverse.mapPoints(tmpRangePts)
         if (!tmpRangePts[0].isFinite() || !tmpRangePts[1].isFinite() || !tmpRangePts[2].isFinite() || !tmpRangePts[3].isFinite()) {
-            return pages.indices
+            val current = currentIndex.coerceIn(0, pages.lastIndex)
+            return (current - 1).coerceAtLeast(0)..(current + 1).coerceAtMost(pages.lastIndex)
         }
         val margin = (240f * density) / scale.coerceAtLeast(0.1f)
         val low = (if (horizontal) minOf(tmpRangePts[0], tmpRangePts[2]) else minOf(tmpRangePts[1], tmpRangePts[3])) - margin
@@ -724,22 +726,10 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
             }
             last = l - 1
         }
-        // Always include the current page, active writing page (±1 neighbors), and selection page so no active page can ever disappear.
-        val cur = currentIndex.coerceIn(0, pages.lastIndex)
-        first = minOf(first, (cur - 1).coerceAtLeast(0))
-        last = maxOf(last, (cur + 1).coerceAtMost(pages.lastIndex))
-        if (activePage in pages.indices) {
-            first = minOf(first, (activePage - 1).coerceAtLeast(0))
-            last = maxOf(last, (activePage + 1).coerceAtMost(pages.lastIndex))
-        }
-        if (selection.isNotEmpty() && selectionPage in pages.indices) {
-            first = minOf(first, selectionPage)
-            last = maxOf(last, selectionPage)
-        }
-        first = first.coerceIn(0, pages.lastIndex)
-        last = last.coerceIn(0, pages.lastIndex)
-        return if (first <= last) first..last else pages.indices
+        return boundedViewportRange(first, last, pages.size, currentIndex, activePage,
+            if (selection.isNotEmpty()) selectionPage else -1)
     }
+
     internal fun ox(i: Int) = origins.getOrElse(i * 2) { 0f }
     internal fun oy(i: Int) = origins.getOrElse(i * 2 + 1) { 0f }
 
@@ -757,7 +747,7 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
     }
 
     internal val isFullPageMode: Boolean
-        get() = settings.fullPageMode && !isWhiteboard && pages.isNotEmpty()
+        get() = settings.fullPageMode && settings.scroll == ScrollDirection.HORIZONTAL && !isWhiteboard && pages.isNotEmpty()
 
     internal fun scaleRatioY(index: Int = currentIndex): Float {
         if (!isFullPageMode || width <= 0 || height <= 0) return 1f
@@ -777,7 +767,7 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
             return (width.toFloat() / p.width).coerceAtLeast(0.05f)
         }
         val margin = 40f * density
-        return if (settings.scroll == ScrollDirection.VERTICAL) min((width - margin) / p.width, 3f)
+        return if (settings.scroll == ScrollDirection.VERTICAL) min((width - margin).coerceAtLeast(1f) / p.width.coerceAtLeast(1f), 3f).coerceAtLeast(.05f)
         else horizontalFit(p)
     }
 
@@ -982,7 +972,7 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         transX = transX.coerceIn(restX - if (!vertical) maxPull else 0f, maxX)
         // Y axis — allow page top edge to sit flush beneath the toolbar (0 top pad)
         val shift = if (isFullPageMode) 0f else toolbarShift()
-        val restY = if (ch <= height && !vertical) (height - ch) / 2f + shift else min(height - ch - padBottom, 0f)
+        val restY = if (ch <= height) { if (vertical) 0f else (height - ch) / 2f + shift } else min(height - ch - padBottom, 0f)
         val maxY = if (ch <= height && !vertical) restY else 0f
         transY = transY.coerceIn(restY - if (vertical) maxPull else 0f, maxY)
         pull = if (!allowPull) 0f else if (vertical) max(0f, restY - transY) else max(0f, restX - transX)
@@ -1057,10 +1047,23 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
         if (count == 0) return 0
         if (count == 1) return 0
         tmpCurrentPt[0] = width * 0.5f
-        tmpCurrentPt[1] = height * 0.5f
-        inverse.mapPoints(tmpCurrentPt)
         val vertical = settings.scroll == ScrollDirection.VERTICAL
+        tmpCurrentPt[1] = if (vertical) minOf(48f * density, height * .12f) else height * .5f
+        inverse.mapPoints(tmpCurrentPt)
         val target = if (vertical) tmpCurrentPt[1] else tmpCurrentPt[0]
+        // Vertical pages can have very different heights; use their actual bounds, not
+        // center distance, so a neighboring short page cannot steal the active-page state.
+        if (vertical) {
+            val scaledHeight = docH * effScaleY
+            if (scaledHeight > height && transY <= height - scaledHeight - 20f * density + 1f) return count - 1
+            var lo = 0
+            var hi = count - 1
+            while (lo < hi) {
+                val mid = (lo + hi) ushr 1
+                if (oy(mid) + pages[mid].height <= target) lo = mid + 1 else hi = mid
+            }
+            return lo
+        }
         // Binary search nearest page center along the monotonic scroll axis (O(log N), zero allocations).
         var lo = 0
         var hi = count - 1
@@ -4008,6 +4011,18 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
 
     internal fun handleStylusKeyEvent(event: KeyEvent): Boolean {
         if (readOnly || !isAttachedToWindow || !isShown) return false
+        val descriptor = event.device?.descriptor.orEmpty()
+        val binding = com.pronotes.app.data.SettingsStore.get(context).pens.value.asSequence()
+            .flatMap { it.keyBindings.asSequence() }
+            .firstOrNull { descriptor.isNotBlank() && it.device == descriptor && it.code == event.keyCode }
+        if (binding != null) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                val hx = if (lastHoverX.isNaN()) width * .5f else lastHoverX
+                val hy = if (lastHoverY.isNaN()) height * .5f else lastHoverY
+                host.onPenButton(false, hx, hy, event.device?.name.orEmpty(), binding.action)
+            }
+            return true
+        }
         val mapped = if (event.keyCode > 0) com.pronotes.app.data.SettingsStore.get(context).pens.value.firstOrNull {
             it.buttonCode == event.keyCode && it.buttonDevice.isNotBlank() &&
                 it.buttonDevice == event.device?.descriptor
@@ -4114,6 +4129,29 @@ class NoteCanvasView(context: Context, internal val host: CanvasHost) : FrameLay
     }
 
     fun refresh() = layer.invalidate()
+}
+
+/** Keep offscreen retained state from widening a visible range to thousands of pages. */
+internal fun boundedViewportRange(first: Int, last: Int, pageCount: Int, current: Int, active: Int, selection: Int): IntRange {
+    if (pageCount <= 0) return IntRange.EMPTY
+    val currentPage = current.coerceIn(0, pageCount - 1)
+    if (first > last || first >= pageCount || last < 0) return currentPage..currentPage
+    var low = first.coerceAtLeast(0)
+    var high = last.coerceAtMost(pageCount - 1)
+    if (currentPage in (low - 1)..(high + 1)) {
+        low = minOf(low, (currentPage - 1).coerceAtLeast(0))
+        high = maxOf(high, (currentPage + 1).coerceAtMost(pageCount - 1))
+    }
+    // activePage initially points to zero and can remain there for the entire reading session.
+    if (active in 0 until pageCount && active in (low - 1)..(high + 1)) {
+        low = minOf(low, (active - 1).coerceAtLeast(0))
+        high = maxOf(high, (active + 1).coerceAtMost(pageCount - 1))
+    }
+    if (selection in 0 until pageCount && selection in (low - 1)..(high + 1)) {
+        low = minOf(low, selection)
+        high = maxOf(high, selection)
+    }
+    return low..high
 }
 
 internal fun findPageAt(

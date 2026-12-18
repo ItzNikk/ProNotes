@@ -392,6 +392,8 @@ internal fun TopBar(
     onExport: () -> Unit,
     onShare: () -> Unit,
     onSharePage: () -> Unit,
+    onAskAssistant: () -> Unit,
+    onAskAssistantDocument: () -> Unit,
     onSettings: () -> Unit,
     onGoTo: () -> Unit,
     onScrollToggle: () -> Unit,
@@ -837,11 +839,13 @@ internal fun TopBar(
             )
         }
         Spacer(Modifier.width(3.dp))
-        val shareItems = remember(onExport, onShare, onSharePage, strings) {
+        val shareItems = remember(onExport, onShare, onSharePage, onAskAssistant, onAskAssistantDocument, strings) {
             listOf(
                 AppMenuItem(strings.exportPdf, iconVector = Icons.Outlined.PictureAsPdf) { onExport() },
                 AppMenuItem("${strings.share} PDF", iconVector = Icons.Outlined.IosShare) { onShare() },
                 AppMenuItem("${strings.share} ${strings.toolImage}", iconVector = Icons.Outlined.Image) { onSharePage() },
+                AppMenuItem("Ask Gemini / assistant about page", iconVector = Icons.Outlined.Image) { onAskAssistant() },
+                AppMenuItem("Send document to assistant", iconVector = Icons.Outlined.PictureAsPdf) { onAskAssistantDocument() },
             )
         }
         if (!compact) Box(Modifier.craftElement("Share menu")) {
@@ -879,6 +883,8 @@ internal fun TopBar(
                 add(AppMenuItem(strings.exportPdf, iconVector = Icons.Outlined.PictureAsPdf) { onExport() })
                 add(AppMenuItem("${strings.share} PDF", iconVector = Icons.Outlined.IosShare) { onShare() })
                 add(AppMenuItem("${strings.share} ${strings.toolImage}", iconVector = Icons.Outlined.Image) { onSharePage() })
+                add(AppMenuItem("Ask Gemini / assistant about page") { onAskAssistant() })
+                add(AppMenuItem("Send document to assistant") { onAskAssistantDocument() })
             }
 
             add(

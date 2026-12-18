@@ -18,6 +18,14 @@ import kotlin.math.sin
  */
 class InputGestureUnitTest {
 
+    @Test
+    fun largePdfViewportDoesNotRenderAllPagesSinceTheLastStroke() {
+        assertEquals(799..801, boundedViewportRange(799, 801, 1000, 800, 0, 10))
+        assertEquals(797..801, boundedViewportRange(799, 801, 1000, 799, 798, -1))
+        assertEquals(999..999, boundedViewportRange(1000, 999, 1000, 999, 0, -1))
+    }
+
+
     // ---------------------------------------------------------------- recorded point generators
 
     private fun recordedCircle(cx: Float = 200f, cy: Float = 200f, r: Float = 80f, steps: Int = 36, sweepDeg: Float = 355f): List<Pt> =
