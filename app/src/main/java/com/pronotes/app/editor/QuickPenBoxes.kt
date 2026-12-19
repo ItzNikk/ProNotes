@@ -1,5 +1,8 @@
 package com.pronotes.app.editor
 
+import androidx.compose.animation.animateContentSize
+import com.pronotes.app.ui.craftElement
+import com.pronotes.app.ui.LocalReduceMotion
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
@@ -27,7 +30,9 @@ internal const val QUICK_PEN_SLOTS_PER_SIDE = 10
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun QuickPenBoxes(vm: EditorViewModel, settings: AppSettings) {
-    val prefs = LocalContext.current.getSharedPreferences("quick-pens", 0)
+    val context = LocalContext.current
+    val prefs = remember(context) { context.getSharedPreferences("quick-pens", 0) }
+    val reduceMotion = LocalReduceMotion.current
     val scope = if (settings.localPens) vm.noteId else "global"
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val boxHeight = (maxHeight * .80f).coerceAtMost(510.dp).coerceAtLeast(0.dp)
@@ -37,16 +42,25 @@ internal fun QuickPenBoxes(vm: EditorViewModel, settings: AppSettings) {
                 val key = scope + "/" + side
                 var right by remember { mutableStateOf(if (settings.twoPenBoxes) side == 1 else prefs.getBoolean(key+"right", true)) }
                 var y by remember { mutableStateOf(prefs.getFloat(key+"y", .5f).takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: .5f) }
+                var collapsed by remember { mutableStateOf(prefs.getBoolean(key + "/collapsed", false)) }
+                val listScroll = rememberScrollState()
                 Surface(
                     Modifier.align(if (right) Alignment.TopEnd else Alignment.TopStart)
                         .offset(y = minOf(12.dp, maxHeight * .1f) + travel * y)
-                        .heightIn(max = boxHeight),
+                        .heightIn(max = boxHeight)
+                        .craftElement(if (side == 0) "Pen box 1" else "Pen box 2", isContainer = true)
+                        .then(if (reduceMotion) Modifier else Modifier.animateContentSize()),
                     shape = if (right) RoundedCornerShape(16.dp, 0.dp, 0.dp, 16.dp) else RoundedCornerShape(0.dp, 16.dp, 16.dp, 0.dp),
                     shadowElevation = 3.dp,
                     color = MaterialTheme.colorScheme.surface.copy(alpha = .97f)
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(Modifier.size(66.dp, 30.dp).pointerInput(travel) {
+                        Box(Modifier.size(if (collapsed) 44.dp else 66.dp, 44.dp)
+                            .background(MaterialTheme.colorScheme.secondaryContainer)
+                            .clickable(onClickLabel = if (collapsed) "Expand pens" else "Collapse pens") {
+                                collapsed = !collapsed
+                                prefs.edit().putBoolean(key + "/collapsed", collapsed).apply()
+                            }.pointerInput(travel, settings.twoPenBoxes) {
                             var dx = 0f
                             detectDragGestures(
                                 onDragStart = { dx = 0f },
@@ -59,8 +73,11 @@ internal fun QuickPenBoxes(vm: EditorViewModel, settings: AppSettings) {
                                 dx += delta.x
                                 y = (y + delta.y / travel.toPx().coerceAtLeast(1f)).coerceIn(0f, 1f)
                             }
-                        }, contentAlignment = Alignment.Center) { Box(Modifier.size(24.dp, 4.dp).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .45f), RoundedCornerShape(4.dp))) }
-                        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                        }, contentAlignment = Alignment.Center) {
+                            Text(if (collapsed == right) "‹" else "›", fontSize = 26.sp,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer)
+                        }
+                        if (!collapsed) Column(Modifier.weight(1f, fill = false).verticalScroll(listScroll),
                             horizontalAlignment = Alignment.CenterHorizontally) {
                         repeat(QUICK_PEN_SLOTS_PER_SIDE) { index ->
                             val id = key + "/" + index

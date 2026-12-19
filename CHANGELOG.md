@@ -4,6 +4,18 @@ All notable changes to Pro Notes are documented here.
 
 ## Unreleased
 
+- Open More → Study tools for handwriting search, the radial menu, stylus button settings and the two-finger undo / three-finger redo switch.
+- Focus mode starts or resumes the study timer. Colored bookmark tabs jump directly to marked pages.
+- Drag or fold the session scratchpad while reading. Search its text, insert it on the current page or turn term: definition pairs into flashcards. Insert a draft before closing the notebook to keep it.
+- Generate flashcards from lassoed text and sticky notes. Selections without new pairs open the single-card editor.
+
+- Narrow fixed toolbars put colors and tool settings on a separate scrolling row. Tap each pen box handle to collapse or restore it, or drag to reposition.
+- Natural uses richer orange and green accents. ProCraft can adjust both pen boxes and the options strip, nudge by 1 dp and reset position independently.
+- Extend Page responds to slow drags at high zoom and keeps the opposite margin steady at the limit.
+- The beginner guide puts instructions before demos, animates swipes and scrolling, and respects reduced motion during navigation.
+- The website has a new warm palette, scroll transitions and non-blocking font loading.
+
+
 - Quick pen boxes now hold ten pen or highlighter shortcuts per side (#18). Scroll the box on smaller screens, tap the selected shortcut to edit its color, type and width, or hold any slot to manage it.
 - Your pens can learn several separate hardware keycodes, each with its own action, such as undo, pen/eraser and the color wheel (#20). Existing single/double-click profiles remain supported.
 - Recently rendered PDF backgrounds are cached privately and encrypted on disk, with automatic size limits and invalidation when the PDF changes (#19).

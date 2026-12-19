@@ -434,15 +434,33 @@ fun EditorViewModel.autoGenerateFlashcards() {
     }
 }
 
-private fun EditorViewModel.generateCardsFromPairs(sourceId: String?, pdfText: String) {
+internal fun EditorViewModel.studyCardsFromDraft() {
+    if (readOnly || scratchText.isBlank()) return
+    val source = currentPage ?: return
+    generateCardsFromPairs(source.id, scratchText, emptySet())
+}
+
+internal fun EditorViewModel.studyCardsFromSelection() {
+    if (readOnly || selection.isEmpty()) return
+    val source = pages.getOrNull(selectionPage) ?: return
+    generateCardsFromPairs(source.id, "", selection.toSet())
+}
+
+private fun EditorViewModel.generateCardsFromPairs(
+    sourceId: String?,
+    pdfText: String,
+    selected: Set<Long>? = null,
+) {
     val now = System.currentTimeMillis()
     val existingFronts = cards.map { it.front.trim().lowercase() }.toHashSet()
     val added = ArrayList<Flashcard>()
 
     for (p in pages) {
+        if (selected != null && p.id != sourceId) continue
         val lines = ArrayList<String>()
         if (p.id == sourceId) lines += pdfText.lines()
         p.items.forEach { item ->
+            if (selected != null && item.id !in selected) return@forEach
             when (item) {
                 is TextItem -> lines += item.text.lines()
                 is WriteBoxItem -> if (item.convertedText.isNotBlank()) lines += item.convertedText.lines()
@@ -499,6 +517,15 @@ private fun EditorViewModel.generateCardsFromPairs(sourceId: String?, pdfText: S
     }
 
     if (added.isEmpty()) {
+        if (selected != null) {
+            if (selected.isEmpty()) {
+                say("No new cards. Write one term: definition pair per line.")
+                return
+            }
+            say("No new pairs found. Opening a single card for this selection.")
+            cardFromSelection()
+            return
+        }
         say("No new Term: Definition pairs found. Add a card manually.")
         if (cardDraft == null) newTextCard()
         return

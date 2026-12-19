@@ -21,7 +21,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
     href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
-    rel="stylesheet"
+    rel="stylesheet" media="print" onload="this.media='all'"
   />
   <style>
     :root {
@@ -791,6 +791,26 @@
     @media(max-width:760px){.recall{grid-template-columns:1fr}.hero h1{font-size:clamp(2.7rem,11vw,4.4rem)}
       .hero>div{min-width:0}.spec-strip{grid-template-columns:1fr}.studio-chrome{padding:10px}}
     @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+    :root { --bg:#fffaf0; --ink:#113d32; --ink-soft:#38554c; --ink-muted:#53665d;
+      --line:#ccdbcf; --bg-panel:#edf8ee; --g-blue:#12624b; --g-violet:#a3460e }
+    .studio-backdrop::before {background:radial-gradient(ellipse at top right,#ffd0a1,transparent 58%),
+      radial-gradient(ellipse at bottom left,#b2efcb,transparent 50%)}
+    .topbar {background:#fffaf0f5}
+    .brand-icon,.btn-primary,.nav-cta,.nav-cta:hover,.filter-btn.active,.filter-btn:hover,.studio-tab.active {background:#105841;color:white}
+    .hero h1 em {background:none;color:#a8430d}
+    .hero-meta,.section-kicker,.format-line,.card-index {color:#8f3a09}
+    .gradient-bar {background:linear-gradient(90deg,#ff9745,#ffc84d,#64cf99)}
+    .studio-frame {border-color:#163b32;box-shadow:0 12px 0 #89cfa8,0 30px 48px #153d3426}
+    .recall {background:linear-gradient(118deg,#c5f3d7,#fff7d9);border:1px solid #aad2b9}
+    .card.highlight {background:linear-gradient(135deg,#ffdbaf,#fff7e8)}
+    .faq-chevron {background:#cff4de;color:#105841}
+    @media(prefers-reduced-motion:no-preference){
+      html {scroll-behavior:smooth}
+      @supports (animation-timeline:view()){
+        .block,.recall {animation:arrive linear both;animation-timeline:view();animation-range:entry 0% entry 28%}
+        @keyframes arrive {from {opacity:.45;transform:translateY(22px)} to {opacity:1;transform:none}}
+      }
+    }
   </style>
 </head>
 <body>
@@ -829,7 +849,7 @@
             <span class="gradient-bar" aria-hidden="true"></span>
             <span>Pro Notes for Android</span>
           </div>
-          <h1>Write it down.<em>Make it stick.</em></h1>
+          <h1>Take notes.<em>Test yourself.</em></h1>
           <p class="hero-copy">Write with a stylus, mark up a textbook and turn the tricky parts into flashcards. Keep it all in one Android notebook, even offline.</p>
           <div class="hero-actions">
             <a class="btn-primary" id="heroDownloadBtn" href="https://github.com/ItzNikk/ProNotes/releases/latest" target="_blank" rel="noopener">

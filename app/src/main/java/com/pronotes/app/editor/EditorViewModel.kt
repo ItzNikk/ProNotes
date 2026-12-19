@@ -261,6 +261,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
         private set
     var showVoiceMemosDialog by mutableStateOf(false)
 
+    internal var scratchText by mutableStateOf("")
     var searchQuery by mutableStateOf("")
     var searchHits by mutableStateOf<List<SearchHit>>(emptyList())
         private set
@@ -3457,22 +3458,16 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
             nT *= ratio
             nB *= ratio
         }
-        // Snap tiny dust values cleanly to 0
-        if (nL < 4f) nL = 0f
-        if (nR < 4f) nR = 0f
-        if (nT < 4f) nT = 0f
-        if (nB < 4f) nB = 0f
-
+        // Keep fractional movement at high zoom. Clamping above handles zero.
+        if (!nL.isFinite() || !nR.isFinite() || !nT.isFinite() || !nB.isFinite()) return
         val dL = nL - p.extLeft
         val dT = nT - p.extTop
         val dR = nR - p.extRight
         val dB = nB - p.extBottom
-        if (kotlin.math.abs(dL) < 0.25f && kotlin.math.abs(dR) < 0.25f &&
-            kotlin.math.abs(dT) < 0.25f && kotlin.math.abs(dB) < 0.25f
-        ) return
+        if (dL == 0f && dR == 0f && dT == 0f && dB == 0f) return
 
         if (manualExtendMode) extentOriginals.putIfAbsent(p.id, p) else if (recordUndo) beginEdit(pageIndex)
-        val shiftedItems = if (kotlin.math.abs(dL) >= 0.25f || kotlin.math.abs(dT) >= 0.25f) {
+        val shiftedItems = if (dL != 0f || dT != 0f) {
             p.items.map { item ->
                 // Even pinned stickies must stay aligned with the base paper coordinate frame!
                 if (item is StickyItem && item.pinned) item.copy(x = item.x + dL, y = item.y + dT)
@@ -3508,9 +3503,10 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
     fun adjustPageExtension(edge: PageExtendEdge, deltaPagePx: Float, recordUndo: Boolean = false) {
         if (readOnly) return
         val p = currentPage ?: return
+        if (!deltaPagePx.isFinite()) return
         when (edge) {
             PageExtendEdge.LEFT -> setPageExtensions(
-                extLeft = (p.extLeft + deltaPagePx).coerceAtLeast(0f),
+                extLeft = (p.extLeft + deltaPagePx).coerceIn(0f, (p.baseWidth * 4f - p.extRight).coerceAtLeast(0f)),
                 extRight = p.extRight,
                 extTop = p.extTop,
                 extBottom = p.extBottom,
@@ -3518,7 +3514,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
             )
             PageExtendEdge.RIGHT -> setPageExtensions(
                 extLeft = p.extLeft,
-                extRight = (p.extRight + deltaPagePx).coerceAtLeast(0f),
+                extRight = (p.extRight + deltaPagePx).coerceIn(0f, (p.baseWidth * 4f - p.extLeft).coerceAtLeast(0f)),
                 extTop = p.extTop,
                 extBottom = p.extBottom,
                 recordUndo = recordUndo,
@@ -3526,7 +3522,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
             PageExtendEdge.TOP -> setPageExtensions(
                 extLeft = p.extLeft,
                 extRight = p.extRight,
-                extTop = (p.extTop + deltaPagePx).coerceAtLeast(0f),
+                extTop = (p.extTop + deltaPagePx).coerceIn(0f, (p.baseHeight * 4f - p.extBottom).coerceAtLeast(0f)),
                 extBottom = p.extBottom,
                 recordUndo = recordUndo,
             )
@@ -3534,7 +3530,7 @@ class EditorViewModel(app: Application, val noteId: String) : AndroidViewModel(a
                 extLeft = p.extLeft,
                 extRight = p.extRight,
                 extTop = p.extTop,
-                extBottom = (p.extBottom + deltaPagePx).coerceAtLeast(0f),
+                extBottom = (p.extBottom + deltaPagePx).coerceIn(0f, (p.baseHeight * 4f - p.extTop).coerceAtLeast(0f)),
                 recordUndo = recordUndo,
             )
             PageExtendEdge.BOTH_HORIZONTAL -> setPageExtensions(

@@ -1623,7 +1623,10 @@ private fun WorkbenchCanvas(screen: CraftScreen, modifier: Modifier) {
                                     origCenterX + with(density) { nx.dp.toPx() },
                                     origCenterY + with(density) { ny.dp.toPx() },
                                 )
-                                screen.elements[name] = initial.copy(x = nx, y = ny)
+                                val live = screen.elements[name]
+                                if (live?.x != nx || live.y != ny) {
+                                    screen.elements[name] = initial.copy(x = nx, y = ny)
+                                }
                             }
                         } while (change.pressed)
                         if (moved) {
@@ -2420,7 +2423,14 @@ private fun WorkbenchControls(
                         )
                     }
                     // Precision X/Y nudge + Quick Align controls
-                    val nudgeStep = screen.snapGrid.stepDp.takeIf { it > 0 }?.toFloat() ?: 2f
+                    var fine by remember(selected) { mutableStateOf(false) }
+                    val nudgeStep = if (fine) 1f else screen.snapGrid.stepDp.takeIf { it > 0 }?.toFloat() ?: 2f
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = fine, onClick = { fine = !fine }, label = { Text("Fine · 1 dp") })
+                        FilterChip(selected = false, onClick = {
+                            screen.save(selected, style.copy(x = 0f, y = 0f))
+                        }, label = { Text("Reset position") })
+                    }
                     val quickAlignDensity = LocalDensity.current
                     val quickAlignCfg = LocalConfiguration.current
                     Row(

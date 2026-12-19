@@ -2282,6 +2282,7 @@ private enum class PomodoroPhase(
 @Composable
 internal fun StudyTimer(
     vm: EditorViewModel,
+    focusMode: Boolean,
     settings: AppSettings,
     area: IntSize,
 ) {
@@ -2291,6 +2292,7 @@ internal fun StudyTimer(
     val motionStyle = com.pronotes.app.ui.LocalMotionStyle.current
 
     var running by remember { mutableStateOf(settings.studyAutoStart) }
+    LaunchedEffect(focusMode) { if (focusMode) running = true }
     var phase by remember { mutableStateOf(PomodoroPhase.FOCUS) }
     var focusMinutes by remember(settings.pomodoroMinutes) {
         mutableIntStateOf(settings.pomodoroMinutes.coerceIn(5, 90))

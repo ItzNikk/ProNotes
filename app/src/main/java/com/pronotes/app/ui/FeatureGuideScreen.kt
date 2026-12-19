@@ -216,16 +216,20 @@ internal fun HandsOnGuide(
     val scope = rememberCoroutineScope()
     val pagerState = rememberPagerState(pageCount = { GUIDE_SLIDES.size })
     val reduceMotion = LocalReduceMotion.current
+    suspend fun navigateTo(index: Int) {
+        val target = index.coerceIn(0, GUIDE_SLIDES.lastIndex)
+        if (reduceMotion) pagerState.scrollToPage(target) else pagerState.animateScrollToPage(target)
+    }
     val playedSlides = remember { mutableStateListOf<Int>() }
     fun markPlayed(idx: Int) {
         if (idx !in playedSlides) playedSlides.add(idx)
     }
 
     val ambientPhase = if (reduceMotion) {
-        0f
+        null
     } else {
         val infinite = rememberInfiniteTransition(label = "guideAmbient")
-        val p by infinite.animateFloat(
+        val p = infinite.animateFloat(
             initialValue = 0f,
             targetValue = (PI * 2.0).toFloat(),
             animationSpec = infiniteRepeatable(
@@ -264,7 +268,7 @@ internal fun HandsOnGuide(
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
-            val p = if (reduceMotion) 0.5f else ambientPhase
+            val p = ambientPhase?.value ?: 0.5f
 
             drawCircle(
                 brush = Brush.radialGradient(
@@ -381,11 +385,22 @@ internal fun HandsOnGuide(
                     .fillMaxWidth(),
             ) { page ->
                 val slide = GUIDE_SLIDES[page]
-                GuideSlidePage(
-                    slide = slide,
-                    played = slide.demoIndex in playedSlides,
-                    onInteracted = { markPlayed(slide.demoIndex) },
-                )
+                Box(Modifier.fillMaxSize().graphicsLayer {
+                    if (!reduceMotion) {
+                        val distance = abs(pagerState.currentPage - page + pagerState.currentPageOffsetFraction)
+                            .coerceIn(0f, 1f)
+                        scaleX = 1f - .06f * distance
+                        scaleY = scaleX
+                        alpha = 1f - .55f * distance
+                        translationY = size.height * .04f * distance
+                    }
+                }) {
+                    GuideSlidePage(
+                        slide = slide,
+                        played = slide.demoIndex in playedSlides,
+                        onInteracted = { markPlayed(slide.demoIndex) },
+                    )
+                }
             }
 
             Spacer(Modifier.height(12.dp))
@@ -402,7 +417,7 @@ internal fun HandsOnGuide(
                     onClick = {
                         if (canGoBack) {
                             view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                            scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) }
+                            scope.launch { navigateTo(pagerState.currentPage - 1) }
                         }
                     },
                     enabled = canGoBack,
@@ -451,7 +466,7 @@ internal fun HandsOnGuide(
                                 )
                                 .clickable {
                                     view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                    scope.launch { pagerState.animateScrollToPage(i) }
+                                    scope.launch { navigateTo(i) }
                                 },
                         )
                     }
@@ -470,7 +485,7 @@ internal fun HandsOnGuide(
                             if (isLast) {
                                 onFinish()
                             } else {
-                                scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) }
+                                scope.launch { navigateTo(pagerState.currentPage + 1) }
                             }
                         }
                         .padding(horizontal = 20.dp, vertical = 12.dp),
@@ -501,6 +516,8 @@ private fun GuideSlidePage(
     played: Boolean,
     onInteracted: () -> Unit,
 ) {
+    val scroll = rememberScrollState()
+    val reduced = LocalReduceMotion.current
     val cardShape = RoundedCornerShape(28.dp)
     val gradientBorder = Brush.linearGradient(
         colors = listOf(
@@ -513,16 +530,54 @@ private fun GuideSlidePage(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scroll)
             .padding(horizontal = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        Text(
+            text = slide.kicker,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = slide.accentA,
+        )
+
+        Spacer(Modifier.height(6.dp))
+
+        Text(
+            text = slide.title,
+            style = MaterialTheme.typography.headlineSmall.copy(
+                fontWeight = FontWeight.ExtraBold,
+                lineHeight = 30.sp,
+                letterSpacing = (-0.4).sp,
+            ),
+            color = Color(0xFFF8FAFC),
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 6.dp),
+        )
+
+        Spacer(Modifier.height(6.dp))
+
+        Text(
+            text = slide.subtitle,
+            style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
+            color = Color(0xFFCBD5E1),
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 8.dp),
+        )
+
+        Spacer(Modifier.height(14.dp))
+
         // Playable Interactive Playground Card
         Surface(
             shape = cardShape,
             color = ObsidianCard,
             modifier = Modifier
                 .fillMaxWidth()
+                .graphicsLayer {
+                    val progress = if (reduced) 0f else (scroll.value / size.height.coerceAtLeast(1f)).coerceAtMost(1f)
+                    scaleX = 1f - .035f * progress
+                    scaleY = scaleX
+                }
                 .clip(cardShape)
                 .border(1.25.dp, gradientBorder, cardShape),
         ) {
@@ -607,39 +662,6 @@ private fun GuideSlidePage(
         }
 
         Spacer(Modifier.height(16.dp))
-
-        Text(
-            text = slide.kicker,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
-            color = slide.accentA,
-        )
-
-        Spacer(Modifier.height(6.dp))
-
-        Text(
-            text = slide.title,
-            style = MaterialTheme.typography.headlineSmall.copy(
-                fontWeight = FontWeight.ExtraBold,
-                lineHeight = 30.sp,
-                letterSpacing = (-0.4).sp,
-            ),
-            color = Color(0xFFF8FAFC),
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = 6.dp),
-        )
-
-        Spacer(Modifier.height(6.dp))
-
-        Text(
-            text = slide.subtitle,
-            style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
-            color = Color(0xFF94A3B8),
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = 8.dp),
-        )
-
-        Spacer(Modifier.height(14.dp))
 
         Column(
             modifier = Modifier

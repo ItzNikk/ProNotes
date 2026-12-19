@@ -400,6 +400,7 @@ internal fun TopBar(
     onPaste: () -> Unit,
     onPageColor: () -> Unit,
     onPageImage: () -> Unit,
+    onStudyTools: () -> Unit,
     onCards: () -> Unit,
     onStickyBoard: () -> Unit,
     onReviewHandwriting: () -> Unit,
@@ -861,6 +862,10 @@ internal fun TopBar(
         }
         Spacer(Modifier.width(3.dp))
         val moreEntries = buildList {
+            add(AppMenuItem(
+                label = "Study tools",
+                iconVector = Icons.Outlined.PushPin,
+            ) { onStudyTools() })
             if (!vm.readOnly) {
                 add(
                     AppMenuItem(

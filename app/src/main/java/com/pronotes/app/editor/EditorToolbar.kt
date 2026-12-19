@@ -231,11 +231,11 @@ fun AdaptiveFixedToolbar(
                 if (isVertical) maxHeight.toPx().toInt() else maxWidth.toPx().toInt()
             }
             val hasOpts = toolHasInlineOptions(vm.tool)
-            val narrow = !isVertical && maxWidth < 540.dp
+            val narrow = !isVertical && maxWidth < 980.dp
             val slotPx = (50f * density).toInt()
             val reservedPx = when {
                 isVertical -> if (hasOpts) (180f * density).toInt() else (112f * density).toInt()
-                narrow -> (230f * density).toInt()
+                narrow -> (340f * density).toInt()
                 hasOpts -> (276f * density).toInt()
                 else -> (148f * density).toInt()
             }
@@ -364,7 +364,8 @@ fun AdaptiveFixedToolbar(
                 }
                 val optionsRail = @Composable {
                     Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        modifier = Modifier.craftElement("Tool options", isContainer = true)
+                            .horizontalScroll(rememberScrollState()),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
@@ -400,7 +401,6 @@ fun AdaptiveFixedToolbar(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
-                                if (!narrow) auxiliaryActions()
                                 layout.pinnedTools.forEach { t ->
                                     ToolButton(
                                         vm = vm,
@@ -414,7 +414,8 @@ fun AdaptiveFixedToolbar(
                                         onReorderStep = reorderTool,
                                     )
                                 }
-                                if (narrow) auxiliaryActions() else overflowButton()
+                                auxiliaryActions()
+                                if (!narrow) overflowButton()
                             }
 
                             if (narrow) overflowButton()

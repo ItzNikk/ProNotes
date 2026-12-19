@@ -386,6 +386,9 @@ fun EditorScreen(
     var showStickers by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     var goTo by remember { mutableStateOf(false) }
+    var studyTools by remember(vm) { mutableStateOf(false) }
+    var scratchOpen by remember(vm) { mutableStateOf(false) }
+    var tabsOpen by remember(vm) { mutableStateOf(false) }
     var focus by remember { mutableStateOf(false) }
     var pageColor by remember { mutableStateOf(false) }
     var wheelAt by remember { mutableStateOf<Offset?>(null) }
@@ -964,6 +967,7 @@ fun EditorScreen(
                                 },
                                 onPaste = { vm.paste { pg, ids -> canvas?.selectItems(pg, ids) } },
                                 onPageColor = { pageColor = true },
+                                onStudyTools = { studyTools = true },
                                 onCards = { showCards = true },
                                 onVideo = { videoUrl = "" },
                                 onReviewHandwriting = { reviewError = ""; reviewHandwriting = true },
@@ -2222,8 +2226,30 @@ fun EditorScreen(
                     }
 
                     // Draggable Study Timer (defaulting to bottom-right 0.86, 0.92)
-                    if (settings.studyTimer && !focus) {
-                        StudyTimer(vm, settings, areaSize)
+                    if (settings.studyTimer || focus) {
+                        StudyTimer(vm, focus, settings, areaSize)
+                    }
+                    if (studyTools) {
+                        StudyToolsDialog(
+                            vm, settings.fingerTapUndo, tabsOpen,
+                            dismiss = { studyTools = false },
+                            scratch = { scratchOpen = true },
+                            tabs = { tabsOpen = !tabsOpen },
+                            startFocus = { focus = true },
+                            search = { showSearch = true },
+                            wheel = { wheelAt = Offset(areaSize.width / 2f, areaSize.height / 2f) },
+                            pen = { vm.tool = Tool.PEN; activePopoverTool = Tool.PEN },
+                            gestures = { enabled ->
+                                vm.notebookSettings.update { it.copy(fingerTapUndo = enabled) }
+                            },
+                        )
+                    }
+                    if (!focus && !vm.manualExtendMode) {
+                        if (tabsOpen && !studyTools) StudyTabs(vm, Modifier.align(Alignment.TopCenter)) { tabsOpen = false }
+                        if (scratchOpen) StudyScratchpad(vm, areaSize, find = {
+                            showSearch = true
+                            vm.search(vm.scratchText.trim())
+                        }) { scratchOpen = false }
                     }
 
                     // Active Voice Recording While Writing pill, Audio-Synced Ink Replay player, & Read Aloud mini-player

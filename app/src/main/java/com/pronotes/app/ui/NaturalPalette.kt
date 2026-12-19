@@ -5,10 +5,10 @@ import androidx.compose.ui.graphics.Color
 
 internal object NaturalPalette {
     val sunshine = Color(0xFFFFD54C)
-    val orange = Color(0xFFFFB76B)
-    val peach = Color(0xFFFFDACA)
-    val green = Color(0xFFBFE8C5)
-    val mint = Color(0xFFBFF1D9)
+    val orange = Color(0xFFFF9745)
+    val peach = Color(0xFFFFBD89)
+    val green = Color(0xFF8ADDAB)
+    val mint = Color(0xFF9AF0C7)
     val ink = Color(0xFF153D34)
     val heading = listOf(Color(0xFF12604F), Color(0xFF425187), Color(0xFF933D54))
     private val papers = listOf(
@@ -35,7 +35,7 @@ internal fun naturalScheme() = lightColorScheme(
     surface = Color(0xFFFFFBE9), onSurface = NaturalPalette.ink,
     surfaceVariant = Color(0xFFE3F1E4), onSurfaceVariant = Color(0xFF41584E),
     surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFFFF8E4),
-    surfaceContainer = Color(0xFFFFEFB5), surfaceContainerHigh = Color(0xFFE7F2E8),
+    surfaceContainer = Color(0xFFFFD6A8), surfaceContainerHigh = Color(0xFFC2EFD1),
     surfaceContainerHighest = Color(0xFFE1E8F8), surfaceTint = Color(0xFF11634F),
     outline = Color(0xFF667D70), outlineVariant = Color(0xFFCADBCD),
     inverseSurface = NaturalPalette.ink, inverseOnSurface = Color(0xFFFFFBF0),
