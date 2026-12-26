@@ -1,3 +1,4 @@
+import java.security.MessageDigest
 import java.util.Base64
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
@@ -54,7 +55,7 @@ android {
         // Developer broadcast admin verification: store SHA-256 hash of DEV_ADMIN_EMAIL secret so raw email is not embedded.
         val rawAdminEmail = (System.getenv("DEV_ADMIN_EMAIL") ?: (project.findProperty("pronotes.devAdminEmail") as String? ?: "")).trim().lowercase()
         val adminEmailHash = if (rawAdminEmail.isNotEmpty()) {
-            java.security.MessageDigest.getInstance("SHA-256")
+            MessageDigest.getInstance("SHA-256")
                 .digest(rawAdminEmail.toByteArray(Charsets.UTF_8))
                 .joinToString("") { "%02x".format(it) }
         } else ""
