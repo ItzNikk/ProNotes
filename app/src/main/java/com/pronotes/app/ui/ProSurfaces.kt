@@ -526,10 +526,15 @@ fun AppDialog(
                     .padding(horizontal = 24.dp, vertical = 32.dp),
                 contentAlignment = Alignment.Center,
             ) {
+                val blurMotion = ((1f - enterProgress.value).coerceIn(0f, 1f) * 5.5f)
                 AppDialogSurface(
                     modifier = modifier
                         .widthIn(max = 600.dp)
                         .fillMaxWidth()
+                        .appBackdropBlur(
+                            enabled = !reduceMotion && !LocalReduceEffects.current && LocalLiveBlur.current && blurMotion > 0.3f,
+                            radiusDp = blurMotion.dp,
+                        )
                         .graphicsLayer {
                             val p = enterProgress.value.coerceIn(0f, 1.04f)
                             if (reduceMotion) {
@@ -800,34 +805,27 @@ fun AnimatedGradientText(
     val lifecycleState = lifecycleOwner.lifecycle.currentStateFlow.collectAsStateWithLifecycle()
     val animate = !reduceMotion && !maxPerf && pulseAlpha && lifecycleState.value == androidx.lifecycle.Lifecycle.State.RESUMED
 
-    val palette = remember(colors, dark) {
+    val scheme = MaterialTheme.colorScheme
+    val palette = remember(colors, dark, scheme.primary, scheme.secondary, scheme.tertiary) {
         if (!colors.isNullOrEmpty()) {
             if (colors.size >= 2) colors else listOf(colors.first(), colors.first())
         } else if (dark) {
             listOf(
-                Color(0xFFFF4D8D),
-                Color(0xFFFF8A3D),
-                Color(0xFFFACC15),
-                Color(0xFF34D399),
-                Color(0xFF22D3EE),
-                Color(0xFF60A5FA),
-                Color(0xFFA855F7),
+                lerp(scheme.primary, Color.White, 0.25f),
+                Color(0xFF93C5FD),
+                lerp(scheme.tertiary, Color.White, 0.22f),
             )
         } else {
             listOf(
-                Color(0xFFE11D48),
-                Color(0xFFEA580C),
-                Color(0xFFD97706),
-                Color(0xFF059669),
-                Color(0xFF0891B2),
-                Color(0xFF2563EB),
-                Color(0xFF7C3AED),
+                lerp(scheme.primary, Color(0xFF0F172A), 0.20f),
+                scheme.primary,
+                lerp(scheme.primary, scheme.tertiary, 0.45f),
             )
         }
     }
 
-    // Fast path for non-pulsing titles (GradientTitle / GradientText): native Compose TextStyle Brush
-    // renders in a single GPU pass with zero offscreen FBO allocation and zero idle 120Hz frame churn.
+    // Fast path for non-animated titles (GradientTitle / GradientText): native Compose TextStyle Brush
+    // renders in a single crisp GPU pass with zero muddy striping or blur.
     if (!animate) {
         val staticBrush = remember(palette) { Brush.linearGradient(colors = palette) }
         val styled = remember(style, staticBrush) { style.copy(brush = staticBrush) }
@@ -841,9 +839,9 @@ fun AnimatedGradientText(
         return
     }
 
-    val seamlessPalette = remember(palette) { palette + palette.first() }
+    val seamlessPalette = remember(palette) { palette + palette.reversed().drop(1) }
     val transition = rememberInfiniteTransition(label = "animGradOmni")
-    val cycleMs = (durationMs * 2).coerceAtLeast(3600)
+    val cycleMs = (durationMs * 2).coerceAtLeast(4400)
     val sweepPhaseState = transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
@@ -852,15 +850,6 @@ fun AnimatedGradientText(
             repeatMode = RepeatMode.Restart,
         ),
         label = "animGradSweep",
-    )
-    val pulseState = transition.animateFloat(
-        initialValue = 0.88f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1600, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "animGradPulse",
     )
     val solidStyle = remember(style) { style.copy(color = Color.White) }
 
@@ -872,16 +861,15 @@ fun AnimatedGradientText(
         modifier = modifier
             .graphicsLayer {
                 compositingStrategy = CompositingStrategy.Offscreen
-                alpha = pulseState.value
             }
             .drawWithCache {
-                val w = size.width.coerceAtLeast(160f)
-                val span = w * 2f
+                val w = size.width.coerceAtLeast(180f)
+                val span = w * 2.8f
                 val baseBrush = Brush.linearGradient(
                     colors = seamlessPalette,
                     start = Offset(0f, 0f),
-                    end = Offset(span, size.height.coerceAtLeast(16f) * 0.6f),
-                    tileMode = TileMode.Repeated,
+                    end = Offset(span, 0f),
+                    tileMode = TileMode.Mirror,
                 )
                 onDrawWithContent {
                     drawContent()

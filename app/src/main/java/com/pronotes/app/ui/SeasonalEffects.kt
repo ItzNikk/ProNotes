@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -31,12 +32,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import java.util.Calendar
 import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
 
@@ -47,10 +50,12 @@ private data class SnowFlake(
     val radius: Float,
     val swayAmp: Float,
     val swaySpeed: Float,
+    val spinSpeed: Float,
     val alpha: Float,
+    val isCrystal: Boolean,
 )
 
-/** Optional lightweight snowfall particle overlay (respects reduced motion). */
+/** Optional realistic white snowfall overlay (crisp snowflakes + soft flurries, respects reduced motion). */
 @Composable
 fun SnowfallOverlay(
     enabled: Boolean,
@@ -61,15 +66,18 @@ fun SnowfallOverlay(
 
     val flakes = remember {
         val rng = Random(20261225)
-        List(38) {
+        List(44) { idx ->
+            val crystal = idx % 3 == 0
             SnowFlake(
                 xFrac = rng.nextFloat(),
                 yOffset = rng.nextFloat(),
-                speed = 0.045f + rng.nextFloat() * 0.075f,
-                radius = 1.6f + rng.nextFloat() * 3.0f,
-                swayAmp = 6f + rng.nextFloat() * 14f,
-                swaySpeed = 0.6f + rng.nextFloat() * 1.1f,
-                alpha = 0.35f + rng.nextFloat() * 0.45f,
+                speed = 0.038f + rng.nextFloat() * 0.068f,
+                radius = if (crystal) 3.4f + rng.nextFloat() * 2.4f else 1.4f + rng.nextFloat() * 2.2f,
+                swayAmp = 8f + rng.nextFloat() * 16f,
+                swaySpeed = 0.55f + rng.nextFloat() * 1.0f,
+                spinSpeed = (if (rng.nextBoolean()) 1f else -1f) * (0.4f + rng.nextFloat() * 0.9f),
+                alpha = 0.48f + rng.nextFloat() * 0.46f,
+                isCrystal = crystal,
             )
         }
     }
@@ -84,7 +92,6 @@ fun SnowfallOverlay(
     }
 
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val flakeColor = if (dark) Color.White else Color(0xFF9EC5F8)
 
     Canvas(modifier = modifier.fillMaxSize()) {
         val w = size.width
@@ -93,11 +100,59 @@ fun SnowfallOverlay(
         for (f in flakes) {
             val y = ((f.yOffset + t * f.speed) % 1.08f) * h - h * 0.04f
             val x = (f.xFrac * w + sin((t * f.swaySpeed + f.yOffset * 10f) * PI.toFloat()) * f.swayAmp)
-            drawCircle(
-                color = flakeColor.copy(alpha = f.alpha),
-                radius = f.radius * density,
-                center = Offset(x, y),
-            )
+            val center = Offset(x, y)
+            val r = f.radius * density
+
+            if (f.isCrystal) {
+                val baseAngle = t * f.spinSpeed + f.yOffset * 6.28f
+                val strokeW = (0.95f * density).coerceAtLeast(1.2f)
+                // Soft subtle shadow behind crisp white crystal so it stands out on light paper without looking blue
+                if (!dark) {
+                    for (arm in 0 until 3) {
+                        val a = baseAngle + arm * (PI.toFloat() / 3f)
+                        val dx = cos(a) * r
+                        val dy = sin(a) * r
+                        drawLine(
+                            color = Color(0x201E293B),
+                            start = Offset(center.x - dx, center.y - dy),
+                            end = Offset(center.x + dx, center.y + dy),
+                            strokeWidth = strokeW + 1.2f,
+                            cap = StrokeCap.Round,
+                        )
+                    }
+                }
+                for (arm in 0 until 3) {
+                    val a = baseAngle + arm * (PI.toFloat() / 3f)
+                    val dx = cos(a) * r
+                    val dy = sin(a) * r
+                    drawLine(
+                        color = Color.White.copy(alpha = f.alpha),
+                        start = Offset(center.x - dx, center.y - dy),
+                        end = Offset(center.x + dx, center.y + dy),
+                        strokeWidth = strokeW,
+                        cap = StrokeCap.Round,
+                    )
+                }
+            } else {
+                if (!dark) {
+                    drawCircle(
+                        color = Color(0x180F172A),
+                        radius = r * 1.35f,
+                        center = center,
+                    )
+                }
+                // Soft outer snow halo + bright white core
+                drawCircle(
+                    color = Color.White.copy(alpha = f.alpha * 0.32f),
+                    radius = r * 1.7f,
+                    center = center,
+                )
+                drawCircle(
+                    color = Color.White.copy(alpha = f.alpha),
+                    radius = r,
+                    center = center,
+                )
+            }
         }
     }
 }
@@ -137,10 +192,10 @@ fun NewYearWishOverlay(
                 shape = RoundedCornerShape(28.dp),
                 color = MaterialTheme.colorScheme.surface,
                 tonalElevation = 8.dp,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
                 modifier = Modifier
                     .padding(horizontal = 28.dp)
-                    .widthIn(max = 380.dp)
-                    .animatedAiBorder(cornerRadius = 28.dp, strokeWidth = 2.4.dp, alpha = 0.92f),
+                    .widthIn(max = 380.dp),
             ) {
                 Column(
                     modifier = Modifier

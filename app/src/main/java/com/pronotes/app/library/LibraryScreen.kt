@@ -292,7 +292,7 @@ internal fun LibraryDock(
         else -> LibraryDockAction.DOCUMENTS
     }
     val natural = com.pronotes.app.ui.LocalNatural.current
-    fun prismAccentFor(action: LibraryDockAction): Color = if (natural) com.pronotes.app.ui.NaturalPalette.accent(action.ordinal) else when (action) {
+    fun prismAccentFor(action: LibraryDockAction): Color = if (natural) com.pronotes.app.ui.NaturalPalette.accent(action.ordinal, darkDock) else when (action) {
         LibraryDockAction.DOCUMENTS -> com.pronotes.app.ui.StudioPrism.berry(darkDock)
         LibraryDockAction.PDFS -> com.pronotes.app.ui.StudioPrism.tangerine(darkDock)
         LibraryDockAction.FAVORITES -> com.pronotes.app.ui.StudioPrism.amber(darkDock)

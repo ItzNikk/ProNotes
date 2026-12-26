@@ -24,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -150,8 +151,9 @@ internal fun DevicePdfShelf(state: DeviceShelfState, query: String, repo: Reposi
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
             itemsIndexed(books, key = { _, book -> book.file.path }) { _, book ->
                 val index = book.title.lowercase(Locale.ROOT).hashCode()
-                val ink = NaturalPalette.accent(index)
-                val paper = NaturalPalette.card(index)
+                val isDarkPdf = colors.background.luminance() < 0.5f
+                val ink = NaturalPalette.accent(index, isDarkPdf)
+                val paper = NaturalPalette.card(index, isDarkPdf)
                 Column(Modifier.width(206.dp).clip(com.pronotes.app.ui.appCardShape(-4f))
                     .background(paper)
                     .clickable(enabled = state.opening == null) {

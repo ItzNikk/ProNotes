@@ -158,6 +158,8 @@ fun AnimatedContentScope.OneFlowScreenStage(
         return
     }
     val reduceMotion = LocalReduceMotion.current
+    val reduceEffects = LocalReduceEffects.current
+    val liveBlur = LocalLiveBlur.current
     val darkUi = MaterialTheme.colorScheme.background.luminance() < 0.4f
 
     val depthScale by transition.animateFloat(
@@ -174,6 +176,17 @@ fun AnimatedContentScope.OneFlowScreenStage(
         OneFlowMotion.backdropScrimAlpha(state, reduceMotion, darkUi)
     }
 
+    val blurEnabled = android.os.Build.VERSION.SDK_INT >= 31 && !reduceMotion && !reduceEffects && liveBlur
+    val motionBlurDp by androidx.compose.animation.core.animateDpAsState(
+        targetValue = if (!blurEnabled) 0.dp else when (transition.targetState) {
+            EnterExitState.Visible -> 0.dp
+            EnterExitState.PostExit -> 7.dp
+            EnterExitState.PreEnter -> 4.dp
+        },
+        animationSpec = tween(durationMillis = OneFlowMotion.ONE_FLOW_DURATION_MS, easing = FastOutSlowInEasing),
+        label = "oneFlowMotionBlur",
+    )
+
     val isSettled = transition.currentState == EnterExitState.Visible &&
         transition.targetState == EnterExitState.Visible
 
@@ -182,10 +195,16 @@ fun AnimatedContentScope.OneFlowScreenStage(
             .fillMaxSize()
             .then(
                 if (!isSettled) {
-                    Modifier.graphicsLayer {
-                        scaleX = depthScale
-                        scaleY = depthScale
-                    }
+                    Modifier
+                        .graphicsLayer {
+                            scaleX = depthScale
+                            scaleY = depthScale
+                        }
+                        .then(
+                            if (blurEnabled && motionBlurDp > 0.25.dp) {
+                                Modifier.appBackdropBlur(enabled = true, radiusDp = motionBlurDp)
+                            } else Modifier,
+                        )
                 } else {
                     Modifier
                 },

@@ -279,10 +279,16 @@ fun GlowingWorkspace(
 ) {
     BoxWithConstraints(modifier.fillMaxSize()) {
         val natural = LocalNatural.current
+        val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
         if (documentPaper || natural) {
-            val paper = if (natural) MaterialTheme.colorScheme.background else if (MaterialTheme.colorScheme.background.luminance() > .5f) Color.White else Color(0xFF090A10)
+            val paper = when {
+                natural && isDark -> Color(0xFF000000)
+                natural -> MaterialTheme.colorScheme.background
+                isDark -> Color(0xFF090A10)
+                else -> Color.White
+            }
             androidx.compose.foundation.layout.Spacer(Modifier.fillMaxSize().drawWithCache {
-                // Anchor washes to the edges, leaving the reading area pure paper white.
+                // Anchor washes to the edges, leaving the reading area pure paper white (or pure black at night).
                 val edge = size.minDimension.coerceAtLeast(1f)
                 fun bloom(x: Float, y: Float, radius: Float, tint: Color): Pair<Brush, androidx.compose.ui.geometry.Rect> {
                     val center = Offset(size.width * x, size.height * y)
@@ -297,19 +303,28 @@ fun GlowingWorkspace(
                         minOf(size.width, center.x + r), minOf(size.height, center.y + r),
                     )
                 }
-                val corners = if (natural) listOf(
-                    bloom(0f, 0f, .58f, Color(0x90FFCC26)),
-                    bloom(1f, 0f, .58f, NaturalPalette.orange.copy(alpha = .72f)),
-                    bloom(0f, 1f, .56f, NaturalPalette.green.copy(alpha = .84f)),
-                    bloom(1f, 1f, .36f, Color(0x50ACABFF)),
-                    bloom(1f, .52f, if (documentPaper) .66f else .38f, if (documentPaper) Color(0x994597FF) else Color(0x3875B9FF)),
-                ) else listOf(
-                    bloom(0f, 0f, .44f, Color(0x5567ACFF)),
-                    bloom(1f, .52f, .62f, Color(0x774597FF)),
-                    bloom(1f, 0f, .28f, Color(0x258C70FD)),
-                    bloom(0f, 1f, .25f, Color(0x2060CDBE)),
-                    bloom(1f, 1f, .36f, Color(0x38FFAA66)),
-                )
+                val corners = when {
+                    natural && isDark -> listOf(
+                        bloom(0f, 0f, .52f, NaturalPalette.sunshine.copy(alpha = .24f)),
+                        bloom(1f, 0f, .50f, NaturalPalette.orange.copy(alpha = .22f)),
+                        bloom(0f, 1f, .52f, NaturalPalette.mint.copy(alpha = .26f)),
+                        bloom(1f, 1f, .40f, NaturalPalette.green.copy(alpha = .18f)),
+                    )
+                    natural -> listOf(
+                        bloom(0f, 0f, .58f, Color(0x90FFCC26)),
+                        bloom(1f, 0f, .58f, NaturalPalette.orange.copy(alpha = .72f)),
+                        bloom(0f, 1f, .56f, NaturalPalette.green.copy(alpha = .84f)),
+                        bloom(1f, 1f, .36f, Color(0x50ACABFF)),
+                        bloom(1f, .52f, if (documentPaper) .66f else .38f, if (documentPaper) Color(0x994597FF) else Color(0x3875B9FF)),
+                    )
+                    else -> listOf(
+                        bloom(0f, 0f, .44f, Color(0x5567ACFF)),
+                        bloom(1f, .52f, .62f, Color(0x774597FF)),
+                        bloom(1f, 0f, .28f, Color(0x258C70FD)),
+                        bloom(0f, 1f, .25f, Color(0x2060CDBE)),
+                        bloom(1f, 1f, .36f, Color(0x38FFAA66)),
+                    )
+                }
                 onDrawBehind {
                     drawRect(paper)
                     corners.forEach { (brush, bounds) -> drawRect(brush, bounds.topLeft, bounds.size) }

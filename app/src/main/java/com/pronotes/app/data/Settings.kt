@@ -531,6 +531,7 @@ data class AppSettings(
     val lassoTouching: Boolean = false,
     // look & customization
     val themeMode: ThemeMode = ThemeMode.LIGHT,
+    val naturalNight: Boolean = false,
     val uiColorScheme: UiColorScheme = UiColorScheme.SLATE_STUDIO,
     val accent: AccentColor = AccentColor.BLUE,
     val gradientTitles: Boolean = true,
@@ -913,6 +914,7 @@ class SettingsStore private constructor(context: Context, file: String = "settin
             ),
             lassoTouching = b("lassoTouching", d.lassoTouching),
             themeMode = enumOf("themeMode", d.themeMode),
+            naturalNight = b("naturalNight", d.naturalNight),
             uiColorScheme = uiColorSchemeOf("uiColorScheme", d.uiColorScheme),
             accent = enumOf("accent", d.accent),
             gradientTitles = b("gradientTitles", d.gradientTitles),
@@ -954,6 +956,19 @@ class SettingsStore private constructor(context: Context, file: String = "settin
             googleName = prefs.getString("googleName", "") ?: "",
             storageFolderUri = prefs.getString("storageFolderUri", "") ?: "",
             storageFolderLabel = prefs.getString("storageFolderLabel", "") ?: "",
+            cloudProvider = prefs.getString("cloudProvider", d.cloudProvider) ?: d.cloudProvider,
+            cloudLastSyncAt = prefs.getLong("cloudLastSyncAt", d.cloudLastSyncAt),
+            cloudAutoSync = b("cloudAutoSync", d.cloudAutoSync),
+            cloudFolderPath = prefs.getString("cloudFolderPath", d.cloudFolderPath) ?: d.cloudFolderPath,
+            webDavUrl = prefs.getString("webDavUrl", d.webDavUrl) ?: d.webDavUrl,
+            webDavUsername = prefs.getString("webDavUsername", d.webDavUsername) ?: d.webDavUsername,
+            accountEmail = prefs.getString("accountEmail", d.accountEmail) ?: d.accountEmail,
+            accountDisplayName = prefs.getString("accountDisplayName", d.accountDisplayName) ?: d.accountDisplayName,
+            pairedDevicesJson = prefs.getString("pairedDevicesJson", d.pairedDevicesJson) ?: d.pairedDevicesJson,
+            dismissedDevMessageIds = prefs.getString("dismissedDevMessageIds", d.dismissedDevMessageIds) ?: d.dismissedDevMessageIds,
+            snowfallEnabled = b("snowfallEnabled", d.snowfallEnabled),
+            snowfallAppIcon = b("snowfallAppIcon", d.snowfallAppIcon),
+            lastNewYearWishYear = prefs.getInt("lastNewYearWishYear", d.lastNewYearWishYear),
             appLanguage = prefs.getString("appLanguage", "") ?: "",
             customStickyPresetsJson = prefs.getString("customStickyPresetsJson", "") ?: "",
             customColorPresetsJson = prefs.getString("customColorPresetsJson", "") ?: "",
@@ -1113,6 +1128,7 @@ class SettingsStore private constructor(context: Context, file: String = "settin
         }
         putB("lassoTouching", prev.lassoTouching, s.lassoTouching)
         putS("themeMode", prev.themeMode.name, s.themeMode.name)
+        putB("naturalNight", prev.naturalNight, s.naturalNight)
         putS("uiColorScheme", prev.uiColorScheme.name, s.uiColorScheme.name)
         putS("accent", prev.accent.name, s.accent.name)
         putB("gradientTitles", prev.gradientTitles, s.gradientTitles)
@@ -1152,6 +1168,19 @@ class SettingsStore private constructor(context: Context, file: String = "settin
         putS("googleName", prev.googleName, s.googleName)
         putS("storageFolderUri", prev.storageFolderUri, s.storageFolderUri)
         putS("storageFolderLabel", prev.storageFolderLabel, s.storageFolderLabel)
+        putS("cloudProvider", prev.cloudProvider, s.cloudProvider)
+        putL("cloudLastSyncAt", prev.cloudLastSyncAt, s.cloudLastSyncAt)
+        putB("cloudAutoSync", prev.cloudAutoSync, s.cloudAutoSync)
+        putS("cloudFolderPath", prev.cloudFolderPath, s.cloudFolderPath)
+        putS("webDavUrl", prev.webDavUrl, s.webDavUrl)
+        putS("webDavUsername", prev.webDavUsername, s.webDavUsername)
+        putS("accountEmail", prev.accountEmail, s.accountEmail)
+        putS("accountDisplayName", prev.accountDisplayName, s.accountDisplayName)
+        putS("pairedDevicesJson", prev.pairedDevicesJson, s.pairedDevicesJson)
+        putS("dismissedDevMessageIds", prev.dismissedDevMessageIds, s.dismissedDevMessageIds)
+        putB("snowfallEnabled", prev.snowfallEnabled, s.snowfallEnabled)
+        putB("snowfallAppIcon", prev.snowfallAppIcon, s.snowfallAppIcon)
+        putI("lastNewYearWishYear", prev.lastNewYearWishYear, s.lastNewYearWishYear)
         putS("appLanguage", prev.appLanguage, s.appLanguage)
         putS("customStickyPresetsJson", prev.customStickyPresetsJson, s.customStickyPresetsJson)
         putS("customColorPresetsJson", prev.customColorPresetsJson, s.customColorPresetsJson)

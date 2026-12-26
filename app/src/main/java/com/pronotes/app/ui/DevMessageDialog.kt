@@ -2,6 +2,7 @@ package com.pronotes.app.ui
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -36,10 +37,10 @@ fun DevMessageDialog(
             shape = RoundedCornerShape(26.dp),
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 6.dp,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 420.dp)
-                .animatedAiBorder(cornerRadius = 26.dp, strokeWidth = 2.dp, alpha = 0.85f),
+                .widthIn(max = 420.dp),
         ) {
             Column(modifier = Modifier.padding(24.dp)) {
                 Text(

@@ -43,6 +43,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
@@ -393,7 +394,7 @@ fun UpdateDialogHost() {
                             Text(
                                 text = line,
                                 modifier = Modifier.fillMaxWidth().background(
-                                    if (LocalNatural.current) NaturalPalette.card(index) else MaterialTheme.colorScheme.surface,
+                                    if (LocalNatural.current) NaturalPalette.card(index, MaterialTheme.colorScheme.background.luminance() < 0.5f) else MaterialTheme.colorScheme.surface,
                                     androidx.compose.foundation.shape.RoundedCornerShape(18.dp),
                                 ).padding(16.dp),
                                 color = updateBody,

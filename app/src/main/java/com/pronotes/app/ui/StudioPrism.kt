@@ -140,20 +140,18 @@ object StudioPrism {
     fun spectralBorderBrush(dark: Boolean, alpha: Float = 0.5f): Brush =
         Brush.horizontalGradient(energyColors(dark).map { it.copy(alpha = alpha) })
 
-    /** Playful multi-hue editorial title gradient: warm plum-berry through periwinkle to tangerine/sky. */
+    /** Clean, harmonious 3-stop editorial title gradient for razor-sharp readability. */
     fun titleGradient(dark: Boolean, primary: Color): List<Color> = if (dark) {
         listOf(
-            Color(0xFFFFD6E7),
-            Color(0xFFC4B5FD),
-            Color(0xFF7DD3FC),
-            Color(0xFFFDE68A),
+            Color(0xFFE0E7FF),
+            lerp(primary, SkyDark, 0.45f),
+            Color(0xFF6EE7B7),
         )
     } else {
         listOf(
-            Color(0xFFBE185D),
-            Color(0xFF6D28D9),
-            lerp(primary, SkyLight, 0.35f),
-            Color(0xFFD97706),
+            Color(0xFF1E293B),
+            lerp(primary, CobaltLight, 0.45f),
+            lerp(primary, MintLight, 0.40f),
         )
     }
 

@@ -66,6 +66,8 @@ private data class RootSettingsSlice(
 class MainActivity : ComponentActivity() {
     private var widgetAction by mutableStateOf("")
     private var pendingImport by mutableStateOf<PendingImport?>(null)
+    private var pendingPdfChoiceUri by mutableStateOf<Uri?>(null)
+    private var quickViewPdfUri by mutableStateOf<Uri?>(null)
 
     private var displayListener: android.hardware.display.DisplayManager.DisplayListener? = null
 
@@ -200,7 +202,7 @@ class MainActivity : ComponentActivity() {
                         androidx.compose.runtime.LaunchedEffect(widgetAction) {
                             if (resumePending) {
                                 resumePending = false
-                                if (widgetAction.isEmpty() && pendingImport == null) {
+                                if (widgetAction.isEmpty() && pendingImport == null && pendingPdfChoiceUri == null) {
                                     val s = settingsStore.settings.value
                                     val resumeRoute = if (!s.openWhereYouLeft) {
                                         "library"
@@ -491,8 +493,46 @@ class MainActivity : ComponentActivity() {
                                             )
                                         }
                                     }
+                                    composable("quickpdf") {
+                                        val pdfUri = quickViewPdfUri
+                                        if (pdfUri != null) {
+                                            OneFlowScreenStage(enabled = false) {
+                                                com.pronotes.app.reader.QuickPdfViewerScreen(
+                                                    uri = pdfUri,
+                                                    onBack = {
+                                                        quickViewPdfUri = null
+                                                        nav.popBackStack()
+                                                    },
+                                                    onImportToLibrary = { chosenUri ->
+                                                        quickViewPdfUri = null
+                                                        nav.popBackStack()
+                                                        pendingImport = PendingImport(uris = listOf(chosenUri))
+                                                    },
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
+                        }
+
+                        pendingPdfChoiceUri?.let { choiceUri ->
+                            val pdfName = androidx.compose.runtime.remember(choiceUri) {
+                                com.pronotes.app.reader.resolvePdfDisplayName(this@MainActivity, choiceUri)
+                            }
+                            com.pronotes.app.reader.PdfOpenChoiceDialog(
+                                pdfName = pdfName,
+                                onQuickView = {
+                                    quickViewPdfUri = choiceUri
+                                    pendingPdfChoiceUri = null
+                                    nav.navigate("quickpdf") { launchSingleTop = true }
+                                },
+                                onImport = {
+                                    pendingPdfChoiceUri = null
+                                    pendingImport = PendingImport(uris = listOf(choiceUri))
+                                },
+                                onDismiss = { pendingPdfChoiceUri = null },
+                            )
                         }
 
                         if (!onboardingDone && !showPostUpdateWelcome) {
@@ -680,7 +720,9 @@ class MainActivity : ComponentActivity() {
 
                         // Opening splash screen with logo + real verified quote (tap to skip)
                         var showOpeningSplash by androidx.compose.runtime.saveable.rememberSaveable {
-                            androidx.compose.runtime.mutableStateOf(savedInstanceState == null)
+                            androidx.compose.runtime.mutableStateOf(
+                                savedInstanceState == null && pendingPdfChoiceUri == null && pendingImport == null,
+                            )
                         }
                         com.pronotes.app.ui.AppOpeningSplash(
                             visible = showOpeningSplash,
@@ -730,13 +772,27 @@ class MainActivity : ComponentActivity() {
         handleIntent(intent)
     }
 
+    private fun isPdfViewIntent(intent: Intent, uri: Uri): Boolean {
+        val intentMime = intent.type.orEmpty()
+        val resolvedMime = runCatching { contentResolver.getType(uri).orEmpty() }.getOrDefault("")
+        if (intentMime.contains("pdf", ignoreCase = true) || resolvedMime.contains("pdf", ignoreCase = true)) {
+            return true
+        }
+        val name = com.pronotes.app.reader.resolvePdfDisplayName(this, uri)
+        return name.endsWith(".pdf", ignoreCase = true)
+    }
+
     private fun handleIntent(intent: Intent?) {
         if (intent == null) return
         when (intent.action) {
             "open_notebook" -> widgetAction = "notebook/" + intent.getStringExtra("notebookId").orEmpty()
             "open_library", "resume_notebook", "quick_note" -> widgetAction = intent.action.orEmpty()
             Intent.ACTION_VIEW -> intent.data?.let { uri ->
+                if (isPdfViewIntent(intent, uri)) {
+                    pendingPdfChoiceUri = uri
+                } else {
                     pendingImport = PendingImport(uris = listOf(uri))
+                }
             }
             "android.intent.action.CREATE_NOTE" -> {
                 val title = intent.getCharSequenceExtra(Intent.EXTRA_TITLE)?.toString()

@@ -89,6 +89,7 @@ import androidx.compose.material.icons.rounded.Eco
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -228,6 +229,7 @@ private enum class Category(val label: String, val sub: String, val icon: ProIco
     SHELVES("Shelves & Studio", "Studio Prism, bookshelf themes, workbench, progress display", ProIcon.BOOKMARK, 0xFFD97706),
     PERFORMANCE("Speed & Refresh Rate", "Refresh rate, blur, smoothness & motion controls", ProIcon.FOCUS, 0xFF06B6D4),
     LANGUAGE("Language & Audio", "Display & handwriting packs, voice read-aloud", ProIcon.INFO, 0xFF0EA5E9),
+    ACCOUNT("Account & Sync", "Sign in, Google Drive, OneDrive, WebDAV, QR pairing & privacy", ProIcon.BOOKMARK, 0xFF2563EB),
     LIBRARY("Library & Backups", "Encryption, folder storage, covers & backups", ProIcon.FOLDER, 0xFF7C3AED),
     ABOUT("Updates & About", "Version, feature guide, changelog & updates", ProIcon.INFO, 0xFF475569),
 }
@@ -241,6 +243,7 @@ private fun Category.localizedLabel(strings: com.pronotes.app.data.AppStrings): 
     Category.SHELVES -> strings.catShelves
     Category.PERFORMANCE -> strings.catPerformance
     Category.LANGUAGE -> strings.catLanguage
+    Category.ACCOUNT -> "Account & Sync"
     Category.LIBRARY -> strings.catLibrary
     Category.ABOUT -> strings.catAbout
 }
@@ -254,6 +257,7 @@ private fun Category.localizedSub(strings: com.pronotes.app.data.AppStrings): St
     Category.SHELVES -> strings.catShelvesSub
     Category.PERFORMANCE -> strings.catPerformanceSub
     Category.LANGUAGE -> strings.catLanguageSub
+    Category.ACCOUNT -> "Sign in, cloud sync, QR device pairing & privacy"
     Category.LIBRARY -> strings.catLibrarySub
     Category.ABOUT -> strings.catAboutSub
 }
@@ -262,6 +266,7 @@ private fun Category.localizedSub(strings: com.pronotes.app.data.AppStrings): St
 private fun SettingsCategoryIcon(category: Category, tint: Color, size: androidx.compose.ui.unit.Dp) {
     when (category) {
         Category.LANGUAGE -> Icon(Icons.Outlined.Language, null, Modifier.size(size), tint = tint)
+        Category.ACCOUNT -> Icon(Icons.Outlined.AccountCircle, null, Modifier.size(size), tint = tint)
         Category.SHELVES -> Icon(Icons.AutoMirrored.Outlined.MenuBook, null, Modifier.size(size), tint = tint)
         Category.PERFORMANCE -> Icon(Icons.Rounded.Speed, null, Modifier.size(size), tint = tint)
         else -> com.pronotes.app.ui.WorkspaceIcon(category.icon, tint, Modifier.size(size))
@@ -299,7 +304,8 @@ private val SettingsSearchIndex = listOf(
     SettingSearchEntry("Toolbar style & position", "Fixed bar, floating pill, compact, dock edge", Category.TOOLBAR, "dock top bottom left right"),
     SettingSearchEntry("Tools in the toolbar", "Reorder and show/hide drawing tools", Category.TOOLBAR, "pen highlighter eraser laser table diagram"),
     SettingSearchEntry("Notebook tabs & study timer", "Multi-tab editing and Pomodoro timer", Category.TOOLBAR, "tabs pomodoro"),
-    SettingSearchEntry("Theme & color schemes", "Light, dark, Minimal Dark, accent themes", Category.LOOK, "dark mode minimal monochrome red black palette"),
+    SettingSearchEntry("Theme & color schemes", "Light, dark, Natural Day/Night, Minimal Dark, accent themes", Category.LOOK, "dark mode natural night black minimal monochrome red palette"),
+    SettingSearchEntry("Text & title gradient colors", "Gradient headings, colorful UI text, photo tinting", Category.LOOK, "gradient text color titles tint change"),
     SettingSearchEntry("Typography & app font", "Choose workspace editorial serif, sans, or mono styling", Category.LOOK, "font typography text style"),
     SettingSearchEntry("Custom app icon & dark icon", "Switch launcher icon and dark mode adaptive icon", Category.LOOK, "launcher icon dark mode custom"),
     SettingSearchEntry("Screen background wallpaper", "Set a custom background photo for Documents and Settings", Category.LOOK, "wallpaper photo background image documents"),
@@ -317,6 +323,11 @@ private val SettingsSearchIndex = listOf(
     SettingSearchEntry("App display language", "Switch interface language and RTL", Category.LANGUAGE, "locale translation"),
     SettingSearchEntry("Handwriting recognition packs", "Download offline language models", Category.LANGUAGE, "ocr convert text"),
     SettingSearchEntry("Voice models & read aloud", "Speech voices, read-aloud speed, mini bar, and captions", Category.LANGUAGE, "tts read aloud speak voice model captions subtitles mini bar hide"),
+    SettingSearchEntry("Optional account & sign in", "Sign in or create a local profile, developer broadcast", Category.ACCOUNT, "account login signup password email profile"),
+    SettingSearchEntry("Cloud sync (Drive, OneDrive, WebDAV)", "Two-way sync across Google Drive, OneDrive, WebDAV & linked folders", Category.ACCOUNT, "cloud sync backup google drive onedrive webdav nextcloud"),
+    SettingSearchEntry("QR device pairing & sync", "Pair phones and tablets over Wi-Fi using a QR code", Category.ACCOUNT, "qr connect device pair wifi sync"),
+    SettingSearchEntry("Seasonal snowfall & icon", "Optional snowfall overlay and winter launcher icon", Category.ACCOUNT, "snow snowfall christmas seasonal icon"),
+    SettingSearchEntry("Privacy notice", "Local-first encryption, cloud privacy & zero tracking", Category.ACCOUNT, "privacy notice policy security"),
     SettingSearchEntry("Local encryption & .pnbak", "Android Keystore AES-256-GCM encryption and encrypted backups", Category.LIBRARY, "security keystore encrypt password"),
     SettingSearchEntry("Library covers & backups", "Page 1 thumbnails, export/import backup zip", Category.LIBRARY, "cover restore"),
     SettingSearchEntry("Play the guided tour", "Animated walkthrough of ProNotes tools and gestures", Category.ABOUT, "guide tutorial walkthrough help beginner"),
@@ -967,12 +978,9 @@ private fun StudioPrismSettingsBentoHub(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             val themeAccent = if (settings.themeMode == ThemeMode.NATURAL) scheme.primary else com.pronotes.app.ui.StudioPrism.berry(dark)
-            val nextTheme = when (settings.themeMode) {
-                ThemeMode.SYSTEM -> ThemeMode.LIGHT
-                ThemeMode.LIGHT -> ThemeMode.DARK
-                ThemeMode.DARK -> ThemeMode.NATURAL
-                ThemeMode.NATURAL -> ThemeMode.SYSTEM
-            }
+            val themeLabel = if (settings.themeMode == ThemeMode.NATURAL) {
+                if (settings.naturalNight) "Natural · Night" else "Natural · Day"
+            } else settings.themeMode.label
             val themeIcon = when (settings.themeMode) {
                 ThemeMode.LIGHT -> Icons.Rounded.LightMode
                 ThemeMode.DARK -> Icons.Rounded.DarkMode
@@ -981,11 +989,21 @@ private fun StudioPrismSettingsBentoHub(
             }
             StudioPrismQuickSettingTile(
                 label = "APPEARANCE",
-                value = settings.themeMode.label,
+                value = themeLabel,
                 icon = themeIcon,
                 accent = themeAccent,
                 dark = dark,
-                onClick = { store.update { it.copy(themeMode = nextTheme) } },
+                onClick = {
+                    store.update { cur ->
+                        when {
+                            cur.themeMode == ThemeMode.SYSTEM -> cur.copy(themeMode = ThemeMode.LIGHT)
+                            cur.themeMode == ThemeMode.LIGHT -> cur.copy(themeMode = ThemeMode.DARK)
+                            cur.themeMode == ThemeMode.DARK -> cur.copy(themeMode = ThemeMode.NATURAL, naturalNight = false)
+                            cur.themeMode == ThemeMode.NATURAL && !cur.naturalNight -> cur.copy(naturalNight = true)
+                            else -> cur.copy(themeMode = ThemeMode.SYSTEM, naturalNight = false)
+                        }
+                    }
+                },
                 modifier = Modifier.weight(1f),
             )
 
@@ -1040,7 +1058,7 @@ private fun StudioPrismSettingsBentoHub(
                 pair.forEach { (idx, cat) ->
                     StudioPrismCategoryBentoCard(
                         category = cat,
-                        accent = if (com.pronotes.app.ui.LocalNatural.current) com.pronotes.app.ui.NaturalPalette.accent(idx) else com.pronotes.app.ui.StudioPrism.accentAt(idx, dark),
+                        accent = if (com.pronotes.app.ui.LocalNatural.current) com.pronotes.app.ui.NaturalPalette.accent(idx, dark) else com.pronotes.app.ui.StudioPrism.accentAt(idx, dark),
                         optionCount = optionCounts[cat] ?: 0,
                         dark = dark,
                         strings = strings,
@@ -1148,7 +1166,7 @@ private fun StudioPrismCategoryBentoCard(
     val shape = RoundedCornerShape(26.dp)
     Surface(
         shape = shape,
-        color = if (LocalNatural.current) NaturalPalette.card(category.ordinal) else scheme.surface.copy(alpha = if (dark) 0.90f else 0.97f),
+        color = if (LocalNatural.current) NaturalPalette.card(category.ordinal, dark) else scheme.surface.copy(alpha = if (dark) 0.90f else 0.97f),
         shadowElevation = if (LocalNatural.current && !com.pronotes.app.ui.LocalReduceEffects.current) 3.dp else 0.dp,
         border = BorderStroke(1.1.dp, accent.copy(alpha = if (dark) 0.30f else 0.20f)),
         modifier = modifier
@@ -1200,7 +1218,7 @@ private fun StudioPrismCategoryBentoCard(
                             fontFamily = com.pronotes.app.ui.ProFonts.EditorialSerif,
                             fontWeight = FontWeight.ExtraBold,
                         ),
-                        color = if (LocalNatural.current) NaturalPalette.accent(category.ordinal) else scheme.onSurface,
+                        color = if (LocalNatural.current) NaturalPalette.accent(category.ordinal, dark) else scheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -1238,7 +1256,7 @@ private fun IosNotificationCategoryCard(
     }
     // High-opacity surface; in Studio Prism mode use plush pastel tint + circular medallion + Editorial Serif + Monospace count
     val cardBg = when {
-        com.pronotes.app.ui.LocalNatural.current -> NaturalPalette.card(category.ordinal)
+        com.pronotes.app.ui.LocalNatural.current -> NaturalPalette.card(category.ordinal, dark)
         studioPrism && active -> androidx.compose.ui.graphics.lerp(scheme.surface, accent, if (dark) 0.20f else 0.12f)
         studioPrism -> androidx.compose.ui.graphics.lerp(scheme.surface, accent, if (dark) 0.08f else 0.04f).copy(alpha = if (dark) 0.96f else 0.99f)
         active -> androidx.compose.ui.graphics.lerp(scheme.surfaceContainerHigh, if (dark) scheme.primary else accent, if (dark) 0.18f else 0.14f)
@@ -1850,12 +1868,14 @@ private fun Detail(
                                             modifier = Modifier.weight(1f),
                                             shape = RoundedCornerShape(18.dp),
                                             color = when {
-                                                mode == ThemeMode.NATURAL -> Color(0xFFFFE89C)
+                                                mode == ThemeMode.NATURAL && s.naturalNight -> Color(0xFF0A0E0C)
+                                                mode == ThemeMode.NATURAL -> Color(0xFFFFE58A)
                                                 selected -> colors.primaryContainer
                                                 else -> colors.surfaceContainer
                                             },
                                             contentColor = when {
-                                                mode == ThemeMode.NATURAL -> Color(0xFF153D34)
+                                                mode == ThemeMode.NATURAL && s.naturalNight -> Color(0xFF5FEBB0)
+                                                mode == ThemeMode.NATURAL -> Color(0xFF0E332A)
                                                 selected -> colors.onPrimaryContainer
                                                 else -> colors.onSurface
                                             },
@@ -1875,7 +1895,30 @@ private fun Detail(
                                     }
                                 }
                             }
+                            if (s.themeMode == ThemeMode.NATURAL) {
+                                Spacer(Modifier.height(4.dp))
+                                Segmented(listOf("Natural Day", "Natural Night (Black)"), if (s.naturalNight) 1 else 0) { idx ->
+                                    up { it.copy(naturalNight = idx == 1) }
+                                }
+                            }
                         }
+                    }
+                    Section("Text & Gradient Colors") {
+                        Toggle(
+                            "Gradient headings",
+                            "Apply smooth color gradients across headlines and screen titles",
+                            s.gradientTitles,
+                        ) { v -> up { it.copy(gradientTitles = v) } }
+                        Toggle(
+                            "Colorful UI accents",
+                            "Use vibrant palette accents across tabs, chips, and categories",
+                            s.colorfulUiText,
+                        ) { v -> up { it.copy(colorfulUiText = v) } }
+                        Toggle(
+                            "Tint workspace wallpaper",
+                            "Blend a soft warm-cool color wash over custom background photos",
+                            s.tintPhotos,
+                        ) { v -> up { it.copy(tintPhotos = v) } }
                     }
                     Section("Color themes") {
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2538,6 +2581,20 @@ private fun Detail(
                         com.pronotes.app.audio.VoiceModelsDialog(onDismiss = { showVoiceModelsDialog = false })
                     }
                 }
+                Category.ACCOUNT -> {
+                    val accountPickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+                        if (uri != null) {
+                            runCatching {
+                                val flags = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                                    android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                                context.contentResolver.takePersistableUriPermission(uri, flags)
+                            }
+                            val label = com.pronotes.app.data.StorageFolderSync.friendlyFolderName(uri)
+                            up { it.copy(storageFolderUri = uri.toString(), storageFolderLabel = label, cloudProvider = com.pronotes.app.data.CloudProviderType.SAF_FOLDER.id) }
+                        }
+                    }
+                    CloudAndAccountSettingsSection(onPickSafFolder = { accountPickFolder.launch(null) })
+                }
                 Category.LIBRARY -> {
                     if (com.pronotes.app.BuildConfig.CONNECTED_ASSISTANT && android.os.Build.VERSION.SDK_INT >= 36) {
                         Section("Connected assistant (preview)") {
@@ -2863,8 +2920,8 @@ private fun Section(title: String, content: @Composable () -> Unit) {
     val minimalMono = com.pronotes.app.ui.LocalUiColorScheme.current == com.pronotes.app.data.UiColorScheme.MINIMAL_DARK
     val scheme = MaterialTheme.colorScheme
     val isDark = scheme.surface.luminance() < 0.45f
-    val natural = LocalNatural.current && !isDark
-    val prismAccent = if (natural) NaturalPalette.accent(title.hashCode()) else com.pronotes.app.ui.StudioPrism.accentAt(title.hashCode(), isDark)
+    val natural = LocalNatural.current
+    val prismAccent = if (natural) NaturalPalette.accent(title.hashCode(), isDark) else com.pronotes.app.ui.StudioPrism.accentAt(title.hashCode(), isDark)
     Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().craftElement("Settings section: $title")
         .padding(horizontal = 20.dp, vertical = 10.dp)) {
         Text(
@@ -2886,7 +2943,7 @@ private fun Section(title: String, content: @Composable () -> Unit) {
             shape = RoundedCornerShape(if (expressive || studioPrism) 28.dp else 24.dp),
             colors = CardDefaults.outlinedCardColors(
                 containerColor = when {
-                    natural -> NaturalPalette.card(title.hashCode())
+                    natural -> NaturalPalette.card(title.hashCode(), isDark)
                     minimalMono -> scheme.surfaceContainerLow
                     studioPrism -> androidx.compose.ui.graphics.lerp(scheme.surface, prismAccent, if (isDark) 0.08f else 0.04f)
                     expressive -> androidx.compose.ui.graphics.lerp(scheme.surfaceContainerLow, scheme.primaryContainer, 0.14f)
@@ -3548,7 +3605,6 @@ private fun StorageFolderRows(
             }
         }
     }
-    CloudAndAccountSettingsSection(onPickSafFolder = { pickFolder.launch(null) })
     status?.let { Info(it) }
 }
 

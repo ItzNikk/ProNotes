@@ -151,6 +151,7 @@ private fun typographyFor(
 @androidx.compose.runtime.Immutable
 private data class ThemeSlice(
     val themeMode: ThemeMode,
+    val naturalNight: Boolean,
     val uiColorScheme: UiColorScheme,
     val accent: AccentColor,
     val gradientTitles: Boolean,
@@ -175,6 +176,7 @@ private data class ThemeSlice(
 
 private fun com.pronotes.app.data.AppSettings.toThemeSlice() = ThemeSlice(
     themeMode = themeMode,
+    naturalNight = naturalNight,
     uiColorScheme = uiColorScheme,
     accent = accent,
     gradientTitles = gradientTitles,
@@ -205,8 +207,9 @@ fun ProNotesTheme(content: @Composable () -> Unit) {
         store.select { it.toThemeSlice() }
     }.collectAsStateWithLifecycle(initialValue = remember(store) { store.settings.value.toThemeSlice() })
     val natural = settings.themeMode == ThemeMode.NATURAL
+    val naturalNight = natural && settings.naturalNight
     val dark = when {
-        natural -> false
+        natural -> naturalNight
         settings.uiColorScheme == UiColorScheme.MINIMAL_DARK && settings.themeMode != ThemeMode.LIGHT -> true
         settings.themeMode == ThemeMode.SYSTEM -> isSystemInDarkTheme()
         settings.themeMode == ThemeMode.LIGHT -> false
@@ -231,7 +234,7 @@ fun ProNotesTheme(content: @Composable () -> Unit) {
     val schemeBundle = remember(uiScheme, accent, expressive, studioPrism, natural) {
         if (natural) {
             val day = naturalScheme()
-            val night = StudioPrism.darkScheme(accent)
+            val night = naturalNightScheme()
             return@remember Triple(day, night, day.primary to night.primary)
         }
         if (studioPrism) {
@@ -371,46 +374,35 @@ fun ProNotesTheme(content: @Composable () -> Unit) {
     val primary = schemeBundle.third.first
     val darkPrimary = schemeBundle.third.second
 
-    // Vibrant multi-stop colorful UI gradient for headings & expressive titles (strictly follows settings & disabled in Minimal Dark).
+    // Clean, harmonic 2-3 stop gradient for headings & expressive titles (disabled in Minimal Dark).
     val enableGradients = !minimalMono && (settings.gradientTitles || studioPrism)
     val gradient = remember(enableGradients, dark, primary, darkPrimary, studioPrism, natural) {
-        if (natural) return@remember if (enableGradients) NaturalPalette.heading else null
+        if (natural) {
+            return@remember if (enableGradients) {
+                if (dark) NaturalPalette.headingNight else NaturalPalette.heading
+            } else null
+        }
         if (studioPrism) {
             StudioPrism.titleGradient(dark, if (dark) darkPrimary else primary)
         } else if (enableGradients) {
             if (dark) {
                 listOf(
-                    lerp(darkPrimary, Color(0xFF60A5FA), 0.35f),
-                    Color(0xFFC084FC),
-                    Color(0xFFFF7EB6),
-                    Color(0xFFFBBF24),
+                    Color(0xFFC4B5FD),
+                    lerp(darkPrimary, Color(0xFF93C5FD), 0.55f),
+                    Color(0xFF6EE7B7),
                 )
             } else {
                 listOf(
-                    lerp(primary, Color(0xFF2563EB), 0.3f),
-                    Color(0xFF8B5CF6),
-                    Color(0xFFEC4899),
-                    Color(0xFFF97316),
+                    lerp(primary, Color(0xFF1E3A8A), 0.35f),
+                    primary,
+                    lerp(primary, Color(0xFF0284C7), 0.55f),
                 )
             }
         } else {
             null
         }
     }
-    val subGradient = remember(settings.colorfulUiText, minimalMono, dark, studioPrism, natural) {
-        if (natural) return@remember null
-        if (studioPrism) {
-            null // Keep subheadings crisp solid ink for professional editorial legibility
-        } else if (!minimalMono && settings.colorfulUiText) {
-            if (dark) {
-                listOf(Color(0xFF7DD3FC), Color(0xFFD8B4FE), Color(0xFFF9A8D4))
-            } else {
-                listOf(Color(0xFF1D4ED8), Color(0xFF7C3AED), Color(0xFFDB2777))
-            }
-        } else {
-            null
-        }
-    }
+    val subGradient: List<Color>? = null
     val typography = remember(settings.appFont, gradient, subGradient, expressive, studioPrism, natural) {
         if (natural && settings.appFont == AppFont.MODERN_SANS) {
             val rounded = typographyFor(AppFont.ROUNDED, gradient, null, expressive)
@@ -552,6 +544,7 @@ internal fun workspaceBackground(base: Color = MaterialTheme.colorScheme.backgro
     val scheme = MaterialTheme.colorScheme
     val dark = base.luminance() < 0.45f
     val stops = when {
+        LocalNatural.current && dark -> listOf(Color(0xFF000000), Color(0xFF050806), Color(0xFF000000))
         LocalNatural.current && !dark -> listOf(Color(0xFFFFF2CE), base, Color(0xFFE3F6EB))
         dark && LocalUiColorScheme.current == UiColorScheme.MINIMAL_DARK -> listOf(
             Color(0xFF000000),

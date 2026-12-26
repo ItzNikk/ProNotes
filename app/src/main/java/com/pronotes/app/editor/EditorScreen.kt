@@ -707,21 +707,35 @@ fun EditorScreen(
         vm.animateHandwritingConversion = !reduceMotion && !reduceEffects
     }
     val studioPrism = com.pronotes.app.ui.LocalStudioPrismUi.current
-    val naturalEditor = com.pronotes.app.ui.LocalNatural.current && !darkUi
-    val workspaceBg = if (naturalEditor) Color(0xFFD3E6FF) else if (darkUi) WorkspaceDarkBg else Color(0xFFDFEDFF)
+    val naturalMode = com.pronotes.app.ui.LocalNatural.current
+    val naturalDay = naturalMode && !darkUi
+    val naturalNight = naturalMode && darkUi
+    val workspaceBg = when {
+        naturalNight -> Color(0xFF000000)
+        naturalDay -> Color(0xFFD3E6FF)
+        darkUi -> WorkspaceDarkBg
+        else -> Color(0xFFDFEDFF)
+    }
     val tabStripBg = when {
-        naturalEditor -> com.pronotes.app.ui.NaturalPalette.peach
+        naturalNight -> Color(0xF00B110D)
+        naturalDay -> com.pronotes.app.ui.NaturalPalette.peach
         studioPrism -> if (darkUi) Color(0xF00B0E17) else Color(0xF5F1F5FC)
         darkUi -> Color(0xE6080A0F)
         else -> Color(0xEDF1F5F9)
     }
     val topBarBg = when {
-        naturalEditor -> com.pronotes.app.ui.NaturalPalette.green
+        naturalNight -> Color(0xF00E1712)
+        naturalDay -> com.pronotes.app.ui.NaturalPalette.green
         studioPrism -> if (darkUi) Color(0xEB111624) else Color(0xF5FFF8F0)
         darkUi -> Color(0xE00C0F16)
         else -> Color(0xEAF8FAFC)
     }
-    val topBarFg = if (naturalEditor) Color(0xFF143D34) else if (darkUi) Color(0xFFF3F6FC) else Color(0xFF121726)
+    val topBarFg = when {
+        naturalNight -> Color(0xFFD7E2DC)
+        naturalDay -> Color(0xFF143D34)
+        darkUi -> Color(0xFFF3F6FC)
+        else -> Color(0xFF121726)
+    }
     val resolvedTabs = remember(tabs, activeNotebookTitles, noteId, vm.title) {
         val list = tabs.mapNotNull { id ->
             activeNotebookTitles[id]?.let { id to it }
