@@ -152,7 +152,7 @@ object QrCodeGenerator {
         }
 
         // Alignment patterns
-        val centers = alignmentCenters[spec.version].orEmpty()
+        val centers = alignmentCenters[spec.version] ?: intArrayOf()
         for (cr in centers) for (cc in centers) {
             if ((cr == 6 && cc == 6) || (cr == 6 && cc == size - 7) || (cr == size - 7 && cc == 6)) continue
             for (dr in -2..2) for (dc in -2..2) {
