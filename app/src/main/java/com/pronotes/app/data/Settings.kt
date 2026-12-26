@@ -573,6 +573,22 @@ data class AppSettings(
     /** Optional Android SAF tree URI where notes are mirrored/saved inside user storage. */
     val storageFolderUri: String = "",
     val storageFolderLabel: String = "",
+    /** Cloud sync & optional local account metadata (tokens/passwords are stored encrypted in SecureVault). */
+    val cloudProvider: String = "NONE",
+    val cloudLastSyncAt: Long = 0L,
+    val cloudAutoSync: Boolean = false,
+    val cloudFolderPath: String = "ProNotes",
+    val webDavUrl: String = "",
+    val webDavUsername: String = "",
+    val accountEmail: String = "",
+    val accountDisplayName: String = "",
+    val pairedDevicesJson: String = "[]",
+    /** Developer broadcast announcements dismissed by message ID. */
+    val dismissedDevMessageIds: String = "",
+    /** Optional seasonal effects. */
+    val snowfallEnabled: Boolean = true,
+    val snowfallAppIcon: Boolean = false,
+    val lastNewYearWishYear: Int = 0,
     /** Preferred app display language BCP-47 tag (empty string = match Android system locale). */
     val appLanguage: String = "",
     /** User-customized sticky note presets persisted as JSON. */

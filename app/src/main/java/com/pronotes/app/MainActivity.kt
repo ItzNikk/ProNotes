@@ -633,6 +633,59 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
+
+                        val rootAllSettings by androidx.compose.runtime.remember(settingsStore) {
+                            settingsStore.settings
+                        }.collectAsStateWithLifecycle(initialValue = settingsStore.settings.value)
+
+                        // Optional seasonal gentle snowfall across workspace screens (never blocks touches)
+                        if (!inDocumentView && rootAllSettings.snowfallEnabled) {
+                            com.pronotes.app.ui.SnowfallOverlay(
+                                enabled = true,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+
+                        // Developer broadcast message check (non-blocking)
+                        val activeDevMessage by com.pronotes.app.data.DevMessages.activeMessage
+                            .collectAsStateWithLifecycle()
+                        androidx.compose.runtime.LaunchedEffect(Unit) {
+                            com.pronotes.app.data.DevMessages.fetchLatest(this@MainActivity)
+                        }
+                        activeDevMessage?.let { msg ->
+                            if (onboardingDone && !showPostUpdateWelcome) {
+                                com.pronotes.app.ui.DevMessageDialog(
+                                    message = msg,
+                                    onDismiss = { com.pronotes.app.data.DevMessages.dismiss(this@MainActivity, msg.id) },
+                                )
+                            }
+                        }
+
+                        // New Year wish (Dec 31 / Jan 1-2, shown once per target year)
+                        val targetNewYear = androidx.compose.runtime.remember { com.pronotes.app.ui.currentNewYearTargetYear() }
+                        var showNewYearWish by androidx.compose.runtime.mutableStateOf(
+                            com.pronotes.app.ui.isNewYearWindow() &&
+                                rootAllSettings.lastNewYearWishYear < targetNewYear,
+                        )
+                        if (showNewYearWish && onboardingDone && !showPostUpdateWelcome) {
+                            com.pronotes.app.ui.NewYearWishOverlay(
+                                visible = true,
+                                year = targetNewYear,
+                                onDismiss = {
+                                    showNewYearWish = false
+                                    settingsStore.update { it.copy(lastNewYearWishYear = targetNewYear) }
+                                },
+                            )
+                        }
+
+                        // Opening splash screen with logo + real verified quote (tap to skip)
+                        var showOpeningSplash by androidx.compose.runtime.saveable.rememberSaveable {
+                            androidx.compose.runtime.mutableStateOf(savedInstanceState == null)
+                        }
+                        com.pronotes.app.ui.AppOpeningSplash(
+                            visible = showOpeningSplash,
+                            onDismiss = { showOpeningSplash = false },
+                        )
                     }
                 }
             }

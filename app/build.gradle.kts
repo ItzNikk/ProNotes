@@ -37,8 +37,8 @@ android {
         minSdk = 26
         targetSdk = 36
         buildConfigField("boolean", "CONNECTED_ASSISTANT", connectedAssistant.toString())
-        versionCode = (System.getenv("VERSION_CODE") ?: "32").toInt()
-        versionName = System.getenv("VERSION_NAME") ?: "27.0.0"
+        versionCode = (System.getenv("VERSION_CODE") ?: "33").toInt()
+        versionName = System.getenv("VERSION_NAME") ?: "27.2.0"
         ndk {
             // Keep APK lean by packaging 64-bit ARM native libs only (covers modern Android phones & tablets).
             abiFilters += listOf("arm64-v8a")
@@ -51,6 +51,21 @@ android {
         val upiName = System.getenv("SUPPORT_UPI_NAME") ?: (project.findProperty("pronotes.upiName") as String? ?: "Pro Notes")
         buildConfigField("String", "SUPPORT_UPI", "\"$upi\"")
         buildConfigField("String", "SUPPORT_UPI_NAME", "\"$upiName\"")
+        // Developer broadcast admin verification: store SHA-256 hash of DEV_ADMIN_EMAIL secret so raw email is not embedded.
+        val rawAdminEmail = (System.getenv("DEV_ADMIN_EMAIL") ?: (project.findProperty("pronotes.devAdminEmail") as String? ?: "")).trim().lowercase()
+        val adminEmailHash = if (rawAdminEmail.isNotEmpty()) {
+            java.security.MessageDigest.getInstance("SHA-256")
+                .digest(rawAdminEmail.toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }
+        } else ""
+        val devMessagesUrl = System.getenv("DEV_MESSAGES_URL")
+            ?: (project.findProperty("pronotes.devMessagesUrl") as String? ?: "https://raw.githubusercontent.com/ItzNikk/ProNotes/main/dev-messages.json")
+        val googleClientId = System.getenv("GOOGLE_CLIENT_ID") ?: ""
+        val oneDriveClientId = System.getenv("ONEDRIVE_CLIENT_ID") ?: ""
+        buildConfigField("String", "DEV_ADMIN_EMAIL_HASH", "\"$adminEmailHash\"")
+        buildConfigField("String", "DEV_MESSAGES_URL", "\"$devMessagesUrl\"")
+        buildConfigField("String", "GOOGLE_CLIENT_ID", "\"$googleClientId\"")
+        buildConfigField("String", "ONEDRIVE_CLIENT_ID", "\"$oneDriveClientId\"")
     }
 
     signingConfigs {

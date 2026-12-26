@@ -4,40 +4,41 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 
 internal object NaturalPalette {
-    val sunshine = Color(0xFFFFD54C)
-    val orange = Color(0xFFFF9745)
-    val peach = Color(0xFFFFBD89)
-    val green = Color(0xFF8ADDAB)
-    val mint = Color(0xFF9AF0C7)
-    val ink = Color(0xFF153D34)
-    val heading = listOf(Color(0xFF12604F), Color(0xFF425187), Color(0xFF933D54))
+    // Richer, higher-saturation natural palette (v27.2)
+    val sunshine = Color(0xFFFFC414)
+    val orange = Color(0xFFFF7A1A)
+    val peach = Color(0xFFFFA55C)
+    val green = Color(0xFF4CD687)
+    val mint = Color(0xFF5FEBB0)
+    val ink = Color(0xFF0E332A)
+    val heading = listOf(Color(0xFF0B664F), Color(0xFF2B469B), Color(0xFFA82B4D))
     private val papers = listOf(
-        Color(0xFFFFE58B), peach, green, Color(0xFFE7DCFF),
-        Color(0xFFCEE9FF), Color(0xFFFFD9EB), mint, orange,
-        Color(0xFFF6EDAB), Color(0xFFDBDFFF),
+        Color(0xFFFFDA52), peach, green, Color(0xFFD6C2FF),
+        Color(0xFFAAD8FF), Color(0xFFFFB8DA), mint, orange,
+        Color(0xFFF5E05C), Color(0xFFC2C8FF),
     )
     fun card(index: Int) = papers[Math.floorMod(index, papers.size)]
     private val accents = listOf(
-        Color(0xFF09634E), Color(0xFF983D30), Color(0xFF6A4100),
-        Color(0xFF62448D), Color(0xFF1D5880), Color(0xFF933D62),
+        Color(0xFF056B50), Color(0xFFAD311E), Color(0xFF8A4E00),
+        Color(0xFF5E32A8), Color(0xFF0C5B94), Color(0xFFAD235A),
     )
     fun accent(index: Int) = accents[Math.floorMod(index, accents.size)]
 }
 
 internal fun naturalScheme() = lightColorScheme(
-    primary = Color(0xFF11634F), onPrimary = Color.White,
-    primaryContainer = Color(0xFFFFDF72), onPrimaryContainer = NaturalPalette.ink,
-    secondary = Color(0xFF365D41), onSecondary = Color.White,
+    primary = Color(0xFF086B51), onPrimary = Color.White,
+    primaryContainer = Color(0xFFFFD036), onPrimaryContainer = NaturalPalette.ink,
+    secondary = Color(0xFF1F6636), onSecondary = Color.White,
     secondaryContainer = NaturalPalette.green, onSecondaryContainer = NaturalPalette.ink,
-    tertiary = Color(0xFF944258), onTertiary = Color.White,
-    tertiaryContainer = NaturalPalette.peach, onTertiaryContainer = Color(0xFF622336),
-    background = Color(0xFFFFF5CC), onBackground = NaturalPalette.ink,
-    surface = Color(0xFFFFFBE9), onSurface = NaturalPalette.ink,
-    surfaceVariant = Color(0xFFE3F1E4), onSurfaceVariant = Color(0xFF41584E),
-    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFFFF8E4),
-    surfaceContainer = Color(0xFFFFD6A8), surfaceContainerHigh = Color(0xFFC2EFD1),
-    surfaceContainerHighest = Color(0xFFE1E8F8), surfaceTint = Color(0xFF11634F),
-    outline = Color(0xFF667D70), outlineVariant = Color(0xFFCADBCD),
+    tertiary = Color(0xFFB33252), onTertiary = Color.White,
+    tertiaryContainer = NaturalPalette.peach, onTertiaryContainer = Color(0xFF5C1829),
+    background = Color(0xFFFFF0A8), onBackground = NaturalPalette.ink,
+    surface = Color(0xFFFFF7D1), onSurface = NaturalPalette.ink,
+    surfaceVariant = Color(0xFFCBEED4), onSurfaceVariant = Color(0xFF2B4D3F),
+    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFFFF3BD),
+    surfaceContainer = Color(0xFFFFC880), surfaceContainerHigh = Color(0xFF9EEBC0),
+    surfaceContainerHighest = Color(0xFFCBD8FA), surfaceTint = Color(0xFF086B51),
+    outline = Color(0xFF4B705B), outlineVariant = Color(0xFFA6CBAE),
     inverseSurface = NaturalPalette.ink, inverseOnSurface = Color(0xFFFFFBF0),
-    inversePrimary = Color(0xFF93E2BF),
+    inversePrimary = Color(0xFF6CEAB5),
 )

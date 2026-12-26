@@ -3548,6 +3548,7 @@ private fun StorageFolderRows(
             }
         }
     }
+    CloudAndAccountSettingsSection(onPickSafFolder = { pickFolder.launch(null) })
     status?.let { Info(it) }
 }
 

@@ -67,6 +67,9 @@ jobs:
           CLOUD_DB_ID: ${{ secrets.CLOUD_DB_ID }}
           CLOUD_API_KEY: ${{ secrets.CLOUD_API_KEY }}
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          ONEDRIVE_CLIENT_ID: ${{ secrets.ONEDRIVE_CLIENT_ID }}
+          DEV_ADMIN_EMAIL: ${{ secrets.DEV_ADMIN_EMAIL }}
+          DEV_MESSAGES_URL: ${{ secrets.DEV_MESSAGES_URL }}
         run: |
           if [ -f gradle/wrapper/gradle-wrapper.jar ]; then
             sh ./gradlew :app:assembleRelease --stacktrace

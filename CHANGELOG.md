@@ -2,7 +2,15 @@
 
 All notable changes to Pro Notes are documented here.
 
-## Unreleased
+## v27.2.0 - 2026-12-26
+
+- **Free Cloud Sync & Backup:** Added real two-way incremental cloud sync supporting Google Drive, OneDrive, WebDAV (Nextcloud, ownCloud, Koofr), and Linked Storage Folders with conflict backup copies and encrypted token storage in SecureVault.
+- **QR Device Pairing:** Connect another phone or tablet on the same Wi-Fi using a built-in scannable QR code (zero third-party tracking or server required) to sync notebooks directly between devices and manage connected devices in Settings.
+- **Optional Account System:** Sign in, create a local profile, or sign out anytime under Settings — completely optional so ProNotes continues to work 100% offline.
+- **Privacy Notice:** Added a clear, accessible Privacy Notice dialog in Settings covering local-first encryption, optional cloud sync, and zero ads/tracking.
+- **Developer Announcements:** Added an optional in-app announcement feed fetched from a static repository JSON file, plus a secret-gated broadcast composer for the developer.
+- **Opening Screen with Real Quotes:** Added a fast, tap-to-skip launch screen featuring the Pro Notes logo, version badge, and real verified quotes refreshed asynchronously from free public sources with offline fallback.
+- **Richer Natural Mode & Animated Border Tints:** Boosted saturation across the Natural palette and added smooth, GPU-friendly flowing gradient border tints inspired by modern AI design language (respects Reduced Motion).
 
 - Open More → Study tools for handwriting search, the radial menu, stylus button settings and the two-finger undo / three-finger redo switch.
 - Focus mode starts or resumes the study timer. Colored bookmark tabs jump directly to marked pages.
