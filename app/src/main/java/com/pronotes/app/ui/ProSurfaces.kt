@@ -155,6 +155,7 @@ import androidx.compose.ui.zIndex
 import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
@@ -200,6 +201,13 @@ private object Api31BlurHelper {
             radiusPx,
             android.graphics.Shader.TileMode.CLAMP,
         ).asComposeRenderEffect()
+
+    fun createDirectionalBlur(radiusXPx: Float, radiusYPx: Float): androidx.compose.ui.graphics.RenderEffect =
+        android.graphics.RenderEffect.createBlurEffect(
+            radiusXPx.coerceAtLeast(0.5f),
+            radiusYPx.coerceAtLeast(0.5f),
+            android.graphics.Shader.TileMode.CLAMP,
+        ).asComposeRenderEffect()
 }
 
 /** Applies native Android 12+ blur when active and Classic appearance is off. */
@@ -209,6 +217,21 @@ fun Modifier.appBackdropBlur(enabled: Boolean, radiusDp: Dp = 14.dp): Modifier {
     if (!enabled || !LocalLiveBlur.current || classic || LocalReduceEffects.current || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return this
     val radiusPx = with(LocalDensity.current) { radiusDp.toPx() }.coerceAtLeast(1f)
     val blur = remember(radiusPx) { Api31BlurHelper.createBlur(radiusPx) }
+    return graphicsLayer { renderEffect = blur }
+}
+
+/** Applies directional X/Y motion blur on Android 12+ while transitions or sheets move (zero cost when settled). */
+@Composable
+fun Modifier.appMotionBlur(enabled: Boolean, radiusXDp: Dp, radiusYDp: Dp): Modifier {
+    val classic = LocalClassicAppearance.current
+    if (!enabled || !LocalLiveBlur.current || classic || LocalReduceEffects.current || LocalReduceMotion.current || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+        return this
+    }
+    if (radiusXDp <= 0.4.dp && radiusYDp <= 0.4.dp) return this
+    val density = LocalDensity.current
+    val rxPx = with(density) { radiusXDp.toPx() }.roundToInt().coerceAtLeast(1).toFloat()
+    val ryPx = with(density) { radiusYDp.toPx() }.roundToInt().coerceAtLeast(1).toFloat()
+    val blur = remember(rxPx, ryPx) { Api31BlurHelper.createDirectionalBlur(rxPx, ryPx) }
     return graphicsLayer { renderEffect = blur }
 }
 
@@ -526,14 +549,15 @@ fun AppDialog(
                     .padding(horizontal = 24.dp, vertical = 32.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                val blurMotion = ((1f - enterProgress.value).coerceIn(0f, 1f) * 5.5f)
+                val blurMotion = ((1f - enterProgress.value).coerceIn(0f, 1f) * 10f)
                 AppDialogSurface(
                     modifier = modifier
                         .widthIn(max = 600.dp)
                         .fillMaxWidth()
-                        .appBackdropBlur(
-                            enabled = !reduceMotion && !LocalReduceEffects.current && LocalLiveBlur.current && blurMotion > 0.3f,
-                            radiusDp = blurMotion.dp,
+                        .appMotionBlur(
+                            enabled = blurMotion > 0.4f,
+                            radiusXDp = (blurMotion * 0.45f).dp,
+                            radiusYDp = (blurMotion * 1.25f).dp,
                         )
                         .graphicsLayer {
                             val p = enterProgress.value.coerceIn(0f, 1.04f)
@@ -2342,6 +2366,13 @@ fun AppSheet(
     val dark = scheme.surface.luminance() < 0.45f
     val studioPrism = LocalStudioPrismUi.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val reduceMotion = LocalReduceMotion.current
+    val sheetBlurProgress = remember { Animatable(if (reduceMotion) 0f else 1f) }
+    LaunchedEffect(Unit) {
+        if (!reduceMotion) {
+            sheetBlurProgress.animateTo(0f, tween(210, easing = FastOutSlowInEasing))
+        }
+    }
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         sheetState = sheetState,
@@ -2366,7 +2397,17 @@ fun AppSheet(
         modifier = modifier,
         content = {
             ForceHighRefreshDialogWindow()
-            content()
+            val sheetBlur = sheetBlurProgress.value * 9f
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .appMotionBlur(
+                        enabled = sheetBlur > 0.4f,
+                        radiusXDp = (sheetBlur * 0.35f).dp,
+                        radiusYDp = (sheetBlur * 1.25f).dp,
+                    ),
+                content = content,
+            )
         },
     )
 }

@@ -5,6 +5,7 @@ import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDp
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -177,15 +178,16 @@ fun AnimatedContentScope.OneFlowScreenStage(
     }
 
     val blurEnabled = android.os.Build.VERSION.SDK_INT >= 31 && !reduceMotion && !reduceEffects && liveBlur
-    val motionBlurDp by androidx.compose.animation.core.animateDpAsState(
-        targetValue = if (!blurEnabled) 0.dp else when (transition.targetState) {
-            EnterExitState.Visible -> 0.dp
-            EnterExitState.PostExit -> 7.dp
-            EnterExitState.PreEnter -> 4.dp
-        },
-        animationSpec = tween(durationMillis = OneFlowMotion.ONE_FLOW_DURATION_MS, easing = FastOutSlowInEasing),
+    val motionBlurDp by transition.animateDp(
+        transitionSpec = { tween(durationMillis = OneFlowMotion.ONE_FLOW_DURATION_MS, easing = FastOutSlowInEasing) },
         label = "oneFlowMotionBlur",
-    )
+    ) { state ->
+        if (!blurEnabled) 0.dp else when (state) {
+            EnterExitState.Visible -> 0.dp
+            EnterExitState.PostExit -> 12.dp
+            EnterExitState.PreEnter -> 9.dp
+        }
+    }
 
     val isSettled = transition.currentState == EnterExitState.Visible &&
         transition.targetState == EnterExitState.Visible
@@ -200,10 +202,10 @@ fun AnimatedContentScope.OneFlowScreenStage(
                             scaleX = depthScale
                             scaleY = depthScale
                         }
-                        .then(
-                            if (blurEnabled && motionBlurDp > 0.25.dp) {
-                                Modifier.appBackdropBlur(enabled = true, radiusDp = motionBlurDp)
-                            } else Modifier,
+                        .appMotionBlur(
+                            enabled = blurEnabled && motionBlurDp > 0.35.dp,
+                            radiusXDp = motionBlurDp * 1.35f,
+                            radiusYDp = motionBlurDp * 0.40f,
                         )
                 } else {
                     Modifier

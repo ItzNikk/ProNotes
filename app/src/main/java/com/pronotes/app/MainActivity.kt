@@ -352,7 +352,7 @@ class MainActivity : ComponentActivity() {
                                         androidx.compose.runtime.CompositionLocalProvider(
                                             com.pronotes.app.ui.LocalAnimatedVisibilityScope provides this,
                                         ) {
-                                            OneFlowScreenStage(enabled = !isDocumentTransition) {
+                                            OneFlowScreenStage(enabled = true) {
                                                 LibraryScreen(
                                                     onOpen = { id -> nav.navigate("editor/$id") { launchSingleTop = true } },
                                                     onSettings = openSettings,
@@ -392,7 +392,7 @@ class MainActivity : ComponentActivity() {
                                         androidx.compose.runtime.CompositionLocalProvider(
                                             com.pronotes.app.ui.LocalAnimatedVisibilityScope provides this,
                                         ) {
-                                            OneFlowScreenStage(enabled = false) {
+                                            OneFlowScreenStage(enabled = true) {
                                                 BookReaderHubScreen(
                                                     onOpenBook = { id -> nav.navigate("reader/$id") { launchSingleTop = true } },
                                                     onBackToLibrary = { nav.popBackStack("library", inclusive = false) },
